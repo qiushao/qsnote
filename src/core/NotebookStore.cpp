@@ -13,16 +13,22 @@
 #include <QMimeDatabase>
 #include <QRegularExpression>
 #include <QSet>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QUrl>
 #include <QUuid>
 #include <algorithm>
 #include <functional>
+#include <limits>
 #include <vtextedit/markdownutils.h>
 
 namespace {
 QString storageDir() { return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation); }
+
+QString fileOrderKey(const Notebook &book) {
+    return "notebookTreeOrder/" + QString::fromLatin1(QUrl::toPercentEncoding(QFileInfo(book.path).canonicalFilePath()));
+}
 
 bool copyInsertedImages(QString &content, const QString &oldDirectory, const QString &newDirectory, QSet<QString> *movedImages, QString *error) {
     if (oldDirectory == newDirectory) return true;
@@ -480,6 +486,14 @@ bool NotebookStore::syncNotebook(Notebook &book, QString *error) {
             for (auto &child: book.notes) {
                 if (child.path.startsWith(oldPrefix)) child.path = newPrefix + child.path.mid(oldPrefix.size());
             }
+            if (book.type == "normal" && !book.fileOrder.isEmpty()) {
+                const auto paths = book.fileOrder.keys();
+                for (const auto &path: paths) {
+                    if (path == oldPath || (note->folder && path.startsWith(oldPrefix))) {
+                        book.fileOrder.insert(expected + path.mid(oldPath.size()), book.fileOrder.take(path));
+                    }
+                }
+            }
             if (book.type == "normal" && note->folder) {
                 QSet<QString> directories;
                 for (const auto &directory: book.loadedDirectories) {
@@ -512,8 +526,17 @@ bool NotebookStore::syncNotebook(Notebook &book, QString *error) {
                 note->metadata["extension"] = saved.suffix();
             }
         }
+        if (book.type == "normal" && oldPath != expected && !note->parentId.isEmpty()) {
+            book.loadedDirectories.insert(QFileInfo(expected).path());
+        }
     }
-    if (book.type == "normal") return scanDirectory(book, error);
+    if (book.type == "normal") {
+        if (!scanDirectory(book, error)) return false;
+        QSettings settings;
+        const auto key = fileOrderKey(book);
+        if (settings.value(key).toMap() != book.fileOrder) settings.setValue(key, book.fileOrder);
+        return true;
+    }
     QJsonArray entries;
     for (const auto &note: book.notes) {
         entries.append(QJsonObject{{"id", note.id}, {"parentId", note.parentId}, {"title", note.title}, {"folder", note.folder}, {"path", note.path}, {"metadata", note.metadata}});
@@ -602,6 +625,7 @@ bool NotebookStore::scanDirectory(Notebook &book, QString *error) {
     QHash<QString, Note> previous;
     for (const auto &note: book.notes) previous.insert(note.path, note);
     QList<Note> scanned;
+    auto unseenRanks = book.fileOrder;
     const bool initial = book.loadedDirectories.isEmpty();
     QSet<QString> loaded;
     QList<QPair<QString, QString>> pending{{QString(), QString()}};
@@ -610,9 +634,12 @@ bool NotebookStore::scanDirectory(Notebook &book, QString *error) {
         const QDir directory(root.filePath(entry.first));
         if (!QFileInfo(directory.path()).isReadable()) continue;
         loaded.insert(entry.first);
+        const auto firstChild = scanned.size();
+        const auto remainingRanks = unseenRanks.size();
         const auto files = directory.entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot, QDir::DirsFirst | QDir::Name | QDir::IgnoreCase);
         for (const auto &file: files) {
             const auto path = root.relativeFilePath(file.absoluteFilePath());
+            unseenRanks.remove(path);
             auto note = previous.value(path);
             if (note.id.isEmpty()) {
                 note.id = QUrl::fromLocalFile(file.absoluteFilePath()).toString();
@@ -637,6 +664,17 @@ bool NotebookStore::scanDirectory(Notebook &book, QString *error) {
             note.metadata["extension"] = file.suffix();
             scanned.append(note);
         }
+        if (unseenRanks.size() != remainingRanks) {
+            const auto rank = [&book](const Note &note) { return book.fileOrder.value(note.path, std::numeric_limits<int>::max()).toInt(); };
+            std::stable_sort(scanned.begin() + firstChild, scanned.end(), [&rank](const Note &left, const Note &right) {
+                return rank(left) < rank(right);
+            });
+        }
+    }
+    // Drop obsolete names only in directories actually enumerated by this scan.
+    for (auto it = unseenRanks.cbegin(); it != unseenRanks.cend(); ++it) {
+        const auto parent = QFileInfo(it.key()).path();
+        if (parent == "." || loaded.contains(parent)) book.fileOrder.remove(it.key());
     }
     // Keep unsaved buffers if an external operation removes their files.
     for (const auto &note: book.notes) {
@@ -685,7 +723,10 @@ bool NotebookStore::loadAllFiles(Notebook &book, QString *error) {
 
 bool NotebookStore::loadNotebook(Notebook &book, QString *error) {
     if (book.path.isEmpty()) return true;
-    if (book.type == "normal") return scanDirectory(book, error);
+    if (book.type == "normal") {
+        book.fileOrder = QSettings().value(fileOrderKey(book)).toMap();
+        return scanDirectory(book, error);
+    }
     const QDir root(book.path);
     QFile index(root.absoluteFilePath(indexFileName()));
     if (!index.exists()) return true;  // 索引不存在视为空笔记本

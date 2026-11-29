@@ -42,6 +42,7 @@ private:
     void buildUi();
     void refreshNotebooks();
     void refreshTree();
+    void selectTreeItem(const QString &id);
     void refreshDirectories();
     void watchDirectories();
     void refreshEditor();

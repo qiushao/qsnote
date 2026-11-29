@@ -9,6 +9,7 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <QVariantMap>
 
 struct Note {
     enum class Kind { Markdown,
@@ -36,6 +37,7 @@ struct Notebook {
     QJsonObject config;
     QString path;  // 笔记本根目录绝对路径，创建时由用户选择
     QSet<QString> loadedDirectories;// 普通笔记本已枚举的相对目录路径，仅用于当前会话。
+    QVariantMap fileOrder; // Relative path to sibling rank for manually ordered directories.
 };
 
 // 全局 notebooks.json 只保存笔记本基本信息（id/name/type/path/config）。

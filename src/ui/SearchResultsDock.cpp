@@ -107,6 +107,7 @@ void SearchResultsDock::showResults(const QString &query, const QString &file, Q
     const auto title = tr("搜索“%1”（%2 个匹配，1 个文档）").arg(query).arg(matches.size());
     auto *results = new RoundedTreeWidget(tabs_);
     results->setObjectName("findResults");
+    setTreeBranchWidth(results, results->indentation());
     results->setHeaderHidden(true);
     results->setUniformRowHeights(true);
     results->setTextElideMode(Qt::ElideNone);
@@ -135,7 +136,9 @@ void SearchResultsDock::showResults(const QString &query, const QString &file, Q
     results->resizeColumnToContents(0);
     if (!watchedDocuments_.contains(document)) {
         watchedDocuments_.insert(document);
-        connect(document, &QTextDocument::contentsChanged, this, [this, document] { invalidateDocument(document); });
+        connect(document, &QTextDocument::contentsChange, this, [this, document](int, int removed, int added) {
+            if (removed || added) invalidateDocument(document);
+        });
         connect(document, &QObject::destroyed, this, [this, document] {
             invalidateDocument(document);
             watchedDocuments_.remove(document);

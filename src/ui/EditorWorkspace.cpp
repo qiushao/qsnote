@@ -342,7 +342,7 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
     outline_->setObjectName("outline");
     outline_->setHeaderHidden(true);
     outline_->setRootIsDecorated(true);
-    outline_->setIndentation(14);
+    setTreeBranchWidth(outline_, 14);
     outline_->setContentsMargins(10, 4, 10, 20);
     outline_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     outline_->setMinimumSize(0, 0);

@@ -101,7 +101,9 @@ FindReplaceDialog::FindReplaceDialog(QWidget *editor, QTextDocument *document, s
         dot_->setEnabled(index == 2);
         invalidate();
     });
-    connect(document_, &QTextDocument::contentsChanged, this, &FindReplaceDialog::invalidate);
+    connect(document_, &QTextDocument::contentsChange, this, [this](int, int removed, int added) {
+        if (removed || added) invalidate();
+    });
     for (const bool replace: {false, true}) {
         auto *shortcut = new QShortcut(replace ? QKeySequence::Replace : QKeySequence::Find, this);
         connect(shortcut, &QShortcut::activated, this, [this, replace] { present(replace); });

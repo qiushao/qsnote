@@ -448,14 +448,27 @@ void MainWindow::buildUi() {
     noteTree->orderChanged = [this] {
         auto *book = store_.notebook(currentNotebookId_);
         if (!book) return;
+        QHash<QString, QStringList> previousOrder;
+        QHash<QString, Note *> notes;
+        for (auto &note: book->notes) {
+            previousOrder[note.parentId].append(note.path);
+            notes.insert(note.id, &note);
+        }
+        QHash<QString, QStringList> droppedOrder;
         QTreeWidgetItemIterator it(tree_);
         while (*it) {
             auto *entry = *it;
-            auto *note = store_.note(entry->data(0, Qt::UserRole).toString());
+            auto *note = notes.value(entry->data(0, Qt::UserRole).toString());
             if (note) {
                 note->parentId = entry->parent() ? entry->parent()->data(0, Qt::UserRole).toString() : QString();
+                droppedOrder[note->parentId].append(note->path);
             }
             ++it;
+        }
+        for (auto group = droppedOrder.cbegin(); group != droppedOrder.cend(); ++group) {
+            if (group.value() == previousOrder.value(group.key())) continue;
+            const auto &paths = group.value();
+            for (int index = 0; index < paths.size(); ++index) book->fileOrder.insert(paths.at(index), index);
         }
         save();
         refreshTree();
@@ -464,13 +477,7 @@ void MainWindow::buildUi() {
     tree_->setItemDelegate(new NoteDelegate(tree_));
     tree_->setHeaderHidden(true);
     tree_->setSelectionMode(QAbstractItemView::ExtendedSelection);
-#ifdef Q_OS_MACOS
-    // The macOS disclosure hit area starts 6 px inside the branch.
-    tree_->setIndentation(26);
-    tree_->setStyleSheet("QTreeWidget#noteTree::branch { padding: 0 6px; }");
-#else
-    tree_->setIndentation(14);
-#endif
+    setTreeBranchWidth(tree_, 14);
     tree_->setIconSize(QSize(16, 16));
     tree_->setTextElideMode(Qt::ElideRight);
     tree_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -517,16 +524,7 @@ void MainWindow::buildUi() {
         leftRequested_ = true;
         left_->show();
         if (width() < 720) right_->hide();
-        QTreeWidgetItemIterator item(tree_);
-        while (*item) {
-            if ((*item)->data(0, Qt::UserRole).toString() == id) {
-                for (auto *parent = (*item)->parent(); parent; parent = parent->parent()) parent->setExpanded(true);
-                tree_->setCurrentItem(*item);
-                tree_->scrollToItem(*item);
-                break;
-            }
-            ++item;
-        }
+        selectTreeItem(id);
     });
     right_ = new QWidget(splitter_);
     right_->setObjectName("rightPanel");
@@ -649,6 +647,16 @@ void MainWindow::refreshNotebooks() {
     export_->setText(site ? tr("发布站点") : tr("导出电子书"));
     updatePanels();
     refreshEditor();
+}
+
+void MainWindow::selectTreeItem(const QString &id) {
+    for (QTreeWidgetItemIterator item(tree_); *item; ++item) {
+        if ((*item)->data(0, Qt::UserRole).toString() != id) continue;
+        for (auto *parent = (*item)->parent(); parent; parent = parent->parent()) parent->setExpanded(true);
+        tree_->setCurrentItem(*item);
+        tree_->scrollToItem(*item);
+        return;
+    }
 }
 
 void MainWindow::refreshTree() {
@@ -1360,11 +1368,12 @@ void MainWindow::createNote(const QString &parentId, bool folder, const QString 
     note.title = title;
     note.folder = folder;
     book->notes.append(note);
-    save();
+    if (!save()) return;
     refreshTree();
     if (!folder) {
         editorWorkspace_->openNote(note.id, true);
     }
+    if (book->type == "normal" && !parentId.isEmpty()) selectTreeItem(note.id);
 }
 
 void MainWindow::copyTreeItem(const QString &id) {
