@@ -206,6 +206,7 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
     auto *stripLayout = row(strip, 8, 7, 0);
     tabs_ = new NoteTabBar(strip);
     tabs_->setObjectName("noteTabs");
+    tabs_->setDocumentMode(true);
     tabs_->setTabsClosable(true);
     tabs_->setMovable(true);
     tabs_->setExpanding(false);

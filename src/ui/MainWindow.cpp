@@ -464,7 +464,13 @@ void MainWindow::buildUi() {
     tree_->setItemDelegate(new NoteDelegate(tree_));
     tree_->setHeaderHidden(true);
     tree_->setSelectionMode(QAbstractItemView::ExtendedSelection);
+#ifdef Q_OS_MACOS
+    // The macOS disclosure hit area starts 6 px inside the branch.
+    tree_->setIndentation(26);
+    tree_->setStyleSheet("QTreeWidget#noteTree::branch { padding: 0 6px; }");
+#else
     tree_->setIndentation(14);
+#endif
     tree_->setIconSize(QSize(16, 16));
     tree_->setTextElideMode(Qt::ElideRight);
     tree_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -760,7 +766,6 @@ void MainWindow::refreshTree() {
                 tree_->addTopLevelItem(item);
                 nodes.insert(note.id, item);
             }
-            if (note.id == editorWorkspace_->currentNoteId()) tree_->setCurrentItem(item);
         }
         ++matches;
     }
@@ -801,7 +806,8 @@ void MainWindow::refreshTree() {
     }
     QTreeWidgetItemIterator active(tree_);
     while (*active) {
-        if ((*active)->data(0, Qt::UserRole).toString() == editorWorkspace_->currentNoteId()) tree_->setCurrentItem(*active);
+        if ((*active)->data(0, Qt::UserRole).toString() == editorWorkspace_->currentNoteId() && !tree_->visualItemRect(*active).isEmpty())
+            tree_->setCurrentItem(*active);
         ++active;
     }
     if (!query.isEmpty()) treeHint_->setText(tr("找到 %1 篇笔记").arg(matches));
