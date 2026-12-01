@@ -40,11 +40,12 @@ pluginArgs=()
 while IFS= read -r -d '' plugin; do
     pluginArgs+=("-executable=${plugin}")
 done < <(find qsnote.app/Contents/PlugIns -name '*.dylib' -print0)
-macdeployqt qsnote.app -always-overwrite -no-plugins "${pluginArgs[@]}"
+macdeployqt qsnote.app -always-overwrite "-qmldir=${projectDir}/src/resources/reader" -no-plugins "${pluginArgs[@]}"
 # macdeployqt only writes qt.conf when it deploys plugins itself.
 cat > qsnote.app/Contents/Resources/qt.conf <<'EOF'
 [Paths]
 Plugins = PlugIns
+QmlImports = Resources/qml
 EOF
 
 isMachO() { file -b "$1" | grep -q 'Mach-O'; }
@@ -72,6 +73,8 @@ while IFS= read -r -d '' binary; do
 done < <(find qsnote.app -type f -print0)
 
 test -f qsnote.app/Contents/Resources/licenses/vtextedit/COPYING.LESSER
+test -f qsnote.app/Contents/Resources/licenses/chmlib/COPYING
+test -f qsnote.app/Contents/Resources/qml/QtQuick/Pdf/qmldir
 test -d qsnote.app/Contents/Frameworks/QtWebEngineCore.framework
 test -f qsnote.app/Contents/Resources/qsnote.icns
 

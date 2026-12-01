@@ -1,4 +1,5 @@
 #include "EditorWorkspace.h"
+#include "EbookReader.h"
 #include "FlowLayout.h"
 #include "FindReplaceDialog.h"
 #include "SearchResultsDock.h"
@@ -37,6 +38,8 @@
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSplitter>
+#include <QSpinBox>
+#include <QToolButton>
 #include <QStackedWidget>
 #include <QTabBar>
 #include <QTextBlock>
@@ -224,7 +227,7 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
     pages_ = new QStackedWidget(center);
     pages_->setObjectName("editorPages");
     pages_->setAcceptDrops(true);
-    pages_->installEventFilter(this);
+    qApp->installEventFilter(this);
     pages_->setMinimumSize(0, 0);
     auto *empty = new QWidget(pages_);
     empty->setObjectName("emptyState");
@@ -255,7 +258,6 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
     editors_->setMinimumSize(0, 0);
     editorSplitter_->addWidget(editors_);
     preview_ = new MarkdownPreview(editorSplitter_);
-    preview_->installEventFilter(this);
     connect(preview_, &MarkdownPreview::localLinkActivated, this, &EditorWorkspace::openLocalLink);
     editorSplitter_->addWidget(preview_);
     preview_->hide();
@@ -263,9 +265,7 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
     imageView_->setObjectName("imageView");
     imageView_->setAlignment(Qt::AlignCenter);
     image_ = new QWidget(imageView_);
-    image_->installEventFilter(this);
     imageView_->setWidget(image_);
-    imageView_->viewport()->installEventFilter(this);
     pages_->addWidget(imageView_);
     previewTimer_ = new QTimer(this);
     previewTimer_->setSingleShot(true);
@@ -319,10 +319,37 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
     auto *rightHeader = new QWidget(outlinePanel_);
     rightHeader->setObjectName("panelHeader");
     auto *rightHeaderLayout = row(rightHeader, 18, 16, 6);
-    auto *outlineTitle = label(QCoreApplication::translate("MainWindow", "大纲"), rightHeader, true);
-    outlineTitle->setObjectName("sectionTitle");
-    rightHeaderLayout->addWidget(outlineTitle);
+    outlineTitle_ = label(QCoreApplication::translate("MainWindow", "大纲"), rightHeader, true);
+    outlineTitle_->setObjectName("sectionTitle");
+    rightHeaderLayout->addWidget(outlineTitle_);
+    pageNumber_ = new QSpinBox(rightHeader);
+    pageNumber_->setAccessibleName(tr("页码"));
+    pageNumber_->setKeyboardTracking(false);
+    rightHeaderLayout->addWidget(pageNumber_);
+    pageNumber_->hide();
+
+    zoomControls_ = new QWidget(rightHeader);
+    auto *zoomLayout = row(zoomControls_, 0, 0, 2);
+    zoomPercent_ = new QLabel(zoomControls_);
+    for (const bool increase: {false, true}) {
+        auto *control = new QToolButton(zoomControls_);
+        control->setAutoRaise(true);
+        control->setText(increase ? "+" : "−");
+        control->setToolTip(increase ? tr("放大") : tr("缩小"));
+        control->setAccessibleName(control->toolTip());
+        if (increase) zoomLayout->addWidget(zoomPercent_);
+        zoomLayout->addWidget(control);
+        connect(control, &QToolButton::clicked, this, [this, increase] {
+            if (auto *reader = readers_.value(currentNoteId())) reader->changeZoom(increase);
+        });
+    }
+    rightHeaderLayout->addWidget(zoomControls_);
+    rightHeaderLayout->addStretch();
+    zoomControls_->hide();
     rightLayout->addWidget(rightHeader);
+    connect(pageNumber_, &QSpinBox::valueChanged, this, [this](int value) {
+        if (auto *reader = readers_.value(currentNoteId())) reader->goToPage(value - 1);
+    });
     auto *filterRow = new QWidget(outlinePanel_);
     auto *filterLayout = row(filterRow, 18, 0, 0);
     outlineFilter_ = new QLineEdit(filterRow);
@@ -375,6 +402,10 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
     });
     auto *find = new QShortcut(QKeySequence::Find, window());
     connect(find, &QShortcut::activated, this, [this] {
+        if (auto *reader = readers_.value(currentNoteId())) {
+            reader->showFind();
+            return;
+        }
         if (auto *editor = textEditors_.value(currentNoteId())) {
             FindReplaceDialog::openFor(editor);
             return;
@@ -738,6 +769,10 @@ void EditorWorkspace::openLocalLink(const QUrl &url) {
         return;
     }
     const auto path = target.canonicalFilePath();
+    if (NotebookStore::isEbook(path)) {
+        openExternalFile(path);
+        return;
+    }
     for (const auto &book: store_.notebooks) {
         if (book.type == "todo") continue;
         for (const auto &note: book.notes) {
@@ -776,6 +811,25 @@ void EditorWorkspace::openNote(const QString &id, bool edit) {
             QMessageBox::warning(this, QCoreApplication::translate("MainWindow", "无法打开文件"), error);
             return;
         }
+    }
+    if (note->kind == Note::Kind::Ebook) {
+        const auto canonical = QFileInfo(path).canonicalFilePath();
+        for (int index = 0; index < tabs_->count(); ++index) {
+            auto *reader = readers_.value(tabs_->tabData(index).toString());
+            if (reader && reader->filePath() == canonical) {
+                tabs_->setCurrentIndex(index);
+                return;
+            }
+        }
+        auto *reader = new EbookReader(canonical, pages_);
+        connect(reader, &EbookReader::outlineChanged, this, [this, id] {
+            if (currentNoteId() == id) refreshOutline();
+        });
+        connect(reader, &EbookReader::viewChanged, this, [this, id] {
+            if (currentNoteId() == id) updateBookPosition();
+        });
+        readers_.insert(id, reader);
+        pages_->addWidget(reader);
     }
     if (note->kind == Note::Kind::Unsupported || (note->kind == Note::Kind::Image && !QImageReader(path).canRead())) {
         QMessageBox::warning(this, QCoreApplication::translate("MainWindow", "无法打开文件"),
@@ -908,7 +962,6 @@ void EditorWorkspace::activateEditor(const QString &id) {
         EditorSession session;
         auto *documentEditor = new MarkdownEditor(editors_);
         auto *textEdit = documentEditor->getTextEdit();
-        textEdit->viewport()->installEventFilter(this);
         textEdit->setPlaceholderText(QCoreApplication::translate("MainWindow", "开始书写 Markdown..."));
         textEdit->setProperty("noteId", id);
         const auto *note = documentNote(id);
@@ -1005,6 +1058,7 @@ void EditorWorkspace::activateEditor(const QString &id) {
 }
 
 void EditorWorkspace::removeEditor(const QString &id) {
+    delete readers_.take(id);
     collapsedOutlineItems_.remove(id);
     if (imageId_ == id) {
         imageId_.clear();
@@ -1097,6 +1151,15 @@ void EditorWorkspace::setViewMode(ViewMode mode) {
 void EditorWorkspace::refreshOutline() {
     if (suspended_) return;
     outline_->clear();
+    if (auto *reader = readers_.value(currentNoteId())) {
+        reader->populateOutline(outline_);
+        outlineHint_->setText(tr("本书暂无目录"));
+        applyOutlineFilter();
+        return;
+    }
+    outlineTitle_->show();
+    pageNumber_->hide();
+    zoomControls_->hide();
     const auto *note = documentNote(currentNoteId());
     if (note && note->kind == Note::Kind::Text) {
         const bool matches = note->id == sourceOutlineId_ && note->path == sourceOutlinePath_ && note->content == sourceOutlineContent_;
@@ -1168,7 +1231,27 @@ void EditorWorkspace::applyOutlineFilter() {
     outlineHint_->setVisible(outline_->topLevelItemCount() == 0 || (!query.isEmpty() && !anyVisible));
     // Rebuilding the outline drops its current item, so restore it from the body position.
     outlineSyncLine_ = -1;
-    syncOutlineToLine(currentSourceLine());
+    if (readers_.contains(currentNoteId())) updateBookPosition();
+    else syncOutlineToLine(currentSourceLine());
+}
+
+void EditorWorkspace::updateBookPosition() {
+    const auto *reader = readers_.value(currentNoteId());
+    if (!reader) return;
+    const int count = reader->pageCount();
+    outlineTitle_->setVisible(count == 0);
+    pageNumber_->setVisible(count > 0);
+    const auto zoom = reader->zoomFactor();
+    zoomControls_->setVisible(zoom > 0);
+    zoomPercent_->setText(QStringLiteral("%1%").arg(qRound(zoom * 100)));
+    const int position = reader->outlinePosition();
+    if (count > 0) {
+        const QSignalBlocker blocker(pageNumber_);
+        pageNumber_->setRange(1, count);
+        pageNumber_->setSuffix(QStringLiteral(" / %1").arg(count));
+        pageNumber_->setValue(position + 1);
+    }
+    syncOutlineToLine(position);
 }
 
 int EditorWorkspace::currentSourceLine() const {
@@ -1201,6 +1284,10 @@ void EditorWorkspace::syncOutlineToLine(int line) {
 }
 
 void EditorWorkspace::revealOutlineItem(QTreeWidgetItem *item) {
+    if (auto *reader = readers_.value(currentNoteId())) {
+        reader->openOutlineTarget(item->data(0, Qt::UserRole + 2));
+        return;
+    }
     const int line = item->data(0, Qt::UserRole).toInt();
     // Keep the focus on the clicked entry: the scroll below must not move the highlight.
     const QScopedValueRollback<bool> guard(syncingOutline_, true);
@@ -1462,7 +1549,7 @@ void EditorWorkspace::updateImage() {
 }
 
 bool EditorWorkspace::eventFilter(QObject *watched, QEvent *event) {
-    if (watched == image_ && event->type() == QEvent::Paint) {
+    if (image_ && watched == image_ && event->type() == QEvent::Paint) {
         QPainter painter(image_);
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
         painter.drawPixmap(image_->rect(), imagePixmap_);
@@ -1489,7 +1576,9 @@ bool EditorWorkspace::eventFilter(QObject *watched, QEvent *event) {
             return true;
         }
     }
-    if ((((watched == pages_ || watched == preview_) && !suspended_) || (editor_ && watched == editor_->viewport())) && (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove || event->type() == QEvent::Drop)) {
+    if (!suspended_ && (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove || event->type() == QEvent::Drop)) {
+        auto *target = qobject_cast<QWidget *>(watched);
+        if (!target || (target != pages_ && !pages_->isAncestorOf(target))) return false;
         auto *drop = dynamic_cast<QDropEvent *>(event);
         if (!drop) return QWidget::eventFilter(watched, event);
         QStringList paths;
@@ -1498,7 +1587,7 @@ bool EditorWorkspace::eventFilter(QObject *watched, QEvent *event) {
             const QFileInfo info(url.toLocalFile());
             if (!info.isFile()) continue;
             const auto mime = QMimeDatabase().mimeTypeForFile(info);
-            if (info.size() == 0 || (mime.inherits("text/plain") && !mime.name().startsWith("image/"))) paths.append(info.filePath());
+            if (NotebookStore::isEbook(info.filePath()) || info.size() == 0 || (mime.inherits("text/plain") && !mime.name().startsWith("image/"))) paths.append(info.filePath());
         }
         if (!paths.isEmpty()) {
             drop->setDropAction(Qt::CopyAction);
@@ -1529,7 +1618,10 @@ void EditorWorkspace::refresh(bool suspended) {
         setViewMode(viewMode_);
     } else {
         deactivateEditor();
-        if (note && note->kind == Note::Kind::Text) {
+        if (auto *reader = readers_.value(id)) {
+            pages_->setCurrentWidget(reader);
+            status_->clear();
+        } else if (note && note->kind == Note::Kind::Text) {
             activatePlainText(id);
         } else if (note && note->kind == Note::Kind::Image) {
             const auto *book = store_.owner(id);
@@ -1561,7 +1653,9 @@ void EditorWorkspace::restoreSession(const QStringList &ids, const QString &curr
             openNote(id);
     }
     for (int index = 0; index < tabs_->count(); ++index) {
-        if (tabs_->tabData(index).toString() == currentId) {
+        const auto id = tabs_->tabData(index).toString();
+        const auto *reader = readers_.value(id);
+        if (id == currentId || (reader && reader->filePath() == QFileInfo(QUrl(currentId).toLocalFile()).canonicalFilePath())) {
             tabs_->setCurrentIndex(index);
             break;
         }

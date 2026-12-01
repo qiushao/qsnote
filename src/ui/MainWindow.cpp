@@ -1592,6 +1592,10 @@ void MainWindow::showTreeMenu(const QPoint &position) {
         paste->setEnabled(std::any_of(urls.cbegin(), urls.cend(), [](const QUrl &url) { return url.isLocalFile(); }));
     }
     if (!menu.actions().isEmpty()) menu.addSeparator();
+    menu.addAction(tr("打开电子书…"), this, [this] {
+        const auto files = QFileDialog::getOpenFileNames(this, tr("打开电子书…"), {}, tr("电子书 (*.pdf *.epub *.chm)"));
+        for (const auto &file: files) openFile(file);
+    });
     menu.addAction(tr("打开笔记本…"), this, &MainWindow::openNotebook);
     if (book) menu.addAction(tr("关闭笔记本"), this, &MainWindow::closeNotebook);
     menu.exec(tree_->viewport()->mapToGlobal(position));

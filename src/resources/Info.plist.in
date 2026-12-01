@@ -34,6 +34,13 @@
                 <string>net.daringfireball.markdown</string>
             </array>
         </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>Ebook</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>CFBundleTypeExtensions</key>
+            <array><string>pdf</string><string>epub</string><string>chm</string></array>
+        </dict>
     </array>
     <key>UTImportedTypeDeclarations</key>
     <array>

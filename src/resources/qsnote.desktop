@@ -6,4 +6,4 @@ Icon=qsnote
 StartupWMClass=qsnote
 Terminal=false
 Categories=Office;
-MimeType=text/markdown;text/x-markdown;
+MimeType=text/markdown;text/x-markdown;application/pdf;application/epub+zip;application/vnd.ms-htmlhelp;

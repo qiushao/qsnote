@@ -575,11 +575,20 @@ bool NotebookStore::save(QString *error) {
     return AtomicFile::write(storagePath(), QJsonDocument(books).toJson(), error);
 }
 
+bool NotebookStore::isEbook(const QString &path) {
+    const auto extension = QFileInfo(path).suffix().toLower();
+    return extension == "pdf" || extension == "epub" || extension == "chm";
+}
+
 bool NotebookStore::readFile(Note &note, const QString &path, QString *error, const QByteArray &encoding) {
     const QFileInfo info(path);
     note.kind = Note::Kind::Unsupported;
     note.contentLoaded = true;
     if (info.isSymLink() || !info.isFile()) return true;
+    if (isEbook(path)) {
+        note.kind = Note::Kind::Ebook;
+        return true;
+    }
     const auto mime = QMimeDatabase().mimeTypeForFile(info);
     if (mime.name().startsWith("image/")) {
         note.kind = Note::Kind::Image;

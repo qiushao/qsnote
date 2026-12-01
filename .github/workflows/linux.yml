@@ -26,7 +26,7 @@ jobs:
       - name: Install prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake build-essential qt6-base-dev qt6-base-private-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools qt6-svg-dev qt6-5compat-dev qt6-webengine-dev qt6-webchannel-dev libgl1-mesa-dev clang-tidy dpkg-dev plantuml graphviz default-jre-headless
+          sudo apt-get install -y cmake build-essential qt6-base-dev qt6-base-private-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools qt6-svg-dev qt6-5compat-dev qt6-pdf-dev qt6-declarative-dev qml6-module-qtquick-pdf qml6-module-qtqml-workerscript qml6-module-qtquick-layouts qt6-webengine-dev qt6-webchannel-dev libgl1-mesa-dev clang-tidy dpkg-dev plantuml graphviz default-jre-headless
 
       - name: Build
         run: |
@@ -38,12 +38,13 @@ jobs:
 
       - name: Verify DEB package
         run: |
-          for dependency in plantuml graphviz default-jre-headless; do
+          for dependency in plantuml graphviz default-jre-headless qml6-module-qtquick-pdf; do
             dpkg-deb -f build/*.deb Depends | tr ',' '\n' | grep -Eq "^[[:space:]]*$dependency([[:space:]]|$)"
           done
           dpkg-deb -x build/*.deb build/package-check
           test -f build/package-check/usr/share/applications/qsnote.desktop
           test -f build/package-check/usr/share/icons/hicolor/128x128/apps/qsnote.png
+          test -f build/package-check/usr/share/licenses/qsnote/chmlib/COPYING
           test -f build/package-check/usr/share/licenses/qsnote/vtextedit/COPYING.LESSER
 
       - uses: actions/upload-artifact@v4

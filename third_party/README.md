@@ -2,6 +2,10 @@
 
 本目录直接保存源码，不包含 Git 子模块；配置和构建不访问网络。
 
+## CHMLib
+
+电子书阅读器使用 [CHMLib](https://github.com/jedwing/CHMLib/tree/2bef8d063ec7d88a8de6fd9f0513ea42ac0fa21f) 的归档读取和 LZX 解压源码。许可证和作者名单随应用分发。
+
 ## Tree-sitter 源码大纲
 
 `tree-sitter/` 包含 Tree-sitter 运行库 v0.27.1，以及 C v0.24.2、C++ v0.23.4、

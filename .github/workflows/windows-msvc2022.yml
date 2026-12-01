@@ -28,7 +28,7 @@ jobs:
         with:
           version: '6.4.2'
           arch: win64_msvc2019_64
-          modules: 'qt5compat qtwebengine qtwebchannel qtpositioning'
+          modules: 'qt5compat qtpdf qtwebengine qtwebchannel qtpositioning'
 
       - name: Setup MSVC
         uses: ilammy/msvc-dev-cmd@v1

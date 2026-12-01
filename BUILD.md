@@ -8,7 +8,7 @@
 Ubuntu / Debian 安装依赖：
 
 ```bash
-sudo apt install build-essential cmake qt6-base-dev qt6-base-private-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools qt6-svg-dev qt6-5compat-dev qt6-webengine-dev qt6-webchannel-dev libgl1-mesa-dev clang-tidy dpkg-dev plantuml graphviz default-jre-headless
+sudo apt install build-essential cmake qt6-base-dev qt6-base-private-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools qt6-svg-dev qt6-5compat-dev qt6-pdf-dev qt6-declarative-dev qml6-module-qtquick-pdf qml6-module-qtqml-workerscript qml6-module-qtquick-layouts qt6-webengine-dev qt6-webchannel-dev libgl1-mesa-dev clang-tidy dpkg-dev plantuml graphviz default-jre-headless
 ```
 
 在工程根目录执行：
@@ -55,14 +55,14 @@ export Qt6_DIR="$(brew --prefix qt)"
 
 ## Windows
 
-安装 CMake、Visual Studio 2022 C++ 工具链及 Qt 6 MSVC 套件。在 Qt MaintenanceTool 中为同一 Qt 版本和 MSVC 架构安装 Qt WebEngine、Qt WebChannel、Qt Positioning 和 Qt 5 Compatibility 附加组件；仅安装桌面基础套件不足以构建本项目。在 PowerShell 中执行（路径替换为实际 Qt 安装位置）：
+安装 CMake、Visual Studio 2022 C++ 工具链及 Qt 6 MSVC 套件。在 Qt MaintenanceTool 中为同一 Qt 版本和 MSVC 架构安装 Qt PDF、Qt WebEngine、Qt WebChannel、Qt Positioning 和 Qt 5 Compatibility 附加组件；仅安装桌面基础套件不足以构建本项目。在 PowerShell 中执行（路径替换为实际 Qt 安装位置）：
 
 ```powershell
 $env:Qt6_DIR = "C:/Qt/6.8.3/msvc2022_64"
 ./scripts/prepare-windows-runtime.ps1
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release --parallel
-& "$env:Qt6_DIR/bin/windeployqt.exe" build/src/Release/qsnote.exe
+& "$env:Qt6_DIR/bin/windeployqt.exe" --qmldir src/resources/reader build/src/Release/qsnote.exe
 ./build/src/Release/qsnote.exe
 ```
 
@@ -104,7 +104,7 @@ brew install --cask qiushao/qsnote/qsnote
 
 ## GitHub Actions
 
-`.github/workflows/` 下提供 Linux、macOS 和 Windows MSVC 2022 三套独立流程，参考 `qshell` 的标签发布方式，并共用上述本地打包脚本。Linux 使用 Ubuntu 24.04 系统 Qt 包；macOS 使用构建矩阵，Intel 使用 `macos-15-intel`，ARM64 使用 `macos-15`，Windows 使用 `windows-2022`，两者安装 Qt 6.4.2 及 WebEngine、WebChannel、Positioning、Qt 5 Compatibility 组件。macOS 额外安装 SerialPort，以满足打包时 Positioning 的 NMEA 插件依赖。
+`.github/workflows/` 下提供 Linux、macOS 和 Windows MSVC 2022 三套独立流程，参考 `qshell` 的标签发布方式，并共用上述本地打包脚本。Linux 使用 Ubuntu 24.04 系统 Qt 包；macOS 使用构建矩阵，Intel 使用 `macos-15-intel`，ARM64 使用 `macos-15`，Windows 使用 `windows-2022`，两者安装 Qt 6.4.2 及 Qt PDF、WebEngine、WebChannel、Positioning、Qt 5 Compatibility 组件。macOS 额外安装 SerialPort，以满足打包时 Positioning 的 NMEA 插件依赖。
 
 - 推送到 `master` / `main`、向这些分支提交 PR，或手动运行：构建、打包并上传 Actions artifact。仅修改 `docs/` 或根目录 Markdown 文件时跳过自动构建。
 - 推送 `V*` / `v*` 标签（例如 `V1.2.3`）：去掉标签前缀作为应用版本，并将安装包上传到对应 GitHub Release。

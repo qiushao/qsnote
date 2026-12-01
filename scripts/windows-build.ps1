@@ -20,7 +20,7 @@ if (Test-Path $packageDir) { Remove-Item $packageDir -Recurse -Force }
 cmake --install $buildDir --config Release --prefix $packageDir
 if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
 $binDir = Join-Path $packageDir 'bin'
-windeployqt --release --compiler-runtime "$binDir/qsnote.exe" "$binDir/VTextEdit.dll"
+windeployqt --release --compiler-runtime --qmldir "$projectDir/src/resources/reader" "$binDir/qsnote.exe" "$binDir/VTextEdit.dll"
 if ($LASTEXITCODE -ne 0) { throw 'Qt deployment failed' }
 
 foreach ($file in @(
@@ -29,6 +29,7 @@ foreach ($file in @(
     'resources/icudtl.dat', 'resources/qtwebengine_resources.pak',
     'translations/qtwebengine_locales/en-US.pak',
     'runtime/plantuml/plantuml.jar', 'runtime/graphviz/bin/dot.exe',
+    'Qt6Pdf.dll', 'Qt6PdfQuick.dll', 'licenses/chmlib/COPYING',
     'runtime/manifest.json', 'licenses/vtextedit/COPYING.LESSER'
 )) {
     if (!(Test-Path "$binDir/$file")) { throw "Missing package file: $file" }

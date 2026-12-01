@@ -9,11 +9,13 @@
 #include <QWidget>
 #include <functional>
 
+class EbookReader;
 class MarkdownEditor;
 class MarkdownPreview;
 class QTabBar;
 class QStackedWidget;
 class QSplitter;
+class QSpinBox;
 class QTimer;
 class QTreeWidget;
 class QTreeWidgetItem;
@@ -89,6 +91,7 @@ private:
     void setPreview(bool enabled);
     void setViewMode(ViewMode mode);
     void refreshOutline();
+    void updateBookPosition();
     void applyOutlineFilter();
     void showSourceOutline(const SourceOutline::Result &result);
     // Highlights the outline entry owning @p line, and scrolls the body to an entry's line.
@@ -112,6 +115,7 @@ private:
     QTabBar *tabs_ = nullptr;
     QStackedWidget *pages_ = nullptr;
     QStackedWidget *editors_ = nullptr;
+    QHash<QString, EbookReader *> readers_;
     QHash<QString, EditorSession> editorSessions_;
     QHash<QString, QPlainTextEdit *> textEditors_;
     QHash<QString, QSet<QString>> collapsedOutlineItems_;
@@ -138,6 +142,10 @@ private:
     bool syncingOutline_ = false;
     int outlineSyncLine_ = -1;
     QTreeWidget *outline_ = nullptr;
+    QLabel *outlineTitle_ = nullptr;
+    QWidget *zoomControls_ = nullptr;
+    QLabel *zoomPercent_ = nullptr;
+    QSpinBox *pageNumber_ = nullptr;
     QLineEdit *outlineFilter_ = nullptr;
     QLabel *outlineHint_ = nullptr;
     QLabel *status_ = nullptr;

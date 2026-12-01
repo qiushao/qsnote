@@ -4,6 +4,22 @@
     <context>
         <name>EditorWorkspace</name>
         <message>
+            <source>放大</source>
+            <translation>Zoom In</translation>
+        </message>
+        <message>
+            <source>缩小</source>
+            <translation>Zoom Out</translation>
+        </message>
+        <message>
+            <source>页码</source>
+            <translation>Page</translation>
+        </message>
+        <message>
+            <source>本书暂无目录</source>
+            <translation>This book has no table of contents.</translation>
+        </message>
+        <message>
             <source>全屏</source>
             <translation>Full Screen</translation>
         </message>
@@ -293,6 +309,14 @@
     </context>
     <context>
         <name>MainWindow</name>
+        <message>
+            <source>打开电子书…</source>
+            <translation>Open Ebook…</translation>
+        </message>
+        <message>
+            <source>电子书 (*.pdf *.epub *.chm)</source>
+            <translation>Ebooks (*.pdf *.epub *.chm)</translation>
+        </message>
         <message><source>分层架构图</source><translation>Layered architecture</translation></message>
         <message><source>函数绘图</source><translation>Function plots</translation></message>
         <message><source>plot</source><translation>plot</translation></message>
@@ -3698,6 +3722,40 @@ Waiting for transfer to finish; byte progress is unavailable with SCP.</translat
         <message>
             <source>正在检查…</source>
             <translation>Checking…</translation>
+        </message>
+    </context>
+    <context>
+        <name>BookArchive</name>
+        <message>
+            <source>电子书已损坏或缺少可阅读的章节。</source>
+            <translation>The ebook is damaged or has no readable chapters.</translation>
+        </message>
+        <message>
+            <source>无法读取电子书首页。</source>
+            <translation>Unable to read the opening page of the ebook.</translation>
+        </message>
+        <message>
+            <source>此 EPUB 受 DRM 保护，无法打开。</source>
+            <translation>This EPUB is protected by DRM and cannot be opened.</translation>
+        </message>
+    </context>
+    <context>
+        <name>EbookReader</name>
+        <message>
+            <source>输入关键词，按回车搜索整本书</source>
+            <translation>Type a keyword and press Enter to search the book</translation>
+        </message>
+        <message>
+            <source>正在搜索…</source>
+            <translation>Searching…</translation>
+        </message>
+        <message>
+            <source>没有找到匹配项</source>
+            <translation>No matches found</translation>
+        </message>
+        <message>
+            <source>无法打开此 PDF。</source>
+            <translation>Unable to open this PDF.</translation>
         </message>
     </context>
 </TS>

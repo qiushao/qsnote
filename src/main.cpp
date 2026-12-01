@@ -1,6 +1,8 @@
 #include "core/ApplicationLanguage.h"
 #include "core/DesktopSession.h"
 #include "ui/MainWindow.h"
+#include "core/BookArchive.h"
+#include <QFileInfo>
 #include <QCommandLineParser>
 #include <QFileOpenEvent>
 #include <QIcon>
@@ -56,7 +58,7 @@ void registerMarkdownFiles() {
     const auto executable = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
     const auto command = QStringLiteral("\"%1\" -- \"%2\"").arg(executable, QStringLiteral("%1"));
     QSettings classes(QStringLiteral("HKEY_CURRENT_USER\\Software\\Classes"), QSettings::NativeFormat);
-    const QHash<QString, QString> entries = {
+    QHash<QString, QString> entries = {
             {"QSNote.Markdown/.", "Markdown Document"},
             {"QSNote.Markdown/DefaultIcon/.", QStringLiteral("\"%1\",0").arg(executable)},
             {"QSNote.Markdown/shell/open/command/.", command},
@@ -64,6 +66,12 @@ void registerMarkdownFiles() {
             {"Applications/qsnote.exe/FriendlyAppName", "QSNote"},
             {"Applications/qsnote.exe/SupportedTypes/.md", QString()},
             {"Applications/qsnote.exe/shell/open/command/.", command}};
+    entries.insert("QSNote.Ebook/.", "Ebook");
+    entries.insert("QSNote.Ebook/shell/open/command/.", command);
+    for (const auto *extension: {".pdf", ".epub", ".chm"}) {
+        entries.insert(QString(extension) + "/OpenWithProgids/QSNote.Ebook", {});
+        entries.insert(QStringLiteral("Applications/qsnote.exe/SupportedTypes/") + extension, {});
+    }
     bool changed = false;
     for (auto it = entries.cbegin(); it != entries.cend(); ++it) {
         if (classes.contains(it.key()) && classes.value(it.key()).toString() == it.value()) continue;
@@ -82,6 +90,7 @@ int main(int argc, char *argv[]) {
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
     QCoreApplication::setApplicationName("qsnote");
     QCoreApplication::setOrganizationName("qiushao");
+    BookArchive::registerScheme();
     Application app(argc, argv, true, Application::Mode::User | Application::Mode::SecondaryNotification);
     QCoreApplication::setApplicationVersion(APP_VERSION);
     QGuiApplication::setDesktopFileName("qsnote");
@@ -91,15 +100,17 @@ int main(int argc, char *argv[]) {
     parser.setApplicationDescription("QSNote");
     parser.addHelpOption();
     parser.addVersionOption();
-    parser.addPositionalArgument("files", "Markdown files to open.", "[files...]");
+    parser.addPositionalArgument("files", "Documents and ebooks to open.", "[files...]");
     parser.process(app);
 
 #ifdef Q_OS_WIN
     registerMarkdownFiles();
 #endif
 
+    QStringList paths;
+    for (const auto &arg: parser.positionalArguments()) paths.append(QFileInfo(arg).absoluteFilePath());
     if (app.isSecondary()) {
-        app.sendMessage(parser.positionalArguments().join(QLatin1Char('\n')).toUtf8());
+        app.sendMessage(paths.join(QLatin1Char('\n')).toUtf8());
         return 0;
     }
 
@@ -114,7 +125,7 @@ int main(int argc, char *argv[]) {
     window.maximizeWindow();
     window.show();
     app.setMainWindow(&window);
-    for (const auto &path: parser.positionalArguments()) window.openFile(path);
+    for (const auto &path: paths) window.openFile(path);
 
     return QApplication::exec();
 }
