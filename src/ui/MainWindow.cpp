@@ -435,14 +435,20 @@ void MainWindow::buildUi() {
     left_->installEventFilter(this);
     auto *leftLayout = column(left_);
     auto *leftBody = new QWidget(left_);
-    auto *bodyLayout = column(leftBody, 12, 12);
+    auto *bodyLayout = new QGridLayout(leftBody);
+    bodyLayout->setContentsMargins(12, 12, 0, 12);
+    bodyLayout->setHorizontalSpacing(0);
+    bodyLayout->setVerticalSpacing(12);
+    bodyLayout->setColumnStretch(0, 1);
+    bodyLayout->setColumnMinimumWidth(1, 12);
+    bodyLayout->setRowStretch(2, 1);
     groupBy_ = new QComboBox(leftBody);
     groupBy_->setObjectName("groupBy");
     groupBy_->addItems({tr("按分类"), tr("按标签"), tr("按日期")});
-    bodyLayout->addWidget(groupBy_);
+    bodyLayout->addWidget(groupBy_, 0, 0);
     treeHint_ = label({}, leftBody, true);
     treeHint_->setContentsMargins(10, 14, 10, 0);
-    bodyLayout->addWidget(treeHint_);
+    bodyLayout->addWidget(treeHint_, 1, 0);
     auto *noteTree = new NoteTree(leftBody);
     tree_ = noteTree;
     noteTree->orderChanged = [this] {
@@ -499,7 +505,7 @@ void MainWindow::buildUi() {
         const auto *item = tree_->currentItem();
         pasteTreeFiles(item ? item->data(0, Qt::UserRole).toString() : QString());
     });
-    bodyLayout->addWidget(tree_, 1);
+    bodyLayout->addWidget(tree_, 2, 0, 1, 2);
     leftLayout->addWidget(leftBody, 1);
 
     pages_ = new QStackedWidget(splitter_);
@@ -545,7 +551,7 @@ void MainWindow::buildUi() {
     connect(editorWorkspace_, &EditorWorkspace::fullScreenPreviewChanged, this, &MainWindow::setFullScreenPreview);
     todoWorkspace_ = new TodoWorkspace(store_, pages_);
     pages_->addWidget(todoWorkspace_);
-    bodyLayout->addWidget(todoWorkspace_->categoryPanel(), 1);
+    bodyLayout->addWidget(todoWorkspace_->categoryPanel(), 2, 0);
     rightLayout->addWidget(todoWorkspace_->detailsPanel());
     connect(todoWorkspace_, &TodoWorkspace::saveRequested, this, [this](bool delayed) {
         if (delayed) saveTimer_->start();
