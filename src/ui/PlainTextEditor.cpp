@@ -1,10 +1,12 @@
 #include "PlainTextEditor.h"
 #include <QContextMenuEvent>
 #include <QCoreApplication>
+#include <QFontInfo>
 #include <QMenu>
 #include <QPainter>
 #include <QScopedPointer>
 #include <QTextBlock>
+#include <QWheelEvent>
 
 PlainTextEditor::PlainTextEditor(QWidget *parent) : QPlainTextEdit(parent), lineNumberArea_(new QWidget(this)) {
     lineNumberArea_->setObjectName("lineNumberArea");
@@ -29,6 +31,21 @@ void PlainTextEditor::resizeEvent(QResizeEvent *event) {
 void PlainTextEditor::changeEvent(QEvent *event) {
     QPlainTextEdit::changeEvent(event);
     if (event->type() == QEvent::FontChange) updateLineNumberArea();
+}
+
+void PlainTextEditor::wheelEvent(QWheelEvent *event) {
+    if (!(event->modifiers() & Qt::ControlModifier)) {
+        QPlainTextEdit::wheelEvent(event);
+        return;
+    }
+
+    const int steps = event->angleDelta().y() / 120;
+    const int currentSize = font().pointSize() > 0 ? font().pointSize() : fontInfo().pointSize();
+    const int nextSize = qMax(2, currentSize + steps);
+    if (steps != 0 && nextSize != currentSize) {
+        setStyleSheet(QStringLiteral("QPlainTextEdit { font-size: %1pt; }").arg(nextSize));
+    }
+    event->accept();
 }
 
 void PlainTextEditor::contextMenuEvent(QContextMenuEvent *event) {
