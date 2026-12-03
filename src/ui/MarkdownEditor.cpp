@@ -6,7 +6,7 @@
 #include <QActionGroup>
 #include <QBuffer>
 #include <QCheckBox>
-#include <QComboBox>
+#include "SettingsComboBox.h"
 #include <QDialog>
 #include <QDateTime>
 #include <QDialogButtonBox>
@@ -16,7 +16,6 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
-#include <QFontComboBox>
 #include <QImageReader>
 #include <QKeyEvent>
 #include <QLabel>
@@ -475,7 +474,7 @@ QWidget *MarkdownEditor::createSettingsPage(QWidget *parent, std::function<void(
     // Read controls only after acceptance, so Cancel never changes live settings.
     QList<std::function<void()>> saveControls;
     auto combo = [&](QFormLayout *form, const QString &key, const QString &label, const QStringList &items, int current) {
-        auto *input = new QComboBox(tabs);
+        auto *input = new SettingsComboBox(tabs);
         input->setObjectName(key);
         input->addItems(items);
         input->setCurrentIndex(current);
@@ -502,7 +501,7 @@ QWidget *MarkdownEditor::createSettingsPage(QWidget *parent, std::function<void(
     combo(general, "lineNumbers", tr("行号"), {tr("隐藏"), tr("绝对行号"), tr("相对行号")}, static_cast<int>(config.m_lineNumberType));
     combo(general, "wrapMode", tr("换行"), {tr("不换行"), tr("按单词"), tr("任意位置"), tr("优先按单词")}, config.m_wrapMode);
     combo(general, "centerCursor", tr("光标居中"), {tr("不居中"), tr("始终居中"), tr("到达底部时居中")}, config.m_centerCursor);
-    auto *font = new QFontComboBox(tabs);
+    auto *font = new SettingsFontComboBox(tabs);
     font->setObjectName("fontFamily");
     font->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     font->setCurrentFont(getTextEdit()->font());
@@ -534,7 +533,7 @@ QWidget *MarkdownEditor::createSettingsPage(QWidget *parent, std::function<void(
     check(markdown, "numberLists", tr("自动编号有序列表"), config_->m_autoNumberOrderedListsEnabled);
     check(spelling, "spellCheck", tr("启用拼写检查"), isSpellCheckEnabled());
     check(spelling, "autoDetectLanguage", tr("自动识别语言"), isAutoDetectLanguageEnabled());
-    auto *languages = new QComboBox(tabs);
+    auto *languages = new SettingsComboBox(tabs);
     languages->setObjectName("spellLanguage");
     const auto dictionaries = availableSpellCheckDictionaries();
     for (auto it = dictionaries.begin(); it != dictionaries.end(); ++it) languages->addItem(it.key(), it.value());

@@ -3,7 +3,7 @@
 #include "SiteContentSettings.h"
 #include "core/SiteDocuments.h"
 #include "core/NotebookCategories.h"
-#include <QComboBox>
+#include "SettingsComboBox.h"
 #include <QCoreApplication>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -86,7 +86,7 @@ SiteConfigDialog::SiteConfigDialog(Notebook &notebook, QWidget *parent)
             fieldLayout->addRow(captionLabel, input);
             connect(input, &QLineEdit::textEdited, &dialog, [book, key](const QString &value) { book->config[key] = value; });
         } else {
-            auto *select = new QComboBox(container);
+            auto *select = new SettingsComboBox(container);
             select->setObjectName("config_" + key);
             for (int index = 0; index < choices.size(); ++index) select->addItem(choices[index], values.value(index, choices[index]));
             select->setCurrentIndex(qMax(0, select->findData(book->config[key].toString())));

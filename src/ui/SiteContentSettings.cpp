@@ -6,7 +6,7 @@
 #include <QIcon>
 #include <QCheckBox>
 #include <QCoreApplication>
-#include <QComboBox>
+#include "SettingsComboBox.h"
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -70,7 +70,7 @@ bool editNavigation(QJsonObject &item, const Notebook &book, QWidget *parent) {
     form->addRow(QCoreApplication::translate("SiteContentSettings", "名称"), title);
     auto *icon = new SiteNavigationIconPicker(item, &dialog);
     form->addRow(QCoreApplication::translate("SiteContentSettings", "图标"), icon);
-    auto *target = new QComboBox(&dialog);
+    auto *target = new SettingsComboBox(&dialog);
     auto *path = new QLineEdit(item["target"].toString(), &dialog);
     form->addRow(QCoreApplication::translate("SiteContentSettings", "目标"), target);
     form->addRow(QCoreApplication::translate("SiteContentSettings", "路径或 HTTP(S) 网址"), path);

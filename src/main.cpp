@@ -4,9 +4,11 @@
 #include "core/BookArchive.h"
 #include <QFileInfo>
 #include <QCommandLineParser>
+#include <QDoubleSpinBox>
 #include <QFileOpenEvent>
 #include <QIcon>
 #include <QPointer>
+#include <QSpinBox>
 #include <singleapplication.h>
 
 #ifdef Q_OS_WIN
@@ -17,6 +19,18 @@
 #endif
 
 namespace {
+class SpinBoxWheelFilter : public QObject {
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        if (event->type() == QEvent::Wheel &&
+            (qobject_cast<QSpinBox *>(watched) || qobject_cast<QDoubleSpinBox *>(watched))) {
+            event->ignore();
+            return true;
+        }
+        return false;
+    }
+};
+
 class Application : public SingleApplication {
 public:
     using SingleApplication::SingleApplication;
@@ -120,6 +134,8 @@ int main(int argc, char *argv[]) {
                      });
 
     ApplicationLanguage language;
+    SpinBoxWheelFilter spinBoxWheelFilter;
+    app.installEventFilter(&spinBoxWheelFilter);
 
     MainWindow window;
     window.maximizeWindow();

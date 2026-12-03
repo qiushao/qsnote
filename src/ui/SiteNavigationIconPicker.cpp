@@ -1,7 +1,7 @@
 #include "SiteNavigationIconPicker.h"
 #include "UiStyle.h"
 #include "core/SiteNavigationIcons.h"
-#include <QComboBox>
+#include "SettingsComboBox.h"
 #include <QLineEdit>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -13,7 +13,7 @@
 
 SiteNavigationIconPicker::SiteNavigationIconPicker(const QJsonObject &item, QWidget *parent) : QWidget(parent) {
     auto *layout = column(this, 0, 8);
-    choice_ = new QComboBox(this);
+    choice_ = new SettingsComboBox(this);
     choice_->setObjectName("navigationIcon");
     choice_->addItem(tr("无图标"), QString());
     for (const auto &entry: SiteNavigationIcons::items())

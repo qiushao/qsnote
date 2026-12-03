@@ -10,10 +10,9 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QColorDialog>
-#include <QComboBox>
+#include "SettingsComboBox.h"
 #include <QCoreApplication>
 #include <QDialogButtonBox>
-#include <QFontComboBox>
 #include <QFormLayout>
 #include <QHash>
 #include <QListWidget>
@@ -135,14 +134,14 @@ SettingsDialog::SettingsDialog(MarkdownEditor *editor, QWidget *parent) : Overla
     fields->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     fields->setRowWrapPolicy(QFormLayout::WrapLongRows);
     fields->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    auto *language = new QComboBox(body);
+    auto *language = new SettingsComboBox(body);
     language->setObjectName("uiLanguage");
     language->addItem(QCoreApplication::translate("MainWindow", "跟随系统"), "system");
     language->addItem("简体中文", "zh_CN");
     language->addItem("English", "en_US");
     language->setCurrentIndex(qMax(0, language->findData(settings.value("General/language", "system"))));
     fields->addRow(QCoreApplication::translate("MainWindow", "语言"), language);
-    auto *font = new QFontComboBox(body);
+    auto *font = new SettingsFontComboBox(body);
     font->setObjectName("uiFontFamily");
     font->setCurrentFont(QFont(settings.value("General/uiFontFamily", this->font().family()).toString()));
     font->setMinimumWidth(0);
@@ -265,7 +264,7 @@ SettingsDialog::SettingsDialog(MarkdownEditor *editor, QWidget *parent) : Overla
     customForm->setSpacing(8);
     customForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
     customLayout->addLayout(customForm);
-    auto *colorMode = new QComboBox(customPanel);
+    auto *colorMode = new SettingsComboBox(customPanel);
     colorMode->setObjectName("customColorMode");
     colorMode->addItem(QCoreApplication::translate("MainWindow", "浅色配色"));
     colorMode->addItem(QCoreApplication::translate("MainWindow", "深色配色"));
