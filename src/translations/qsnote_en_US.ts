@@ -1163,8 +1163,8 @@
             <translation>Appearance</translation>
         </message>
         <message>
-            <source>主题模式</source>
-            <translation>Theme mode</translation>
+            <source>界面主题</source>
+            <translation>Interface theme</translation>
         </message>
         <message>
             <source>浅色</source>
@@ -1175,96 +1175,8 @@
             <translation>Dark</translation>
         </message>
         <message>
-            <source>主题色</source>
-            <translation>Accent color</translation>
-        </message>
-        <message>
-            <source>黑白配</source>
-            <translation>Black &amp; White</translation>
-        </message>
-        <message>
-            <source>春山翠</source>
-            <translation>Spring Green</translation>
-        </message>
-        <message>
-            <source>霜叶红</source>
-            <translation>Frost Red</translation>
-        </message>
-        <message>
-            <source>晚樱粉</source>
-            <translation>Sakura Pink</translation>
-        </message>
-        <message>
-            <source>日落暖</source>
-            <translation>Sunset Orange</translation>
-        </message>
-        <message>
-            <source>麦浪金</source>
-            <translation>Wheat Amber</translation>
-        </message>
-        <message>
-            <source>雨过青</source>
-            <translation>Rain Cyan</translation>
-        </message>
-        <message>
-            <source>秋水蓝</source>
-            <translation>Autumn Blue</translation>
-        </message>
-        <message>
-            <source>暮山紫</source>
-            <translation>Dusk Purple</translation>
-        </message>
-        <message>
-            <source>远山墨</source>
-            <translation>Ink Black</translation>
-        </message>
-        <message>
-            <source>选择主色自动生成配色。手动调整项会保留，点击“自动”可恢复。主色共用，浅色和深色的微调分别保存。</source>
-            <translation>Choose a base color to generate the palette. Manual changes are preserved; click “Auto” to reset a color. The base color is shared; light and dark adjustments are saved separately.</translation>
-        </message>
-        <message>
-            <source>浅色配色</source>
-            <translation>Light palette</translation>
-        </message>
-        <message>
-            <source>深色配色</source>
-            <translation>Dark palette</translation>
-        </message>
-        <message>
-            <source>调整模式</source>
-            <translation>Edit palette</translation>
-        </message>
-        <message>
-            <source>主色</source>
-            <translation>Base color</translation>
-        </message>
-        <message>
-            <source>背景色</source>
-            <translation>Background color</translation>
-        </message>
-        <message>
-            <source>文字色</source>
-            <translation>Text color</translation>
-        </message>
-        <message>
-            <source>焦点色</source>
-            <translation>Focus color</translation>
-        </message>
-        <message>
-            <source>强调色</source>
-            <translation>Accent color</translation>
-        </message>
-        <message>
-            <source>自动</source>
-            <translation>Auto</translation>
-        </message>
-        <message>
-            <source>恢复当前模式的自动配色</source>
-            <translation>Reset this palette to automatic colors</translation>
-        </message>
-        <message>
-            <source>选择主色</source>
-            <translation>Choose base color</translation>
+            <source>暖色</source>
+            <translation>Warm</translation>
         </message>
         <message>
             <location line="+2" />
