@@ -99,7 +99,7 @@ QIcon icon(const QString &kind) {
         {"normal", "book"}, {"todo", "book"}, {"site", "book"},
     };
     const auto name = files.value(kind, kind);
-    return QIcon(":/icons/" + (QFile::exists(":/icons/" + name + ".svg") ? name : QStringLiteral("book")) + ".svg");
+    return Theme::icon(QFile::exists(":/icons/" + name + ".svg") ? name : QStringLiteral("book"));
 }
 
 class NotebookDelegate : public QStyledItemDelegate {
@@ -340,7 +340,7 @@ void MainWindow::buildUi() {
     auto *settings = button({}, "settings", headerLeft);
     settings->setProperty("iconButton", true);
     settings->setIcon(icon("settings"));
-    settings->setIconSize(QSize(20, 20));
+    settings->setIconSize(QSize(16, 16));
     settings->setToolTip(tr("设置"));
     settings->setAccessibleName(settings->toolTip());
     headerLeftLayout->addWidget(settings);
@@ -365,7 +365,7 @@ void MainWindow::buildUi() {
     pickerLayout->addWidget(notebooks_, 1);
     auto *add = button(QString(), "newNotebook", picker);
     add->setProperty("iconButton", true);
-    add->setIcon(QIcon(":/icons/plus.svg"));
+    add->setIcon(Theme::icon("plus"));
     add->setIconSize(QSize(14, 14));
     add->setToolTip(tr("新建笔记本"));
     add->setAccessibleName(add->toolTip());
@@ -396,14 +396,14 @@ void MainWindow::buildUi() {
     toggleLeft_ = button({}, "toggleLeft", headerRight);
     toggleLeft_->setProperty("iconButton", true);
     toggleLeft_->setIcon(icon("left"));
-    toggleLeft_->setIconSize(QSize(20, 20));
+    toggleLeft_->setIconSize(QSize(16, 16));
     toggleLeft_->setToolTip(tr("收起/展开笔记本栏"));
     toggleLeft_->setAccessibleName(toggleLeft_->toolTip());
     headerRightLayout->addWidget(toggleLeft_);
     toggleRight_ = button({}, "toggleRight", headerRight);
     toggleRight_->setProperty("iconButton", true);
     toggleRight_->setIcon(icon("right"));
-    toggleRight_->setIconSize(QSize(20, 20));
+    toggleRight_->setIconSize(QSize(16, 16));
     toggleRight_->setToolTip(tr("收起/展开右侧栏"));
     toggleRight_->setAccessibleName(toggleRight_->toolTip());
     headerRightLayout->addWidget(toggleRight_);
@@ -412,7 +412,7 @@ void MainWindow::buildUi() {
         auto *windowButton = button({}, entry.second, headerRight);
         windowButton->setProperty("windowButton", true);
         windowButton->setIcon(icon(entry.first));
-        windowButton->setIconSize(QSize(20, 20));
+        windowButton->setIconSize(QSize(15, 15));
         windowButton->setToolTip(entry.second == "windowMinimize" ? tr("最小化") : entry.second == "windowMaximize" ? tr("最大化") : tr("关闭"));
         windowButton->setAccessibleName(windowButton->toolTip());
         headerRightLayout->addWidget(windowButton);
@@ -539,7 +539,7 @@ void MainWindow::buildUi() {
     rightLayout->addWidget(editorWorkspace_->outlinePanel());
     fullScreenOutline_ = button({}, "fullScreenOutline", this);
     fullScreenOutline_->setProperty("iconButton", true);
-    fullScreenOutline_->setIconSize(QSize(20, 20));
+    fullScreenOutline_->setIconSize(QSize(16, 16));
     fullScreenOutline_->setFixedSize(32, 32);
     fullScreenOutline_->setToolTip(tr("收起/展开右侧栏"));
     fullScreenOutline_->setAccessibleName(fullScreenOutline_->toolTip());

@@ -1,10 +1,16 @@
 #include "Theme.h"
 
+#include <QFile>
 #include <QGuiApplication>
 #include <QHash>
+#include <QIconEngine>
+#include <QPainter>
 #include <QPalette>
+#include <QPixmap>
 #include <QSettings>
+#include <QSvgRenderer>
 #include <algorithm>
+#include <utility>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
 #include <QStyleHints>
 #endif
@@ -161,6 +167,62 @@ QHash<QString, QString> buildTokens(const QString &resolved) {
     return tokens;
 }
 
+class ThemedSvgIconEngine final : public QIconEngine {
+public:
+    ThemedSvgIconEngine(QByteArray svgTemplate, QString colorToken)
+        : svgTemplate_(std::move(svgTemplate)), colorToken_(std::move(colorToken)) {}
+
+    void paint(QPainter *painter, const QRect &rect, QIcon::Mode mode, QIcon::State state) override {
+        Q_UNUSED(state)
+        if (rect.isEmpty()) {
+            return;
+        }
+        const QColor tint = Theme::color(mode == QIcon::Disabled ? QStringLiteral("textDisabled") : colorToken_);
+        QByteArray svg = svgTemplate_;
+        svg.replace("currentColor", tint.name().toLatin1());
+        const int side = qMin(rect.width(), rect.height());
+        const QRectF target(rect.x() + (rect.width() - side) / 2.0,
+                            rect.y() + (rect.height() - side) / 2.0, side, side);
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        QSvgRenderer renderer(svg);
+        renderer.render(painter, target);
+        painter->restore();
+    }
+
+    QPixmap scaledPixmap(const QSize &size, QIcon::Mode mode, QIcon::State state, qreal scale) override {
+        if (size.isEmpty()) {
+            return {};
+        }
+        const qreal dpr = scale > 0.0 ? scale : 1.0;
+        const QSize pixelSize(qMax(1, qRound(size.width() * dpr)),
+                              qMax(1, qRound(size.height() * dpr)));
+        QPixmap pixmap(pixelSize);
+        pixmap.fill(Qt::transparent);
+        QPainter painter(&pixmap);
+        paint(&painter, QRect(QPoint(0, 0), pixelSize), mode, state);
+        painter.end();
+        pixmap.setDevicePixelRatio(dpr);
+        return pixmap;
+    }
+
+    QPixmap pixmap(const QSize &size, QIcon::Mode mode, QIcon::State state) override {
+        return scaledPixmap(size, mode, state, 1.0);
+    }
+
+    [[nodiscard]] QIconEngine *clone() const override {
+        return new ThemedSvgIconEngine(*this);
+    }
+
+    [[nodiscard]] QString key() const override {
+        return QStringLiteral("ThemedSvgIconEngine");
+    }
+
+private:
+    QByteArray svgTemplate_;
+    QString colorToken_;
+};
+
 }// namespace
 
 QString mode() {
@@ -179,11 +241,36 @@ QColor color(const QString &token) {
     return {buildTokens(resolvedMode()).value("@" + token)};
 }
 
+QIcon icon(const QString &name) {
+    return icon(name, QStringLiteral("textSecondary"));
+}
+
+QIcon icon(const QString &name, const QString &colorToken) {
+    QFile file(QStringLiteral(":/icons/") + name + QStringLiteral(".svg"));
+    if (!file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    return QIcon(new ThemedSvgIconEngine(file.readAll(), colorToken));
+}
+
 QString process(const QString &stylesheet) {
-    const auto tokens = buildTokens(resolvedMode());
+    const QString resolved = resolvedMode();
+    const auto tokens = buildTokens(resolved);
     auto keys = tokens.keys();
     std::sort(keys.begin(), keys.end(), [](const QString &a, const QString &b) { return a.length() > b.length(); });
     QString result = stylesheet;
+    if (resolved == QLatin1String("dark")) {
+        result.replace(QStringLiteral(":/icons/up.svg"), QStringLiteral(":/icons/up-dark.svg"));
+        result.replace(QStringLiteral(":/icons/caret.svg"), QStringLiteral(":/icons/caret-dark.svg"));
+        result.replace(QStringLiteral(":/icons/right.svg"), QStringLiteral(":/icons/right-dark.svg"));
+        result.replace(QStringLiteral(":/icons/down.svg"), QStringLiteral(":/icons/down-dark.svg"));
+        result.replace(QStringLiteral(":/icons/check.svg"), QStringLiteral(":/icons/check-dark.svg"));
+    } else if (resolved == QLatin1String("warm")) {
+        result.replace(QStringLiteral(":/icons/up.svg"), QStringLiteral(":/icons/up-warm.svg"));
+        result.replace(QStringLiteral(":/icons/caret.svg"), QStringLiteral(":/icons/caret-warm.svg"));
+        result.replace(QStringLiteral(":/icons/right.svg"), QStringLiteral(":/icons/right-warm.svg"));
+        result.replace(QStringLiteral(":/icons/down.svg"), QStringLiteral(":/icons/down-warm.svg"));
+    }
     for (const auto &key: keys) {
         result.replace(key, tokens.value(key));
     }

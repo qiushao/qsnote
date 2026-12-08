@@ -54,7 +54,9 @@
 #include <vtextedit/vtextedit.h>
 
 namespace {
-QIcon icon(const QString &name) { return QIcon(":/icons/" + name + ".svg"); }
+QIcon icon(const QString &name) {
+    return name == QLatin1String("dirty") ? Theme::icon(name, QStringLiteral("accent")) : Theme::icon(name);
+}
 // QPlainTextEdit::firstVisibleBlock() is protected, so read the top line from the viewport instead.
 int topVisibleLine(const QPlainTextEdit *editor) { return editor->cursorForPosition(QPoint(0, 0)).blockNumber(); }
 
@@ -71,7 +73,7 @@ protected:
         const auto side = static_cast<QTabBar::ButtonPosition>(style()->styleHint(QStyle::SH_TabBar_CloseButtonPosition, nullptr, this));
         auto *close = button(QString(), "noteTabClose", this);
         close->setProperty("iconButton", true);
-        close->setIcon(QIcon(":/icons/close.svg"));
+        close->setIcon(Theme::icon("close"));
         close->setIconSize(QSize(12, 12));
         close->setFixedSize(20, 20);
         close->setFocusPolicy(Qt::NoFocus);
@@ -151,10 +153,10 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
     empty->setObjectName("emptyState");
     auto *emptyLayout = column(empty, 12, 6);
     emptyLayout->addStretch();
-    auto *emptyIcon = label({}, empty);
-    emptyIcon->setPixmap(icon("ebook").pixmap(QSize(48, 48)));
-    emptyIcon->setAlignment(Qt::AlignCenter);
-    emptyLayout->addWidget(emptyIcon);
+    emptyIcon_ = label({}, empty);
+    emptyIcon_->setPixmap(icon("ebook").pixmap(QSize(48, 48)));
+    emptyIcon_->setAlignment(Qt::AlignCenter);
+    emptyLayout->addWidget(emptyIcon_);
     const QList<QPair<QString, QString>> emptyLabels = {
             {"emptyTitle", QCoreApplication::translate("MainWindow", "开始记录")},
             {"emptyDescription", QCoreApplication::translate("MainWindow", "从左侧选择一篇笔记开始，或新建一个笔记本")},
@@ -385,7 +387,7 @@ void EditorWorkspace::buildToolbar() {
         const bool undo = action == undo_;
         action->setProperty("tool", true);
         action->setIcon(icon(undo ? "undo" : "redo"));
-        action->setIconSize(QSize(24, 24));
+        action->setIconSize(QSize(18, 18));
         action->setToolTip(undo ? QCoreApplication::translate("MainWindow", "撤销") : QCoreApplication::translate("MainWindow", "重做"));
         action->setFocusPolicy(Qt::NoFocus);
         action->setEnabled(false);
@@ -404,7 +406,7 @@ void EditorWorkspace::buildToolbar() {
     auto *heading = button({}, "heading", toolbar_);
     heading->setProperty("tool", true);
     heading->setIcon(icon("heading"));
-    heading->setIconSize(QSize(24, 24));
+    heading->setIconSize(QSize(18, 18));
     heading->setToolTip(QCoreApplication::translate("MainWindow", "标题"));
     heading->setFocusPolicy(Qt::NoFocus);
     auto *headingMenu = new QMenu(heading);
@@ -439,7 +441,7 @@ void EditorWorkspace::buildToolbar() {
         auto *action = button({}, "tool" + tool.icon, toolbar_);
         action->setProperty("tool", true);
         action->setIcon(icon(tool.icon));
-        action->setIconSize(QSize(24, 24));
+        action->setIconSize(QSize(18, 18));
         action->setToolTip(tool.tip);
         action->setFocusPolicy(Qt::NoFocus);
         layout->addWidget(action);
@@ -453,7 +455,7 @@ void EditorWorkspace::buildToolbar() {
     auto *more = button({}, "editorOptions", toolbar_);
     more->setProperty("tool", true);
     more->setIcon(icon("more"));
-    more->setIconSize(QSize(24, 24));
+    more->setIconSize(QSize(18, 18));
     more->setToolTip(QCoreApplication::translate("MainWindow", "更多 Markdown 语法"));
     more->setFocusPolicy(Qt::NoFocus);
     auto *diagramMenu = new QMenu(more);
@@ -598,15 +600,15 @@ cos(x) # cos(x))plot",
     auto *modeLayout = row(modes, 0, 0, 8);
     editMode_ = button({}, "editMode", modes);
     editMode_->setIcon(icon("edit"));
-    editMode_->setIconSize(QSize(24, 24));
+    editMode_->setIconSize(QSize(18, 18));
     editMode_->setToolTip(QCoreApplication::translate("MainWindow", "编辑"));
     previewMode_ = button({}, "previewMode", modes);
     previewMode_->setIcon(icon("preview"));
-    previewMode_->setIconSize(QSize(24, 24));
+    previewMode_->setIconSize(QSize(18, 18));
     previewMode_->setToolTip(QCoreApplication::translate("MainWindow", "预览"));
     splitMode_ = button({}, "splitMode", modes);
     splitMode_->setIcon(icon("split"));
-    splitMode_->setIconSize(QSize(24, 24));
+    splitMode_->setIconSize(QSize(18, 18));
     splitMode_->setToolTip(QCoreApplication::translate("MainWindow", "分屏"));
     auto *group = new QButtonGroup(modes);
     for (auto *mode: {editMode_, previewMode_, splitMode_}) {
@@ -618,7 +620,7 @@ cos(x) # cos(x))plot",
     auto *fullScreen = button({}, "fullScreenPreview", modes);
     fullScreen->setProperty("mode", true);
     fullScreen->setIcon(icon("fullscreen"));
-    fullScreen->setIconSize(QSize(24, 24));
+    fullScreen->setIconSize(QSize(18, 18));
     fullScreen->setToolTip(tr("全屏 (Esc 退出)"));
     fullScreen->setAccessibleName(tr("全屏"));
     modeLayout->addWidget(fullScreen);
@@ -1603,6 +1605,7 @@ void EditorWorkspace::removeDocuments(const QSet<QString> &ids) {
 
 void EditorWorkspace::reloadSettings() {
     for (const auto &session: editorSessions_) session.editor->reloadSettings();
+    if (emptyIcon_) emptyIcon_->setPixmap(icon("ebook").pixmap(QSize(48, 48)));
     preview_->applyReaderSettings();
 }
 

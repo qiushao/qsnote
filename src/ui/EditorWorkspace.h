@@ -148,6 +148,7 @@ private:
     QSpinBox *pageNumber_ = nullptr;
     QLineEdit *outlineFilter_ = nullptr;
     QLabel *outlineHint_ = nullptr;
+    QLabel *emptyIcon_ = nullptr;
     QLabel *status_ = nullptr;
     QPushButton *encoding_ = nullptr;
     QPushButton *lineEnding_ = nullptr;

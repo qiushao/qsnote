@@ -1,5 +1,6 @@
 #include "SearchResultsDock.h"
 #include "RoundedTreeWidget.h"
+#include "Theme.h"
 #include <QCoreApplication>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -66,7 +67,7 @@ SearchResultsDock::SearchResultsDock(QMainWindow *window) : QDockWidget(tr("æœç
     auto *close = new QPushButton(titleBar);
     close->setObjectName("searchResultsClose");
     close->setProperty("iconButton", true);
-    close->setIcon(QIcon(":/icons/close.svg"));
+    close->setIcon(Theme::icon("close"));
     close->setIconSize(QSize(14, 14));
     close->setFixedSize(20, 20);
     close->setFocusPolicy(Qt::NoFocus);
@@ -150,7 +151,7 @@ void SearchResultsDock::showResults(const QString &query, const QString &file, Q
     auto *close = new QPushButton(tabs_->tabBar());
     close->setObjectName("searchResultTabClose");
     close->setProperty("iconButton", true);
-    close->setIcon(QIcon(":/icons/close.svg"));
+    close->setIcon(Theme::icon("close"));
     close->setIconSize(QSize(12, 12));
     close->setFixedSize(20, 20);
     close->setFocusPolicy(Qt::NoFocus);

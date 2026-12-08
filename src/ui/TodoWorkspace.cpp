@@ -1,6 +1,7 @@
 #include "TodoWorkspace.h"
 #include "FlowLayout.h"
 #include "RoundedTreeWidget.h"
+#include "Theme.h"
 #include "UiStyle.h"
 #include "core/NotebookCategories.h"
 #include <QCheckBox>
@@ -105,7 +106,7 @@ void TodoWorkspace::buildUi() {
     actionsLayout->addWidget(addCategory);
     connect(addCategory, &QPushButton::clicked, this, &TodoWorkspace::createTodoCategory);
     todoAdd_ = button(QCoreApplication::translate("MainWindow", "新建事项"), "newTodo", this);
-    todoAdd_->setIcon(QIcon(":/icons/plus-white.svg"));
+    todoAdd_->setIcon(Theme::icon("plus", "onAccent"));
     todoAdd_->setIconSize(QSize(13, 13));
     setPrimaryButton(todoAdd_);
     actionsLayout->addWidget(todoAdd_);
@@ -376,7 +377,7 @@ void TodoWorkspace::refreshTodoList(const QString &selectedId) {
         item->setCheckState(0, note.metadata["completed"].toBool() ? Qt::Checked : Qt::Unchecked);
         auto *remove = button(QString(), "todoDelete", todoList_);
         remove->setProperty("iconButton", true);
-        remove->setIcon(QIcon(":/icons/close.svg"));
+        remove->setIcon(Theme::icon("close"));
         remove->setIconSize(QSize(12, 12));
         remove->setFocusPolicy(Qt::NoFocus);
         remove->setToolTip(QCoreApplication::translate("MainWindow", "删除"));

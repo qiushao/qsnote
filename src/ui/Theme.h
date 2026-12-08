@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QColor>
+#include <QIcon>
 #include <QString>
 
 // 应用外观主题：跟随系统 / 浅色 / 深色 / 暖色。
@@ -15,7 +16,11 @@ QColor accentColor();
 // 当前主题的令牌色值，token 为不含 @ 的令牌名，如 "window"、"accentSoft"
 QColor color(const QString &token);
 
-// 将样式表中的 @token 占位符替换为当前主题的色值
+// 加载 :/icons/<name>.svg 并按当前主题颜色实时渲染（Bootstrap Icons，MIT 许可）
+QIcon icon(const QString &name);
+QIcon icon(const QString &name, const QString &colorToken);
+
+// 将样式表中的 @token 占位符及主题相关图标替换为当前主题的色值与资源
 QString process(const QString &stylesheet);
 
 }// namespace Theme

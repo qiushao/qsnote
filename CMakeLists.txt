@@ -40,7 +40,7 @@ if (DEFINED ENV{Qt6_DIR})
     list(PREPEND CMAKE_PREFIX_PATH "$ENV{Qt6_DIR}")
 endif ()
 
-find_package(Qt6 REQUIRED COMPONENTS Core Core5Compat Gui Widgets Network WebEngineWidgets WebChannel Xml Concurrent QuickWidgets Pdf)
+find_package(Qt6 REQUIRED COMPONENTS Core Core5Compat Gui Widgets Svg Network WebEngineWidgets WebChannel Xml Concurrent QuickWidgets Pdf)
 if (NOT TARGET Qt6::GuiPrivate)
     find_package(Qt6GuiPrivate REQUIRED)
 endif ()
