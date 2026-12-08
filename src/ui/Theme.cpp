@@ -4,12 +4,16 @@
 #include <QGuiApplication>
 #include <QHash>
 #include <QIconEngine>
+#include <QLineEdit>
 #include <QPainter>
 #include <QPalette>
 #include <QPixmap>
 #include <QSettings>
 #include <QSvgRenderer>
+#include <QWidget>
+#include <QWidgetAction>
 #include <algorithm>
+#include <cmath>
 #include <utility>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
 #include <QStyleHints>
@@ -181,12 +185,12 @@ public:
         QByteArray svg = svgTemplate_;
         svg.replace("currentColor", tint.name().toLatin1());
         const int side = qMin(rect.width(), rect.height());
-        const QRectF target(rect.x() + (rect.width() - side) / 2.0,
-                            rect.y() + (rect.height() - side) / 2.0, side, side);
+        const QRect target(rect.x() + (rect.width() - side) / 2,
+                           rect.y() + (rect.height() - side) / 2, side, side);
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing, true);
         QSvgRenderer renderer(svg);
-        renderer.render(painter, target);
+        renderer.render(painter, QRectF(target));
         painter->restore();
     }
 
@@ -195,12 +199,11 @@ public:
             return {};
         }
         const qreal dpr = scale > 0.0 ? scale : 1.0;
-        const QSize pixelSize(qMax(1, qRound(size.width() * dpr)),
-                              qMax(1, qRound(size.height() * dpr)));
-        QPixmap pixmap(pixelSize);
+        // Qt 6 passes `size` already in physical pixels (logicalSize * scale).
+        QPixmap pixmap(size);
         pixmap.fill(Qt::transparent);
         QPainter painter(&pixmap);
-        paint(&painter, QRect(QPoint(0, 0), pixelSize), mode, state);
+        paint(&painter, QRect(QPoint(0, 0), size), mode, state);
         painter.end();
         pixmap.setDevicePixelRatio(dpr);
         return pixmap;
@@ -221,6 +224,36 @@ public:
 private:
     QByteArray svgTemplate_;
     QString colorToken_;
+};
+
+class LeadingSvgIcon final : public QWidget {
+public:
+    LeadingSvgIcon(QByteArray svgTemplate, QWidget *parent)
+        : QWidget(parent), svgTemplate_(std::move(svgTemplate)) {
+        setFixedSize(22, 18);
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *event) override {
+        Q_UNUSED(event)
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        const QColor tint = Theme::color(isEnabled() ? QStringLiteral("textSecondary") : QStringLiteral("textDisabled"));
+        QByteArray svg = svgTemplate_;
+        svg.replace("currentColor", tint.name().toLatin1());
+        const qreal dpr = devicePixelRatioF();
+        const QPointF devOrigin = painter.deviceTransform().map(QPointF(0, 0));
+        const qreal sidePx = std::round(16.0 * dpr);
+        const qreal xPx = std::round(devOrigin.x() + (width() * dpr - sidePx) / 2.0) - devOrigin.x();
+        const qreal yPx = std::round(devOrigin.y() + (height() * dpr - sidePx) / 2.0) - devOrigin.y();
+        const QRectF target(xPx / dpr, yPx / dpr, sidePx / dpr, sidePx / dpr);
+        QSvgRenderer renderer(svg);
+        renderer.render(&painter, target);
+    }
+
+private:
+    QByteArray svgTemplate_;
 };
 
 }// namespace
@@ -251,6 +284,16 @@ QIcon icon(const QString &name, const QString &colorToken) {
         return {};
     }
     return QIcon(new ThemedSvgIconEngine(file.readAll(), colorToken));
+}
+
+void addLeadingIcon(QLineEdit *edit, const QString &name) {
+    QFile file(QStringLiteral(":/icons/") + name + QStringLiteral(".svg"));
+    if (!edit || !file.open(QIODevice::ReadOnly)) {
+        return;
+    }
+    auto *action = new QWidgetAction(edit);
+    action->setDefaultWidget(new LeadingSvgIcon(file.readAll(), edit));
+    edit->addAction(action, QLineEdit::LeadingPosition);
 }
 
 QString process(const QString &stylesheet) {

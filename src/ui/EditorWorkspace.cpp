@@ -277,7 +277,7 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
     outlineFilter_->setPlaceholderText(QCoreApplication::translate("MainWindow", "筛选大纲"));
     outlineFilter_->setAccessibleName(QCoreApplication::translate("MainWindow", "筛选大纲"));
     outlineFilter_->setClearButtonEnabled(true);
-    outlineFilter_->addAction(icon("search"), QLineEdit::LeadingPosition);
+    Theme::addLeadingIcon(outlineFilter_, QStringLiteral("search"));
     filterLayout->addWidget(outlineFilter_);
     rightLayout->addWidget(filterRow);
     rightLayout->addSpacing(10);

@@ -4,6 +4,8 @@
 #include <QIcon>
 #include <QString>
 
+class QLineEdit;
+
 // 应用外观主题：跟随系统 / 浅色 / 深色 / 暖色。
 namespace Theme {
 
@@ -19,6 +21,8 @@ QColor color(const QString &token);
 // 加载 :/icons/<name>.svg 并按当前主题颜色实时渲染（Bootstrap Icons，MIT 许可）
 QIcon icon(const QString &name);
 QIcon icon(const QString &name, const QString &colorToken);
+// 为 QLineEdit 添加按物理像素对齐的矢量前置图标，避免小数缩放下发虚
+void addLeadingIcon(QLineEdit *edit, const QString &name);
 
 // 将样式表中的 @token 占位符及主题相关图标替换为当前主题的色值与资源
 QString process(const QString &stylesheet);

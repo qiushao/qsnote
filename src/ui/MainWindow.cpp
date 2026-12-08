@@ -379,7 +379,7 @@ void MainWindow::buildUi() {
     search_->setMinimumWidth(320);
     search_->setMaximumWidth(520);
     search_->setClearButtonEnabled(true);
-    search_->addAction(icon("search"), QLineEdit::LeadingPosition);
+    Theme::addLeadingIcon(search_, QStringLiteral("search"));
     headerLayout->addWidget(search_, 0, 1, Qt::AlignCenter);
     siteConfig_ = button(tr("站点配置"), "siteConfig", headerRight);
     sitePreview_ = button(tr("站点预览"), "sitePreview", headerRight);
