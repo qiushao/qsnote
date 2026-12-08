@@ -1,6 +1,7 @@
 #include "SettingsDialog.h"
 #include "MarkdownEditor.h"
 #include "SettingsComboBox.h"
+#include "SettingsPages.h"
 #include "Theme.h"
 #include "UiStyle.h"
 #include "core/PyplotRenderer.h"
@@ -10,9 +11,6 @@
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QLineEdit>
-#include <QListWidget>
-#include <QScrollArea>
-#include <QScrollBar>
 #include <QSettings>
 #include <QSpinBox>
 #include <QTimer>
@@ -20,55 +18,12 @@
 SettingsDialog::SettingsDialog(MarkdownEditor *editor, QWidget *parent) : OverlayDialog(parent, "settingsDialog", true) {
     resize(qMin(960, parent->width() * 92 / 100), height());
     auto *layout = column(this);
-    auto *bar = new QWidget(this);
-    bar->setObjectName("dialogBar");
-    auto *barLayout = row(bar, 16, 11);
-    auto *title = label(QCoreApplication::translate("MainWindow", "设置"), bar);
-    title->setProperty("dialogTitle", true);
-    barLayout->addWidget(title);
-    barLayout->addStretch();
-    auto *close = button(QCoreApplication::translate("MainWindow", "关闭"), "closeSettings", bar);
-    barLayout->addWidget(close);
-    layout->addWidget(bar);
-    auto *contentPane = new QWidget(this);
-    auto *contentLayout = row(contentPane, 0, 0, 0);
-    auto *sections = new QListWidget(contentPane);
-    sections->setObjectName("settingsNavigation");
-    sections->setFixedWidth(qBound(112, width() / 5, 192));
-    sections->setWordWrap(true);
-    sections->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    contentLayout->addWidget(sections);
-    layout->addWidget(contentPane, 1);
-    auto *scroll = new QScrollArea(contentPane);
-    scroll->setWidgetResizable(true);
-    auto *body = new QWidget(scroll);
-    body->setObjectName("configBody");
-    auto *cards = column(body, 20, 16);
-    auto section = [&](const QString &name, const QString &caption) {
-        auto *card = new QWidget(body);
-        card->setObjectName(name);
-        card->setProperty("configCard", true);
-        card->setAttribute(Qt::WA_StyledBackground, true);
-        auto *content = column(card, 18, 12);
-        auto *title = label(caption, card);
-        title->setProperty("heading", true);
-        content->addWidget(title);
-        cards->addWidget(card);
-        sections->addItem(caption);
-        card->setVisible(sections->count() == 1);
-        return content;
-    };
+    auto *pages = new SettingsPages(QCoreApplication::translate("MainWindow", "设置"), this);
+    layout->addWidget(pages, 1);
+    auto *body = pages;
     QSettings settings;
-    auto *general = section("generalSettingsCard", QCoreApplication::translate("MainWindow", "常用设置"));
-    const auto makeForm = [] {
-        auto *form = new QFormLayout;
-        form->setSpacing(12);
-        form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-        form->setRowWrapPolicy(QFormLayout::WrapLongRows);
-        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-        return form;
-    };
-    auto *fields = makeForm();
+    auto *general = SettingsPages::addGroup(pages->addPage(QCoreApplication::translate("MainWindow", "常用设置"), "sliders"), "generalSettingsCard");
+    auto *fields = SettingsPages::createForm();
     auto *language = new SettingsComboBox(body);
     language->setObjectName("uiLanguage");
     language->addItem(QCoreApplication::translate("MainWindow", "跟随系统"), "system");
@@ -89,8 +44,8 @@ SettingsDialog::SettingsDialog(MarkdownEditor *editor, QWidget *parent) : Overla
     general->addWidget(label(QCoreApplication::translate("MainWindow", "通过 GitHub 检查新版本，有更新时提示下载。"), body, true));
     general->addWidget(label(QCoreApplication::translate("MainWindow", "设置保存后生效。语言设置在重启后生效。"), body, true));
 
-    auto *appearance = section("appearanceSettingsCard", QCoreApplication::translate("MainWindow", "外观"));
-    auto *appearanceFields = makeForm();
+    auto *appearance = SettingsPages::addGroup(pages->addPage(QCoreApplication::translate("MainWindow", "外观"), "palette"), "appearanceSettingsCard", QCoreApplication::translate("MainWindow", "界面"));
+    auto *appearanceFields = SettingsPages::createForm();
     auto *themeMode = new SettingsComboBox(body);
     themeMode->setObjectName("themeMode");
     themeMode->addItem(QCoreApplication::translate("MainWindow", "跟随系统"), "system");
@@ -106,13 +61,14 @@ SettingsDialog::SettingsDialog(MarkdownEditor *editor, QWidget *parent) : Overla
     auto *fontSize = new QSpinBox(body);
     fontSize->setObjectName("uiFontSize");
     fontSize->setRange(10, 24);
+    fontSize->setMaximumWidth(120);
     fontSize->setValue(settings.value("General/uiFontSize", 14).toInt());
     appearanceFields->addRow(QCoreApplication::translate("MainWindow", "界面主题"), themeMode);
     appearanceFields->addRow(QCoreApplication::translate("MainWindow", "UI 字体"), font);
     appearanceFields->addRow(QCoreApplication::translate("MainWindow", "UI 字号（px）"), fontSize);
     appearance->addLayout(appearanceFields);
 
-    auto *editorCard = section("editorSettingsCard", QCoreApplication::translate("MainWindow", "编辑器设置"));
+    auto *editorCard = SettingsPages::addGroup(pages->addPage(QCoreApplication::translate("MainWindow", "编辑器设置"), "pencil-square"), "editorSettingsCard");
     // An empty workspace still allows editing the same settings as an open note.
     auto *settingsEditor = editor;
     if (!settingsEditor) {
@@ -123,26 +79,36 @@ SettingsDialog::SettingsDialog(MarkdownEditor *editor, QWidget *parent) : Overla
     editorCard->addWidget(label(QCoreApplication::translate("MainWindow", "应用于所有笔记。"), body, true));
     editorCard->addWidget(settingsEditor->createSettingsPage(body, applyEditor));
 
-    auto *python = section("pyplotSettingsCard", tr("Python 绘图"));
+    auto *pythonPage = pages->addPage(tr("Python 绘图"), "graph-up");
+    auto *python = SettingsPages::addGroup(pythonPage, "pyplotSettingsCard");
+    auto *pythonToggleRow = new QHBoxLayout;
+    pythonToggleRow->setSpacing(12);
     auto *enablePython = new QCheckBox(tr("启用 Python 绘图"), body);
     enablePython->setObjectName("enablePyplot");
     enablePython->setChecked(PyplotEnvironment::enabled());
-    python->addWidget(enablePython);
+    pythonToggleRow->addWidget(enablePython);
+    pythonToggleRow->addStretch();
     connect(enablePython, &QCheckBox::toggled, this, [](bool enabled) { PyplotEnvironment::instance().setEnabled(enabled); });
     auto *redrawPython = button(tr("重新绘图"), "refreshPyplot", body);
     redrawPython->setEnabled(PyplotEnvironment::enabled());
-    python->addWidget(redrawPython, 0, Qt::AlignLeft);
+    pythonToggleRow->addWidget(redrawPython);
+    python->addLayout(pythonToggleRow);
     connect(redrawPython, &QPushButton::clicked, this, [] { PyplotEnvironment::instance().refresh(); });
     connect(&PyplotEnvironment::instance(), &PyplotEnvironment::changed, this, [enablePython, redrawPython] {
         enablePython->setChecked(PyplotEnvironment::enabled());
         redrawPython->setEnabled(PyplotEnvironment::enabled());
     });
+    python = SettingsPages::addGroup(pythonPage, "pythonInterpreterCard", tr("Python 解释器"));
+    auto *pythonForm = SettingsPages::createForm();
     auto *pythonPath = new QLineEdit(settings.value("pyplot/interpreter").toString(), body);
     pythonPath->setPlaceholderText(tr("留空自动查找 Python 3，可选择虚拟环境中的解释器"));
-    python->addWidget(label(tr("Python 解释器路径"), body));
-    python->addWidget(pythonPath);
     auto *browsePython = button(tr("选择解释器…"), "browsePython", body);
-    python->addWidget(browsePython, 0, Qt::AlignLeft);
+    auto *pythonPathRow = new QHBoxLayout;
+    pythonPathRow->setSpacing(8);
+    pythonPathRow->addWidget(pythonPath, 1);
+    pythonPathRow->addWidget(browsePython);
+    pythonForm->addRow(tr("Python 解释器路径"), pythonPathRow);
+    python->addLayout(pythonForm);
     connect(browsePython, &QPushButton::clicked, this, [this, pythonPath] {
         const auto path = QFileDialog::getOpenFileName(this, tr("选择 Python 解释器"), pythonPath->text());
         if (!path.isEmpty()) pythonPath->setText(path);
@@ -152,8 +118,10 @@ SettingsDialog::SettingsDialog(MarkdownEditor *editor, QWidget *parent) : Overla
     auto *pythonStatus = label({}, body, true);
     pythonStatus->setTextFormat(Qt::PlainText);
     pythonStatus->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    pythonStatus->hide();
     python->addWidget(pythonStatus);
     connect(checkPython, &QPushButton::clicked, this, [this, pythonPath, pythonStatus, checkPython] {
+        pythonStatus->show();
         const auto executable = PyplotEnvironment::interpreter(pythonPath->text().trimmed());
         if (executable.isEmpty()) { pythonStatus->setText(tr("未找到 Python 3，请选择解释器。")); return; }
         auto *process = new QProcess(this);
@@ -179,8 +147,10 @@ SettingsDialog::SettingsDialog(MarkdownEditor *editor, QWidget *parent) : Overla
         timeout->start(15000);
         process->start(executable, {"-c", "import sys; assert sys.version_info.major == 3; import matplotlib, numpy; print(sys.executable); print(sys.version); print('matplotlib ' + matplotlib.__version__); print('NumPy ' + numpy.__version__)"});
     });
-    auto *about = section("aboutSettingsCard", QCoreApplication::translate("MainWindow", "关于"));
-    about->addWidget(label("qsnote", body));
+    auto *about = SettingsPages::addGroup(pages->addPage(QCoreApplication::translate("MainWindow", "关于"), "info-circle"), "aboutSettingsCard");
+    auto *appName = label("qsnote", body);
+    appName->setProperty("heading", true);
+    about->addWidget(appName);
     about->addWidget(label(QCoreApplication::translate("MainWindow", "版本 %1").arg(QCoreApplication::applicationVersion()), body, true));
     about->addWidget(label(QCoreApplication::translate("MainWindow", "本地 Markdown 笔记、静态站点、电子书与待办管理。"), body, true));
     auto *check = button(QCoreApplication::translate("MainWindow", "检查更新"), "checkUpdates", body);
@@ -193,24 +163,16 @@ SettingsDialog::SettingsDialog(MarkdownEditor *editor, QWidget *parent) : Overla
     auto *project = label(QCoreApplication::translate("MainWindow", "<a href=\"https://github.com/qiushao/qsnote\">项目主页</a> · <a href=\"https://github.com/qiushao/qsnote/releases/latest\">版本下载</a>"), body);
     project->setOpenExternalLinks(true);
     about->addWidget(project);
-    cards->addStretch();
-    scroll->setWidget(body);
-    contentLayout->addWidget(scroll, 1);
-    sections->setCurrentRow(0);
-    connect(sections, &QListWidget::currentRowChanged, this, [cards, scroll](int index) {
-        for (int i = 0; i < cards->count() - 1; ++i) cards->itemAt(i)->widget()->setVisible(i == index);
-        scroll->verticalScrollBar()->setValue(0);
-    });
     auto *footer = new QWidget(this);
     footer->setObjectName("dialogFooter");
     auto *footerLayout = row(footer, 16, 12);
+    footerLayout->setContentsMargins(16, 12, 24, 12);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, footer);
     buttons->button(QDialogButtonBox::Save)->setText(QCoreApplication::translate("MainWindow", "保存"));
     setPrimaryButton(buttons->button(QDialogButtonBox::Save));
     buttons->button(QDialogButtonBox::Cancel)->setText(QCoreApplication::translate("MainWindow", "取消"));
     footerLayout->addWidget(buttons);
     layout->addWidget(footer);
-    connect(close, &QPushButton::clicked, this, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     apply_ = [language, font, fontSize, tray, updates, themeMode, applyEditor, pythonPath] {

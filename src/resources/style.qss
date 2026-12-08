@@ -1,5 +1,5 @@
 QWidget { font-family: "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif; font-size: 14px; color: @text; }
-QMainWindow, QDialog, QWidget#center, QWidget#emptyState, QWidget#configBody, QWidget#todoListPage { background: @window; }
+QMainWindow, QDialog, QWidget#center, QWidget#emptyState, QWidget#todoListPage { background: @window; }
 QWidget#header, QWidget#toolbar, QWidget#dialogBar { background: @surface; border-bottom: 1px solid @border; }
 QWidget#leftPanel { background: @panel; }
 QWidget#rightPanel, QWidget#tabStrip, QWidget#metadata { background: @panelAlt; }
@@ -103,18 +103,21 @@ QMenu::separator { background: @border; height: 1px; margin: 5px 8px; }
 QToolTip { background: @tooltipBg; color: @tooltipText; border: none; border-radius: 5px; padding: 6px 9px; }
 QScrollArea { border: none; background: @surface; }
 QDialog#settingsDialog { border-radius: 4px; }
-QDialog#settingsDialog QWidget#dialogBar { border-top-left-radius: 4px; border-top-right-radius: 4px; }
+QDialog#settingsDialog QWidget#settingsSidebar { border-top-left-radius: 4px; }
+QDialog#settingsDialog QStackedWidget#settingsPages { border-top-right-radius: 4px; }
 QDialog#settingsDialog QWidget#dialogFooter { border-bottom-left-radius: 4px; border-bottom-right-radius: 4px; }
-QLabel[heading="true"] { font-weight: 600; border-bottom: 1px solid @border; padding-bottom: 8px; margin-top: 14px; }
-QWidget#configBody { background: @panel; }
-QListWidget#siteConfigNavigation, QListWidget#settingsNavigation { background: @panelAlt; border: none; border-right: 1px solid @cardBorder; padding: 12px 6px; outline: none; }
-QListWidget#siteConfigNavigation::item, QListWidget#settingsNavigation::item { color: @textDim; padding: 12px 8px; margin: 2px 0; border: none; border-radius: 7px; }
-QListWidget#siteConfigNavigation::item:hover, QListWidget#settingsNavigation::item:hover { background: @hover; }
-QListWidget#siteConfigNavigation::item:selected, QListWidget#settingsNavigation::item:selected { background: @accentWash; color: @accentStrong; }
-QWidget#siteConfigBody { background: @surface; }
-QWidget[configCard="true"] { background: @surface; border: 1px solid @cardBorder; border-radius: 10px; }
-QWidget[configCard="true"] QLabel[heading="true"] { font-size: 16px; color: @text; margin-top: 0; padding-bottom: 10px; }
-QDialog#siteConfigDialog QWidget[configCard="true"] { border: none; border-radius: 0; }
+QWidget#settingsSidebar { background: @surface; border-right: 1px solid @border; }
+QLabel#settingsSidebarTitle, QLabel[pageTitle="true"] { font-size: 19px; font-weight: 600; color: @text; }
+QStackedWidget#settingsPages { background: @panel; }
+QScrollArea#settingsPage, QWidget#settingsPageContent { border: none; background: transparent; }
+QListWidget#settingsNavigation { border: none; background: transparent; color: @text; selection-background-color: transparent; selection-color: @text; outline: 0; }
+QListWidget#settingsNavigation::item { padding: 9px 8px; margin: 2px 0; border-left: 3px solid transparent; border-radius: 5px; }
+QListWidget#settingsNavigation::item:hover { background: @hoverSoft; }
+QListWidget#settingsNavigation::item:selected { background: @accentSoft; border-left-color: @accent; color: @text; }
+QWidget[configCard="true"] { background: @surface; border: 1px solid @cardBorder; border-radius: 8px; }
+QWidget[configCard="true"] QLabel[heading="true"] { font-size: 14px; font-weight: 600; color: @text; border: none; margin: 0; padding: 0 0 2px 0; }
+QWidget[configCard="true"] QTreeWidget { border: 1px solid @border; border-radius: 7px; background: @surface; }
+QWidget#dialogFooter QPushButton { min-width: 68px; }
 QListWidget#siteCategories { background: @surface; border: 1px solid @border; border-radius: 7px; outline: none; }
 QListWidget#siteCategories::item { background: transparent; padding: 7px 10px; }
 QListWidget#siteCategories::item:selected { background: @accentMuted; color: @accentStrong; }

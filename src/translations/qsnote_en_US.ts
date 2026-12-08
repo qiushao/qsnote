@@ -1163,6 +1163,26 @@
             <translation>Appearance</translation>
         </message>
         <message>
+            <source>界面</source>
+            <translation>Interface</translation>
+        </message>
+        <message>
+            <source>站点信息</source>
+            <translation>Site information</translation>
+        </message>
+        <message>
+            <source>作者信息</source>
+            <translation>Author</translation>
+        </message>
+        <message>
+            <source>关于页</source>
+            <translation>About page</translation>
+        </message>
+        <message>
+            <source>Plume 内容与导航</source>
+            <translation>Plume content and navigation</translation>
+        </message>
+        <message>
             <source>界面主题</source>
             <translation>Interface theme</translation>
         </message>
@@ -3598,6 +3618,10 @@ Waiting for transfer to finish; byte progress is unavailable with SCP.</translat
         <message>
             <source>Python 绘图</source>
             <translation>Python plots</translation>
+        </message>
+        <message>
+            <source>Python 解释器</source>
+            <translation>Python interpreter</translation>
         </message>
         <message>
             <source>留空自动查找 Python 3，可选择虚拟环境中的解释器</source>

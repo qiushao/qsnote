@@ -1,9 +1,10 @@
 #include "SiteConfigDialog.h"
-#include "UiStyle.h"
-#include "SiteContentSettings.h"
-#include "core/SiteDocuments.h"
-#include "core/NotebookCategories.h"
 #include "SettingsComboBox.h"
+#include "SettingsPages.h"
+#include "SiteContentSettings.h"
+#include "UiStyle.h"
+#include "core/NotebookCategories.h"
+#include "core/SiteDocuments.h"
 #include <QCoreApplication>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -18,8 +19,6 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QSaveFile>
-#include <QScrollArea>
-#include <QScrollBar>
 
 SiteConfigDialog::SiteConfigDialog(Notebook &notebook, QWidget *parent)
     : OverlayDialog(parent, "siteConfigDialog", true), notebook_(notebook), draft_(notebook) {
@@ -27,89 +26,70 @@ SiteConfigDialog::SiteConfigDialog(Notebook &notebook, QWidget *parent)
     auto &dialog = *this;
     dialog.resize(qMin(960, parent->width() * 92 / 100), dialog.height());
     auto *layout = column(&dialog);
-    auto *bar = new QWidget(&dialog);
-    bar->setObjectName("dialogBar");
-    auto *barLayout = row(bar, 16, 11);
-    auto *title = label(QCoreApplication::translate("MainWindow", "站点配置"), bar);
-    title->setProperty("dialogTitle", true);
-    barLayout->addWidget(title);
-    barLayout->addStretch();
-    auto *close = button(QCoreApplication::translate("MainWindow", "关闭"), "closeSiteConfig", bar);
-    barLayout->addWidget(close);
-    layout->addWidget(bar);
-    auto *content = new QWidget(&dialog);
-    auto *contentLayout = row(content, 0, 0, 0);
-    auto *sections = new QListWidget(content);
-    sections->setObjectName("siteConfigNavigation");
-    sections->setFixedWidth(qBound(112, dialog.width() / 5, 192));
-    sections->setWordWrap(true);
-    sections->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    contentLayout->addWidget(sections);
-    layout->addWidget(content, 1);
-    auto *scroll = new QScrollArea(content);
-    scroll->setObjectName("siteConfigScroll");
-    scroll->setWidgetResizable(true);
-    auto *body = new QWidget(scroll);
-    body->setObjectName("siteConfigBody");
-    auto *cards = column(body, 20, 16);
-    QWidget *card = nullptr;
-    QVBoxLayout *form = nullptr;
-    auto section = [&](const QString &name, const QString &text) {
-        card = new QWidget(body);
-        card->setObjectName(name);
-        card->setProperty("configCard", true);
-        card->setAttribute(Qt::WA_StyledBackground, true);
-        form = column(card, 18, 12);
-        auto *title = label(text, card);
-        title->setProperty("heading", true);
-        form->addWidget(title);
-        cards->addWidget(card);
-        sections->addItem(text);
-        card->setVisible(sections->count() == 1);
-    };
-    auto field = [&](const QString &key, const QString &caption, const QStringList &choices = QStringList(), const QStringList &values = QStringList()) {
-        auto *container = new QWidget(card);
-        auto *fieldLayout = new QFormLayout(container);
-        fieldLayout->setContentsMargins(0, 0, 0, 0);
-        fieldLayout->setHorizontalSpacing(16);
-        fieldLayout->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-        fieldLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-        fieldLayout->setRowWrapPolicy(QFormLayout::WrapLongRows);
-        auto *captionLabel = label(caption, container, true);
+    auto *pages = new SettingsPages(QCoreApplication::translate("MainWindow", "站点配置"), &dialog);
+    layout->addWidget(pages, 1);
+
+    const auto makeLabel = [](const QString &caption, QWidget *owner) {
+        auto *captionLabel = label(caption, owner, true);
         captionLabel->setMinimumWidth(96);
         captionLabel->setWordWrap(false);
-        if (choices.isEmpty()) {
-            auto *input = new QLineEdit(book->config[key].toString(), container);
-            input->setObjectName("config_" + key);
-            input->setMinimumWidth(0);
-            captionLabel->setBuddy(input);
-            fieldLayout->addRow(captionLabel, input);
-            connect(input, &QLineEdit::textEdited, &dialog, [book, key](const QString &value) { book->config[key] = value; });
-        } else {
-            auto *select = new SettingsComboBox(container);
-            select->setObjectName("config_" + key);
-            for (int index = 0; index < choices.size(); ++index) select->addItem(choices[index], values.value(index, choices[index]));
-            select->setCurrentIndex(qMax(0, select->findData(book->config[key].toString())));
-            captionLabel->setBuddy(select);
-            fieldLayout->addRow(captionLabel, select);
-            connect(select, &QComboBox::currentIndexChanged, &dialog, [book, key, select] { book->config[key] = select->currentData().toString(); });
-        }
-        form->addWidget(container);
-        return container;
+        return captionLabel;
     };
-    section("siteBasicCard", QCoreApplication::translate("MainWindow", "基本信息"));
-    field("title", QCoreApplication::translate("MainWindow", "站点标题"));
-    field("description", QCoreApplication::translate("MainWindow", "站点描述"));
-    field("keywords", QCoreApplication::translate("MainWindow", "SEO 关键词"))->findChild<QLineEdit *>()->setPlaceholderText(QCoreApplication::translate("MainWindow", "逗号分隔"));
-    field("author", QCoreApplication::translate("MainWindow", "作者"));
-    field("github", QCoreApplication::translate("MainWindow", "GitHub 地址"))->findChild<QLineEdit *>()->setPlaceholderText("https://github.com/username");
-    field("city", QCoreApplication::translate("MainWindow", "城市"));
-    auto *avatarField = field("avatar", QCoreApplication::translate("MainWindow", "头像"));
-    auto *avatar = avatarField->findChild<QLineEdit *>();
+    const auto addLineField = [&](QFormLayout *fields, const QString &key, const QString &caption, const QString &placeholder = QString()) {
+        auto *owner = fields->parentWidget() ? fields->parentWidget() : static_cast<QWidget *>(pages);
+        auto *captionLabel = makeLabel(caption, owner);
+        auto *input = new QLineEdit(book->config[key].toString(), owner);
+        input->setObjectName("config_" + key);
+        input->setMinimumWidth(0);
+        if (!placeholder.isEmpty()) input->setPlaceholderText(placeholder);
+        captionLabel->setBuddy(input);
+        fields->addRow(captionLabel, input);
+        connect(input, &QLineEdit::textEdited, &dialog, [book, key](const QString &value) { book->config[key] = value; });
+        return input;
+    };
+    const auto addComboField = [&](QFormLayout *fields, const QString &key, const QString &caption, const QStringList &choices, const QStringList &values) {
+        auto *owner = fields->parentWidget() ? fields->parentWidget() : static_cast<QWidget *>(pages);
+        auto *captionLabel = makeLabel(caption, owner);
+        auto *select = new SettingsComboBox(owner);
+        select->setObjectName("config_" + key);
+        for (int index = 0; index < choices.size(); ++index) select->addItem(choices[index], values.value(index, choices[index]));
+        select->setCurrentIndex(qMax(0, select->findData(book->config[key].toString())));
+        captionLabel->setBuddy(select);
+        fields->addRow(captionLabel, select);
+        connect(select, &QComboBox::currentIndexChanged, &dialog, [book, key, select] { book->config[key] = select->currentData().toString(); });
+        return select;
+    };
+
+    auto *basicPage = pages->addPage(QCoreApplication::translate("MainWindow", "基本信息"), "person-vcard");
+    auto *siteCard = SettingsPages::addGroup(basicPage, "siteBasicCard", QCoreApplication::translate("MainWindow", "站点信息"));
+    auto *siteFields = SettingsPages::createForm();
+    addLineField(siteFields, "title", QCoreApplication::translate("MainWindow", "站点标题"));
+    addLineField(siteFields, "description", QCoreApplication::translate("MainWindow", "站点描述"));
+    addLineField(siteFields, "keywords", QCoreApplication::translate("MainWindow", "SEO 关键词"), QCoreApplication::translate("MainWindow", "逗号分隔"));
+    addLineField(siteFields, "domain", QCoreApplication::translate("MainWindow", "域名"));
+    addLineField(siteFields, "footer", QCoreApplication::translate("MainWindow", "页脚文字"));
+    siteCard->addLayout(siteFields);
+
+    auto *authorCard = SettingsPages::addGroup(basicPage, "siteAuthorCard", QCoreApplication::translate("MainWindow", "作者信息"));
+    auto *authorFields = SettingsPages::createForm();
+    addLineField(authorFields, "author", QCoreApplication::translate("MainWindow", "作者"));
+    addLineField(authorFields, "github", QCoreApplication::translate("MainWindow", "GitHub 地址"), "https://github.com/username");
+    addLineField(authorFields, "city", QCoreApplication::translate("MainWindow", "城市"));
+    auto *avatarLabel = makeLabel(QCoreApplication::translate("MainWindow", "头像"), pages);
+    auto *avatar = new QLineEdit(book->config["avatar"].toString(), pages);
+    avatar->setObjectName("config_avatar");
+    avatar->setMinimumWidth(0);
     avatar->setPlaceholderText(QCoreApplication::translate("MainWindow", "图片网址或 source 内相对路径；留空使用默认头像"));
     avatar->setClearButtonEnabled(true);
-    auto *chooseAvatar = button(QCoreApplication::translate("MainWindow", "选择图片…"), "chooseSiteAvatar", avatarField);
-    qobject_cast<QFormLayout *>(avatarField->layout())->addRow(QString(), chooseAvatar);
+    avatarLabel->setBuddy(avatar);
+    connect(avatar, &QLineEdit::textEdited, &dialog, [book](const QString &value) { book->config["avatar"] = value; });
+    auto *chooseAvatar = button(QCoreApplication::translate("MainWindow", "选择图片…"), "chooseSiteAvatar", pages);
+    auto *avatarRow = new QHBoxLayout;
+    avatarRow->setSpacing(8);
+    avatarRow->addWidget(avatar, 1);
+    avatarRow->addWidget(chooseAvatar);
+    authorFields->addRow(avatarLabel, avatarRow);
+    authorCard->addLayout(authorFields);
     connect(chooseAvatar, &QPushButton::clicked, &dialog, [this, book, avatar, &dialog] {
         const auto selected = QFileDialog::getOpenFileName(&dialog, QCoreApplication::translate("MainWindow", "选择头像"), book->path,
                                                            QCoreApplication::translate("MainWindow", "图片 (*.png *.jpg *.jpeg *.webp *.bmp)"));
@@ -124,72 +104,92 @@ SiteConfigDialog::SiteConfigDialog(Notebook &notebook, QWidget *parent)
         book->config["avatar"] = relative;
         pendingAvatar_ = selected;
     });
-    field("domain", QCoreApplication::translate("MainWindow", "域名"));
-    field("footer", QCoreApplication::translate("MainWindow", "页脚文字"));
-    auto *editAbout = button(QCoreApplication::translate("MainWindow", "编辑关于页"), "editSiteAbout", card);
-    form->addWidget(editAbout, 0, Qt::AlignLeft);
-    form->addWidget(label(QCoreApplication::translate("MainWindow", "保存当前配置并关闭此窗口，在编辑器中打开关于页。"), card, true));
+
+    auto *aboutCard = SettingsPages::addGroup(basicPage, "siteAboutCard", QCoreApplication::translate("MainWindow", "关于页"));
+    auto *editAbout = button(QCoreApplication::translate("MainWindow", "编辑关于页"), "editSiteAbout", pages);
+    aboutCard->addWidget(editAbout, 0, Qt::AlignLeft);
+    aboutCard->addWidget(label(QCoreApplication::translate("MainWindow", "保存当前配置并关闭此窗口，在编辑器中打开关于页。"), pages, true));
     connect(editAbout, &QPushButton::clicked, &dialog, [this] {
         accept();
         editAboutRequested_ = result() == QDialog::Accepted;
     });
-    section("siteCommentsCard", QCoreApplication::translate("MainWindow", "评论"));
-    auto *comments = field("commentPlatform", QCoreApplication::translate("MainWindow", "评论平台"), {QCoreApplication::translate("MainWindow", "关闭"), "Giscus", "Twikoo", "Disqus"}, {"none", "giscus", "twikoo", "disqus"})->findChild<QComboBox *>();
+
+    auto *commentsCard = SettingsPages::addGroup(pages->addPage(QCoreApplication::translate("MainWindow", "评论"), "chat-dots"), "siteCommentsCard");
+    auto *commentsForm = SettingsPages::createForm();
+    auto *comments = addComboField(commentsForm, "commentPlatform", QCoreApplication::translate("MainWindow", "评论平台"),
+                                   {QCoreApplication::translate("MainWindow", "关闭"), "Giscus", "Twikoo", "Disqus"},
+                                   {"none", "giscus", "twikoo", "disqus"});
     book->config["commentPlatform"] = comments->currentData().toString();
-    auto commentField = [&](const QString &key, const QString &caption, const QString &platform) {
-        auto *container = field(key, caption);
-        container->setVisible(comments->currentData().toString() == platform);
-        connect(comments, &QComboBox::currentIndexChanged, container, [container, comments, platform] {
-            container->setVisible(comments->currentData().toString() == platform);
-        });
+    commentsCard->addLayout(commentsForm);
+    const auto makeConditionalGroup = [&](QVBoxLayout *parentLayout, QComboBox *selector, const QString &expected) {
+        auto *group = new QWidget(pages);
+        auto *groupLayout = column(group, 0, 10);
+        auto *groupForm = SettingsPages::createForm();
+        groupLayout->addLayout(groupForm);
+        parentLayout->addWidget(group);
+        const auto sync = [group, selector, expected] { group->setVisible(selector->currentData().toString() == expected); };
+        connect(selector, &QComboBox::currentIndexChanged, group, sync);
+        sync();
+        return std::pair<QVBoxLayout *, QFormLayout *>{groupLayout, groupForm};
     };
-    commentField("giscusRepo", QCoreApplication::translate("MainWindow", "评论仓库（所有者/仓库名）"), "giscus");
-    commentField("giscusRepoId", QCoreApplication::translate("MainWindow", "仓库 ID"), "giscus");
-    commentField("giscusCategory", QCoreApplication::translate("MainWindow", "Discussion 分类"), "giscus");
-    commentField("giscusCategoryId", QCoreApplication::translate("MainWindow", "分类 ID"), "giscus");
-    commentField("twikooEnvId", QCoreApplication::translate("MainWindow", "环境 ID / 服务地址"), "twikoo");
-    commentField("twikooRegion", QCoreApplication::translate("MainWindow", "腾讯云地域（可选）"), "twikoo");
-    commentField("disqus", "Disqus Shortname", "disqus");
-    dialog.findChild<QLineEdit *>("config_disqus")->setPlaceholderText("my-learning-notes");
-    auto *giscusHint = label(QCoreApplication::translate("MainWindow", "请在 <a href=\"https://giscus.app/zh-CN\">giscus.app</a> 配置公开仓库和 Discussion 分类，将生成代码中的 data-repo、data-repo-id、data-category、data-category-id 填入上方。"), card, true);
+    auto [giscusBox, giscusForm] = makeConditionalGroup(commentsCard, comments, "giscus");
+    addLineField(giscusForm, "giscusRepo", QCoreApplication::translate("MainWindow", "评论仓库（所有者/仓库名）"));
+    addLineField(giscusForm, "giscusRepoId", QCoreApplication::translate("MainWindow", "仓库 ID"));
+    addLineField(giscusForm, "giscusCategory", QCoreApplication::translate("MainWindow", "Discussion 分类"));
+    addLineField(giscusForm, "giscusCategoryId", QCoreApplication::translate("MainWindow", "分类 ID"));
+    auto *giscusHint = label(QCoreApplication::translate("MainWindow", "请在 <a href=\"https://giscus.app/zh-CN\">giscus.app</a> 配置公开仓库和 Discussion 分类，将生成代码中的 data-repo、data-repo-id、data-category、data-category-id 填入上方。"), pages, true);
     giscusHint->setOpenExternalLinks(true);
-    form->addWidget(giscusHint);
-    const auto updateGiscusHint = [comments, giscusHint] { giscusHint->setVisible(comments->currentData().toString() == "giscus"); };
-    connect(comments, &QComboBox::currentIndexChanged, &dialog, updateGiscusHint);
-    updateGiscusHint();
-    auto *twikooHint = label(QCoreApplication::translate("MainWindow", "请先按 <a href=\"https://twikoo.js.org/quick-start.html\">Twikoo 文档</a> 部署服务。腾讯云填写环境 ID，其他部署填写服务 URL；地域仅腾讯云需要，留空使用默认地域。前端版本为 2.0.17，请保持服务端版本一致。"), card, true);
+    giscusBox->addWidget(giscusHint);
+
+    auto [twikooBox, twikooForm] = makeConditionalGroup(commentsCard, comments, "twikoo");
+    addLineField(twikooForm, "twikooEnvId", QCoreApplication::translate("MainWindow", "环境 ID / 服务地址"));
+    addLineField(twikooForm, "twikooRegion", QCoreApplication::translate("MainWindow", "腾讯云地域（可选）"));
+    auto *twikooHint = label(QCoreApplication::translate("MainWindow", "请先按 <a href=\"https://twikoo.js.org/quick-start.html\">Twikoo 文档</a> 部署服务。腾讯云填写环境 ID，其他部署填写服务 URL；地域仅腾讯云需要，留空使用默认地域。前端版本为 2.0.17，请保持服务端版本一致。"), pages, true);
     twikooHint->setOpenExternalLinks(true);
-    form->addWidget(twikooHint);
-    const auto updateTwikooHint = [comments, twikooHint] { twikooHint->setVisible(comments->currentData().toString() == "twikoo"); };
-    connect(comments, &QComboBox::currentIndexChanged, &dialog, updateTwikooHint);
-    updateTwikooHint();
-    auto *disqusHint = label(QCoreApplication::translate("MainWindow", "请先在 Disqus 注册站点，在站点设置中找到 Shortname 并填入上方（如 my-learning-notes），不要填写用户名或完整网址。在“基本信息 → 域名”填写含 https:// 的正式站点地址。保存并重新生成站点后，在文章底部查看评论。详见 <a href=\"https://help.disqus.com/en/articles/1717112-universal-embed-code\">Disqus 官方文档</a>。"), card, true);
+    twikooBox->addWidget(twikooHint);
+
+    auto [disqusBox, disqusForm] = makeConditionalGroup(commentsCard, comments, "disqus");
+    addLineField(disqusForm, "disqus", "Disqus Shortname", "my-learning-notes");
+    auto *disqusHint = label(QCoreApplication::translate("MainWindow", "请先在 Disqus 注册站点，在站点设置中找到 Shortname 并填入上方（如 my-learning-notes），不要填写用户名或完整网址。在“基本信息 → 域名”填写含 https:// 的正式站点地址。保存并重新生成站点后，在文章底部查看评论。详见 <a href=\"https://help.disqus.com/en/articles/1717112-universal-embed-code\">Disqus 官方文档</a>。"), pages, true);
     disqusHint->setOpenExternalLinks(true);
-    form->addWidget(disqusHint);
-    const auto updateDisqusHint = [comments, disqusHint] { disqusHint->setVisible(comments->currentData().toString() == "disqus"); };
-    connect(comments, &QComboBox::currentIndexChanged, &dialog, updateDisqusHint);
-    updateDisqusHint();
-    section("siteThemeCard", QCoreApplication::translate("MainWindow", "主题设置"));
-    auto *theme = field("theme", QCoreApplication::translate("MainWindow", "站点主题"), {"Pure", "NexT", "3-Jekyll", "Shiro", "Plume", QCoreApplication::translate("MainWindow", "自定义")},
-                        {"pure", "next", "3-jekyll", "shiro", "plume", "custom"})
-                          ->findChild<QComboBox *>();
-    auto *plumeSettings = siteContentSettings(*book, card);
-    plumeSettings->setObjectName("sitePlumeSettings");
-    form->addWidget(plumeSettings);
-    auto *themeDirectoryField = field("themeDirectory", QCoreApplication::translate("MainWindow", "主题目录"));
-    auto *themeDirectory = themeDirectoryField->findChild<QLineEdit *>();
+    disqusBox->addWidget(disqusHint);
+
+    auto *themePage = pages->addPage(QCoreApplication::translate("MainWindow", "主题设置"), "palette");
+    auto *themeCard = SettingsPages::addGroup(themePage, "siteThemeCard");
+    auto *themeForm = SettingsPages::createForm();
+    auto *theme = addComboField(themeForm, "theme", QCoreApplication::translate("MainWindow", "站点主题"),
+                                {"Pure", "NexT", "3-Jekyll", "Shiro", "Plume", QCoreApplication::translate("MainWindow", "自定义")},
+                                {"pure", "next", "3-jekyll", "shiro", "plume", "custom"});
+    themeCard->addLayout(themeForm);
+    auto *customThemeGroup = new QWidget(pages);
+    auto *customThemeLayout = column(customThemeGroup, 0, 10);
+    auto *customThemeForm = SettingsPages::createForm();
+    auto *themeDirLabel = makeLabel(QCoreApplication::translate("MainWindow", "主题目录"), customThemeGroup);
+    auto *themeDirectory = new QLineEdit(book->config["themeDirectory"].toString(), customThemeGroup);
+    themeDirectory->setObjectName("config_themeDirectory");
+    themeDirectory->setMinimumWidth(0);
     themeDirectory->setPlaceholderText(QCoreApplication::translate("MainWindow", "站点内相对路径或完整路径"));
-    auto *chooseTheme = button(QCoreApplication::translate("MainWindow", "选择主题目录…"), "chooseSiteTheme", card);
-    form->addWidget(chooseTheme, 0, Qt::AlignLeft);
-    auto *themeHint = label(QCoreApplication::translate("MainWindow", "使用含 theme.json 的适配主题，由配置指定 HTML 模板和资源目录。旧主题需先迁移；Hexo 的 EJS、Nunjucks 和样式预处理文件需先转换，不执行主题插件或读取 _config.yml。"), card, true);
+    themeDirLabel->setBuddy(themeDirectory);
+    connect(themeDirectory, &QLineEdit::textEdited, &dialog, [book](const QString &value) { book->config["themeDirectory"] = value; });
+    auto *chooseTheme = button(QCoreApplication::translate("MainWindow", "选择主题目录…"), "chooseSiteTheme", customThemeGroup);
+    auto *themeDirRow = new QHBoxLayout;
+    themeDirRow->setSpacing(8);
+    themeDirRow->addWidget(themeDirectory, 1);
+    themeDirRow->addWidget(chooseTheme);
+    customThemeForm->addRow(themeDirLabel, themeDirRow);
+    customThemeLayout->addLayout(customThemeForm);
+    auto *themeHint = label(QCoreApplication::translate("MainWindow", "使用含 theme.json 的适配主题，由配置指定 HTML 模板和资源目录。旧主题需先迁移；Hexo 的 EJS、Nunjucks 和样式预处理文件需先转换，不执行主题插件或读取 _config.yml。"), customThemeGroup, true);
     themeHint->setWordWrap(true);
-    form->addWidget(themeHint);
-    const auto updateThemeFields = [theme, plumeSettings, themeDirectoryField, chooseTheme, themeHint] {
-        plumeSettings->setVisible(theme->currentData().toString() == "plume");
-        const bool custom = theme->currentData().toString() == "custom";
-        themeDirectoryField->setVisible(custom);
-        chooseTheme->setVisible(custom);
-        themeHint->setVisible(custom);
+    customThemeLayout->addWidget(themeHint);
+    themeCard->addWidget(customThemeGroup);
+    auto *plumeCardLayout = SettingsPages::addGroup(themePage, "sitePlumeCard", QCoreApplication::translate("MainWindow", "Plume 内容与导航"));
+    auto *plumeCard = plumeCardLayout->parentWidget();
+    auto *plumeSettings = siteContentSettings(*book, plumeCard);
+    plumeSettings->setObjectName("sitePlumeSettings");
+    plumeCardLayout->addWidget(plumeSettings);
+    const auto updateThemeFields = [theme, plumeCard, customThemeGroup] {
+        plumeCard->setVisible(theme->currentData().toString() == "plume");
+        customThemeGroup->setVisible(theme->currentData().toString() == "custom");
     };
     connect(theme, &QComboBox::currentIndexChanged, &dialog, updateThemeFields);
     updateThemeFields();
@@ -201,14 +201,15 @@ SiteConfigDialog::SiteConfigDialog(Notebook &notebook, QWidget *parent)
         themeDirectory->setText(relative != ".." && !relative.startsWith("../") ? relative : path);
         emit themeDirectory->textEdited(themeDirectory->text());
     });
-    section("siteCategoriesCard", QCoreApplication::translate("MainWindow", "分类管理"));
-    auto *categories = new QListWidget(card);
+
+    auto *categoriesCard = SettingsPages::addGroup(pages->addPage(QCoreApplication::translate("MainWindow", "分类管理"), "tags"), "siteCategoriesCard");
+    auto *categories = new QListWidget(pages);
     categories->setObjectName("siteCategories");
-    categories->setMinimumHeight(120);
-    categories->setMaximumHeight(180);
+    categories->setMinimumHeight(140);
+    categories->setMaximumHeight(220);
     categories->addItems(NotebookCategories::site(*book));
-    form->addWidget(categories);
-    auto *categoryActions = new QWidget(card);
+    categoriesCard->addWidget(categories);
+    auto *categoryActions = new QWidget(pages);
     auto *categoryLayout = row(categoryActions, 0, 0, 8);
     auto *addCategory = button(QCoreApplication::translate("MainWindow", "新建"), "addSiteCategory", categoryActions);
     auto *renameCategory = button(QCoreApplication::translate("MainWindow", "重命名"), "renameSiteCategory", categoryActions);
@@ -223,8 +224,8 @@ SiteConfigDialog::SiteConfigDialog(Notebook &notebook, QWidget *parent)
     categoryLayout->addWidget(moveCategoryUp);
     categoryLayout->addWidget(moveCategoryDown);
     categoryLayout->addStretch();
-    form->addWidget(categoryActions);
-    form->addWidget(label(QCoreApplication::translate("MainWindow", "使用上移、下移调整分类顺序，保存后生效。删除分类后，文章将移入 default；默认分类不可重命名或删除。"), card, true));
+    categoriesCard->addWidget(categoryActions);
+    categoriesCard->addWidget(label(QCoreApplication::translate("MainWindow", "使用上移、下移调整分类顺序，保存后生效。删除分类后，文章将移入 default；默认分类不可重命名或删除。"), pages, true));
     connect(categories, &QListWidget::currentRowChanged, &dialog, [categories, renameCategory, deleteCategory, moveCategoryUp, moveCategoryDown](int index) {
         const auto name = index < 0 ? QString() : categories->item(index)->text();
         const bool editable = !name.isEmpty() && name != "default";
@@ -245,8 +246,8 @@ SiteConfigDialog::SiteConfigDialog(Notebook &notebook, QWidget *parent)
         const auto name = categories->currentItem()->text();
         bool accepted = false;
         const auto slug = QInputDialog::getText(&dialog, QCoreApplication::translate("MainWindow", "编辑 Slug"),
-                                              QCoreApplication::translate("MainWindow", "分类 Slug："), QLineEdit::Normal,
-                                              NotebookCategories::slug(*book, name), &accepted);
+                                                QCoreApplication::translate("MainWindow", "分类 Slug："), QLineEdit::Normal,
+                                                NotebookCategories::slug(*book, name), &accepted);
         if (!accepted) return;
         QString error;
         if (!NotebookCategories::setSlug(*book, name, slug, &error)) {
@@ -295,10 +296,11 @@ SiteConfigDialog::SiteConfigDialog(Notebook &notebook, QWidget *parent)
         }
         updateCategories("default");
     });
-    section("siteLinksCard", QCoreApplication::translate("MainWindow", "友链"));
-    auto *links = new QWidget(card);
-    auto *linksLayout = column(links, 0, 6);
-    auto appendLink = [this, book, links, linksLayout](const QJsonObject &value) {
+
+    auto *linksCard = SettingsPages::addGroup(pages->addPage(QCoreApplication::translate("MainWindow", "友链"), "link"), "siteLinksCard");
+    auto *links = new QWidget(pages);
+    auto *linksLayout = column(links, 0, 8);
+    auto appendLink = [book, links, linksLayout](const QJsonObject &value) {
         auto *container = new QWidget(links);
         auto *linkLayout = row(container, 0, 0, 8);
         for (const auto &key: {QStringLiteral("name"), QStringLiteral("url")}) {
@@ -327,29 +329,32 @@ SiteConfigDialog::SiteConfigDialog(Notebook &notebook, QWidget *parent)
         linksLayout->addWidget(container);
     };
     for (const auto &entry: book->config["links"].toArray()) appendLink(entry.toObject());
-    form->addWidget(links);
-    auto *addLink = button(QCoreApplication::translate("MainWindow", "＋ 添加友链"), "addLink", card);
-    form->addWidget(addLink, 0, Qt::AlignLeft);
+    linksCard->addWidget(links);
+    auto *addLink = button(QCoreApplication::translate("MainWindow", "＋ 添加友链"), "addLink", pages);
+    linksCard->addWidget(addLink, 0, Qt::AlignLeft);
     connect(addLink, &QPushButton::clicked, &dialog, [appendLink] { appendLink({}); });
-    section("sitePublishCard", QCoreApplication::translate("MainWindow", "生成与发布"));
-    auto *method = field("publishMethod", QCoreApplication::translate("MainWindow", "发布方式"), {QCoreApplication::translate("MainWindow", "请选择"), "GitHub Pages", "SSH SCP", QCoreApplication::translate("MainWindow", "自定义命令")}, {"", "github", "scp", "custom"})->findChild<QComboBox *>();
-    auto publishField = [&](const QString &key, const QString &caption, const QString &platform, const QString &placeholder) {
-        auto *container = field(key, caption);
-        container->findChild<QLineEdit *>()->setPlaceholderText(placeholder);
-        container->setVisible(method->currentData().toString() == platform);
-        connect(method, &QComboBox::currentIndexChanged, container, [container, method, platform] {
-            container->setVisible(method->currentData().toString() == platform);
-        });
-    };
-    publishField("githubRepository", QCoreApplication::translate("MainWindow", "仓库地址"), "github", QCoreApplication::translate("MainWindow", "git@github.com:user/repo.git 或 HTTPS 地址"));
-    publishField("githubBranch", QCoreApplication::translate("MainWindow", "发布分支"), "github", QCoreApplication::translate("MainWindow", "gh-pages（默认）"));
-    publishField("sshHost", QCoreApplication::translate("MainWindow", "SSH 主机"), "scp", QCoreApplication::translate("MainWindow", "example.com / IP / SSH 配置别名"));
-    publishField("sshPort", QCoreApplication::translate("MainWindow", "SSH 端口"), "scp", QCoreApplication::translate("MainWindow", "22（默认）"));
-    publishField("sshUser", QCoreApplication::translate("MainWindow", "SSH 用户名"), "scp", QCoreApplication::translate("MainWindow", "部署用户"));
-    publishField("sshDirectory", QCoreApplication::translate("MainWindow", "远程目录"), "scp", QCoreApplication::translate("MainWindow", "/var/www/site（绝对路径，不含空格）"));
-    publishField("sshIdentityFile", QCoreApplication::translate("MainWindow", "私钥文件"), "scp", QCoreApplication::translate("MainWindow", "可选，填写本地完整路径；留空使用 SSH 默认配置"));
-    publishField("publishCommand", QCoreApplication::translate("MainWindow", "发布命令"), "custom", QCoreApplication::translate("MainWindow", "例如 rsync -av public/ user@example.com:/var/www/site/"));
-    auto *publishHint = label({}, card, true);
+
+    auto *publishCard = SettingsPages::addGroup(pages->addPage(QCoreApplication::translate("MainWindow", "生成与发布"), "cloud-upload"), "sitePublishCard");
+    auto *publishForm = SettingsPages::createForm();
+    auto *method = addComboField(publishForm, "publishMethod", QCoreApplication::translate("MainWindow", "发布方式"),
+                                 {QCoreApplication::translate("MainWindow", "请选择"), "GitHub Pages", "SSH SCP", QCoreApplication::translate("MainWindow", "自定义命令")},
+                                 {"", "github", "scp", "custom"});
+    publishCard->addLayout(publishForm);
+    auto [githubBox, githubForm] = makeConditionalGroup(publishCard, method, "github");
+    Q_UNUSED(githubBox);
+    addLineField(githubForm, "githubRepository", QCoreApplication::translate("MainWindow", "仓库地址"), QCoreApplication::translate("MainWindow", "git@github.com:user/repo.git 或 HTTPS 地址"));
+    addLineField(githubForm, "githubBranch", QCoreApplication::translate("MainWindow", "发布分支"), QCoreApplication::translate("MainWindow", "gh-pages（默认）"));
+    auto [scpBox, scpForm] = makeConditionalGroup(publishCard, method, "scp");
+    Q_UNUSED(scpBox);
+    addLineField(scpForm, "sshHost", QCoreApplication::translate("MainWindow", "SSH 主机"), QCoreApplication::translate("MainWindow", "example.com / IP / SSH 配置别名"));
+    addLineField(scpForm, "sshPort", QCoreApplication::translate("MainWindow", "SSH 端口"), QCoreApplication::translate("MainWindow", "22（默认）"));
+    addLineField(scpForm, "sshUser", QCoreApplication::translate("MainWindow", "SSH 用户名"), QCoreApplication::translate("MainWindow", "部署用户"));
+    addLineField(scpForm, "sshDirectory", QCoreApplication::translate("MainWindow", "远程目录"), QCoreApplication::translate("MainWindow", "/var/www/site（绝对路径，不含空格）"));
+    addLineField(scpForm, "sshIdentityFile", QCoreApplication::translate("MainWindow", "私钥文件"), QCoreApplication::translate("MainWindow", "可选，填写本地完整路径；留空使用 SSH 默认配置"));
+    auto [customPublishBox, customPublishForm] = makeConditionalGroup(publishCard, method, "custom");
+    Q_UNUSED(customPublishBox);
+    addLineField(customPublishForm, "publishCommand", QCoreApplication::translate("MainWindow", "发布命令"), QCoreApplication::translate("MainWindow", "例如 rsync -av public/ user@example.com:/var/www/site/"));
+    auto *publishHint = label({}, pages, true);
     const auto updatePublishHint = [method, publishHint] {
         const auto platform = method->currentData().toString();
         publishHint->setText(platform == "github"
@@ -362,12 +367,13 @@ SiteConfigDialog::SiteConfigDialog(Notebook &notebook, QWidget *parent)
     };
     connect(method, &QComboBox::currentIndexChanged, publishHint, updatePublishHint);
     updatePublishHint();
-    form->addWidget(publishHint);
-    form->addWidget(label(QCoreApplication::translate("MainWindow", "内置生成器离线生成 public 目录；第三方评论服务需要联网。"), card, true));
-    auto codeField = [&](const QString &key, const QString &caption, const QString &hint) {
-        auto *captionLabel = label(caption, card);
-        form->addWidget(captionLabel);
-        auto *input = new QPlainTextEdit(book->config[key].toString(), card);
+    publishCard->addWidget(publishHint);
+    publishCard->addWidget(label(QCoreApplication::translate("MainWindow", "内置生成器离线生成 public 目录；第三方评论服务需要联网。"), pages, true));
+
+    const auto addCodeField = [&](QVBoxLayout *target, const QString &key, const QString &caption, const QString &hint) {
+        auto *captionLabel = label(caption, pages);
+        target->addWidget(captionLabel);
+        auto *input = new QPlainTextEdit(book->config[key].toString(), pages);
         input->setObjectName("config_" + key);
         input->setProperty("codeInput", true);
         input->setMinimumWidth(0);
@@ -375,38 +381,32 @@ SiteConfigDialog::SiteConfigDialog(Notebook &notebook, QWidget *parent)
         input->setTabChangesFocus(true);
         input->setPlaceholderText(hint);
         captionLabel->setBuddy(input);
-        form->addWidget(input);
+        target->addWidget(input);
         connect(input, &QPlainTextEdit::textChanged, &dialog, [book, key, input] { book->config[key] = input->toPlainText(); });
     };
-    section("siteAnalyticsCard", QCoreApplication::translate("MainWindow", "站长统计"));
-    auto *analyticsHint = label(QCoreApplication::translate("MainWindow", "粘贴统计平台提供的完整 HTML / JavaScript 代码，将原样插入所有页面的 </body> 前。留空关闭统计；预览时也会加载。"), card, true);
+    auto *analyticsCard = SettingsPages::addGroup(pages->addPage(QCoreApplication::translate("MainWindow", "站长统计"), "bar-chart"), "siteAnalyticsCard");
+    auto *analyticsHint = label(QCoreApplication::translate("MainWindow", "粘贴统计平台提供的完整 HTML / JavaScript 代码，将原样插入所有页面的 </body> 前。留空关闭统计；预览时也会加载。"), pages, true);
     analyticsHint->setTextFormat(Qt::PlainText);
-    form->addWidget(analyticsHint);
-    codeField("analyticsCode", QCoreApplication::translate("MainWindow", "统计代码"), QCoreApplication::translate("MainWindow", "例如统计平台提供的 <script>…</script>"));
-    section("siteCustomCodeCard", QCoreApplication::translate("MainWindow", "自定义代码"));
-    auto *customCodeHint = label(QCoreApplication::translate("MainWindow", "代码原样应用于所有主题的生成页面，预览时也会执行。JavaScript 请包含 <script> 标签，CSS 请包含 <style> 标签；留空不插入。"), card, true);
+    analyticsCard->addWidget(analyticsHint);
+    addCodeField(analyticsCard, "analyticsCode", QCoreApplication::translate("MainWindow", "统计代码"), QCoreApplication::translate("MainWindow", "例如统计平台提供的 <script>…</script>"));
+
+    auto *customCodeCard = SettingsPages::addGroup(pages->addPage(QCoreApplication::translate("MainWindow", "自定义代码"), "code-square"), "siteCustomCodeCard");
+    auto *customCodeHint = label(QCoreApplication::translate("MainWindow", "代码原样应用于所有主题的生成页面，预览时也会执行。JavaScript 请包含 <script> 标签，CSS 请包含 <style> 标签；留空不插入。"), pages, true);
     customCodeHint->setTextFormat(Qt::PlainText);
-    form->addWidget(customCodeHint);
-    codeField("customHeadCode", QCoreApplication::translate("MainWindow", "Head 代码"), QCoreApplication::translate("MainWindow", "插入 </head> 前，例如 <meta>、<style> 或 <script> 标签"));
-    codeField("customBodyCode", QCoreApplication::translate("MainWindow", "Body 底部代码"), QCoreApplication::translate("MainWindow", "插入 </body> 前，位于统计代码之后"));
-    cards->addStretch();
-    scroll->setWidget(body);
-    contentLayout->addWidget(scroll, 1);
-    sections->setCurrentRow(0);
-    connect(sections, &QListWidget::currentRowChanged, &dialog, [cards, scroll](int index) {
-        for (int i = 0; i < cards->count() - 1; ++i) cards->itemAt(i)->widget()->setVisible(i == index);
-        scroll->verticalScrollBar()->setValue(0);
-    });
+    customCodeCard->addWidget(customCodeHint);
+    addCodeField(customCodeCard, "customHeadCode", QCoreApplication::translate("MainWindow", "Head 代码"), QCoreApplication::translate("MainWindow", "插入 </head> 前，例如 <meta>、<style> 或 <script> 标签"));
+    addCodeField(customCodeCard, "customBodyCode", QCoreApplication::translate("MainWindow", "Body 底部代码"), QCoreApplication::translate("MainWindow", "插入 </body> 前，位于统计代码之后"));
+
     auto *footer = new QWidget(&dialog);
     footer->setObjectName("dialogFooter");
     auto *footerLayout = row(footer, 16, 12);
+    footerLayout->setContentsMargins(16, 12, 24, 12);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, footer);
     buttons->button(QDialogButtonBox::Save)->setText(QCoreApplication::translate("MainWindow", "保存"));
     setPrimaryButton(buttons->button(QDialogButtonBox::Save));
     buttons->button(QDialogButtonBox::Cancel)->setText(QCoreApplication::translate("MainWindow", "取消"));
     footerLayout->addWidget(buttons);
     layout->addWidget(footer);
-    connect(close, &QPushButton::clicked, &dialog, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
 }
