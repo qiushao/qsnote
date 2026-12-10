@@ -18,9 +18,6 @@
 #include "core/SitePublisher.h"
 #include "core/StaticSite.h"
 #include "core/UpdateChecker.h"
-#ifdef Q_OS_MACOS
-#include "MacFullScreen.h"
-#endif
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
@@ -903,10 +900,6 @@ void MainWindow::setFullScreenPreview(bool enabled) {
         header_->show();
         setWindowState(previousWindowState_);
         setGeometry(previousGeometry_);
-#ifdef Q_OS_MACOS
-        // Leaving native fullscreen resets the presentation options.
-        if (!isFullScreen()) updateSystemBars();
-#endif
     }
     fullScreenOutline_->setVisible(enabled);
     updatePanels();
@@ -991,17 +984,16 @@ void MainWindow::resizeEvent(QResizeEvent *event) {
 }
 
 void MainWindow::maximizeWindow() {
+#ifdef Q_OS_MACOS
+    // Maximizing opens a dedicated full screen space, like the green window
+    // button, instead of covering the desktop below the menu bar and Dock.
+    maximized_ = true;
+    showFullScreen();
+#else
     const auto available = screen()->availableGeometry();
     normalGeometry_ = QRect(available.x() + available.width() / 10, available.y() + available.height() / 10,
                             available.width() * 4 / 5, available.height() * 4 / 5);
     maximized_ = true;
-#ifdef Q_OS_MACOS
-    // macOS has no window frame here, so maximizing covers the whole screen
-    // instead of stopping below the menu bar and above the Dock.
-    MacFullScreen::setSystemBarsHidden(true);
-    setWindowState(windowState() | Qt::WindowMaximized);
-    setGeometry(screen()->geometry());
-#else
     setWindowState(windowState() | Qt::WindowMaximized);
     setGeometry(available);
 #endif
@@ -1012,18 +1004,19 @@ void MainWindow::toggleMaximized() {
     if (maximized_) {
         maximized_ = false;
 #ifdef Q_OS_MACOS
-        MacFullScreen::setSystemBarsHidden(false);
-#endif
+        // Leaving the full screen space drops it and returns to the desktop.
+        showNormal();
+#else
         setWindowState(windowState() & ~Qt::WindowMaximized);
         setGeometry(normalGeometry_);
+#endif
     } else {
+#ifdef Q_OS_MACOS
+        maximized_ = true;
+        showFullScreen();
+#else
         normalGeometry_ = geometry();
         maximized_ = true;
-#ifdef Q_OS_MACOS
-        MacFullScreen::setSystemBarsHidden(true);
-        setWindowState(windowState() | Qt::WindowMaximized);
-        setGeometry(screen()->geometry());
-#else
         setWindowState(windowState() | Qt::WindowMaximized);
         setGeometry(screen()->availableGeometry());
 #endif
@@ -1042,28 +1035,15 @@ void MainWindow::updateMaximizeButton() {
 void MainWindow::changeEvent(QEvent *event) {
     QMainWindow::changeEvent(event);
     if (event->type() == QEvent::WindowStateChange) {
+#ifdef Q_OS_MACOS
+        // macOS can enter or leave the full screen space on its own (system
+        // shortcuts, Mission Control); keep the header button in sync.
+        if (!fullScreenPreview_) maximized_ = isFullScreen();
+#endif
         updateResizeHandles();
         updateMaximizeButton();
-#ifdef Q_OS_MACOS
-        if (!isFullScreen()) updateSystemBars();
-#endif
     }
-#ifdef Q_OS_MACOS
-    else if (event->type() == QEvent::ActivationChange && isActiveWindow()) {
-        // Options requested before the application became active are ignored.
-        updateSystemBars();
-    }
-#endif
 }
-
-#ifdef Q_OS_MACOS
-void MainWindow::updateSystemBars() {
-    // The native fullscreen preview manages the system bars on its own.
-    if (fullScreenPreview_ || isMinimized()) return;
-    MacFullScreen::setSystemBarsHidden(maximized_);
-    if (maximized_) setGeometry(screen()->geometry());
-}
-#endif
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
     if (event->type() == QEvent::ShowToParent || event->type() == QEvent::HideToParent) {

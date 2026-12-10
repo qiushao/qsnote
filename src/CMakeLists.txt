@@ -114,10 +114,6 @@ add_executable(qsnote WIN32 MACOSX_BUNDLE
         ../third_party/vnote-web.qrc
 )
 
-if (APPLE)
-    target_sources(qsnote PRIVATE ui/MacFullScreen.mm)
-endif ()
-
 target_include_directories(qsnote PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(qsnote PRIVATE qsnote_chm Qt6::QuickWidgets Qt6::Pdf qsnote_i18n SingleApplication Qt6::Core Qt6::Core5Compat Qt6::Gui Qt6::GuiPrivate Qt6::Widgets Qt6::Svg Qt6::WebEngineWidgets Qt6::WebChannel Qt6::Network Qt6::Xml Qt6::Concurrent VTextEdit VSyntaxHighlighting qsnote_tree_sitter)
 target_compile_definitions(qsnote PRIVATE APP_VERSION="${APP_VERSION}")

@@ -50,9 +50,6 @@ private:
     void setFullScreenPreview(bool enabled);
     void updateResizeHandles();
     void updateMaximizeButton();
-#ifdef Q_OS_MACOS
-    void updateSystemBars();
-#endif
     void createNotebook();
     void openNotebook();
     void closeNotebook();
