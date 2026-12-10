@@ -68,6 +68,8 @@ QTreeWidget::item:focus { border-color: @focusBorder; }
 QTreeWidget#noteTree::item, QTreeWidget#outline::item, QTreeWidget#findResults::item { min-height: 28px; padding: 1px 7px; border: none; border-radius: 0; }
 QTreeWidget#findResults::item { min-height: 24px; padding: 0 7px; }
 QTreeWidget::branch { background: transparent; }
+/* macOS 原生样式会用系统选区色填充分支区域，与 ::item 的选中底色不一致。 */
+QTreeWidget::branch:selected { background: @accentMuted; }
 QTreeWidget#noteTree::branch:has-children:closed, QTreeWidget#findResults::branch:has-children:closed { image: url(:/icons/right.svg); }
 QTreeWidget#noteTree::branch:has-children:open, QTreeWidget#findResults::branch:has-children:open { image: url(:/icons/down.svg); }
 QTreeWidget#outline::branch:has-children:closed { image: url(:/icons/right.svg); }
