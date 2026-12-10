@@ -29,6 +29,7 @@
 #include <QMimeDatabase>
 #include <QPainter>
 #include <QPlainTextEdit>
+#include <QProxyStyle>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QScopedValueRollback>
@@ -60,9 +61,24 @@ QIcon icon(const QString &name) {
 // QPlainTextEdit::firstVisibleBlock() is protected, so read the top line from the viewport instead.
 int topVisibleLine(const QPlainTextEdit *editor) { return editor->cursorForPosition(QPoint(0, 0)).blockNumber(); }
 
+// Some styles (macOS) center the tabs inside the tab bar; force the same
+// left-aligned layout every other platform uses.
+class LeftAlignedTabBarStyle : public QProxyStyle {
+public:
+    [[nodiscard]] int styleHint(StyleHint hint, const QStyleOption *option = nullptr, const QWidget *widget = nullptr,
+                                QStyleHintReturn *returnData = nullptr) const override {
+        if (hint == SH_TabBar_Alignment) return Qt::AlignLeft;
+        return QProxyStyle::styleHint(hint, option, widget, returnData);
+    }
+};
+
 class NoteTabBar : public QTabBar {
 public:
-    using QTabBar::QTabBar;
+    explicit NoteTabBar(QWidget *parent = nullptr) : QTabBar(parent) {
+        auto *alignment = new LeftAlignedTabBarStyle;
+        alignment->setParent(this);
+        setStyle(alignment);
+    }
     [[nodiscard]] QSize tabSizeHint(int index) const override {
         return {qBound(76, fontMetrics().horizontalAdvance(tabText(index)) + 64 + (tabIcon(index).isNull() ? 0 : 20), 200), 32};
     }
