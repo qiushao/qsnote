@@ -41,6 +41,7 @@
 #include <QSpinBox>
 #include <QToolButton>
 #include <QStackedWidget>
+#include <QStyleOptionTab>
 #include <QTabBar>
 #include <QTextBlock>
 #include <QTimer>
@@ -78,12 +79,22 @@ public:
         auto *alignment = new LeftAlignedTabBarStyle;
         alignment->setParent(this);
         setStyle(alignment);
+        connect(this, &QTabBar::tabMoved, this, [this] { placeCloseButtons(); });
     }
     [[nodiscard]] QSize tabSizeHint(int index) const override {
-        return {qBound(76, fontMetrics().horizontalAdvance(tabText(index)) + 64 + (tabIcon(index).isNull() ? 0 : 20), 200), 32};
+        // Keep the tab as narrow as its contents. The 44px covers the QSS box
+        // of #noteTabs::tab (12px left padding, no right padding), the tab
+        // margins and border, and the 4px gap before the 20px close button.
+        const int text = fontMetrics().horizontalAdvance(tabText(index));
+        return {qBound(64, text + 44 + (tabIcon(index).isNull() ? 0 : 20), 200), 32};
     }
 
 protected:
+    void tabLayoutChange() override {
+        QTabBar::tabLayoutChange();
+        placeCloseButtons();
+    }
+
     void tabInserted(int index) override {
         QTabBar::tabInserted(index);
         // Keep the close button on the right on every platform. The macOS style
@@ -110,6 +121,22 @@ protected:
                 return;
             }
         });
+    }
+
+private:
+    // Qt places tab buttons against the raw tab rect, ignoring the stylesheet
+    // box of ::tab, which leaves a wide empty band before the title. Pin each
+    // close button right after the text area instead.
+    void placeCloseButtons() {
+        for (int tab = 0; tab < count(); ++tab) {
+            auto *close = tabButton(tab, QTabBar::RightSide);
+            if (!close) continue;
+            QStyleOptionTab option;
+            initStyleOption(&option, tab);
+            const QRect text = style()->subElementRect(QStyle::SE_TabBarTabText, &option, this);
+            const QRect tabRect = this->tabRect(tab);
+            close->move(text.right() + 4, tabRect.top() + (tabRect.height() - close->height()) / 2);
+        }
     }
 };
 
