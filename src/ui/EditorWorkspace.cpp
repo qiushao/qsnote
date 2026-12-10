@@ -29,6 +29,7 @@
 #include <QMimeDatabase>
 #include <QPainter>
 #include <QPlainTextEdit>
+#include <QProxyStyle>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QScopedValueRollback>
@@ -40,6 +41,7 @@
 #include <QSpinBox>
 #include <QToolButton>
 #include <QStackedWidget>
+#include <QStyleOptionTab>
 #include <QTabBar>
 #include <QTextBlock>
 #include <QTimer>
@@ -60,17 +62,49 @@ QIcon icon(const QString &name) {
 // QPlainTextEdit::firstVisibleBlock() is protected, so read the top line from the viewport instead.
 int topVisibleLine(const QPlainTextEdit *editor) { return editor->cursorForPosition(QPoint(0, 0)).blockNumber(); }
 
+// Some styles (macOS) center the tabs inside the tab bar; force the same
+// left-aligned layout every other platform uses.
+class LeftAlignedTabBarStyle : public QProxyStyle {
+public:
+    [[nodiscard]] int styleHint(StyleHint hint, const QStyleOption *option, const QWidget *widget,
+                                QStyleHintReturn *returnData) const override {
+        if (hint == SH_TabBar_Alignment) return Qt::AlignLeft;
+        return QProxyStyle::styleHint(hint, option, widget, returnData);
+    }
+};
+
 class NoteTabBar : public QTabBar {
 public:
-    using QTabBar::QTabBar;
+    explicit NoteTabBar(QWidget *parent = nullptr) : QTabBar(parent) {
+        auto *alignment = new LeftAlignedTabBarStyle;
+        alignment->setParent(this);
+        setStyle(alignment);
+        connect(this, &QTabBar::tabMoved, this, [this] { placeCloseButtons(); });
+    }
     [[nodiscard]] QSize tabSizeHint(int index) const override {
-        return {qBound(76, fontMetrics().horizontalAdvance(tabText(index)) + 64 + (tabIcon(index).isNull() ? 0 : 20), 200), 32};
+        // Keep the tab as narrow as its contents. The 44px covers the QSS box
+        // of #noteTabs::tab (12px left padding, no right padding), the tab
+        // margins and border, and the 4px gap before the 20px close button.
+        const int text = fontMetrics().horizontalAdvance(tabText(index));
+        return {qBound(64, text + 44 + (tabIcon(index).isNull() ? 0 : 20), 200), 32};
     }
 
 protected:
+    void tabLayoutChange() override {
+        QTabBar::tabLayoutChange();
+        placeCloseButtons();
+    }
+
     void tabInserted(int index) override {
         QTabBar::tabInserted(index);
-        const auto side = static_cast<QTabBar::ButtonPosition>(style()->styleHint(QStyle::SH_TabBar_CloseButtonPosition, nullptr, this));
+        // Keep the close button on the right on every platform. The macOS style
+        // reports SH_TabBar_CloseButtonPosition as LeftSide and has already
+        // created its own close button there by the time this hook runs, so
+        // drop that button to avoid two of them.
+        if (auto *styleClose = tabButton(index, QTabBar::LeftSide)) {
+            setTabButton(index, QTabBar::LeftSide, nullptr);
+            styleClose->deleteLater();
+        }
         auto *close = button(QString(), "noteTabClose", this);
         close->setProperty("iconButton", true);
         close->setIcon(Theme::icon("close"));
@@ -79,14 +113,30 @@ protected:
         close->setFocusPolicy(Qt::NoFocus);
         close->setToolTip(QCoreApplication::translate("MainWindow", "关闭标签"));
         close->setAccessibleName(close->toolTip());
-        setTabButton(index, side, close);
-        connect(close, &QPushButton::clicked, this, [this, close, side] {
+        setTabButton(index, QTabBar::RightSide, close);
+        connect(close, &QPushButton::clicked, this, [this, close] {
             for (int tab = 0; tab < count(); ++tab) {
-                if (tabButton(tab, side) != close) continue;
+                if (tabButton(tab, QTabBar::RightSide) != close) continue;
                 emit tabCloseRequested(tab);
                 return;
             }
         });
+    }
+
+private:
+    // Qt places tab buttons against the raw tab rect, ignoring the stylesheet
+    // box of ::tab, which leaves a wide empty band before the title. Pin each
+    // close button right after the text area instead.
+    void placeCloseButtons() {
+        for (int tab = 0; tab < count(); ++tab) {
+            auto *close = tabButton(tab, QTabBar::RightSide);
+            if (!close) continue;
+            QStyleOptionTab option;
+            initStyleOption(&option, tab);
+            const QRect text = style()->subElementRect(QStyle::SE_TabBarTabText, &option, this);
+            const QRect tabRect = this->tabRect(tab);
+            close->move(text.right() + 4, tabRect.top() + (tabRect.height() - close->height()) / 2);
+        }
     }
 };
 
@@ -123,6 +173,8 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
     auto *center = this;
     center->setObjectName("center");
     center->setMinimumWidth(0);
+    // Provide the themed background while child views are loading or hidden.
+    center->setAttribute(Qt::WA_StyledBackground, true);
     auto *centerLayout = column(center);
     auto *strip = new QWidget(center);
     strip->setObjectName("tabStrip");

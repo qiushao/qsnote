@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.18)
 project(qsnote VERSION 1.0.0 LANGUAGES C CXX)
 
+if (APPLE)
+    enable_language(OBJCXX)
+endif ()
+
 set(APP_VERSION "" CACHE STRING "Application version (empty to detect from Git)")
 if (NOT APP_VERSION)
     find_package(Git QUIET)

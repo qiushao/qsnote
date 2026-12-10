@@ -59,6 +59,7 @@ private:
     void copyTreeItem(const QString &id);
     void pasteTreeFiles(const QString &id);
     void toggleMaximized();
+    void showEvent(QShowEvent *event) override;
     void showSettings();
     void applyUiSettings();
     void setupTray();
@@ -111,6 +112,9 @@ private:
     QRect previousGeometry_;
     QByteArray previousSplitterState_;
     QRect normalGeometry_;
+#ifdef Q_OS_MACOS
+    bool macFullScreen_ = false;
+#endif
 };
 
 #endif// QSNOTE_MAINWINDOW_H

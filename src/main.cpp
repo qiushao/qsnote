@@ -138,7 +138,10 @@ int main(int argc, char *argv[]) {
     app.installEventFilter(&spinBoxWheelFilter);
 
     MainWindow window;
+#ifndef Q_OS_MACOS
     window.maximizeWindow();
+#endif
+    // macOS starts as a regular window; maximizing opens a full screen space on demand.
     window.show();
     app.setMainWindow(&window);
     for (const auto &path: paths) window.openFile(path);

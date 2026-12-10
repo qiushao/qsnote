@@ -26,8 +26,32 @@
 #include <QtCore/QByteArray>
 #include <QtCore/QSharedMemory>
 
+#ifdef Q_OS_UNIX
+#include <cerrno>
+#include <csignal>
+#include <unistd.h>
+#endif
+
 #include "singleapplication.h"
 #include "singleapplication_p.h"
+
+namespace {
+// The shared memory block outlives a process that is killed without cleanup, and
+// its "primary" flag then points at a PID that no longer exists. Treat such a
+// block as stale so the next launch can take over instead of exiting silently as
+// a secondary instance.
+bool isProcessRunning( qint64 pid )
+{
+#ifdef Q_OS_UNIX
+    if( pid <= 0 )
+        return false;
+    return ::kill( static_cast<pid_t>( pid ), 0 ) == 0 || errno == EPERM;
+#else
+    Q_UNUSED( pid );
+    return true;
+#endif
+}
+}// namespace
 
 /**
  * @brief Constructor. Checks and fires up LocalServer or closes the program
@@ -136,6 +160,18 @@ SingleApplication::SingleApplication( int &argc, char *argv[], bool allowSeconda
         qCritical() << "SingleApplication: Unable to lock memory after random wait.";
         abortSafely();
       }
+    }
+
+    // Take over a block whose primary process was killed without cleanup. On
+    // Unix the block survives the process, so without this check every later
+    // launch would forward its arguments to a dead instance and exit silently.
+    if( inst->primary && ! isProcessRunning( inst->primaryPid ) ){
+        qWarning() << "SingleApplication: previous primary process" << inst->primaryPid
+                   << "is gone, taking over the shared memory block.";
+        inst->primary = false;
+        inst->primaryPid = -1;
+        inst->primaryUser[0] = '\0';
+        inst->checksum = d->blockChecksum();
     }
 
     if( inst->primary == false ){
