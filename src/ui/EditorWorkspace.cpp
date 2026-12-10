@@ -173,10 +173,7 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
     auto *center = this;
     center->setObjectName("center");
     center->setMinimumWidth(0);
-    // Paint the theme background here as well: the web preview lives in a native
-    // child surface, and any frame where that surface does not cover this widget
-    // yet (window resize, macOS full screen transition) would otherwise show the
-    // black window background instead of the editor background.
+    // Provide the themed background while child views are loading or hidden.
     center->setAttribute(Qt::WA_StyledBackground, true);
     auto *centerLayout = column(center);
     auto *strip = new QWidget(center);
