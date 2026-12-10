@@ -18,6 +18,7 @@ cmake -S "$projectDir" -B "$buildDir" -DCMAKE_BUILD_TYPE=Release \
 cmake --build "$buildDir" --parallel --target qsnote
 
 # Always deploy into a fresh install tree; keep the build bundle reusable.
+echo "==> Installing app bundle"
 rm -rf "$packageDir"
 cmake --install "$buildDir" --config Release --prefix "$packageDir"
 cd "$packageDir"
@@ -29,6 +30,7 @@ cp -a lib/libVTextEdit*.dylib qsnote.app/Contents/Frameworks/
 # every installed plugin, including qtvirtualkeyboard's input context, whose
 # @rpath frameworks it cannot resolve with Homebrew's per-module Qt prefixes.
 qtPluginDir="$(qtpaths6 --query QT_INSTALL_PLUGINS 2>/dev/null || qtpaths --query QT_INSTALL_PLUGINS)"
+echo "==> Staging Qt plugins from ${qtPluginDir}"
 mkdir -p qsnote.app/Contents/PlugIns
 for pluginGroup in platforms styles iconengines imageformats tls networkinformation position; do
     if [[ -d "${qtPluginDir}/${pluginGroup}" ]]; then
@@ -40,7 +42,12 @@ pluginArgs=()
 while IFS= read -r -d '' plugin; do
     pluginArgs+=("-executable=${plugin}")
 done < <(find qsnote.app/Contents/PlugIns -name '*.dylib' -print0)
-macdeployqt qsnote.app -always-overwrite "-qmldir=${projectDir}/src/resources/reader" -no-plugins "${pluginArgs[@]}"
+# No -always-overwrite: the install tree is recreated above, and that flag makes
+# macdeployqt wipe and re-copy every framework each time it meets one again
+# (QtCore was copied 75 times, ~5200 copies in total), so deployment crawls.
+echo "==> Deploying Qt frameworks with macdeployqt (silent for a couple of minutes)"
+macdeployqt qsnote.app "-qmldir=${projectDir}/src/resources/reader" -no-plugins "${pluginArgs[@]}"
+echo "==> Rewriting bundled dependencies"
 # macdeployqt only writes qt.conf when it deploys plugins itself.
 cat > qsnote.app/Contents/Resources/qt.conf <<'EOF'
 [Paths]
@@ -78,6 +85,7 @@ test -f qsnote.app/Contents/Resources/qml/QtQuick/Pdf/qmldir
 test -d qsnote.app/Contents/Frameworks/QtWebEngineCore.framework
 test -f qsnote.app/Contents/Resources/qsnote.icns
 
+echo "==> Verifying bundle dependencies"
 while IFS= read -r -d '' binary; do
     isMachO "$binary" || continue
     lipo "$binary" -verify_arch "$arch"
@@ -94,10 +102,12 @@ done < <(find qsnote.app -type f -print0)
 
 # install_name_tool invalidates code signatures; Apple Silicon refuses to run
 # unsigned code, so re-sign the whole bundle ad hoc.
+echo "==> Signing bundle"
 codesign --force --deep --sign - qsnote.app
 codesign --verify --deep --strict qsnote.app
 
 # Build the DMG with an Applications link so the app can be dragged to install.
+echo "==> Creating DMG"
 dmgRoot="${buildDir}/dmg-root"
 dmgPath="${buildDir}/qsnote-macos-${arch}.dmg"
 rm -rf "$dmgRoot" "$dmgPath"
@@ -107,3 +117,4 @@ ln -s /Applications "$dmgRoot/Applications"
 hdiutil create -volname "QSNote" -srcfolder "$dmgRoot" -ov -format UDZO "$dmgPath"
 rm -rf "$dmgRoot"
 hdiutil verify "$dmgPath"
+echo "==> DMG: ${dmgPath}"
