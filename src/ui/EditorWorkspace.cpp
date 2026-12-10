@@ -66,8 +66,8 @@ int topVisibleLine(const QPlainTextEdit *editor) { return editor->cursorForPosit
 // left-aligned layout every other platform uses.
 class LeftAlignedTabBarStyle : public QProxyStyle {
 public:
-    [[nodiscard]] int styleHint(StyleHint hint, const QStyleOption *option = nullptr, const QWidget *widget = nullptr,
-                                QStyleHintReturn *returnData = nullptr) const override {
+    [[nodiscard]] int styleHint(StyleHint hint, const QStyleOption *option, const QWidget *widget,
+                                QStyleHintReturn *returnData) const override {
         if (hint == SH_TabBar_Alignment) return Qt::AlignLeft;
         return QProxyStyle::styleHint(hint, option, widget, returnData);
     }
