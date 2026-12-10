@@ -129,6 +129,11 @@ MarkdownPreview::MarkdownPreview(QWidget *parent) : QWebEngineView(parent), brid
     connect(&PyplotEnvironment::instance(), &PyplotEnvironment::changed, this, &MarkdownPreview::invalidatePyplot);
     setObjectName("preview");
     setPage(new PreviewPage(this));
+    // Chromium composites into a native surface that clears to the page
+    // background color until it has painted the current size. Leaving it at the
+    // default (transparent) shows black gaps for a few frames when the widget
+    // grows, most visibly during the macOS full screen transition.
+    page()->setBackgroundColor(Theme::color("window"));
     installWebTranslations(page());
     auto *channel = new QWebChannel(page());
     channel->registerObject("previewBridge", bridge_);
@@ -200,6 +205,9 @@ MarkdownPreview::MarkdownPreview(QWidget *parent) : QWebEngineView(parent), brid
 }
 
 void MarkdownPreview::applyReaderSettings() {
+    // Keep the clear color on the reader background so uncovered frames during
+    // resizes and full screen transitions match the page instead of flashing black.
+    page()->setBackgroundColor(Theme::color("window"));
     if (!ready_) return;
     QSettings settings;
     settings.beginGroup("reader");
