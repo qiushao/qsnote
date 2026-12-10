@@ -111,6 +111,9 @@ private:
     QRect previousGeometry_;
     QByteArray previousSplitterState_;
     QRect normalGeometry_;
+#ifdef Q_OS_MACOS
+    bool macFullScreen_ = false;
+#endif
 };
 
 #endif// QSNOTE_MAINWINDOW_H

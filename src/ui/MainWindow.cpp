@@ -1012,6 +1012,7 @@ void MainWindow::toggleMaximized() {
 #endif
     } else {
 #ifdef Q_OS_MACOS
+        normalGeometry_ = geometry();
         maximized_ = true;
         showFullScreen();
 #else
@@ -1038,7 +1039,22 @@ void MainWindow::changeEvent(QEvent *event) {
 #ifdef Q_OS_MACOS
         // macOS can enter or leave the full screen space on its own (system
         // shortcuts, Mission Control); keep the header button in sync.
-        if (!fullScreenPreview_) maximized_ = isFullScreen();
+        const bool fullScreen = isFullScreen();
+        if (fullScreen != macFullScreen_) {
+            macFullScreen_ = fullScreen;
+            // macOS keeps the frame Qt enlarged to the screen when the space is
+            // dropped, which leaves the content smaller than the window. Reapply
+            // the geometry captured before entering, then verify once the exit
+            // transition has settled in case macOS restores its own frame.
+            if (!fullScreen && !normalGeometry_.isNull()) {
+                const QRect target = normalGeometry_;
+                setGeometry(target);
+                QTimer::singleShot(1200, this, [this, target] {
+                    if (!isFullScreen() && geometry() != target) setGeometry(target);
+                });
+            }
+        }
+        if (!fullScreenPreview_) maximized_ = fullScreen;
 #endif
         updateResizeHandles();
         updateMaximizeButton();
