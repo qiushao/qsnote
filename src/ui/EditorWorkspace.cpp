@@ -70,7 +70,14 @@ public:
 protected:
     void tabInserted(int index) override {
         QTabBar::tabInserted(index);
-        const auto side = static_cast<QTabBar::ButtonPosition>(style()->styleHint(QStyle::SH_TabBar_CloseButtonPosition, nullptr, this));
+        // Keep the close button on the right on every platform. The macOS style
+        // reports SH_TabBar_CloseButtonPosition as LeftSide and has already
+        // created its own close button there by the time this hook runs, so
+        // drop that button to avoid two of them.
+        if (auto *styleClose = tabButton(index, QTabBar::LeftSide)) {
+            setTabButton(index, QTabBar::LeftSide, nullptr);
+            styleClose->deleteLater();
+        }
         auto *close = button(QString(), "noteTabClose", this);
         close->setProperty("iconButton", true);
         close->setIcon(Theme::icon("close"));
@@ -79,10 +86,10 @@ protected:
         close->setFocusPolicy(Qt::NoFocus);
         close->setToolTip(QCoreApplication::translate("MainWindow", "关闭标签"));
         close->setAccessibleName(close->toolTip());
-        setTabButton(index, side, close);
-        connect(close, &QPushButton::clicked, this, [this, close, side] {
+        setTabButton(index, QTabBar::RightSide, close);
+        connect(close, &QPushButton::clicked, this, [this, close] {
             for (int tab = 0; tab < count(); ++tab) {
-                if (tabButton(tab, side) != close) continue;
+                if (tabButton(tab, QTabBar::RightSide) != close) continue;
                 emit tabCloseRequested(tab);
                 return;
             }
