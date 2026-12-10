@@ -31,6 +31,8 @@ add_executable(qsnote WIN32 MACOSX_BUNDLE
         ui/SourceHighlighter.h
         ui/MainWindow.cpp
         ui/MainWindow.h
+        $<$<PLATFORM_ID:Darwin>:ui/MacWindow.mm>
+        $<$<PLATFORM_ID:Darwin>:ui/MacWindow.h>
         ui/PostPropertiesDialog.cpp
         ui/PostPropertiesDialog.h
         ui/OverlayDialog.cpp
@@ -141,6 +143,7 @@ set_target_properties(qsnote PROPERTIES
 if (UNIX AND NOT APPLE)
     set_target_properties(qsnote PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
 elseif (APPLE)
+    target_link_libraries(qsnote PRIVATE "-framework AppKit")
     set_target_properties(qsnote PROPERTIES
             INSTALL_RPATH "@executable_path/../Frameworks"
             MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/resources/Info.plist.in"

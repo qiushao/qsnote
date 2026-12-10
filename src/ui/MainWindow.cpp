@@ -2,6 +2,9 @@
 #include "EbookExportDialog.h"
 #include "EditorWorkspace.h"
 #include "FlowLayout.h"
+#ifdef Q_OS_MACOS
+#include "MacWindow.h"
+#endif
 #include "OverlayDialog.h"
 #include "PostPropertiesDialog.h"
 #include "RoundedTreeWidget.h"
@@ -51,6 +54,7 @@
 #include <QRegularExpression>
 #include <QScreen>
 #include <QSettings>
+#include <QShowEvent>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSplitter>
@@ -987,6 +991,7 @@ void MainWindow::maximizeWindow() {
 #ifdef Q_OS_MACOS
     // Maximizing opens a dedicated full screen space, like the green window
     // button, instead of covering the desktop below the menu bar and Dock.
+    normalGeometry_ = geometry();
     maximized_ = true;
     showFullScreen();
 #else
@@ -1004,8 +1009,10 @@ void MainWindow::toggleMaximized() {
     if (maximized_) {
         maximized_ = false;
 #ifdef Q_OS_MACOS
-        // Leaving the full screen space drops it and returns to the desktop.
-        showNormal();
+        // Qt's showNormal() reports the state as restored without ever calling
+        // toggleFullScreen, which strands the window inside the space; drive the
+        // native toggle directly and let the notification sync the Qt state.
+        MacWindow::setFullScreen(this, false);
 #else
         setWindowState(windowState() & ~Qt::WindowMaximized);
         setGeometry(normalGeometry_);
@@ -1039,26 +1046,38 @@ void MainWindow::changeEvent(QEvent *event) {
 #ifdef Q_OS_MACOS
         // macOS can enter or leave the full screen space on its own (system
         // shortcuts, Mission Control); keep the header button in sync.
-        const bool fullScreen = isFullScreen();
-        if (fullScreen != macFullScreen_) {
-            macFullScreen_ = fullScreen;
-            // macOS keeps the frame Qt enlarged to the screen when the space is
-            // dropped, which leaves the content smaller than the window. Reapply
-            // the geometry captured before entering, then verify once the exit
-            // transition has settled in case macOS restores its own frame.
-            if (!fullScreen && !normalGeometry_.isNull()) {
-                const QRect target = normalGeometry_;
-                setGeometry(target);
-                QTimer::singleShot(1200, this, [this, target] {
-                    if (!isFullScreen() && geometry() != target) setGeometry(target);
-                });
+        const bool fullScreen = MacWindow::isFullScreen(this);
+        MacWindow::hideTitleBarButtons(this);
+        if (!fullScreenPreview_) {
+            if (fullScreen != macFullScreen_) {
+                macFullScreen_ = fullScreen;
+                // Leaving the space restores the frame macOS captured when the
+                // toggle began, which is screen sized. Reapply the geometry from
+                // before the space once the transition has finished; touching the
+                // frame while it is still animating keeps the window in the space.
+                if (!fullScreen && !normalGeometry_.isNull()) {
+                    const QRect target = normalGeometry_;
+                    for (const int delay: {300, 1200, 2500}) {
+                        QTimer::singleShot(delay, this, [this, target] {
+                            if (MacWindow::isFullScreen(this) || maximized_ || geometry() == target) return;
+                            if (geometry().size() == screen()->geometry().size()) setGeometry(target);
+                        });
+                    }
+                }
             }
+            maximized_ = fullScreen;
         }
-        if (!fullScreenPreview_) maximized_ = fullScreen;
 #endif
         updateResizeHandles();
         updateMaximizeButton();
     }
+}
+
+void MainWindow::showEvent(QShowEvent *event) {
+    QMainWindow::showEvent(event);
+#ifdef Q_OS_MACOS
+    MacWindow::hideTitleBarButtons(this);
+#endif
 }
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event) {

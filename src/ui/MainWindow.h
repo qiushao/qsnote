@@ -59,6 +59,7 @@ private:
     void copyTreeItem(const QString &id);
     void pasteTreeFiles(const QString &id);
     void toggleMaximized();
+    void showEvent(QShowEvent *event) override;
     void showSettings();
     void applyUiSettings();
     void setupTray();
