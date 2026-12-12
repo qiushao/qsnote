@@ -4,9 +4,6 @@
 #include "core/PlantUmlRenderer.h"
 #include "core/PyplotRenderer.h"
 #include "core/WebTranslations.h"
-#ifdef Q_OS_MACOS
-#include "MacWindow.h"
-#endif
 #include <QDesktopServices>
 #include <QApplication>
 #include <QCheckBox>
@@ -34,7 +31,6 @@
 #include <QMenu>
 #include <QPointer>
 #include <QPushButton>
-#include <QResizeEvent>
 #include <QSettings>
 #include <QShortcut>
 #include <QSpinBox>
@@ -134,12 +130,6 @@ MarkdownPreview::MarkdownPreview(QWidget *parent) : QWebEngineView(parent), brid
     setObjectName("preview");
     setPage(new PreviewPage(this));
     page()->setBackgroundColor(Theme::color("window"));
-#ifdef Q_OS_MACOS
-    MacWindow::observeFullScreenEntry(this, [this](bool entering) {
-        if (entering) beginFullScreenEntry();
-        else endFullScreenEntry();
-    });
-#endif
     installWebTranslations(page());
     auto *channel = new QWebChannel(page());
     channel->registerObject("previewBridge", bridge_);
@@ -492,61 +482,10 @@ void MarkdownPreview::captureDiagram(const QString &diagramId, Capture mode, con
 }
 
 void MarkdownPreview::hideEvent(QHideEvent *event) {
-#ifdef Q_OS_MACOS
-    endFullScreenEntry();
-#endif
     if (findDialog_) findDialog_->close();
     if (headingDialog_) headingDialog_->close();
     QWebEngineView::hideEvent(event);
 }
-
-#ifdef Q_OS_MACOS
-void MarkdownPreview::beginFullScreenEntry() {
-    // QWebEngineView uses its internal QQuickWidget as its focus proxy.
-    // AppKit can capture that widget's texture at the old viewport size
-    // while the window expands. Exclude it from compositing until the
-    // transition ends so AppKit captures the raster snapshot instead.
-    auto *surface = focusProxy();
-    if (fullScreenFrame_ || !isVisible() || size().isEmpty() || !surface || !isAncestorOf(surface) || !surface->isVisible()) return;
-    const QPixmap frame = grab();
-    if (frame.isNull()) return;
-
-    auto *overlay = new QLabel(this);
-    overlay->setPixmap(frame);
-    overlay->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-    overlay->setAttribute(Qt::WA_TransparentForMouseEvents);
-    auto palette = overlay->palette();
-    palette.setColor(QPalette::Window, Theme::color("window"));
-    overlay->setPalette(palette);
-    overlay->setAutoFillBackground(true);
-    overlay->setGeometry(rect());
-
-    fullScreenFrame_ = overlay;
-    fullScreenSurface_ = surface;
-    fullScreenSurfaceHadFocus_ = surface->hasFocus();
-    surface->hide();
-    overlay->show();
-    overlay->repaint();
-
-    // A cancelled native entry can omit the did-enter notification.
-    QTimer::singleShot(2000, overlay, [this] { endFullScreenEntry(); });
-}
-
-void MarkdownPreview::endFullScreenEntry() {
-    if (!fullScreenFrame_) return;
-    delete fullScreenFrame_.data();
-    if (auto *surface = fullScreenSurface_.data()) {
-        surface->show();
-        if (fullScreenSurfaceHadFocus_ && surface->isVisible()) surface->setFocus();
-    }
-    fullScreenSurface_.clear();
-}
-
-void MarkdownPreview::resizeEvent(QResizeEvent *event) {
-    QWebEngineView::resizeEvent(event);
-    if (fullScreenFrame_) fullScreenFrame_->setGeometry(rect());
-}
-#endif
 
 void MarkdownPreview::setMarkdown(const QString &markdown, const QString &documentId, const QString &directory, const QString &notebookRoot) {
     const auto baseUrl = directory.isEmpty() ? QString() : QUrl::fromLocalFile(directory + '/').toString(QUrl::FullyEncoded);

@@ -4,6 +4,7 @@
 #include "FlowLayout.h"
 #ifdef Q_OS_MACOS
 #include "MacWindow.h"
+#include "MarkdownPreview.h"
 #endif
 #include "OverlayDialog.h"
 #include "PostPropertiesDialog.h"
@@ -50,6 +51,10 @@
 #include <QPainter>
 #include <QProgressBar>
 #include <QProgressDialog>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QSGSimpleTextureNode>
+#include <QVariantAnimation>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScreen>
@@ -72,6 +77,63 @@
 #include <functional>
 
 namespace {
+#ifndef Q_OS_MACOS
+// Keep the editor and WebEngine at a fixed size while the scene graph scales one texture.
+class WindowSnapshot : public QQuickItem {
+public:
+    WindowSnapshot(QQuickItem *parent, QImage image) : QQuickItem(parent), image_(std::move(image)) {
+        setFlag(ItemHasContents);
+    }
+
+protected:
+    QSGNode *updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) override {
+        auto *node = dynamic_cast<QSGSimpleTextureNode *>(oldNode);
+        if (!node) {
+            node = new QSGSimpleTextureNode;
+            node->setTexture(window()->createTextureFromImage(image_));
+            node->setOwnsTexture(true);
+            node->setFiltering(QSGTexture::Linear);
+        }
+        node->setRect(boundingRect());
+        return node;
+    }
+
+private:
+    QImage image_;
+};
+
+QVariantAnimation *animateWindow(QWidget *window, const QRect &start, const QRect &target) {
+    const QRect bounds = start.united(target);
+    auto *overlay = new QQuickWindow;
+    overlay->QObject::setParent(window);
+    overlay->setTransientParent(window->windowHandle());
+    overlay->setFlags(Qt::ToolTip | Qt::BypassWindowManagerHint | Qt::WindowTransparentForInput | Qt::WindowDoesNotAcceptFocus);
+    overlay->setColor(Qt::transparent);
+    overlay->setGeometry(bounds);
+    auto *snapshot = new WindowSnapshot(overlay->contentItem(), window->grab().toImage());
+    auto setFrame = [snapshot](const QVariant &value) {
+        const QRectF rect = value.toRectF();
+        snapshot->setPosition(rect.topLeft());
+        snapshot->setSize(rect.size());
+        snapshot->update();
+    };
+    auto *animation = new QVariantAnimation(overlay);
+    animation->setDuration(220);
+    animation->setEasingCurve(QEasingCurve::InQuad);
+    animation->setStartValue(QRectF(start.translated(-bounds.topLeft())));
+    animation->setEndValue(QRectF(target.translated(-bounds.topLeft())));
+    setFrame(animation->startValue());
+    QObject::connect(animation, &QVariantAnimation::valueChanged, snapshot, setFrame);
+    QObject::connect(overlay, &QQuickWindow::frameSwapped, animation, [window, animation, overlay] {
+        if (!overlay->isVisible()) return;
+        window->setWindowOpacity(0);
+        animation->start();
+    }, Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
+    overlay->show();
+    return animation;
+}
+#endif
+
 void setupSiteProgress(QProgressDialog &dialog) {
     auto *label = new QLabel(&dialog);
     label->setTextFormat(Qt::PlainText);
@@ -212,6 +274,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     const auto available = screen()->availableGeometry().size();
     resize(available.width() * 4 / 5, available.height() * 4 / 5);
     buildUi();
+#ifdef Q_OS_MACOS
+    MacWindow::observeFullScreenTransition(this, [this](bool active) {
+        if (active) beginFullScreenTransition();
+        else endFullScreenTransition();
+    });
+#endif
     fileWatcher_ = new QFileSystemWatcher(this);
     auto *refreshTimer = new QTimer(this);
     refreshTimer->setSingleShot(true);
@@ -890,6 +958,9 @@ void MainWindow::refreshEditor() {
 }
 
 void MainWindow::setFullScreenPreview(bool enabled) {
+#ifndef Q_OS_MACOS
+    if (windowAnimation_) finishWindowAnimation();
+#endif
     fullScreenPreview_ = enabled;
     if (enabled) {
         previousWindowState_ = windowState();
@@ -983,9 +1054,63 @@ void MainWindow::updateResizeHandles() {
 
 void MainWindow::resizeEvent(QResizeEvent *event) {
     QMainWindow::resizeEvent(event);
+#ifdef Q_OS_MACOS
+    if (fullScreenFrame_) {
+        fullScreenFrame_->setGeometry(rect());
+        return;
+    }
+#endif
     updatePanels();
     updateResizeHandles();
 }
+
+#ifdef Q_OS_MACOS
+void MainWindow::beginFullScreenTransition() {
+    if (fullScreenFrame_ || !isVisible()) return;
+    const QPixmap frame = grab();
+    if (frame.isNull()) return;
+
+    // Keep the snapshot outside the frozen central widget so AppKit can resize it.
+    fullScreenFrame_ = new QLabel(this);
+    fullScreenFrame_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    fullScreenFrame_->setScaledContents(true);
+    fullScreenFrame_->setPixmap(frame);
+    fullScreenFrame_->setGeometry(rect());
+    centralWidget()->setUpdatesEnabled(false);
+    centralWidget()->layout()->setEnabled(false);
+
+    // Exclude the old WebEngine texture from AppKit's composited window.
+    auto *preview = centralWidget()->findChild<MarkdownPreview *>();
+    auto *surface = preview ? preview->focusProxy() : nullptr;
+    if (surface && preview->isAncestorOf(surface) && surface->isVisible()) {
+        fullScreenSurface_ = surface;
+        fullScreenSurfaceHadFocus_ = surface->hasFocus();
+        surface->hide();
+    }
+    fullScreenFrame_->show();
+    fullScreenFrame_->repaint();
+
+    // A cancelled transition can omit the matching did-enter or did-exit notification.
+    QTimer::singleShot(2000, fullScreenFrame_, [this] { endFullScreenTransition(); });
+}
+
+void MainWindow::endFullScreenTransition() {
+    if (!fullScreenFrame_) return;
+    if (auto *surface = fullScreenSurface_.data()) {
+        surface->show();
+        if (fullScreenSurfaceHadFocus_ && surface->isVisible()) surface->setFocus();
+        fullScreenSurface_.clear();
+    }
+    centralWidget()->layout()->setEnabled(true);
+    centralWidget()->layout()->invalidate();
+    updatePanels();
+    centralWidget()->layout()->activate();
+    updateResizeHandles();
+    centralWidget()->setUpdatesEnabled(true);
+    delete fullScreenFrame_;
+    fullScreenFrame_ = nullptr;
+}
+#endif
 
 void MainWindow::maximizeWindow() {
 #ifdef Q_OS_MACOS
@@ -999,36 +1124,60 @@ void MainWindow::maximizeWindow() {
     normalGeometry_ = QRect(available.x() + available.width() / 10, available.y() + available.height() / 10,
                             available.width() * 4 / 5, available.height() * 4 / 5);
     maximized_ = true;
-    setWindowState(windowState() | Qt::WindowMaximized);
+    // On X11 the window manager would resize to its own restore bounds before the first frame.
+    if (QGuiApplication::platformName() != "xcb") setWindowState(windowState() | Qt::WindowMaximized);
     setGeometry(available);
 #endif
     updateMaximizeButton();
 }
 
+#ifndef Q_OS_MACOS
+void MainWindow::finishWindowAnimation() {
+    auto *overlay = qobject_cast<QQuickWindow *>(windowAnimation_->parent());
+    windowAnimation_->stop();
+    windowAnimation_ = nullptr;
+    if (isMaximized() && !maximized_) setWindowState(windowState() & ~Qt::WindowMaximized);
+    setGeometry(maximized_ ? screen()->availableGeometry() : normalGeometry_);
+    if (maximized_ && QGuiApplication::platformName() != "xcb") setWindowState(windowState() | Qt::WindowMaximized);
+    repaint();
+    setWindowOpacity(1);
+    overlay->hide();
+    overlay->deleteLater();
+}
+#endif
+
 void MainWindow::toggleMaximized() {
+#ifdef Q_OS_MACOS
     if (maximized_) {
         maximized_ = false;
-#ifdef Q_OS_MACOS
         // Qt's showNormal() reports the state as restored without ever calling
         // toggleFullScreen, which strands the window inside the space; drive the
         // native toggle directly and let the notification sync the Qt state.
         MacWindow::setFullScreen(this, false);
-#else
-        setWindowState(windowState() & ~Qt::WindowMaximized);
-        setGeometry(normalGeometry_);
-#endif
     } else {
-#ifdef Q_OS_MACOS
-        normalGeometry_ = geometry();
-        maximized_ = true;
-        showFullScreen();
-#else
-        normalGeometry_ = geometry();
-        maximized_ = true;
-        setWindowState(windowState() | Qt::WindowMaximized);
-        setGeometry(screen()->availableGeometry());
-#endif
+        maximizeWindow();
     }
+#else
+    maximized_ = !maximized_;
+    if (windowAnimation_ && windowAnimation_->state() == QAbstractAnimation::Stopped) {
+        finishWindowAnimation();
+    } else if (windowAnimation_) {
+        windowAnimation_->setDirection(windowAnimation_->direction() == QAbstractAnimation::Forward
+                                           ? QAbstractAnimation::Backward : QAbstractAnimation::Forward);
+    } else {
+        const QRect start = geometry();
+        if (maximized_) normalGeometry_ = start;
+        const QRect target = maximized_ ? screen()->availableGeometry() : normalGeometry_;
+        if (QGuiApplication::platformName().startsWith("wayland")) {
+            // Wayland places top-level windows and controls the transition itself.
+            if (maximized_) showMaximized();
+            else showNormal();
+        } else {
+            windowAnimation_ = animateWindow(this, start, target);
+            connect(windowAnimation_, &QVariantAnimation::finished, this, &MainWindow::finishWindowAnimation);
+        }
+    }
+#endif
     updateResizeHandles();
     updateMaximizeButton();
 }

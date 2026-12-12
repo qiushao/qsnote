@@ -70,15 +70,8 @@ signals:
 protected:
     void contextMenuEvent(QContextMenuEvent *event) override;
     void hideEvent(QHideEvent *event) override;
-#ifdef Q_OS_MACOS
-    void resizeEvent(QResizeEvent *event) override;
-#endif
 
 private:
-#ifdef Q_OS_MACOS
-    void beginFullScreenEntry();
-    void endFullScreenEntry();
-#endif
     enum class Capture { None, Clipboard, File };
     void findInPreview(bool backward = false, bool restart = false);
     void showContextMenu(const QPoint &globalPos, const QString &diagramId);
@@ -91,11 +84,6 @@ private:
     QLabel *findResult_ = nullptr;
     int findRequest_ = 0;
     QPointer<QDialog> headingDialog_;
-#ifdef Q_OS_MACOS
-    QPointer<QLabel> fullScreenFrame_;
-    QPointer<QWidget> fullScreenSurface_;
-    bool fullScreenSurfaceHadFocus_ = false;
-#endif
     QString markdown_;
     QString documentId_;
     QString baseUrl_;

@@ -36,20 +36,17 @@ void MacWindow::setFullScreen(QWidget *widget, bool fullScreen) {
     [window toggleFullScreen:nil];
 }
 
-void MacWindow::observeFullScreenEntry(QWidget *widget, std::function<void(bool)> onEntry) {
+void MacWindow::observeFullScreenTransition(QWidget *widget, std::function<void(bool)> onTransition) {
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
-    id willEnter = [center addObserverForName:NSWindowWillEnterFullScreenNotification object:nil queue:nil
-                                  usingBlock:^(NSNotification *notification) {
-        if (notification.object == nativeWindow(widget->window())) onEntry(true);
-    }];
-    id didEnter = [center addObserverForName:NSWindowDidEnterFullScreenNotification object:nil queue:nil
-                                 usingBlock:^(NSNotification *notification) {
-        if (notification.object == nativeWindow(widget->window())) onEntry(false);
-    }];
-    QObject::connect(widget, &QObject::destroyed, [center, willEnter, didEnter] {
-        [center removeObserver:willEnter];
-        [center removeObserver:didEnter];
-    });
+    for (NSNotificationName name in @[NSWindowWillEnterFullScreenNotification, NSWindowDidEnterFullScreenNotification,
+                                      NSWindowWillExitFullScreenNotification, NSWindowDidExitFullScreenNotification]) {
+        const bool active = [name isEqualToString:NSWindowWillEnterFullScreenNotification]
+                            || [name isEqualToString:NSWindowWillExitFullScreenNotification];
+        id observer = [center addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *notification) {
+            if (notification.object == nativeWindow(widget)) onTransition(active);
+        }];
+        QObject::connect(widget, &QObject::destroyed, [center, observer] { [center removeObserver:observer]; });
+    }
 }
 
 void MacWindow::hideTitleBarButtons(QWidget *widget) {

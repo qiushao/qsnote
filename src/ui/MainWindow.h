@@ -3,6 +3,7 @@
 
 #include "core/NotebookStore.h"
 #include <QMainWindow>
+#include <QPointer>
 #include <QHash>
 #include <QSet>
 #include <QStringList>
@@ -13,6 +14,7 @@ class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
+class QVariantAnimation;
 class QPushButton;
 class QSplitter;
 class QStackedWidget;
@@ -113,7 +115,15 @@ private:
     QByteArray previousSplitterState_;
     QRect normalGeometry_;
 #ifdef Q_OS_MACOS
+    void beginFullScreenTransition();
+    void endFullScreenTransition();
     bool macFullScreen_ = false;
+    QLabel *fullScreenFrame_ = nullptr;
+    QPointer<QWidget> fullScreenSurface_;
+    bool fullScreenSurfaceHadFocus_ = false;
+#else
+    void finishWindowAnimation();
+    QVariantAnimation *windowAnimation_ = nullptr;
 #endif
 };
 
