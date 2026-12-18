@@ -204,7 +204,12 @@ SettingsDialog::SettingsDialog(MarkdownEditor *editor, QWidget *parent) : Overla
     auto *appName = label("qsnote", body);
     appName->setProperty("heading", true);
     about->addWidget(appName);
-    about->addWidget(label(QCoreApplication::translate("MainWindow", "版本 %1").arg(QCoreApplication::applicationVersion()), body, true));
+#ifdef NDEBUG
+    const auto buildType = QStringLiteral("Release");
+#else
+    const auto buildType = QStringLiteral("Debug");
+#endif
+    about->addWidget(label(QCoreApplication::translate("MainWindow", "版本 %1（%2）").arg(QCoreApplication::applicationVersion(), buildType), body, true));
     about->addWidget(label(QCoreApplication::translate("MainWindow", "本地 Markdown 笔记、静态站点、电子书与待办管理。"), body, true));
     auto *check = button(QCoreApplication::translate("MainWindow", "检查更新"), "checkUpdates", body);
     about->addWidget(check, 0, Qt::AlignLeft);

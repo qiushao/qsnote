@@ -1223,8 +1223,8 @@
         </message>
         <message>
             <location line="+2" />
-            <source>版本 %1</source>
-            <translation>Version %1</translation>
+            <source>版本 %1（%2）</source>
+            <translation>Version %1 (%2)</translation>
         </message>
         <message>
             <location line="+1" />
