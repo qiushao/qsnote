@@ -1,0 +1,14 @@
+# 编辑器基准
+
+在 Linux 仓库根目录执行以下命令。默认构建不启用测试。需要项目的 Qt 6 开发环境和 Python 3。
+
+```bash
+cmake -S . -B build-perf -DCMAKE_BUILD_TYPE=Release -DQSNOTE_BUILD_PERF=ON -DQSNOTE_CLANG_TIDY_ENABLE=OFF
+cmake --build build-perf --target qsnote_perf --parallel
+python3 tests/perf/run.py
+python3 tests/perf/run.py md3000 md10000
+```
+
+每个用例在独立临时目录中生成数据，隔离 HOME、XDG 配置、数据和缓存，禁用启动更新检查。测试使用 Qt 离屏窗口，关闭 WebEngine GPU。请通过脚本运行，退出后自动清理。脚本只在测试构建中省去 clang-tidy，常规构建保持原配置。
+
+默认覆盖 md300、md3000、md10000 三档标题数，cpp 为 5,000 行，txt 和 big 为 10.1 MB 和 101 MB。同步打开后在正文中间插入再删除 30 个字符，检查字符数和还原后的字节。任一用例失败则返回非零。
