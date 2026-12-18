@@ -44,6 +44,8 @@ private slots:
 
   void testRepeatedEdits();
 
+  void testChapterPasteAndReorder();
+
   void cleanupTestCase();
 
   // Will be executed before any test function.

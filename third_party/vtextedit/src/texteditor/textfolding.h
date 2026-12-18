@@ -210,6 +210,8 @@ private:
 
   qint64 allocateRangeId();
 
+  void rebuildRanges();
+
   void hardClear();
 
   QString debugDump(const TextFolding::FoldingRange::Vector &p_ranges, bool p_recursive) const;
@@ -236,7 +238,8 @@ private:
 
   int m_documentRevision = 0;
   int m_blockCount = 0;
-  bool m_contentsChangePending = false;
+  enum class PendingChange { None, Shift, Rebuild };
+  PendingChange m_pendingChange = PendingChange::None;
 
   // Between adjacent source anchors, consecutive edits only move the suffix.
   // Coordinates are those at the last materialization of the anchors.

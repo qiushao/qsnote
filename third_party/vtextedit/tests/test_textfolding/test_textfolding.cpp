@@ -879,6 +879,7 @@ void TestTextFolding::testGroupedBoundaryInsertionsUndoRedo() {
   cursor.insertText(QStringLiteral("before B\n"));
   cursor.endEditBlock();
   checkRange(5, 8);
+  QCOMPARE(folding.m_stats.m_sorts, 0);
   doc.undo();
   checkRange(3, 6);
   doc.redo();
@@ -1017,6 +1018,43 @@ void TestTextFolding::testRepeatedEdits() {
       QCOMPARE(last, 3 * index + 2);
     }
   }
+}
+
+void TestTextFolding::testChapterPasteAndReorder() {
+  QTextDocument doc(QStringLiteral("# A\na\nend\n# B\nb\nend\n# C\nc\nend"));
+  TextFolding folding(&doc);
+  QVector<TextFolding::RangeSpec> specs{{0, 2, TextFolding::Persistent},
+                                        {3, 5, TextFolding::Persistent | TextFolding::Folded},
+                                        {6, 8, TextFolding::Persistent}};
+  folding.replaceFoldingRanges(specs);
+  folding.notifyFoldingRangesChanged();
+  auto checkChapter = [&](int p_start) {
+    QCOMPARE(doc.findBlockByNumber(p_start).text(), QStringLiteral("# B"));
+    QCOMPARE(folding.outermostFoldedRangeOnBlock(p_start + 1), specs[1].m_id);
+    for (int block = 0; block < doc.blockCount(); ++block) {
+      QCOMPARE(doc.findBlockByNumber(block).isVisible(), block != p_start + 1);
+    }
+  };
+  QTextCursor cursor(doc.findBlockByNumber(3));
+  cursor.insertText(QStringLiteral("# New\nnew\nend\n"));
+  checkChapter(6);
+  QCOMPARE(folding.m_stats.m_sorts, 0);
+  doc.undo();
+  checkChapter(3);
+  doc.redo();
+  checkChapter(6);
+  // Move the new chapter below B, preserving the identity of B.
+  cursor.setPosition(doc.findBlockByNumber(3).position());
+  cursor.setPosition(doc.findBlockByNumber(6).position(), QTextCursor::KeepAnchor);
+  const auto chapter = cursor.selectedText();
+  cursor.removeSelectedText();
+  checkChapter(3);
+  cursor.setPosition(doc.findBlockByNumber(6).position());
+  cursor.insertText(chapter);
+  checkChapter(3);
+  doc.undo();
+  doc.undo();
+  checkChapter(6);
 }
 
 QTEST_MAIN(tests::TestTextFolding)

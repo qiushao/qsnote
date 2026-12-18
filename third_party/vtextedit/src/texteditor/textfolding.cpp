@@ -64,7 +64,7 @@ TextFolding::TextFolding(QTextDocument *p_document)
   connect(m_document, &QTextDocument::contentsChanged, this, &TextFolding::checkAndUpdateFoldings);
 }
 
-bool TextFolding::isCurrent() const { return !m_contentsChangePending; }
+bool TextFolding::isCurrent() const { return m_pendingChange == PendingChange::None; }
 
 void TextFolding::handleContentsChange(int p_position, int p_charsRemoved, int p_charsAdded) {
   // Syntax highlighting reports format changes using the same signal, but
@@ -73,16 +73,21 @@ void TextFolding::handleContentsChange(int p_position, int p_charsRemoved, int p
     return;
   }
   m_documentRevision = m_document->revision();
-  // An unchanged block count alone is insufficient: a replacement can
-  // remove and insert the same number of paragraph separators.
-  if (m_blockCount != m_document->blockCount() ||
-      m_document->findBlock(p_position) != m_document->findBlock(p_position + p_charsAdded)) {
-    m_contentsChangePending = true;
+  const int addedBlocks = m_document->blockCount() - m_blockCount;
+  const auto start = m_document->findBlock(p_position);
+  // Pasting whole lines before a block shifts its anchors and all later
+  // anchors together. Their ordering, nesting and folded index cannot change.
+  const bool shift = isCurrent() && !p_charsRemoved && addedBlocks > 0 &&
+                     start.position() == p_position;
+  if (shift) {
+    m_pendingChange = PendingChange::Shift;
+  } else if (addedBlocks || start != m_document->findBlock(p_position + p_charsAdded)) {
+    m_pendingChange = PendingChange::Rebuild;
   }
   m_blockCount = m_document->blockCount();
   const int removedEnd = p_position + p_charsRemoved;
   const int delta = p_charsAdded - p_charsRemoved;
-  if (!m_contentsChangePending && p_position >= m_gap.m_start &&
+  if (isCurrent() && p_position >= m_gap.m_start &&
       removedEnd <= m_gap.m_end + m_gap.m_delta) {
     m_gap.m_delta += delta;
     return;
@@ -94,13 +99,21 @@ void TextFolding::handleContentsChange(int p_position, int p_charsRemoved, int p
 #ifdef VTE_FOLDING_TEST_STATS
     ++m_stats.m_visits;
 #endif
+    if (shift) {
+      if (range->m_firstPosition >= p_position) {
+        range->m_firstBlock += addedBlocks;
+      }
+      if (range->m_lastPosition >= p_position) {
+        range->m_lastBlock += addedBlocks;
+      }
+    }
     for (int *anchor : {&range->m_firstPosition, &range->m_lastPosition}) {
       if (*anchor < 0) {
         continue;
       }
       if (p_charsRemoved > 0 && p_position <= *anchor && *anchor < removedEnd) {
         *anchor = -1;
-        m_contentsChangePending = true;
+        m_pendingChange = PendingChange::Rebuild;
       } else if (*anchor >= removedEnd) {
         // Right affinity keeps an insertion before an endpoint attached to
         // the original source, not to the newly inserted text.
@@ -111,7 +124,7 @@ void TextFolding::handleContentsChange(int p_position, int p_charsRemoved, int p
       }
     }
   }
-  if (!m_contentsChangePending) {
+  if (isCurrent()) {
     m_gap = gap;
   }
 }
@@ -781,15 +794,28 @@ void TextFolding::checkAndUpdateFoldings() {
   // A layout/highlighter can advance the revision and emit contentsChanged
   // without changing source or delivering a contentsChange delta. Only the
   // latter moves anchors; a revision alone must not discard folding state.
-  if (!m_contentsChangePending) {
-    return;
-  }
-  m_contentsChangePending = false;
-  if (m_foldingRanges.isEmpty()) {
+  const auto change = m_pendingChange;
+  m_pendingChange = PendingChange::None;
+  if (change == PendingChange::None || m_foldingRanges.isEmpty()) {
     return;
   }
 
   const bool hadFolds = !m_foldedFoldingRanges.isEmpty();
+  if (change == PendingChange::Rebuild) {
+    rebuildRanges();
+  }
+  if (hadFolds) {
+#ifdef VTE_FOLDING_TEST_STATS
+    ++m_stats.m_relayouts;
+#endif
+    notifyFoldingRangesChanged();
+  } else {
+    // All blocks remain visible. Keep the layout's incremental edit.
+    emit foldingRangesChanged();
+  }
+}
+
+void TextFolding::rebuildRanges() {
   // Flatten first: deletion can remove parents, collapse siblings or merge
   // their start blocks. Re-insertion validates ordering/nesting from scratch.
   FoldingRange::Vector survivors;
@@ -837,15 +863,6 @@ void TextFolding::checkAndUpdateFoldings() {
     }
   }
   m_foldedFoldingRanges = retrieveFoldedRanges(m_foldingRanges);
-  if (hadFolds) {
-#ifdef VTE_FOLDING_TEST_STATS
-    ++m_stats.m_relayouts;
-#endif
-    notifyFoldingRangesChanged();
-  } else {
-    // All blocks remain visible. Keep the layout's incremental edit.
-    emit foldingRangesChanged();
-  }
 }
 
 QString TextFolding::debugDump() const {
