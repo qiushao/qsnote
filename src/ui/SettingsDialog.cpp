@@ -5,15 +5,62 @@
 #include "Theme.h"
 #include "UiStyle.h"
 #include "core/PyplotRenderer.h"
+#include "core/SitePreviewServer.h"
 #include <QCheckBox>
 #include <QCoreApplication>
+#include <QDesktopServices>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
+#include <QHostAddress>
 #include <QLineEdit>
+#include <QPointer>
 #include <QSettings>
 #include <QSpinBox>
+#include <QStandardPaths>
 #include <QTimer>
+#include <QUrl>
+
+namespace {
+QString findLocalDocsDir() {
+    const auto appDir = QCoreApplication::applicationDirPath();
+    QStringList candidates = {
+            QDir(appDir).filePath(QStringLiteral("docs/index.html")),
+            QDir(appDir).filePath(QStringLiteral("../share/qsnote/docs/index.html")),
+            QDir(appDir).filePath(QStringLiteral("../Resources/docs/index.html")),
+    };
+    candidates.append(QStandardPaths::locateAll(
+            QStandardPaths::GenericDataLocation,
+            QStringLiteral("qsnote/docs/index.html")));
+    for (const auto &candidate: candidates) {
+        const QFileInfo info(candidate);
+        if (info.isFile()) return info.dir().canonicalPath();
+    }
+    return {};
+}
+
+void openUserDocs() {
+    const auto docsRoot = findLocalDocsDir();
+    if (!docsRoot.isEmpty()) {
+        static QPointer<SitePreviewServer> server;
+        static QString servedRoot;
+        if (server.isNull() || servedRoot != docsRoot) {
+            if (!server.isNull()) server->deleteLater();
+            server = new SitePreviewServer(docsRoot, QStringLiteral("/"), QCoreApplication::instance());
+            servedRoot = docsRoot;
+        }
+        if (server->isListening() || server->listen(QHostAddress::LocalHost, 0)) {
+            QDesktopServices::openUrl(QUrl(QStringLiteral("http://127.0.0.1:%1/index.html").arg(server->serverPort())));
+            return;
+        }
+        QDesktopServices::openUrl(QUrl::fromLocalFile(QDir(docsRoot).filePath(QStringLiteral("index.html"))));
+        return;
+    }
+    QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/qiushao/qsnote/blob/master/docs/user/README.md")));
+}
+}// namespace
 
 SettingsDialog::SettingsDialog(MarkdownEditor *editor, QWidget *parent) : OverlayDialog(parent, "settingsDialog", true) {
     resize(qMin(960, parent->width() * 92 / 100), height());
@@ -147,6 +194,12 @@ SettingsDialog::SettingsDialog(MarkdownEditor *editor, QWidget *parent) : Overla
         timeout->start(15000);
         process->start(executable, {"-c", "import sys; assert sys.version_info.major == 3; import matplotlib, numpy; print(sys.executable); print(sys.version); print('matplotlib ' + matplotlib.__version__); print('NumPy ' + numpy.__version__)"});
     });
+    auto *help = SettingsPages::addGroup(pages->addPage(tr("帮助"), "book"), "helpSettingsCard");
+    help->addWidget(label(tr("查看离线使用文档，包含快速上手与全部功能参考手册，将在默认浏览器中打开。"), body, true));
+    auto *openDocs = button(tr("使用文档"), "openUserDocs", body);
+    help->addWidget(openDocs, 0, Qt::AlignLeft);
+    connect(openDocs, &QPushButton::clicked, this, [] { openUserDocs(); });
+
     auto *about = SettingsPages::addGroup(pages->addPage(QCoreApplication::translate("MainWindow", "关于"), "info-circle"), "aboutSettingsCard");
     auto *appName = label("qsnote", body);
     appName->setProperty("heading", true);

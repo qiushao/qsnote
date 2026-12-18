@@ -251,7 +251,12 @@ bool ArticleRenderer::renderUncached(const QString &markdown, const QString &dir
         });
         QTimer::singleShot(0, &renderer, [&] { renderer.render(source); });
         loop.exec(QEventLoop::ExcludeUserInputEvents);
-        if (!message.isEmpty()) { *error = "PlantUML：" + message; return false; }
+        if (!message.isEmpty()) {
+            if (strict_) { *error = "PlantUML：" + message; return false; }
+            writeRenderLog(logFile_, "PlantUML fallback: " + message);
+            plantUml[source] = QJsonObject{{"error", message}};
+            continue;
+        }
         writeRenderLog(logFile_, "PlantUML completed: bytes=" + QString::number(png.size()));
         plantUml[source] = QString::fromLatin1(png.toBase64());
     }
@@ -269,8 +274,13 @@ bool ArticleRenderer::renderUncached(const QString &markdown, const QString &dir
         QTimer::singleShot(0, &renderer, [&] { renderer.render(source, notebookRoot_, directory, false); });
         loop.exec(QEventLoop::ExcludeUserInputEvents);
         if (!message.isEmpty()) {
-            *error = QCoreApplication::translate("ArticleRenderer", "pyplot 代码块（行 %1）：%2").arg(block.value("line").toInt() + 1).arg(message);
-            return false;
+            if (strict_) {
+                *error = QCoreApplication::translate("ArticleRenderer", "pyplot 代码块（行 %1）：%2").arg(block.value("line").toInt() + 1).arg(message);
+                return false;
+            }
+            writeRenderLog(logFile_, "Pyplot fallback: " + message);
+            pyplot[block.value("index").toString()] = QJsonObject{{"error", message}};
+            continue;
         }
         pyplot[block.value("index").toString()] = QString::fromLatin1(png.toBase64());
     }
@@ -289,7 +299,8 @@ bool ArticleRenderer::renderUncached(const QString &markdown, const QString &dir
     // Rasterised formulas keep the article foreground so exported books stay readable in dark mode.
     const auto mathColor = foreground_.isEmpty() ? QStringLiteral("#24292f") : foreground_;
     browser_->runJavaScript("document.title='rendering';qsnoteExport.finish(" + json(plantUml) + "," + json(pyplot) + ","
-                            + json({{"css", mathCss}}) + ".css," + json({{"color", mathColor}}) + ".color)");
+                            + json({{"css", mathCss}}) + ".css," + json({{"color", mathColor}}) + ".color,"
+                            + (strict_ ? QStringLiteral("true") : QStringLiteral("false")) + ")");
     loop.exec(QEventLoop::ExcludeUserInputEvents);
     if (!finished) { *error = QCoreApplication::translate("ArticleRenderer", "正文渲染超时：") + evaluate(*browser_, "window.exportStage").toString(); return false; }
     const auto result = evaluate(*browser_, "window.exportResult").toMap();

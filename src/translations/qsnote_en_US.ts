@@ -3659,6 +3659,18 @@ Waiting for transfer to finish; byte progress is unavailable with SCP.</translat
             <source>正在检查…</source>
             <translation>Checking…</translation>
         </message>
+        <message>
+            <source>帮助</source>
+            <translation>Help</translation>
+        </message>
+        <message>
+            <source>使用文档</source>
+            <translation>Documentation</translation>
+        </message>
+        <message>
+            <source>查看离线使用文档，包含快速上手与全部功能参考手册，将在默认浏览器中打开。</source>
+            <translation>View offline user documentation, including Quick Start and full feature references, in your default browser.</translation>
+        </message>
     </context>
     <context>
         <name>BookArchive</name>

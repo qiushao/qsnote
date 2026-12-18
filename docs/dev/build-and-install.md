@@ -13,6 +13,7 @@
 - **Qt 6 组件**：`Core`、`Core5Compat`、`Gui`（含与运行库版本匹配的 **`GuiPrivate`** 私有开发头文件）、`Widgets`、`Svg`、`Network`、`WebEngineWidgets`、`WebChannel`、`Xml`、`Concurrent`、`QuickWidgets`、`Pdf`、`LinguistTools`
 - **代码静态检查**：Linux 平台默认开启 `clang-tidy`（将告警视为错误）
 - **离线构建**：`third_party/` 已直接包含 VTextEdit（含 cmark、hunspell、sonnet、syntax-highlighting、katevi）、Tree-sitter（运行库及 8 语言解析器）、CHMLib、SingleApplication 与 VNote Web 运行库，配置和编译本身**无需联网或初始化 Git 子模块**。
+- **离线文档生成**：构建阶段调用系统 `Python 3`（仅使用标准库，无需额外 pip 依赖）运行 `scripts/build-user-docs.py`，将 `docs/user/` 与 `docs/assets/` 编译为离线静态 HTML 使用文档并随三端安装包一并分发。
 
 ---
 

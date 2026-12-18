@@ -13,6 +13,7 @@ public:
     // foreground 为导出正文的前景色，用于栅格化的公式；同一条笔记按不同前景色分别缓存。
     ArticleRenderer(const QString &notebookPath, const QString &cacheGroup, QString foreground = {});
     ~ArticleRenderer();
+    void setStrict(bool strict) { strict_ = strict; }
     bool render(const QString &markdown, const QString &documentId, const QString &directory, QDomDocument &document, QString *error);
     void removeCache(const QString &documentId);
     void clearCache();
@@ -27,5 +28,6 @@ private:
     QString notebookRoot_;
     QString cacheDirectory_;
     QString foreground_;
+    bool strict_ = true;
     std::unique_ptr<QWebEnginePage> browser_;
 };

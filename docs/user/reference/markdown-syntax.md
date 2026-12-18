@@ -840,7 +840,7 @@ y &= 3+4
 
 ## 五、图表代码块扩展
 
-以下都使用围栏代码块。Markmap、Mermaid、Flowchart、Graphviz、WaveDrom 使用打包的浏览器运行库；PlantUML 和 pyplot 还有本地依赖。代码围栏是 Markdown，围栏内部是对应引擎的语言。
+以下都使用围栏代码块。Markmap、Mermaid、LayerArch、Flowchart、Graphviz、WaveDrom 使用打包的浏览器运行库；PlantUML 和 pyplot 还有本地依赖。代码围栏是 Markdown，围栏内部是对应引擎的语言。
 
 
 ### 38. flowchart TD
@@ -1270,3 +1270,73 @@ plt.show()
 ```
 
 默认关闭；需在“设置 → Python 绘图”启用，并配置 Python、matplotlib、NumPy。本文件须属于已登记笔记本才执行。每块独立进程，输出最后一个未关闭 figure；运行上限 30 秒。未满足条件时显示源码或错误，不能期待直接出现图。
+
+
+### 52. layer-arch（分层架构图）
+layer-arch 是 QSNote 内置的软件分层架构图扩展 DSL，用标题、列表、缩进和行尾 `@` 属性描述多层架构并自动排版为 SVG。完整规范见 [LayerArch 1.0 语法规范](./layer-arch-syntax-spec.md)。
+
+**使用场景：** 绘制软件分层架构图、系统模块关系图与多级嵌套组件图，无需手写坐标或 JSON。
+
+**语法示例：**
+
+````markdown
+```layer-arch
+@title 分层架构图
+@theme azure
+
+# 应用层 @color(mint)
+- Web 应用 | 浏览器
+- 桌面应用 | Qt
+
+-->
+
+# 服务层 @color(blue)
+## 业务服务 @cols(2)
+- 用户服务
+- 笔记服务
+- 业务集群 @span(2) @cols(2) @border(dashed)
+  - 同步服务
+  - 搜索服务
+## 基础服务 @fill(soft) @border(dashed)
+- 身份认证
+- 消息通知
+
+-->
+
+# 存储层 @color(purple)
+- 数据库
+- 缓存 @fill(none)
+```
+````
+
+**显示效果：**
+
+```layer-arch
+@title 分层架构图
+@theme azure
+
+# 应用层 @color(mint)
+- Web 应用 | 浏览器
+- 桌面应用 | Qt
+
+-->
+
+# 服务层 @color(blue)
+## 业务服务 @cols(2)
+- 用户服务
+- 笔记服务
+- 业务集群 @span(2) @cols(2) @border(dashed)
+  - 同步服务
+  - 搜索服务
+## 基础服务 @fill(soft) @border(dashed)
+- 身份认证
+- 消息通知
+
+-->
+
+# 存储层 @color(purple)
+- 数据库
+- 缓存 @fill(none)
+```
+
+`#` 创建顶层区块，`##` 创建子容器行，`- 标题 | 副标题` 创建组件（子组件每级缩进 2 个空格，禁止 Tab），独立行 `-->` 连接相邻顶层区块；支持 `@theme`、`@color`、`@fill`、`@border`、`@cols`、`@stack`、`@span`、`@label` 等属性。

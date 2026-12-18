@@ -120,6 +120,40 @@ target_include_directories(qsnote PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(qsnote PRIVATE qsnote_chm Qt6::QuickWidgets Qt6::Pdf qsnote_i18n SingleApplication Qt6::Core Qt6::Core5Compat Qt6::Gui Qt6::GuiPrivate Qt6::Widgets Qt6::Svg Qt6::WebEngineWidgets Qt6::WebChannel Qt6::Network Qt6::Xml Qt6::Concurrent VTextEdit VSyntaxHighlighting qsnote_tree_sitter)
 target_compile_definitions(qsnote PRIVATE APP_VERSION="${APP_VERSION}")
 
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+file(GLOB_RECURSE QSNOTE_USER_DOCS_INPUTS CONFIGURE_DEPENDS
+        "${PROJECT_SOURCE_DIR}/docs/user/*.md"
+        "${PROJECT_SOURCE_DIR}/docs/assets/*")
+set(QSNOTE_USER_DOCS_SCRIPT "${PROJECT_SOURCE_DIR}/scripts/build-user-docs.py")
+set(QSNOTE_USER_DOCS_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/docs")
+set(QSNOTE_USER_DOCS_SYNC_COMMANDS)
+if (WIN32)
+    list(APPEND QSNOTE_USER_DOCS_SYNC_COMMANDS
+            COMMAND "${CMAKE_COMMAND}" -E remove_directory "$<TARGET_FILE_DIR:qsnote>/docs"
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory
+                    "${QSNOTE_USER_DOCS_OUTPUT_DIR}"
+                    "$<TARGET_FILE_DIR:qsnote>/docs")
+elseif (APPLE)
+    list(APPEND QSNOTE_USER_DOCS_SYNC_COMMANDS
+            COMMAND "${CMAKE_COMMAND}" -E remove_directory "$<TARGET_BUNDLE_CONTENT_DIR:qsnote>/Resources/docs"
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory
+                    "${QSNOTE_USER_DOCS_OUTPUT_DIR}"
+                    "$<TARGET_BUNDLE_CONTENT_DIR:qsnote>/Resources/docs")
+endif ()
+add_custom_command(
+        OUTPUT "${QSNOTE_USER_DOCS_OUTPUT_DIR}/index.html"
+        COMMAND "${Python3_EXECUTABLE}" "${QSNOTE_USER_DOCS_SCRIPT}"
+                --docs-root "${PROJECT_SOURCE_DIR}/docs"
+                --output-dir "${QSNOTE_USER_DOCS_OUTPUT_DIR}"
+                --version "${APP_VERSION}"
+                --qsnote "$<TARGET_FILE:qsnote>"
+        ${QSNOTE_USER_DOCS_SYNC_COMMANDS}
+        DEPENDS qsnote "${QSNOTE_USER_DOCS_SCRIPT}" ${QSNOTE_USER_DOCS_INPUTS}
+        COMMENT "Generating static HTML user documentation with qsnote..."
+        VERBATIM
+)
+add_custom_target(qsnote_user_docs ALL DEPENDS "${QSNOTE_USER_DOCS_OUTPUT_DIR}/index.html")
+
 if (WIN32)
     target_link_libraries(qsnote PRIVATE shell32)
     add_custom_command(TARGET qsnote POST_BUILD
@@ -131,6 +165,8 @@ if (WIN32)
     install(DIRECTORY "${QSNOTE_DIAGRAM_RUNTIME_DIR}/plantuml" "${QSNOTE_DIAGRAM_RUNTIME_DIR}/graphviz"
             DESTINATION "${CMAKE_INSTALL_BINDIR}/runtime")
     install(FILES "${QSNOTE_DIAGRAM_RUNTIME_DIR}/manifest.json" DESTINATION "${CMAKE_INSTALL_BINDIR}/runtime")
+    install(DIRECTORY "${QSNOTE_USER_DOCS_OUTPUT_DIR}/"
+            DESTINATION "${CMAKE_INSTALL_BINDIR}/docs")
 endif ()
 
 set_target_properties(qsnote PROPERTIES
@@ -155,6 +191,8 @@ elseif (APPLE)
             VERBATIM)
     set_source_files_properties("${app_icon}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     target_sources(qsnote PRIVATE "${app_icon}")
+    install(DIRECTORY "${QSNOTE_USER_DOCS_OUTPUT_DIR}/"
+            DESTINATION "qsnote.app/Contents/Resources/docs")
 endif ()
 
 install(TARGETS qsnote
@@ -167,6 +205,8 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
             DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
     install(FILES resources/icons/qsnote.png
             DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/128x128/apps)
+    install(DIRECTORY "${QSNOTE_USER_DOCS_OUTPUT_DIR}/"
+            DESTINATION "${CMAKE_INSTALL_DATADIR}/qsnote/docs")
     configure_file("${PROJECT_SOURCE_DIR}/cmake/UpdateIconCache.cmake.in"
             "${CMAKE_CURRENT_BINARY_DIR}/UpdateIconCache.cmake" @ONLY)
     install(SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/UpdateIconCache.cmake")

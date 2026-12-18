@@ -13,7 +13,7 @@ $null = Get-Command windeployqt.exe -ErrorAction Stop
 
 cmake -S $projectDir -B $buildDir -G 'Visual Studio 17 2022' -A x64 "-DAPP_VERSION=$Version"
 if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed' }
-cmake --build $buildDir --config Release --parallel --target qsnote
+cmake --build $buildDir --config Release --parallel --target qsnote qsnote_user_docs
 if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
 
 if (Test-Path $packageDir) { Remove-Item $packageDir -Recurse -Force }
@@ -30,7 +30,8 @@ foreach ($file in @(
     'translations/qtwebengine_locales/en-US.pak',
     'runtime/plantuml/plantuml.jar', 'runtime/graphviz/bin/dot.exe',
     'Qt6Pdf.dll', 'Qt6PdfQuick.dll', 'licenses/chmlib/COPYING',
-    'runtime/manifest.json', 'licenses/vtextedit/COPYING.LESSER'
+    'runtime/manifest.json', 'licenses/vtextedit/COPYING.LESSER',
+    'docs/index.html'
 )) {
     if (!(Test-Path "$binDir/$file")) { throw "Missing package file: $file" }
 }

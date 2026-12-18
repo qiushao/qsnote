@@ -1,14 +1,27 @@
 #include "core/ApplicationLanguage.h"
-#include "core/DesktopSession.h"
-#include "ui/MainWindow.h"
+#include "core/ArticleRenderer.h"
+#include "core/AtomicFile.h"
 #include "core/BookArchive.h"
-#include <QFileInfo>
+#include "core/DesktopSession.h"
+#include "core/PyplotRenderer.h"
+#include "ui/MainWindow.h"
+#include <QApplication>
 #include <QCommandLineParser>
+#include <QDir>
 #include <QDoubleSpinBox>
+#include <QFile>
+#include <QFileInfo>
 #include <QFileOpenEvent>
 #include <QIcon>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPointer>
+#include <QSettings>
 #include <QSpinBox>
+#include <QTemporaryDir>
+#include <cstdio>
+#include <cstring>
 #include <singleapplication.h>
 
 #ifdef Q_OS_WIN
@@ -96,6 +109,66 @@ void registerMarkdownFiles() {
     if (changed && classes.status() == QSettings::NoError) SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
 }
 #endif
+int renderDocsFromManifest(int argc, char *argv[], const QString &manifestPath) {
+    QApplication app(argc, argv);
+    QCoreApplication::setApplicationVersion(APP_VERSION);
+    QTemporaryDir configDir;
+    if (configDir.isValid()) {
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, configDir.path());
+    }
+    QSettings settings;
+    settings.setValue("General/language", "zh_CN");
+    ApplicationLanguage language;
+
+    QFile manifestFile(manifestPath);
+    if (!manifestFile.open(QIODevice::ReadOnly)) {
+        std::fprintf(stderr, "Failed to open manifest: %s\n", qPrintable(manifestPath));
+        return 1;
+    }
+    const auto manifest = QJsonDocument::fromJson(manifestFile.readAll()).object();
+    if (manifest.value("enablePyplot").toBool()) {
+        settings.setValue("pyplot/enabled", true);
+        settings.sync();
+    }
+    const auto notebookRoot = manifest.value("notebookRoot").toString();
+    const auto stylesheetOut = manifest.value("stylesheetOut").toString();
+    if (!stylesheetOut.isEmpty()) {
+        QString writeError;
+        if (!AtomicFile::write(stylesheetOut, ArticleRenderer::stylesheet().toUtf8(), &writeError)) {
+            std::fprintf(stderr, "Failed to write stylesheet: %s\n", qPrintable(writeError));
+            return 1;
+        }
+    }
+
+    ArticleRenderer renderer(notebookRoot, QStringLiteral("docs"));
+    renderer.setStrict(false);
+    const auto items = manifest.value("items").toArray();
+    for (const auto &entry: items) {
+        const auto item = entry.toObject();
+        const auto id = item.value("id").toString();
+        const auto inputPath = item.value("input").toString();
+        const auto outputPath = item.value("output").toString();
+        QFile input(inputPath);
+        if (!input.open(QIODevice::ReadOnly)) {
+            std::fprintf(stderr, "Failed to open input: %s\n", qPrintable(inputPath));
+            return 1;
+        }
+        const auto markdown = QString::fromUtf8(input.readAll());
+        QDomDocument document;
+        QString error;
+        if (!renderer.render(markdown, id, QFileInfo(inputPath).absolutePath(), document, &error)) {
+            std::fprintf(stderr, "Failed to render %s: %s\n", qPrintable(inputPath), qPrintable(error));
+            return 1;
+        }
+        if (!AtomicFile::write(outputPath, ArticleRenderer::html(document).toUtf8(), &error)) {
+            std::fprintf(stderr, "Failed to write output %s: %s\n", qPrintable(outputPath), qPrintable(error));
+            return 1;
+        }
+    }
+    return 0;
+}
+
 }// namespace
 
 int main(int argc, char *argv[]) {
@@ -105,6 +178,13 @@ int main(int argc, char *argv[]) {
     QCoreApplication::setApplicationName("qsnote");
     QCoreApplication::setOrganizationName("qiushao");
     BookArchive::registerScheme();
+
+    for (int i = 1; i + 1 < argc; ++i) {
+        if (std::strcmp(argv[i], "--render-docs") == 0) {
+            return renderDocsFromManifest(argc, argv, QString::fromLocal8Bit(argv[i + 1]));
+        }
+    }
+
     Application app(argc, argv, true, Application::Mode::User | Application::Mode::SecondaryNotification);
     QCoreApplication::setApplicationVersion(APP_VERSION);
     QGuiApplication::setDesktopFileName("qsnote");

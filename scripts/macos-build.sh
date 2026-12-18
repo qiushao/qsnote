@@ -15,7 +15,7 @@ command -v macdeployqt >/dev/null
 
 cmake -S "$projectDir" -B "$buildDir" -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 -DCMAKE_OSX_ARCHITECTURES="$arch" -DAPP_VERSION="$version"
-cmake --build "$buildDir" --parallel --target qsnote
+cmake --build "$buildDir" --parallel --target qsnote qsnote_user_docs
 
 # Always deploy into a fresh install tree; keep the build bundle reusable.
 echo "==> Installing app bundle"
@@ -84,6 +84,7 @@ test -f qsnote.app/Contents/Resources/licenses/chmlib/COPYING
 test -f qsnote.app/Contents/Resources/qml/QtQuick/Pdf/qmldir
 test -d qsnote.app/Contents/Frameworks/QtWebEngineCore.framework
 test -f qsnote.app/Contents/Resources/qsnote.icns
+test -f qsnote.app/Contents/Resources/docs/index.html
 
 echo "==> Verifying bundle dependencies"
 while IFS= read -r -d '' binary; do

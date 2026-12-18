@@ -13,13 +13,22 @@ window.qsnoteExport = {
                 .map((code, index) => ({source: code.textContent, line: code.dataset.sourceLine || 0, index: String(index)}))
         };
     },
-    async finish(plantUml, pyplot, mathCss, foreground) {
+    async finish(plantUml, pyplot, mathCss, foreground, strict = true) {
         try {
             const root = document.querySelector('.qsnote-article');
             window.exportStage = qsnoteTranslations.diagram;
             console.info("Export: graphs begin");
             let pyplotIndex = 0;
-            await qsnoteArticle.graphs(root, {strict: true, log: details => console.info("Export graph: " + JSON.stringify(details)), plantUml: async source => ({data: plantUml[source]}), pyplot: async () => ({data: pyplot[String(pyplotIndex++)]})});
+            const resolveGraphic = entry => {
+                if (entry && typeof entry === 'object') return entry;
+                return {data: entry};
+            };
+            await qsnoteArticle.graphs(root, {
+                strict: strict !== false,
+                log: details => console.info("Export graph: " + JSON.stringify(details)),
+                plantUml: async source => resolveGraphic(plantUml[source]),
+                pyplot: async () => resolveGraphic(pyplot[String(pyplotIndex++)])
+            });
             console.info("Export: graphs completed; rasterization begin");
             // Freeze generated graphics for readers without JavaScript or SVG support.
             for (const node of root.querySelectorAll('eq,eqn,.diagram svg')) {

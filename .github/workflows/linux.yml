@@ -46,6 +46,7 @@ jobs:
           test -f build/package-check/usr/share/icons/hicolor/128x128/apps/qsnote.png
           test -f build/package-check/usr/share/licenses/qsnote/chmlib/COPYING
           test -f build/package-check/usr/share/licenses/qsnote/vtextedit/COPYING.LESSER
+          test -f build/package-check/usr/share/qsnote/docs/index.html
 
       - uses: actions/upload-artifact@v4
         with:
