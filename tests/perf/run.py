@@ -1,5 +1,9 @@
 """Run the Linux editor benchmark in a fresh, private profile for each case."""
 import argparse
+from collections import defaultdict
+import math
+import platform
+from statistics import median
 import os
 from pathlib import Path
 import subprocess
@@ -17,7 +21,26 @@ CASES = {
 }
 
 
-def run(binary, name):
+def measure(binary, root, *paths):
+    env = dict(os.environ, HOME=str(root), XDG_CONFIG_HOME=str(root / "config"),
+               XDG_CACHE_HOME=str(root / "cache"), XDG_DATA_HOME=str(root / "data"),
+               QT_QPA_PLATFORM="offscreen", QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu")
+    result = subprocess.run([binary, *paths], cwd=root, env=env, check=True, timeout=120,
+                            stdout=subprocess.PIPE, text=True)
+    for row in result.stdout.splitlines():
+        operation, ms, kib = row.split()
+        yield operation, float(ms), int(kib)
+
+
+def samples(binary, name):
+    if name == "startup":
+        for _ in range(7):
+            with tempfile.TemporaryDirectory(prefix="qsnote-perf-") as home:
+                for phase in ("fresh", "reused"):
+                    for op, ms, kib in measure(binary, Path(home)):
+                        yield op + "-" + phase, ms, kib
+        return
+
     suffix, block, count = CASES[name]
     with tempfile.TemporaryDirectory(prefix="qsnote-perf-") as home:
         root = Path(home)
@@ -25,19 +48,32 @@ def run(binary, name):
         with path.open("wb") as stream:
             for start in range(0, count, 10000):
                 stream.write(block * min(count - start, 10000))
-        env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=str(root / "config"),
-                   XDG_CACHE_HOME=str(root / "cache"), XDG_DATA_HOME=str(root / "data"),
-                   QT_QPA_PLATFORM="offscreen", QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu")
-        print(name, path.stat().st_size, "bytes", flush=True)
-        subprocess.run([binary, path], cwd=root, env=env, check=True, timeout=120)
+        yield from measure(binary, root, path)
+
+
+def report(binary, name):
+    groups = defaultdict(list)
+    for operation, ms, kib in samples(binary, name):
+        groups[operation].append((ms, kib))
+    if not groups:
+        raise RuntimeError("No samples")
+    for operation, values in groups.items():
+        times = sorted(ms for ms, _ in values)
+        peak = max(kib for _, kib in values) / 1024
+        p95 = times[math.ceil(len(times) * .95) - 1]
+        print(f"{name},{operation},{len(times)},{median(times):.3f},{p95:.3f},{times[-1]:.3f},{peak:.1f}", flush=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
-    parser.add_argument("cases", nargs="*", help=", ".join(CASES))
+    parser.add_argument("cases", nargs="*", help="startup, " + ", ".join(CASES))
     args = parser.parse_args()
-    for case in args.cases or CASES:
-        if case not in CASES:
+    root = Path(__file__).resolve().parents[2]
+    revision = subprocess.check_output(["git", "describe", "--always", "--dirty"], cwd=root, text=True).strip()
+    print(f"# {revision} {platform.platform()} {platform.machine()} offscreen GPU=off OS-cache=uncontrolled")
+    print("case,operation,n,median_ms,p95_ms,max_ms,peak_rss_MiB")
+    for case in args.cases or ["startup", *CASES]:
+        if case != "startup" and case not in CASES:
             parser.error(f"unknown case {case}")
-        run(args.build.resolve() / "src/qsnote_perf", case)
+        report(args.build.resolve() / "src/qsnote_perf", case)

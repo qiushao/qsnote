@@ -11,6 +11,26 @@
 #include <QTextEdit>
 #include <QTimer>
 #include <cstdio>
+#include <sys/resource.h>
+
+// The Python runner groups samples from separate launches and computes percentiles.
+static void sample(const char *name, const QElapsedTimer &timer) {
+    const auto ns = timer.nsecsElapsed();
+    rusage usage{};
+    getrusage(RUSAGE_SELF, &usage);
+    printf("%s %.6f %ld\n", name, ns / 1e6, usage.ru_maxrss);
+}
+
+class PaintWatch : public QObject {
+public:
+    bool painted = false;
+
+protected:
+    bool eventFilter(QObject *, QEvent *event) override {
+        if (event->type() == QEvent::Paint) painted = true;
+        return false;
+    }
+};
 
 static void settle(int milliseconds) {
     QEventLoop loop;
@@ -19,6 +39,8 @@ static void settle(int milliseconds) {
 }
 
 int main(int argc, char **argv) {
+    QElapsedTimer timer;
+    timer.start();
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
     QCoreApplication::setApplicationName("qsnote-perf");
     QCoreApplication::setOrganizationName("qsnote-test");
@@ -31,14 +53,17 @@ int main(int argc, char **argv) {
     app.processEvents();
     app.processEvents();
 
+    if (argc == 1) {
+        sample("window", timer);
+        return 0;
+    }
     auto *workspace = window.findChild<EditorWorkspace *>();
     if (!workspace || argc != 2) qFatal("Run via tests/perf/run.py");
     const auto path = QString::fromLocal8Bit(argv[1]);
-    QElapsedTimer timer;
-    timer.start();
+    timer.restart();
     workspace->openExternalFile(path);
     app.processEvents();
-    printf("open %.3f ms\n", timer.nsecsElapsed() / 1e6);
+    sample("open", timer);
     settle(600);
     workspace->openNote(workspace->currentNoteId(), true);
     auto *plain = window.findChild<QPlainTextEdit *>("plainTextEditor");
@@ -53,14 +78,32 @@ int main(int argc, char **argv) {
     settle(800);
 
     QWidget *target = plain ? static_cast<QWidget *>(plain) : markdown;
+    auto sendKey = [&](bool insert) {
+        QKeyEvent event(QEvent::KeyPress, insert ? Qt::Key_Z : Qt::Key_Backspace, Qt::NoModifier, insert ? "z" : "\b");
+        app.sendEvent(target, &event);
+    };
     for (bool insert : {true, false}) {
-        timer.restart();
-        for (int i = 0; i < 30; ++i) {
-            QKeyEvent event(QEvent::KeyPress, insert ? Qt::Key_Z : Qt::Key_Backspace, Qt::NoModifier, insert ? "z" : "\b");
-            app.sendEvent(target, &event);
+        for (int i = 0; i <= 30; ++i) {
+            timer.restart();
+            sendKey(insert);
+            if (!i) sample(insert ? "firstInsert" : "firstBackspace", timer);
+            else sample(insert ? "insert" : "backspace", timer);
         }
-        printf("%s %.3f ms total\n", insert ? "insert" : "backspace", timer.nsecsElapsed() / 1e6);
-        if (document->characterCount() != QFile(path).size() + 1 + (insert ? 30 : 0)) qFatal("Unexpected edit size");
+        if (document->characterCount() != QFile(path).size() + 1 + (insert ? 31 : 0)) qFatal("Unexpected edit size");
+    }
+    settle(600);
+    PaintWatch watch;
+    auto *viewport = plain ? plain->viewport() : markdown->viewport();
+    viewport->installEventFilter(&watch);
+    for (bool insert : {true, false}) {
+        for (int i = 0; i < 30; ++i) {
+            watch.painted = false;
+            timer.restart();
+            sendKey(insert);
+            while (!watch.painted && timer.elapsed() < 5000) app.processEvents();
+            if (!watch.painted) qFatal("No paint after edit");
+            sample(insert ? "insertPaint" : "backspacePaint", timer);
+        }
     }
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly) || file.readAll() != document->toPlainText().toUtf8()) qFatal("Text did not round-trip");
