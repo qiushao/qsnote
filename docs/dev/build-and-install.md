@@ -1,0 +1,187 @@
+# 源码编译、翻译与打包安装
+
+[开发文档](./README.md) · [总体架构设计](./architecture.md)
+
+本文档介绍 QSNote 在 Linux、macOS 与 Windows 平台上的环境准备、源码编译、翻译维护、代码静态检查、本地打包以及 GitHub Actions 自动化发布流程。
+
+---
+
+## 1. 环境与通用依赖
+
+- **CMake**：3.18+
+- **编译器**：支持 C11 / C++17（macOS 另需 Objective-C++）
+- **Qt 6 组件**：`Core`、`Core5Compat`、`Gui`（含与运行库版本匹配的 **`GuiPrivate`** 私有开发头文件）、`Widgets`、`Svg`、`Network`、`WebEngineWidgets`、`WebChannel`、`Xml`、`Concurrent`、`QuickWidgets`、`Pdf`、`LinguistTools`
+- **代码静态检查**：Linux 平台默认开启 `clang-tidy`（将告警视为错误）
+- **离线构建**：`third_party/` 已直接包含 VTextEdit（含 cmark、hunspell、sonnet、syntax-highlighting、katevi）、Tree-sitter（运行库及 8 语言解析器）、CHMLib、SingleApplication 与 VNote Web 运行库，配置和编译本身**无需联网或初始化 Git 子模块**。
+
+---
+
+## 2. Linux 编译与 DEB 打包
+
+### 2.1 安装依赖（Ubuntu / Debian）
+
+```bash
+sudo apt install build-essential cmake \
+  qt6-base-dev qt6-base-private-dev qt6-tools-dev qt6-tools-dev-tools \
+  qt6-l10n-tools qt6-svg-dev qt6-5compat-dev qt6-pdf-dev \
+  qt6-declarative-dev qml6-module-qtquick-pdf qml6-module-qtqml-workerscript \
+  qml6-module-qtquick-layouts qt6-webengine-dev qt6-webchannel-dev \
+  libgl1-mesa-dev clang-tidy dpkg-dev plantuml graphviz default-jre-headless
+```
+
+### 2.2 配置、编译与运行
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+cmake --build build --parallel
+./build/src/qsnote
+```
+
+### 2.3 安装到本地系统
+
+```bash
+# 安装到默认前缀 /usr/local
+sudo cmake --install build
+
+# 或安装到用户目录
+cmake --install build --prefix "$HOME/.local"
+```
+
+安装步骤会自动部署 `.desktop` 文件与图标，并在系统提供 `gtk-update-icon-cache` 时刷新图标缓存。升级图标后请重启 QSNote（如桌面缓存未刷新可重新登录会话）。
+
+### 2.4 Release 构建与 DEB 打包
+
+```bash
+./scripts/linux-build.sh [版本号]
+```
+
+- 优先使用传入的版本号；未传入时通过 `git describe --tags --abbrev=0` 读取最近标签并去掉 `v`/`V` 前缀，无标签时回退为 `1.0.0`。
+- 产物位于 `build/qsnote_<版本号>_<架构>.deb`，由 CPack 自动分析 Qt 共享库依赖并声明 `plantuml`、`graphviz`、`default-jre-headless` 及 Qt Quick PDF QML 模块依赖。
+- 安装本地 DEB 包请使用 `apt`（不要仅用 `dpkg -i`）以自动补齐依赖：
+  ```bash
+  sudo apt install ./qsnote_1.0.0_amd64.deb
+  ```
+
+---
+
+## 3. macOS 编译与 DMG 打包
+
+### 3.1 源码编译与运行
+
+```bash
+brew install cmake qt plantuml graphviz
+cmake -S . -B build -DCMAKE_PREFIX_PATH="$(brew --prefix qt)" -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+open build/src/qsnote.app
+```
+
+### 3.2 一键打包 DMG
+
+确保 Qt 的 `bin` 目录在 `PATH` 中，或指定 `Qt6_DIR`：
+
+```bash
+export Qt6_DIR="$(brew --prefix qt)"
+./scripts/macos-build.sh 1.2.3
+```
+
+- 脚本在独立目录 `build-macos/` 中构建，生成 `qsnote.icns` 图标，通过 `macdeployqt` 收集 Qt、WebEngine、QML PDF 与 VTextEdit 动态库，并附带第三方许可证文件。
+- 完成架构与动态库依赖校验后，输出 `build-macos/qsnote-macos-x86_64.dmg`（Intel）或 `build-macos/qsnote-macos-arm64.dmg`（Apple Silicon）。macOS 包目前未进行 Apple 签名或公证。
+
+### 3.3 Homebrew Cask 分发
+
+仓库中的 `Casks/qsnote.rb` 会按本机架构拉取最新 Release 的 Intel / ARM64 DMG（支持 macOS 12+），并自动通过 Homebrew 安装 `plantuml`、`graphviz` 及其 Java 依赖：
+
+```bash
+brew tap qiushao/qsnote https://github.com/qiushao/qsnote.git
+brew install --cask qiushao/qsnote/qsnote
+# 更新：
+brew upgrade --cask --greedy qiushao/qsnote/qsnote
+```
+
+如果直接手动拖拽 DMG 安装，可自行执行 `brew install plantuml graphviz`；从 Finder 启动时应用会自动查找 `/opt/homebrew/bin` 与 `/usr/local/bin`。
+
+---
+
+## 4. Windows 编译与 ZIP 打包
+
+### 4.1 环境要求
+
+安装 CMake、Visual Studio 2022 C++ 工具链及 Qt 6 MSVC 套件。通过 Qt MaintenanceTool 为同一 Qt 版本与 MSVC 架构补装以下附加组件（仅装基础桌面套件不足以编译）：
+
+- `Qt PDF`
+- `Qt WebEngine`
+- `Qt WebChannel`
+- `Qt Positioning`
+- `Qt 5 Compatibility Module`
+
+### 4.2 准备离线图表运行时并编译
+
+在 PowerShell 中执行（将 `Qt6_DIR` 替换为实际 Qt 安装路径）：
+
+```powershell
+$env:Qt6_DIR = "C:/Qt/6.8.3/msvc2022_64"
+./scripts/prepare-windows-runtime.ps1
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release --parallel
+& "$env:Qt6_DIR/bin/windeployqt.exe" --qmldir src/resources/reader build/src/Release/qsnote.exe
+./build/src/Release/qsnote.exe
+```
+
+- `prepare-windows-runtime.ps1` 根据 `scripts/windows-runtime.json` 下载固定版本的 PlantUML JAR 与 Graphviz 并校验 SHA-256，缓存展开至 `build-runtime/`（不提交到 Git）。CLion 首次配置前同样需先运行一次该脚本；也可通过 `-DQSNOTE_DIAGRAM_RUNTIME_DIR=...` 指定已准备好的离线目录。
+- 构建与安装会自动将 PlantUML、Graphviz 复制到可执行文件旁的 `runtime/`；Java 不随包分发，运行时由应用从 `PATH` 或 `JAVA_HOME/bin` 查找。
+- 若使用 Ninja，请在 MSVC Developer PowerShell 中配置构建，或在 CLion 中选择 Visual Studio 工具链。
+
+### 4.3 一键打包 Windows x64 ZIP
+
+```powershell
+$env:Qt6_DIR = "C:/Qt/6.8.3/msvc2022_64"
+./scripts/windows-build.ps1 -Version 1.2.3
+```
+
+产物位于 `build-windows/qsnote-1.2.3-windows-x64.zip`，包含 `qsnote.exe`、`VTextEdit.dll`、Qt/WebEngine/PDF 运行时、`runtime/` 图表引擎、第三方许可证及本构建说明。若目标机器缺少 VC++ 运行库，可安装随包 `vc_redist.x64.exe` 或微软官方 Visual C++ x64 Redistributable。
+
+---
+
+## 5. 开发配置、翻译维护与静态检查
+
+### 5.1 常用 CMake 选项
+
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `APP_VERSION` | 自动读取 Git 标签 | 覆盖 `qsnote --version` 与安装包版本号（如 `-DAPP_VERSION=1.2.3`） |
+| `QSNOTE_CLANG_TIDY_ENABLE` | `ON`（仅 Linux） | 传入 `-DQSNOTE_CLANG_TIDY_ENABLE=OFF` 可临时关闭静态检查 |
+| `CMAKE_PREFIX_PATH` | 空 | 指定非系统安装的 Qt 6 安装前缀 |
+| `QSNOTE_DIAGRAM_RUNTIME_DIR` | `build-runtime/` | Windows 指定离线 PlantUML/Graphviz 运行时目录 |
+
+CLion 可直接打开仓库根目录 `CMakeLists.txt` 并选择对应 Qt 6 工具链。
+
+### 5.2 代码风格与 `.clang-tidy`
+
+- 统一使用 4 空格缩进（禁止 Tab）、附着大括号、无固定列宽限制。
+- 类名与对应文件使用 `PascalCase`，函数与局部变量使用 `camelCase`，私有/保护成员变量带尾下划线（如 `store_`）。
+- Linux 下默认对 `src/` 启用 `.clang-tidy` 并将告警视为错误；`third_party/` 已显式清空 `CMAKE_CXX_CLANG_TIDY` 不受规则影响。
+
+### 5.3 国际化与翻译更新
+
+源码中的界面文案以简体中文为准，英文翻译位于 `src/translations/qsnote_en_US.ts`。修改或新增界面文字后执行：
+
+```bash
+lupdate src/ui src/core -no-obsolete -locations relative -ts src/translations/qsnote_en_US.ts
+```
+
+补齐译文后重新编译即可：CMake 会调用 Qt LinguistTools 编译 `.qm` 并连同 Qt 中文、VTextEdit 中文翻译一起编译进内嵌 QRC 资源，无需随包单独分发翻译文件。
+
+---
+
+## 6. GitHub Actions 与版本发布
+
+`.github/workflows/` 提供三套独立工作流（`linux.yml`、`macos.yml`、`windows-msvc2022.yml`），复用上述本地打包脚本：
+
+- **构建矩阵**：Linux 使用 Ubuntu 24.04 系统 Qt 包；macOS 使用 `macos-15-intel` + `macos-15`（ARM64）并安装 Qt 6.4.2 附加组件（含 SerialPort 以满足 Positioning NMEA 插件打包依赖）；Windows 使用 `windows-2022` 与 Qt 6.4.2 MSVC。
+- **触发策略**：推送或 PR 到 `master` / `main` 时自动构建、校验产物并上传 Actions Artifact；仅修改 `docs/**` 或根目录 Markdown 文件时跳过构建。
+- **发布版本**：提交并推送代码后，推送 `V*` / `v*` 标签触发 Release 发布：
+  ```bash
+  git tag V1.2.3
+  git push origin V1.2.3
+  ```
+  三端工作流全部校验通过后，对应 GitHub Release 将自动附带 `.deb`、Intel/ARM64 `.dmg` 与 Windows x64 `.zip`。

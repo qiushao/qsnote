@@ -3,7 +3,7 @@
 Pure 来自 QSNote 提交 `9752f93` 中内置的版本（package 版本 0.0.1）。
 NexT 来自 [next-theme/hexo-theme-next](https://github.com/next-theme/hexo-theme-next)，版本 8.29.0，固定提交 `d25776ea38ddc7269fe9c3b94b6fd5cfcaae20e3`，使用 Muse 布局。
 
-- `theme.json`：声明规范版本、入口模板、资源目录及已有行为差异；内置与外部主题采用同一规范。完整配置、上下文和迁移说明见 [主题规范](../../../docs/site-themes.md)。
+- `theme.json`：声明规范版本、入口模板、资源目录及已有行为差异；内置与外部主题采用同一规范。完整配置、上下文和迁移说明见 [主题规范](../../../docs/user/reference/site-themes.md)。
 - `templates/`：按上游模板 DOM 和类名适配的 HTML，包含文章、归档、分类、分页、导航和侧栏。生成器只提供通用数据，普通 `{{name}}` 默认 HTML 转义，原始 HTML 使用 `{{{body}}}`，静态片段使用 `{{>meta}}`。
 - `{{githubSocial}}` 是用户设置的 GitHub 地址（HTML 转义后），各主题在模板中定义链接、图标和布局。`{{#githubSocial}}…{{/githubSocial}}` 仅在地址非空时输出内容；未填写或非 HTTP(S) 地址不显示。区块支持嵌套、对象作用域与列表遍历。城市通过 `{{city}}` 填充，只用于原主题已有的城市位置。
 - `assets/`：原 CSS、字体、图片和浏览器脚本。Pure 的 `style.css` 直接复制；NexT 的 `main.css`、`noscript.css` 由上游 Stylus 预编译，程序构建和运行均不需要 Stylus、Hexo、Node.js 或 npm。

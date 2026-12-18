@@ -35,5 +35,5 @@ foreach ($file in @(
     if (!(Test-Path "$binDir/$file")) { throw "Missing package file: $file" }
 }
 
-Copy-Item "$projectDir/BUILD.md" "$binDir/BUILD.md"
+Copy-Item "$projectDir/docs/dev/build-and-install.md" "$binDir/BUILD.md"
 Compress-Archive -Path "$binDir/*" -DestinationPath "$buildDir/qsnote-$Version-windows-x64.zip" -Force

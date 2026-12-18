@@ -1,66 +1,99 @@
-# qsnote
+# QSNote
 
-一款本地优先的 Markdown 笔记应用。写作、阅读、整理与发布，都在同一个窗口里完成。
-所有数据保存在本地目录，随时可以备份和迁移。
+一款本地优先的跨平台 Markdown 笔记与知识工作台，支持 **Linux**、**macOS** 与 **Windows**。
 
-支持 Linux、macOS 与 Windows。
+写作、阅读、代码浏览、待办清单、电子书制作与阅读、静态站点生成与发布，都在同一个窗口里离线完成；所有数据以可读目录结构保存在本地磁盘，随时可备份、同步与迁移。
 
-![编辑与预览分屏](docs/images/split-editor.png)
+![QSNote 主界面与分屏写作](./docs/assets/main-split-editor.png)
 
-## 特色功能
+---
 
-### 写作，专注而顺手
-- 界面简单大方，没有花里胡哨的干扰。
-- 编辑、阅读、分屏三种模式随时切换。
-- 多标签页、自动大纲、整本笔记本搜索。
-- Vim 与 VS Code 两种输入模式，
-- 支持语法高亮、代码折叠、列表与表格编辑。
-- 阅读区可调整主题、字体、字号、行距与正文宽度，长文阅读更自在。
+## 功能特性
 
-### 公式与图表，离线也能看
+### Markdown 写作、阅读与工作区
+- **多模式专注写作**：支持 **编辑 / 预览 / 分屏 / 全屏预览** 自由切换，分屏双向滚动联动；提供 **普通 / Vim / VS Code** 三种输入模式、自动大纲、代码折叠、表格自动对齐、有序列表自动编号与 Hunspell 拼写检查。
+- **丰富的 Markdown 扩展**：内置脚注、上下标、高亮（`==重点==`）、表情、任务框（预览区点击同步源码）、文内目录（`[[toc]]`）、GitHub 风格提示块（`> [!NOTE|TIP|IMPORTANT|WARNING|CAUTION]`）、自定义提示容器（`::: alert-*`）与步骤时间线（`::: steps`）。
+- **图片粘贴即存与大图查看**：支持工具栏插入、剪贴板直接粘贴与文件拖入，自动保存到文档旁的 `resources/images/` 并生成相对链接（移动笔记时自动跟随迁移）；预览区支持点击放大查看。
+- **高度可定制的阅读与外观**：界面内置 **跟随系统 / 浅色 / 深色 / 暖色** 四套主题与 **简体中文 / English** 双语；阅读区独立支持浅色/深色/纸张配色、字体字号、行距、正文宽度、章节折叠与标题快速跳转（`Ctrl+G`）。
+- **增强检索、单实例与系统托盘**：支持当前笔记本全局搜索（`Ctrl+Shift+F`）、单文档普通/转义/正则查找替换与底部「查找全部」结果面板（`F7`）、自动保存、系统托盘驻留、文件关联（`.md` / `.pdf` / `.epub` / `.chm`）及 GitHub 更新检查。
 
-- 支持 KaTeX 行内与块级公式。
-- 支持 Markmap、Mermaid、Flowchart、Graphviz、WaveDrom 与 PlantUML 图表。
-- 编辑时就地预览，阅读与导出时无需联网。
-- 脚注、代码高亮、提示块等 Markdown 扩展一应俱全。
+### 离线公式、图表与科学绘图
+- **KaTeX 数学公式**：完整支持行内 `$...$`、块级 `$$...$$`、`aligned` 多行推导及 `mathjax` 代码块，内嵌字体 100% 离线渲染。
+- **工程与通用图表全覆盖**：离线内置 **LayerArch 分层架构图（`layer-arch`）**、**Mermaid**（流程/时序/类/甘特/饼图/脑图/坐标轴图）、**Markmap**（交互折叠思维导图）、**Flowchart**、**Graphviz**（`dot`/`neato`/`circo` 等）、**WaveDrom** 数字波形以及本地 **PlantUML**。
+- **函数绘图与 Python matplotlib**：内置简洁表达式函数绘图 **`plot`**、JSON5 高级绘图 **`function-plot`**，以及可选启用的本地 Python 3 + NumPy + matplotlib 绘图 **`pyplot`**。
+- **就地预览与高清导出**：支持编辑区就地预览、右键将任意图表复制或保存为 2× PNG，导出电子书和静态站点时全部离线打包。
 
-![公式与图表](docs/images/diagrams.png)
+![数学公式与分层架构图](./docs/assets/diagrams-overview.png)
 
-### 图片，粘贴即存
+![函数绘图与 Python matplotlib 绘图](./docs/assets/plots-overview.png)
 
-- 工具栏插入、剪贴板粘贴，或直接从文件管理器拖入。
-- 图片保存到文档旁的 `resources/images/`，剪贴板图像保存为 PNG；移动、备份时保留附件目录。
-- 已有笔记中的本地图片照常显示，支持多图插入与撤销重做。
+### 内置代码编辑器、Tree-sitter 大纲与图片查看
+- **原生源码阅读与编辑**：普通笔记本直接映射任意本地目录并实时监听文件变更（无需 `_index.json`），可直接打开或拖入源码、配置与纯文本文件原位编辑。
+- **Tree-sitter 高亮与异步符号大纲**：静态集成 Tree-sitter，原生支持 **C / C++ / Java / Python / JavaScript / TypeScript / TSX / Bash** 混合语法高亮与后台异步符号大纲（支持按类/命名空间分组、关键词筛选与光标联动），同时支持 `.ini` 节大纲。
+- **无损编码与换行符管理**：自动识别 `UTF-8`、`UTF-8 BOM`、`GBK`、`UTF-16/32`，状态栏一键按编码重载、转换保存编码或切换 `LF` / `CRLF` / `CR`，并保护混合换行符文件不引入无意义变更；支持行号切换与 `Ctrl+滚轮` 缩放字号。
+- **内置图片查看器**：支持在标签页直接打开图片文件并围绕光标平滑缩放（`1%` ～ `800%`）。
 
-### 四种笔记本，各司其职
+![内置代码编辑器与符号大纲](./docs/assets/source-editor.png)
 
-- **普通笔记**：目录、多标签与拖拽整理。
-- **待办清单**：分类、进行中 / 已完成、截止日期与详情。
-- **电子书**：章节树、层级调整与自动编号。
-- **静态站点**：不用敲命令，写作，预览，发布一条龙服务。
+### 四种笔记本、电子书阅读器与静态站点发布
+- **普通笔记本**：直接以本地文件夹组织 Markdown、代码、图片与电子书，支持目录拖拽排序与系统剪贴板文件/目录复制粘贴导入。
+- **待办清单（Todo List）**：内置分类管理、进行中/已完成状态切换、高/中/低优先级、截止日期、组合搜索排序、分页浏览与已完成项批量清理。
+- **电子书创作、多格式导出与内置阅读器**：
+  - 支持分层章节编排（上移/下移/缩进/提升）与 **章节自动编号**（`1`、`1.1`），一键整本或单篇导出 **EPUB、PDF（带分层书签）、CHM 与单文件 HTML**。
+  - **内置 PDF / EPUB / CHM 阅读器**：拖入或右键即可在标签页直接阅读电子书，支持目录书签跳转、缩放与页码控制、`Ctrl+F` 整本书全文检索，并自动记忆上次阅读位置与缩放比例。
+- **离线静态站点与一键发布**：
+  - 纯 C++ 离线生成静态站点（无需 Node.js / Hexo / Jekyll），内置 **Pure、NexT、3-Jekyll、Shiro、Plume** 五套主题并支持 `theme.json`（v1）自定义主题。
+  - 支持草稿、首页置顶、分类排序与自定义 Slug、**Plume 多级文档集合与自定义导航（内置图标 + Iconify 离线缓存 SVG）**、站内搜索、**Giscus / Twikoo / Disqus** 评论与自定义代码注入。
+  - 内置本机 HTTP 实时预览窗口，并支持一键发布到 **GitHub Pages**、**SSH SCP** 或执行 **自定义部署命令**。
 
-| 待办清单 | 电子书 |
+| 待办清单 | 电子书创作与自动编号 |
 | :---: | :---: |
-| ![待办清单](docs/images/todo.png) | ![电子书](docs/images/ebook.png) |
+| ![待办清单](./docs/assets/todo-workspace.png) | ![电子书创作](./docs/assets/ebook-authoring.png) |
 
-### 从笔记到网站
+| 内置电子书阅读器（PDF / EPUB / CHM） | 静态站点本地预览（Plume 主题） |
+| :---: | :---: |
+| ![内置电子书阅读器](./docs/assets/ebook-reader.png) | ![静态站点预览](./docs/assets/static-site-preview.png) |
 
-- 内置 Pure、NexT 与 3-Jekyll 风格主题，支持采用 Hexo 目录结构的自定义适配主题，离线生成完整静态站点（无需 Node.js；Hexo 模板需转换为 QSNote 格式）。
-- 分类、标签、归档、搜索与评论一应俱全。
-- 一键发布到 GitHub Pages，或通过 SSH 上传到自己的服务器。
+---
 
-![站点预览](docs/images/site.png)
+## 文档导航
 
-### 从笔记到电子书
+### 使用文档（[docs/user/](./docs/user/README.md)）
 
-- 整本或单篇导出 EPUB、PDF、CHM 与 HTML。
-- 保留章节层级、图片、公式与图表，离线阅读同样完整。
-- 章节自动编号会同步到导出目录与阅读器导航。
+- **[Quick Start 快速上手](./docs/user/quick-start.md)**：图文并茂地介绍安装启动、工作区布局、Markdown 写作、公式图表、代码编辑、待办、电子书导出与阅读、静态站点预览发布及主题设置。
+- **[Reference 功能参考手册](./docs/user/reference/README.md)**：
+  - [笔记本管理、工作区与全局设置](./docs/user/reference/notebooks-and-workspace.md)
+  - [Markdown 写作、阅读与编辑器设置](./docs/user/reference/markdown-editing.md)
+  - [Markdown 语法完整参考](./docs/user/reference/markdown-syntax.md)
+  - [公式、图表与科学绘图](./docs/user/reference/diagrams-and-plotting.md)
+  - [LayerArch 1.0 语法规范](./docs/user/reference/layer-arch-syntax-spec.md)
+  - [内置代码与纯文本编辑器](./docs/user/reference/source-editor.md)
+  - [待办清单（Todo List）](./docs/user/reference/todo.md)
+  - [电子书创作、多格式导出与内置阅读器](./docs/user/reference/ebook-and-reader.md)
+  - [静态站点与一键发布](./docs/user/reference/static-sites.md)
+  - [自定义站点主题规范（v1）](./docs/user/reference/site-themes.md)
 
-将 PDF、EPUB 或 CHM 拖入工作区即可阅读，也可在文件树右键菜单选择「打开电子书…」。在阅读标签按 Ctrl+F（macOS 为 ⌘F），输入关键词并按回车即可搜索整本书。重新打开时会恢复缩放和阅读位置。
+### 开发文档（[docs/dev/](./docs/dev/README.md)）
 
-## 文档
+- **[源码编译、翻译与打包安装](./docs/dev/build-and-install.md)**：Linux / macOS / Windows 依赖配置、CMake 构建、界面翻译更新、代码静态检查与安装包发布流程。
+- **[总体架构设计](./docs/dev/architecture.md)**：系统分层架构、源码目录职责、核心类协作、并发与子进程模型、存储缓存布局、外观主题/国际化机制与第三方依赖栈。
+- **[各功能特性实现方案](./docs/dev/implementation/README.md)**：本地存储与跨平台窗口、Markdown 与离线图表渲染、源码编辑器与 Tree-sitter、电子书导出与 `qsbook://` 阅读器、静态站点模板引擎与发布管线深度解析。
 
-- [构建与安装](BUILD.md)
-- [使用教程：从入门到发布](docs/README.md)
+---
 
+## 安装与编译
+
+- **直接安装**：前往 [GitHub Releases](https://github.com/qiushao/qsnote/releases) 下载对应平台安装包（Linux `.deb` / macOS `.dmg` / Windows `.zip`）；macOS 亦支持通过 Homebrew Cask 安装（详见 [Quick Start](./docs/user/quick-start.md#1-安装与启动)）。
+- **源码编译**：请参考 [源码编译、翻译与打包安装](./docs/dev/build-and-install.md)。
+
+---
+
+## 致谢
+
+本项目引用、参考或集成了以下优秀的开源项目，在此表示感谢：
+
+- [VTextEdit](https://github.com/vnotex/vtextedit) 与 [VNote](https://github.com/vnotex/vnote)
+- [Tree-sitter](https://tree-sitter.github.io/)
+- [CHMLib](https://github.com/jedwing/CHMLib) 与 [SingleApplication](https://github.com/itay-grudev/SingleApplication)
+- [KaTeX](https://katex.org/)、[Mermaid](https://mermaid.js.org/)、[Markmap](https://markmap.js.org/)、[Viz.js](https://viz-js.com/)、[WaveDrom](https://wavedrom.com/)、[function-plot](https://mauriciopoppe.github.io/function-plot/)、[PlantUML](https://plantuml.com/) 与 [Bootstrap Icons](https://icons.getbootstrap.com/)
+- 内置站点主题灵感与资源来源：[Pure](https://github.com/cofess/hexo-theme-pure)、[NexT](https://github.com/next-theme/hexo-theme-next)、[3-Jekyll](https://github.com/P233/3-Jekyll)、[Shiro](https://github.com/Acris/hexo-theme-shiro) 与 [Plume](https://github.com/pengzhanbo/vuepress-theme-plume)

@@ -9,7 +9,7 @@ QSNote is a local-first Markdown desktop application using C++17 and Qt 6.
 - `scripts/`, `cmake/`, and `.github/workflows/` support builds and packaging. `examples/site-theme/` demonstrates custom themes.
 
 ## Build, Test, and Development Commands
-Install CMake 3.18+, a C++17 compiler, Qt 6 development components (including matching Gui private headers), and Linux clang-tidy. See `BUILD.md` for platform dependencies.
+Install CMake 3.18+, a C++17 compiler, Qt 6 development components (including matching Gui private headers), and Linux clang-tidy. See `docs/dev/build-and-install.md` for platform dependencies.
 
 Run from the repository root:
 ```bash
@@ -18,7 +18,7 @@ cmake --build build --parallel              # Build
 ./build/src/qsnote                          # Run on Linux
 ./scripts/linux-build.sh 1.2.3               # Release build and DEB
 ```
-For packaging on other platforms, use `./scripts/macos-build.sh 1.2.3` or `./scripts/windows-build.ps1 -Version 1.2.3` after following `BUILD.md` setup instructions.
+For packaging on other platforms, use `./scripts/macos-build.sh 1.2.3` or `./scripts/windows-build.ps1 -Version 1.2.3` after following `docs/dev/build-and-install.md` setup instructions.
 
 ## Coding Style & Naming Conventions
 Use four spaces, no tabs, attached braces, and no fixed column limit. Use PascalCase classes and matching filenames, camelCase functions and variables, and trailing underscores for private/protected members. Follow surrounding code.
