@@ -95,14 +95,14 @@ flowchart TD
 - `MainWindow` 持有全局唯一的 `NotebookStore`、`EditorWorkspace`、`TodoWorkspace` 与 `QFileSystemWatcher`。
 - 当切换顶部笔记本时，`MainWindow` 根据 `Notebook::type` 在 `pages_`（`QStackedWidget`）中切换显示 `EditorWorkspace`（`normal` / `ebook` / `site`）或 `TodoWorkspace`（`todo`），并动态显隐顶部工具栏中特定类型的操作按钮（章节自动编号、导出电子书、站点配置/预览/发布）。
 - `EditorWorkspace` 内部维护多标签页（`QTabBar`），同一窗口支持无缝并存四类标签视图：
-  1. **Markdown 标签**（`EditorSession`）：组合 `MarkdownEditor`（VTextEdit）与共享的 `MarkdownPreview`（`QWebEngineView`），通过 `QSplitter` 自由切换编辑 / 预览 / 分屏 / 全屏。
+  1. **Markdown 标签**（`EditorSession`）：组合 `MarkdownEditor`（VTextEdit）与共享的 `MarkdownPreview`（`QWebEngineView`），通过 `QSplitter` 自由切换源码编辑 / 即写即看 / 预览 / 分屏 / 全屏。
   2. **纯文本/源码标签**：`PlainTextEditor` + `SourceHighlighter`，异步驱动右侧 Tree-sitter 符号大纲。
   3. **图片查看标签**：`QScrollArea` 平滑缩放查看器。
   4. **电子书阅读标签**：`EbookReader`（PDF 使用 `QQuickWidget`，EPUB/CHM 使用 `QWebEngineView` + `BookArchive`）。
 
 ### 3.2 统一渲染与无头导出复用
 
-- 实时预览（`MarkdownPreview`）、编辑区就地预览（`InplacePreview`）与离线交付渲染（`ArticleRenderer`）复用同一套 `src/resources/web/article.js` Markdown 解析、公式与图表渲染流水线，确保「所见即所导」。
+- 实时预览（`MarkdownPreview`）、编辑区/即写即看就地预览（`InplacePreview`）与离线交付渲染（`ArticleRenderer`）复用同一套 `src/resources/web/article.js` Markdown 解析、提示块/步骤时间线/代码块、公式与图表渲染流水线，确保「所见即所导」。
 - 电子书导出（`EbookExporter`）与静态站点生成（`SiteGenerator`）均调用 `ArticleRenderer` 将每篇 Markdown 渲染为标准 XHTML DOM 与 2× 高清 PNG 图表资产，再分别拼装成 EPUB/PDF/CHM/HTML 或主题化静态网站。
 
 ---

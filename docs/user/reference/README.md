@@ -3,7 +3,7 @@
 本目录按功能模块提供 QSNote 的详尽参考文档，涵盖所有界面选项、语法规范、操作快捷键、文件组织规则与排错方法。
 
 - [笔记本管理、工作区与全局设置](./notebooks-and-workspace.md)：普通笔记本、待办清单、电子书与静态站点四种工作模式；磁盘目录同步、多标签、搜索、备份迁移，以及外观主题、语言、托盘与更新设置。
-- [Markdown 写作、阅读与编辑器设置](./markdown-editing.md)：编辑/预览/分屏与全屏模式、三类插图、文内与跨笔记链接、扩展提示块/步骤时间线、查找替换（普通/转义/正则）与结果面板、Vim/VS Code 模式、就地预览与拼写检查。
+- [Markdown 写作、阅读与编辑器设置](./markdown-editing.md)：源码编辑/即写即看/预览/分屏与全屏模式、三类插图、文内与跨笔记链接、扩展提示块/步骤时间线、查找替换（普通/转义/正则）与结果面板、Vim/VS Code 模式、就地预览与拼写检查。
 - [Markdown 语法完整参考](./markdown-syntax.md)：覆盖基本 Markdown、GFM、VTextEdit 与 QSNote 扩展的全部语法条目与可复制示例。
 - [公式、图表与科学绘图](./diagrams-and-plotting.md)：KaTeX 公式、Mermaid、Markmap、Flowchart、Graphviz、WaveDrom、PlantUML、`layer-arch` 分层架构图、`plot` / `function-plot` 函数绘图与 `pyplot` Python 绘图。
 - [LayerArch 1.0 语法规范](./layer-arch-syntax-spec.md)：分层架构图 DSL 的完整规范、属性速查表与多级微服务/SDK 架构实例。

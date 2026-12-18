@@ -12,7 +12,7 @@
 | 文档 | 内容概览 |
 | --- | --- |
 | [笔记本管理、工作区与全局设置](./reference/notebooks-and-workspace.md) | 四种笔记本类型、目录扫描与拖拽整理、多标签与外部文件、整本搜索、图片查看、备份迁移、四套外观主题、双语界面、系统托盘与更新检查 |
-| [Markdown 写作、阅读与编辑器设置](./reference/markdown-editing.md) | 编辑/预览/分屏与全屏模式、表格与三类插图、文内/跨笔记锚点跳转、提示块与步骤时间线、查找替换与结果面板、Vim/VS Code 输入模式、就地预览与拼写检查 |
+| [Markdown 写作、阅读与编辑器设置](./reference/markdown-editing.md) | 源码编辑/即写即看/预览/分屏与全屏模式、表格与三类插图、文内/跨笔记锚点跳转、提示块与步骤时间线、查找替换与结果面板、Vim/VS Code 输入模式、就地预览与拼写检查 |
 | [Markdown 语法完整参考](./reference/markdown-syntax.md) | 通用 Markdown、GFM 核心扩展、VTextEdit 与 QSNote 阅读/站点扩展的完整源码与效果对照 |
 | [公式、图表与科学绘图](./reference/diagrams-and-plotting.md) | KaTeX 数学公式、Mermaid、Markmap、Flowchart、Graphviz、WaveDrom、PlantUML、分层架构图（`layer-arch`）、函数绘图（`plot` / `function-plot`）与 Python matplotlib（`pyplot`） |
 | [LayerArch 1.0 语法规范](./reference/layer-arch-syntax-spec.md) | 分层架构图扩展 DSL 的完整语法规范、属性、布局规则、错误码与复杂示例 |

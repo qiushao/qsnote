@@ -12,7 +12,8 @@
 
 - **VTextEdit 封装**：`MarkdownEditor` 继承 `vte::VMarkdownEditor`，将 `QSettings` 下的 `editor/*` 映射为 `vte::TextEditorConfig` 与 `vte::MarkdownEditorConfig`（普通/Vim/VS Code 输入模式、行号、换行策略、光标居中、文本折叠、Tab 展开、行距、最大内容宽度、Hunspell 拼写检查、表格自动对齐与列表自动编号）。
 - **深色语法主题适配**：切换深色外观时，`adaptSyntaxToDark()` 动态调整内置 `default.theme` 的前景色 HSL 亮度（提升至 `≥ 0.7`）并将 H1–H6 标题统一着色为 `@textStrong`，保证对比度清晰。
-- **本地适配改动**：`third_party/vtextedit` 仅做最小必要补丁，例如将行距设置改为虚函数，避免切换行距时向正文撤销栈注入虚假格式操作。
+- **即写即看模式（Live Preview）**：`EditorWorkspace` 在 `ViewMode::LivePreview` 下启用 `MarkdownEditor::setLivePreviewEnabled(true)`，底层由 VTextEdit 的 `LivePreviewData` 与 `ConcealGlyphAdapter` 协同驱动——对非活动行以零宽字形隐藏 Markdown 标记与受控 HTML 标签，绘制标题底线、引用竖条、分割线、高亮/徽章、任务复选框（支持点击直接回写源码）及行内缩略图/公式；对多行块级元素（代码块、公式块、表格、图片、GitHub Alerts、`::: alert-*`、`::: steps`、`[[toc]]`、Front Matter 与各类图表）在光标离开时折叠源码并就地展示渲染卡片，点击或方向键进入时自动展开编辑；同时自动启用默认居中正文宽度，并在 `VTextEdit::event()` 中转发视口左右留白区域的滚轮与 `Ctrl+滚轮` 缩放事件。
+- **本地适配改动**：`third_party/vtextedit` 仅做最小必要补丁，例如即写即看隐显与布局扩展，以及将行距设置改为虚函数，避免切换行距时向正文撤销栈注入虚假格式操作。
 - **图片落地策略**：插入、粘贴或拖入图片时优先写入 `<文档目录>/resources/images/`（或通过 `imageDirectoryRequested` 指定的目录），仅在无磁盘目录时回退为 `data:image/png;base64`。
 
 ---
@@ -55,7 +56,7 @@ sequenceDiagram
 
 核心代码：`src/ui/InplacePreview.h/.cpp`、`src/resources/web/inplace-preview.html`、`inplace-preview.js`。
 
-- **职责双重复用**：在隐藏的 `QWebEnginePage` 中注册 `inplaceBridge`，一方面提取 `highlight.css` 样式通过 Prism 为 VTextEdit 的围栏代码块提供异步语法高亮，另一方面将公式与图表栅格化为 PNG 贴入 `vte::PreviewMgr`。
+- **职责多重复用**：在隐藏的 `QWebEnginePage` 中注册 `inplaceBridge`，一方面提取 `highlight.css` 样式通过 Prism 为 VTextEdit 的围栏代码块提供异步语法高亮，另一方面将公式、图表以及即写即看模式下的富文本块（`HtmlBlock`：围栏代码块、GitHub Alerts / `::: alert-*`、`::: steps` 步骤时间线、`[[toc]]` 与 Front Matter）统一经 `article.js` 渲染并栅格化为 PNG 贴入 `vte::PreviewMgr`。
 - **防抖与内存管控**：渲染请求防抖 150 ms、回传发布防抖 40 ms；结果存入 16 MiB 上限的 SHA-256 键控 `QCache`，并用 `activeImages_` 钉住当前可见图片防止被 LRU 误驱逐。进入分屏模式时自动暂停就地预览（`setSplitMode(true)`），降低双倍渲染开销。
 - **KaTeX 字体内联（`MathStylesheet`）**：通过 `MathStylesheet::embeddedMathStylesheet()` 将所有 KaTeX `.woff2` 字体转成 Base64 Data URI 写入 CSS，确保 SVG `<foreignObject>` 离线转 PNG 时数学符号完整无缺失。
 
