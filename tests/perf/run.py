@@ -33,6 +33,21 @@ def measure(binary, root, *paths):
 
 
 def samples(binary, name):
+    if name == "replay":
+        fixtures = [
+            ("random.md", b"# test\n\ntext\n", None),
+            ("mixed.txt", b"one\r\ntwo\nthree\rfour", b"lead\r\none\r\ntwo\nthree\rfour"),
+            ("unicode.txt", b"\xff\xfe" + "中文🔎\r\n".encode("utf-16le"),
+             b"\xff\xfe" + "lead\r\n中文🔎\r\n".encode("utf-16le")),
+        ]
+        for filename, data, expected in fixtures:
+            with tempfile.TemporaryDirectory(prefix="qsnote-perf-") as home:
+                path = Path(home) / filename
+                path.write_bytes(data)
+                yield from measure(binary, path.parent, path, "replay")
+                if expected is not None and path.read_bytes() != expected:
+                    raise RuntimeError(f"Incorrect saved bytes in {filename}")
+        return
     if name == "startup":
         for _ in range(7):
             with tempfile.TemporaryDirectory(prefix="qsnote-perf-") as home:
@@ -67,13 +82,13 @@ def report(binary, name):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
-    parser.add_argument("cases", nargs="*", help="startup, " + ", ".join(CASES))
+    parser.add_argument("cases", nargs="*", help="startup, replay, " + ", ".join(CASES))
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     revision = subprocess.check_output(["git", "describe", "--always", "--dirty"], cwd=root, text=True).strip()
     print(f"# {revision} {platform.platform()} {platform.machine()} offscreen GPU=off OS-cache=uncontrolled")
     print("case,operation,n,median_ms,p95_ms,max_ms,peak_rss_MiB")
     for case in args.cases or ["startup", *CASES]:
-        if case != "startup" and case not in CASES:
+        if case not in ("startup", "replay") and case not in CASES:
             parser.error(f"unknown case {case}")
         report(args.build.resolve() / "src/qsnote_perf", case)

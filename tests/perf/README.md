@@ -20,3 +20,12 @@ python3 tests/perf/run.py md3000 md10000
 - startup 交替启动 7 对新进程，fresh 使用全新配置，reused 复用同一目录。分别代表配置冷启动与热启动。没有清理系统文件缓存，样本文件刚生成。窗口从进入 main 计至显示并处理两轮事件，不包含进程加载。
 - open 计同步打开和一轮事件。首次插入和退格各单列一次，随后各 30 次只计按键事件处理。另测 30 次插入和 30 次退格至视口 Paint 所在事件循环返回。离屏绘制不等于显示器呈现。
 - 时间单位为毫秒，P95 取升序第 ceil(0.95 × n) 项。n 为 1 时仅供参考。RSS 为各次采样截至该操作时 Linux 主进程的最大峰值，不计 WebEngine 子进程。对照数据见 [首次基线](baseline.csv)，采用 Linux Qt 6.4.2 Release，1200 × 760。
+
+## 折叠和编辑回放
+
+```bash
+cmake --build build-perf --parallel --target qsnote_perf test_textfolding test_markdownfolding
+QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --output-on-failure
+```
+
+用 `-R test_textfolding`、`-R test_markdownfolding` 或 `-R editor_replay` 单独筛选。回放固定种子生成 300 次 Markdown 编辑，逐步比对文本、撤销和重做，最后核对保存内容。另用混合换行和带 BOM 的 UTF-16LE 样本验证保存字节。

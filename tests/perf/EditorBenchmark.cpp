@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QKeyEvent>
 #include <QPlainTextEdit>
+#include <QRandomGenerator>
 #include <QSettings>
 #include <QTextBlock>
 #include <QTextEdit>
@@ -38,6 +39,43 @@ static void settle(int milliseconds) {
     loop.exec();
 }
 
+static void replay(EditorWorkspace *workspace, QTextDocument *document, const QString &path) {
+    QTextCursor cursor(document);
+    if (path.endsWith(".txt")) {
+        cursor.insertText("lead\n");
+        document->undo();
+        document->redo();
+        if (!workspace->saveExternalFilesAndSync()) qFatal("Failed to save text");
+        return;
+    }
+
+    QRandomGenerator random(42);
+    QString expected = document->toPlainText();
+    const QStringList fragments{"a", "文字", "\n", "## title\n", "**x**", ""};
+    for (int i = 0; i < 300; ++i) {
+        const auto before = expected;
+        const int start = random.bounded(static_cast<int>(expected.size()) + 1);
+        const int count = random.bounded(qMin(5, static_cast<int>(expected.size()) - start) + 1);
+        auto text = fragments.at(random.bounded(static_cast<int>(fragments.size())));
+        if (expected.mid(start, count) == text) text += "x";
+        cursor.setPosition(start);
+        cursor.setPosition(start + count, QTextCursor::KeepAnchor);
+        cursor.beginEditBlock();
+        cursor.insertText(text);
+        cursor.endEditBlock();
+        expected.replace(start, count, text);
+        if (document->toPlainText() != expected) qFatal("Edit mismatch at %d", i);
+        document->undo();
+        if (document->toPlainText() != before) qFatal("Undo mismatch at %d", i);
+        document->redo();
+        if (document->toPlainText() != expected) qFatal("Redo mismatch at %d", i);
+    }
+    QFile file(path);
+    if (!workspace->saveExternalFilesAndSync() || !file.open(QIODevice::ReadOnly) || file.readAll() != expected.toUtf8()) {
+        qFatal("Saved Markdown differs from reference");
+    }
+}
+
 int main(int argc, char **argv) {
     QElapsedTimer timer;
     timer.start();
@@ -58,7 +96,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     auto *workspace = window.findChild<EditorWorkspace *>();
-    if (!workspace || argc != 2) qFatal("Run via tests/perf/run.py");
+    if (!workspace || (argc != 2 && argc != 3)) qFatal("Run via tests/perf/run.py");
     const auto path = QString::fromLocal8Bit(argv[1]);
     timer.restart();
     workspace->openExternalFile(path);
@@ -70,6 +108,10 @@ int main(int argc, char **argv) {
     auto *markdown = window.findChild<QTextEdit *>("editor");
     if (!plain && !markdown) qFatal("Editor missing");
     auto *document = plain ? plain->document() : markdown->document();
+    if (argc == 3 && QString::fromLocal8Bit(argv[2]) == "replay") {
+        replay(workspace, document, path);
+        return 0;
+    }
     int middle = document->blockCount() / 2;
     QTextCursor cursor(document->findBlockByNumber(middle + (markdown ? 2 : 0)));
     cursor.movePosition(QTextCursor::NextCharacter, QTextCursor::MoveAnchor, 9);
