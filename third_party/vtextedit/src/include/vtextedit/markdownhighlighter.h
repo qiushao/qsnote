@@ -234,6 +234,7 @@ private:
 
   // Increased sequence on contents change.
   TimeStamp m_timeStamp = 0;
+  bool m_fullParseScheduled = false;
 
   TimeStamp m_codeBlockTimeStamp = 0;
 

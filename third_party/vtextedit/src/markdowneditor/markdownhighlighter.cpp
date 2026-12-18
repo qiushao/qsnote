@@ -297,6 +297,7 @@ void MarkdownHighlighter::handleContentsChange(int p_position, int p_charsRemove
   }
 
   ++m_timeStamp;
+  m_fullParseScheduled = false;
 
   m_parseTimer->stop();
 
@@ -312,6 +313,12 @@ void MarkdownHighlighter::handleContentsChange(int p_position, int p_charsRemove
 }
 
 void MarkdownHighlighter::startParse() {
+  // Preview hosts can request the same revision before its worker returns.
+  // They consume the latest settings when completeHighlight() publishes it.
+  if (m_fullParseScheduled) {
+    return;
+  }
+  m_fullParseScheduled = true;
   QSharedPointer<md::MarkdownParseConfig> config(new md::MarkdownParseConfig());
   config->m_timeStamp = m_timeStamp;
   config->m_data = document()->toPlainText().toUtf8();
@@ -319,6 +326,7 @@ void MarkdownHighlighter::startParse() {
   config->m_extensions = m_parserExts;
 
   qCDebug(previewSnapshotLog) << "parse scheduled" << "timestamp" << m_timeStamp
+                              << "bytes" << config->m_data.size()
                               << "document revision" << document()->revision() << "removed"
                               << m_lastContentsChange.m_charsRemoved << "added"
                               << m_lastContentsChange.m_charsAdded;

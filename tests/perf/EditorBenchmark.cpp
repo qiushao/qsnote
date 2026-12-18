@@ -1,6 +1,8 @@
 #include "core/BookArchive.h"
 #include "ui/EditorWorkspace.h"
 #include "ui/MainWindow.h"
+#include "ui/MarkdownEditor.h"
+#include <vtextedit/markdownhighlighter.h>
 #include <QApplication>
 #include <QElapsedTimer>
 #include <QFile>
@@ -74,6 +76,29 @@ static void replay(EditorWorkspace *workspace, QTextDocument *document, const QS
     if (!workspace->saveExternalFilesAndSync() || !file.open(QIODevice::ReadOnly) || file.readAll() != expected.toUtf8()) {
         qFatal("Saved Markdown differs from reference");
     }
+
+    const auto id = workspace->currentNoteId();
+    auto *highlighter = workspace->activeEditor()->getHighlighter();
+    QString heading;
+    const auto connection = QObject::connect(highlighter, &vte::MarkdownHighlighter::headingsUpdated,
+                                              [&](const QVector<vte::md::HeadingInfo> &headings) {
+        heading = headings.isEmpty() ? QString() : headings.first().m_title;
+    });
+    for (int i = 0; i < 6; ++i) {
+        cursor.select(QTextCursor::Document);
+        cursor.insertText(QString("# Revision %1\n").arg(i));
+        highlighter->updateHighlight();
+        highlighter->updateHighlight();
+    }
+    const auto other = path + ".md";
+    if (!QFile::copy(path, other)) qFatal("Cannot create second document");
+    workspace->openExternalFile(other);
+    const auto otherId = workspace->currentNoteId();
+    workspace->openNote(id, true);
+    workspace->removeDocuments({otherId});
+    for (int i = 0; i < 100 && heading != "Revision 5"; ++i) settle(20);
+    QObject::disconnect(connection);
+    if (heading != "Revision 5") qFatal("Outdated heading after switching editors");
 }
 
 int main(int argc, char **argv) {
