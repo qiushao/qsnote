@@ -30,6 +30,11 @@ bool TextEncoding::decode(const QByteArray &bytes, QString &text, Format &format
     format.name = name;
     format.bom = bomEncoding && name == bomName;
     format.lineEndings.clear();
+    if (!decoded.contains('\r')) {
+        format.lineEnding = LineEnding::LF;
+        text = decoded;
+        return true;
+    }
     text.clear();
     text.reserve(decoded.size());
     for (qsizetype index = 0; index < decoded.size(); ++index) {
@@ -45,23 +50,30 @@ bool TextEncoding::decode(const QByteArray &bytes, QString &text, Format &format
         }
     }
     format.lineEnding = format.lineEndings.isEmpty() ? LineEnding::LF : format.lineEndings.first();
+    if (!hasMixedLineEndings(format)) format.lineEndings = {};
     return true;
 }
 
 bool TextEncoding::encode(const QString &text, const Format &format, QByteArray &bytes) {
     auto *codec = QTextCodec::codecForName(format.name);
     if (!codec) return false;
-    QString content;
-    content.reserve(text.size());
-    qsizetype line = 0;
-    for (const auto ch: text) {
-        if (ch != '\n') {
-            content += ch;
-            continue;
+    QString content = text;
+    if (format.lineEndings.isEmpty()) {
+        if (format.lineEnding == LineEnding::CRLF) content.replace("\n", "\r\n");
+        else if (format.lineEnding == LineEnding::CR) content.replace('\n', '\r');
+    } else {
+        content.clear();
+        content.reserve(text.size());
+        qsizetype line = 0;
+        for (const auto ch: text) {
+            if (ch != '\n') {
+                content += ch;
+                continue;
+            }
+            const auto ending = format.lineEndings.value(line++, format.lineEnding);
+            if (ending != LineEnding::LF) content += '\r';
+            if (ending != LineEnding::CR) content += '\n';
         }
-        const auto ending = format.lineEndings.value(line++, format.lineEnding);
-        if (ending != LineEnding::LF) content += '\r';
-        if (ending != LineEnding::CR) content += '\n';
     }
     if (format.bom) content.prepend(QChar::ByteOrderMark);
     QTextCodec::ConverterState state(QTextCodec::IgnoreHeader);

@@ -1,6 +1,7 @@
 #ifndef QSNOTE_SOURCEHIGHLIGHTER_H
 #define QSNOTE_SOURCEHIGHLIGHTER_H
 
+#include <QFutureWatcher>
 #include <QHash>
 #include <QTimer>
 #include <SyntaxHighlighter>
@@ -23,13 +24,16 @@ private:
         QColor color;
     };
     void updateSymbols();
-    QColor colorFor(const QByteArray &capture) const;
+    using Spans = QHash<int, QVector<Span>>;
+    static Spans parseSymbols(const QString &source, const TSLanguage *grammar, const TSQuery *query, bool dark);
+    static QColor colorFor(const QByteArray &capture, bool dark);
 
     bool dark_;
     QTimer timer_;
-    QHash<int, QVector<Span>> spans_;
-    std::unique_ptr<TSParser, decltype(&ts_parser_delete)> parser_{nullptr, ts_parser_delete};
-    std::unique_ptr<TSQuery, decltype(&ts_query_delete)> query_{nullptr, ts_query_delete};
+    Spans spans_;
+    QFutureWatcher<Spans> watcher_;
+    const TSLanguage *grammar_ = nullptr;
+    std::shared_ptr<TSQuery> query_;
 };
 
 #endif

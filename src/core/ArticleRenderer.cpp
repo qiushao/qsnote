@@ -165,7 +165,8 @@ QList<QDomElement> ArticleRenderer::elements(const QDomDocument &document) {
 QString ArticleRenderer::html(const QDomDocument &document) {
     auto markup = document.toString(-1);
     // XML empty non-void elements must also parse correctly as text/html.
-    markup.replace(QRegularExpression(R"(<(div|article|span|a|p|section|aside|figure|figcaption|nav|ol|ul|li|pre|code|table|thead|tbody|tr|td|th)(\s[^<>]*?)?/>)"), R"(<\1\2></\1>)");
+    static const QRegularExpression emptyTag(R"(<(div|article|span|a|p|section|aside|figure|figcaption|nav|ol|ul|li|pre|code|table|thead|tbody|tr|td|th)(\s[^<>]*?)?/>)");
+    markup.replace(emptyTag, R"(<\1\2></\1>)");
     return markup;
 }
 

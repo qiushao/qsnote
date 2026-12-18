@@ -298,20 +298,20 @@ QString EbookExporter::exportBook(const Notebook &book, const QString &noteId, F
             if (note.id == noteId && !note.folder && note.kind == Note::Kind::Markdown) chapters.append({&note, 0, "chapter-1"});
         }
     } else {
-        QList<QPair<QString, int>> pending{{QString(), 0}};
+        QHash<QString, QList<const Note *>> children;
+        for (const auto &note: book.notes) children[note.parentId].append(&note);
+        QList<QPair<const Note *, int>> pending{{nullptr, -1}};
         QSet<QString> visited;
         while (!pending.isEmpty()) {
             const auto entry = pending.takeLast();
-            if (!entry.first.isEmpty()) {
-                if (visited.contains(entry.first)) continue;
-                visited.insert(entry.first);
-                for (const auto &note: book.notes) {
-                    if (note.id == entry.first && (note.folder || note.kind == Note::Kind::Markdown)) chapters.append({&note, entry.second - 1, "chapter-" + QString::number(chapters.size() + 1)});
-                }
+            const auto *note = entry.first;
+            if (note) {
+                if (note->id.isEmpty() || visited.contains(note->id)) continue;
+                visited.insert(note->id);
+                if (note->folder || note->kind == Note::Kind::Markdown) chapters.append({note, entry.second, "chapter-" + QString::number(chapters.size() + 1)});
             }
-            for (auto it = book.notes.crbegin(); it != book.notes.crend(); ++it) {
-                if (it->parentId == entry.first) pending.append({it->id, entry.second + 1});
-            }
+            const auto siblings = children.value(note ? note->id : QString());
+            for (auto it = siblings.crbegin(); it != siblings.crend(); ++it) pending.append({*it, entry.second + 1});
         }
         if (visited.size() != book.notes.size()) {
             *error = QCoreApplication::translate("EbookExporter", "章节目录包含无效的父章节或循环，请先修复目录。");

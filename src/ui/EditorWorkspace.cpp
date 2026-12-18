@@ -13,6 +13,7 @@
 #include "UiStyle.h"
 #include "core/FrontMatter.h"
 #include "core/StaticSite.h"
+#include "core/SourceLanguage.h"
 #include <QApplication>
 #include <QButtonGroup>
 #include <QClipboard>
@@ -50,6 +51,7 @@
 #include <QWheelEvent>
 #include <QtConcurrentRun>
 #include <cmath>
+#include <iterator>
 #include <vtextedit/previewmgr.h>
 #include <vtextedit/texteditutils.h>
 #include <vtextedit/vmarkdowneditor.h>
@@ -61,6 +63,10 @@ QIcon icon(const QString &name) {
 }
 // QPlainTextEdit::firstVisibleBlock() is protected, so read the top line from the viewport instead.
 int topVisibleLine(const QPlainTextEdit *editor) { return editor->cursorForPosition(QPoint(0, 0)).blockNumber(); }
+
+bool supportsSourceOutline(const QString &path) {
+    return SourceLanguage::forFile(path).grammar || path.endsWith(".ini", Qt::CaseInsensitive);
+}
 
 // Some styles (macOS) center the tabs inside the tab bar; force the same
 // left-aligned layout every other platform uses.
@@ -229,10 +235,6 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
     editors_->setObjectName("noteEditors");
     editors_->setMinimumSize(0, 0);
     editorSplitter_->addWidget(editors_);
-    preview_ = new MarkdownPreview(editorSplitter_);
-    connect(preview_, &MarkdownPreview::localLinkActivated, this, &EditorWorkspace::openLocalLink);
-    editorSplitter_->addWidget(preview_);
-    preview_->hide();
     imageView_ = new QScrollArea(pages_);
     imageView_->setObjectName("imageView");
     imageView_->setAlignment(Qt::AlignCenter);
@@ -244,25 +246,6 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
     previewTimer_->setInterval(180);
     connect(previewTimer_, &QTimer::timeout, this, [this] {
         if (const auto *note = documentNote(currentNoteId()); note && note->kind == Note::Kind::Markdown) preview_->setMarkdown(note->content, note->id, noteDirectory(note->id), pyplotRoot(note->id));
-    });
-    connect(preview_, &MarkdownPreview::sourceLineChanged, this, [this](int line) {
-        if (!editor_ || !preview_->matchesDocument(editor_->toPlainText(), currentNoteId())) return;
-        editorSessions_[activeEditorId_].previewLine = line;
-        syncOutlineToLine(line);
-        if (viewMode_ != ViewMode::Split) return;
-        const QScopedValueRollback<bool> guard(syncingPreviewScroll_, true);
-        markdownEditor_->scrollToLine(line, false);
-    });
-    connect(preview_, &MarkdownPreview::taskToggled, this, [this](int line, bool checked) {
-        if (!editor_ || !preview_->matchesDocument(editor_->toPlainText(), currentNoteId())) return;
-        const auto block = editor_->document()->findBlockByNumber(line);
-        const QRegularExpression task(R"(^(?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\])");
-        const auto match = task.match(block.text());
-        if (!match.hasMatch()) return;
-        QTextCursor cursor(block);
-        cursor.setPosition(block.position() + static_cast<int>(match.capturedStart(1)));
-        cursor.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
-        cursor.insertText(checked ? "x" : " ");
     });
     centerLayout->addWidget(pages_, 1);
     auto *statusBar = new QWidget(center);
@@ -414,9 +397,37 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
     exitFullScreen->setEnabled(false);
     connect(exitFullScreen, &QShortcut::activated, this, [this] { setFullScreenPreview(false); });
     connect(this, &EditorWorkspace::fullScreenPreviewChanged, exitFullScreen, &QShortcut::setEnabled);
-    connect(tabs_, &QTabBar::currentChanged, this, &EditorWorkspace::currentDocumentChanged);
+    connect(tabs_, &QTabBar::currentChanged, this, [this] { emit currentDocumentChanged(false); });
     connect(tabs_, &QTabBar::tabCloseRequested, this, &EditorWorkspace::closeTab);
     connect(tabs_, &QTabBar::customContextMenuRequested, this, &EditorWorkspace::showTabMenu);
+}
+
+void EditorWorkspace::createPreview() {
+    preview_ = new MarkdownPreview(editorSplitter_);
+    connect(preview_, &MarkdownPreview::localLinkActivated, this, &EditorWorkspace::openLocalLink);
+    editorSplitter_->addWidget(preview_);
+    preview_->hide();
+    connect(preview_, &MarkdownPreview::sourceLineChanged, this, [this](int line) {
+        const auto *note = documentNote(currentNoteId());
+        if (!editor_ || !note || !preview_->matchesDocument(note->content, note->id)) return;
+        editorSessions_[activeEditorId_].previewLine = line;
+        syncOutlineToLine(line);
+        if (viewMode_ != ViewMode::Split) return;
+        const QScopedValueRollback<bool> guard(syncingPreviewScroll_, true);
+        markdownEditor_->scrollToLine(line, false);
+    });
+    connect(preview_, &MarkdownPreview::taskToggled, this, [this](int line, bool checked) {
+        const auto *note = documentNote(currentNoteId());
+        if (!editor_ || !note || !preview_->matchesDocument(note->content, note->id)) return;
+        const auto block = editor_->document()->findBlockByNumber(line);
+        const QRegularExpression task(R"(^(?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\])");
+        const auto match = task.match(block.text());
+        if (!match.hasMatch()) return;
+        QTextCursor cursor(block);
+        cursor.setPosition(block.position() + static_cast<int>(match.capturedStart(1)));
+        cursor.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
+        cursor.insertText(checked ? "x" : " ");
+    });
 }
 
 void EditorWorkspace::buildToolbar() {
@@ -709,6 +720,13 @@ void EditorWorkspace::openExternalFile(const QString &path) {
     for (auto &book: store_.notebooks) {
         if (book.type == "todo") continue;
         const auto relative = QDir(book.path).relativeFilePath(info.absoluteFilePath());
+        // Restored tabs usually belong to a directory already enumerated at startup.
+        for (const auto &note: book.notes) {
+            if (!note.folder && note.path == relative) {
+                openNote(note.id);
+                return;
+            }
+        }
         if (book.type == "normal" && !QDir::isAbsolutePath(relative) && relative != ".." && !relative.startsWith("../")) {
             QString error;
             if (!NotebookStore::loadDirectory(book, QFileInfo(relative).path(), &error)) {
@@ -726,11 +744,6 @@ void EditorWorkspace::openExternalFile(const QString &path) {
     const auto id = QUrl::fromLocalFile(canonicalPath).toString();
     if (!externalFiles_.contains(id)) {
         Note note{id, {}, info.fileName(), {}, false, {}, canonicalPath};
-        QString error;
-        if (!NotebookStore::readFile(note, canonicalPath, &error)) {
-            QMessageBox::warning(this, QCoreApplication::translate("MainWindow", "无法打开文件"), error);
-            return;
-        }
         externalFiles_.insert(id, note);
     }
     openNote(id);
@@ -790,6 +803,7 @@ void EditorWorkspace::openNote(const QString &id, bool edit) {
     if ((owner && owner->type == "normal") || externalFiles_.contains(id)) {
         QString error;
         if (!note->contentDirty && !NotebookStore::readFile(*note, path, &error)) {
+            externalFiles_.remove(id);
             QMessageBox::warning(this, QCoreApplication::translate("MainWindow", "无法打开文件"), error);
             return;
         }
@@ -900,41 +914,84 @@ void EditorWorkspace::deactivateEditor() {
         editor_->setObjectName("inactiveEditor");
     }
     previewTimer_->stop();
-    preview_->cancelPyplot();
+    if (preview_) preview_->cancelPyplot();
     activeEditorId_.clear();
     markdownEditor_ = nullptr;
     editor_ = nullptr;
 }
 
-void EditorWorkspace::activatePlainText(const QString &id) {
-    if (!textEditors_.contains(id)) {
-        auto *editor = new PlainTextEditor(pages_);
-        editor->setObjectName("plainTextEditor");
-        new SourceHighlighter(editor->document(), documentNote(id)->path, editor->palette().color(QPalette::Base).lightness() < 128);
-        editor->setPlainText(documentNote(id)->content);
-        textEditors_.insert(id, editor);
-        pages_->addWidget(editor);
-        connect(editor, &QPlainTextEdit::textChanged, this, [this, id, editor] {
-            auto *note = documentNote(id);
-            if (!note || note->content == editor->toPlainText()) return;
-            TextEncoding::updateText(note->content, editor->toPlainText(), note->format);
+void EditorWorkspace::trackEdits(const QString &id, QTextDocument *document) {
+    connect(document, &QTextDocument::contentsChange, this, [this, id, document](int position, int removed, int added) {
+        if (syncingDocument_ || (!removed && !added)) return;
+        auto *note = documentNote(id);
+        if (!note) return;
+        auto &content = note->content;
+        // Standalone text without an outline needs no second buffer for search or preview.
+        // Keep the document authoritative until a save or encoding conversion needs a snapshot.
+        if (note->kind == Note::Kind::Text && externalFiles_.contains(id) && note->format.lineEndings.isEmpty() &&
+            (!note->contentLoaded || (added != removed && !supportsSourceOutline(note->path)))) {
+            content.clear();
+            note->contentLoaded = false;
+        } else if (position + removed > content.size() || content.size() - removed + added != document->characterCount() - 1) {
+            // A document reset may include the implicit final paragraph separator.
+            const auto text = document->toPlainText();
+            if (content == text) return;
+            TextEncoding::updateText(content, text, note->format);
+        } else {
+            QTextCursor cursor(document);
+            cursor.setPosition(position);
+            cursor.setPosition(position + added, QTextCursor::KeepAnchor);
+            auto inserted = cursor.selectedText();
+            inserted.replace(QChar::ParagraphSeparator, '\n').replace(QChar::LineSeparator, '\n').replace(QChar::Nbsp, ' ');
+            const auto previous = QStringView(content).mid(position, removed);
+            if (previous == inserted) return;
+            if (!note->format.lineEndings.isEmpty() && (previous.contains('\n') || inserted.contains('\n'))) {
+                TextEncoding::updateText(content, document->toPlainText(), note->format);
+            } else {
+                content.replace(position, removed, inserted);
+            }
+        }
+        if (!note->contentDirty) {
             note->contentDirty = true;
             for (int index = 0; index < tabs_->count(); ++index) {
                 if (tabs_->tabData(index).toString() == id) tabs_->setTabIcon(index, icon("dirty"));
             }
+        }
+        if (currentNoteId() == id) {
             updateStatus();
-            if (currentNoteId() == id) outlineTimer_->start();
-            emit saveRequested();
-        });
+            if (note->kind == Note::Kind::Text) {
+                if (note->contentLoaded) outlineTimer_->start();
+            } else if (viewMode_ == ViewMode::Preview || viewMode_ == ViewMode::Split) {
+                preview_->cancelPyplot();
+                previewTimer_->start();
+            }
+        }
+        emit saveRequested();
+    });
+}
+
+void EditorWorkspace::activatePlainText(const QString &id) {
+    auto *editor = textEditors_.value(id);
+    const auto *note = documentNote(id);
+    if (!editor) {
+        editor = new PlainTextEditor(pages_);
+        editor->setObjectName("plainTextEditor");
+        textEditors_.insert(id, editor);
+        pages_->addWidget(editor);
+        // Settle the viewport width before laying out a potentially large document.
+        pages_->setCurrentWidget(editor);
+        new SourceHighlighter(editor->document(), note->path, editor->palette().color(QPalette::Base).lightness() < 128);
+        editor->document()->setPlainText(note->content);
+        editor->moveCursor(QTextCursor::Start);
+        trackEdits(id, editor->document());
         connect(editor->verticalScrollBar(), &QScrollBar::valueChanged, this, [this, id, editor] {
             if (currentNoteId() == id) syncOutlineToLine(topVisibleLine(editor));
         });
+    } else {
+        pages_->setCurrentWidget(editor);
     }
-    const auto *note = documentNote(id);
     const auto *owner = store_.owner(id);
-    textEditors_[id]->document()->setMetaInformation(QTextDocument::DocumentTitle, owner ? QDir(owner->path).filePath(note->path) : note->path);
-    pages_->setCurrentWidget(textEditors_[id]);
-    updateStatus();
+    editor->document()->setMetaInformation(QTextDocument::DocumentTitle, owner ? QDir(owner->path).filePath(note->path) : note->path);
 }
 
 void EditorWorkspace::activateEditor(const QString &id) {
@@ -989,23 +1046,7 @@ void EditorWorkspace::activateEditor(const QString &id) {
         });
         documentEditor->setBasePath(noteDirectory(id));
         documentEditor->setText(documentNote(id)->content);
-        connect(textEdit, &QTextEdit::textChanged, this, [this, id, textEdit] {
-            auto *note = documentNote(id);
-            if (!note) return;
-            const auto text = textEdit->toPlainText();
-            if (note->content == text) return;
-            TextEncoding::updateText(note->content, text, note->format);
-            note->contentDirty = true;
-            for (int index = 0; index < tabs_->count(); ++index) {
-                if (tabs_->tabData(index).toString() == id) tabs_->setTabIcon(index, icon("dirty"));
-            }
-            if (activeEditorId_ == id) {
-                updateStatus();
-                preview_->cancelPyplot();
-                if (viewMode_ == ViewMode::Preview || viewMode_ == ViewMode::Split) previewTimer_->start();
-            }
-            emit saveRequested();
-        });
+        trackEdits(id, textEdit->document());
         connect(textEdit->verticalScrollBar(), &QScrollBar::valueChanged, this, [this, id, documentEditor] {
             if (activeEditorId_ != id) return;
             syncOutlineToLine(documentEditor->getTopLine());
@@ -1113,7 +1154,8 @@ void EditorWorkspace::setViewMode(ViewMode mode) {
     splitMode_->setChecked(mode == ViewMode::Split);
     editors_->setVisible(editing);
     editorSessions_[activeEditorId_].mode = mode;
-    preview_->setVisible(showsPreview);
+    if (showsPreview && !preview_) createPreview();
+    if (preview_) preview_->setVisible(showsPreview);
     pages_->setCurrentIndex(1);
     if (showsPreview) preview_->setMarkdown(note->content, note->id, noteDirectory(note->id), pyplotRoot(note->id));
     else
@@ -1140,6 +1182,7 @@ void EditorWorkspace::setViewMode(ViewMode mode) {
 
 void EditorWorkspace::refreshOutline() {
     if (suspended_) return;
+    outlineLines_.clear();
     outline_->clear();
     if (auto *reader = readers_.value(currentNoteId())) {
         reader->populateOutline(outline_);
@@ -1152,6 +1195,10 @@ void EditorWorkspace::refreshOutline() {
     zoomControls_->hide();
     const auto *note = documentNote(currentNoteId());
     if (note && note->kind == Note::Kind::Text) {
+        if (!supportsSourceOutline(note->path)) {
+            showSourceOutline({});
+            return;
+        }
         const bool matches = note->id == sourceOutlineId_ && note->path == sourceOutlinePath_ && note->content == sourceOutlineContent_;
         if (matches && sourceOutlineWatcher_->isFinished()) {
             showSourceOutline(sourceOutlineWatcher_->result());
@@ -1178,6 +1225,7 @@ void EditorWorkspace::refreshOutline() {
             auto *item = new QTreeWidgetItem;
             item->setText(0, heading.title);
             item->setData(0, Qt::UserRole, heading.line);
+            outlineLines_.insert(heading.line, item);
             const auto key = QString::number(heading.level) + ':' + heading.title;
             item->setData(0, Qt::UserRole + 1, "heading:" + key + ':' + QString::number(headingOccurrences[key]++));
             if (parents.isEmpty()) outline_->addTopLevelItem(item);
@@ -1192,6 +1240,7 @@ void EditorWorkspace::refreshOutline() {
 void EditorWorkspace::applyOutlineFilter() {
     const auto query = outlineFilter_->text().trimmed().toCaseFolded();
     const auto matches = [&query](const QString &text) {
+        if (query.isEmpty()) return true;
         const auto candidate = text.toCaseFolded();
         int matched = 0;
         for (const auto ch: candidate) {
@@ -1254,15 +1303,8 @@ int EditorWorkspace::currentSourceLine() const {
 void EditorWorkspace::syncOutlineToLine(int line) {
     if (line < 0 || syncingOutline_ || line == outlineSyncLine_) return;
     outlineSyncLine_ = line;
-    QTreeWidgetItem *target = nullptr;
-    int targetLine = -1;
-    for (QTreeWidgetItemIterator it(outline_); *it; ++it) {
-        const int itemLine = (*it)->data(0, Qt::UserRole).toInt();
-        if (itemLine <= line && itemLine >= targetLine) {
-            target = *it;
-            targetLine = itemLine;
-        }
-    }
+    auto it = outlineLines_.upperBound(line);
+    auto *target = it == outlineLines_.begin() ? nullptr : std::prev(it).value();
     while (target && target->isHidden()) target = target->parent();
     for (auto *parent = target ? target->parent() : nullptr; parent; parent = parent->parent()) {
         if (parent->isHidden() || !parent->isExpanded()) target = parent;
@@ -1303,6 +1345,7 @@ void EditorWorkspace::revealOutlineItem(QTreeWidgetItem *item) {
 
 void EditorWorkspace::showSourceOutline(const SourceOutline::Result &result) {
     const QSignalBlocker blocker(outline_);
+    outlineLines_.clear();
     outline_->clear();
     QVector<QTreeWidgetItem *> items;
     for (const auto &symbol: result.symbols) {
@@ -1343,8 +1386,9 @@ void EditorWorkspace::showSourceOutline(const SourceOutline::Result &result) {
         else
             items[parent]->addChild(items[index]);
     }
-    const auto collapsed = collapsedOutlineItems_.value(currentNoteId());
-    for (auto *item: items) item->setExpanded(!collapsed.contains(item->data(0, Qt::UserRole + 1).toString()));
+    // A synthesized scope and its first member can share a line. Prefer the last
+    // entry in tree order, as in Markdown outlines.
+    for (QTreeWidgetItemIterator it(outline_); *it; ++it) outlineLines_.insert((*it)->data(0, Qt::UserRole).toInt(), *it);
     outlineHint_->setText(result.supported ? tr("暂无可识别的源码符号") : tr("此文件类型暂不支持源码大纲"));
     applyOutlineFilter();
 }
@@ -1364,7 +1408,11 @@ void EditorWorkspace::updateStatus() {
             : viewMode_ == ViewMode::Preview              ? QCoreApplication::translate("MainWindow", "预览")
             : viewMode_ == ViewMode::LivePreview          ? QCoreApplication::translate("MainWindow", "即写即看")
                                                           : QCoreApplication::translate("MainWindow", "编辑中");
-    status_->setText(QCoreApplication::translate("MainWindow", "%1 字 · %2 行 · %3").arg(note->content.size()).arg(note->content.count('\n') + 1).arg(modeLabel));
+    const auto *plain = textEditors_.value(note->id);
+    const auto *document = plain ? plain->document() : editor_ ? editor_->document() : nullptr;
+    const auto lines = document ? document->blockCount() : note->content.count('\n') + 1;
+    const auto characters = document ? document->characterCount() - 1 : note->content.size();
+    status_->setText(QCoreApplication::translate("MainWindow", "%1 字 · %2 行 · %3").arg(characters).arg(lines).arg(modeLabel));
 }
 
 void EditorWorkspace::showLineEndingMenu() {
@@ -1432,7 +1480,7 @@ void EditorWorkspace::changeEncoding(const QByteArray &encoding, bool reload) {
         changed.format.name = encoding;
         changed.format.bom = encoding.startsWith("UTF-16") || encoding.startsWith("UTF-32");
         QByteArray bytes;
-        if (!NotebookStore::fileContents(changed, bytes, &error)) {
+        if (!encodeDocument(changed, bytes, &error)) {
             QMessageBox::warning(this, tr("切换编码"), error);
             return;
         }
@@ -1440,6 +1488,7 @@ void EditorWorkspace::changeEncoding(const QByteArray &encoding, bool reload) {
     }
     *note = changed;
     if (reload) {
+        const QScopedValueRollback<bool> guard(syncingDocument_, true);
         if (auto *editor = textEditors_.value(id)) {
             const QSignalBlocker blocker(editor);
             editor->setPlainText(note->content);
@@ -1468,12 +1517,17 @@ bool EditorWorkspace::reloadSiteFiles(const QStringList &roots) {
     return true;
 }
 
+bool EditorWorkspace::encodeDocument(Note note, QByteArray &bytes, QString *error) const {
+    if (!note.contentLoaded) note.content = textEditors_.value(note.id)->toPlainText();
+    return NotebookStore::fileContents(note, bytes, error);
+}
+
 bool EditorWorkspace::saveExternalFilesAndSync() {
     for (auto &note: externalFiles_) {
         if (!note.contentDirty) continue;
         QByteArray bytes;
         QString error;
-        if (!NotebookStore::fileContents(note, bytes, &error)) {
+        if (!encodeDocument(note, bytes, &error)) {
             QMessageBox::warning(this, QCoreApplication::translate("MainWindow", "无法保存笔记"), error);
             return false;
         }
@@ -1486,7 +1540,8 @@ bool EditorWorkspace::saveExternalFilesAndSync() {
     }
     for (auto it = textEditors_.cbegin(); it != textEditors_.cend(); ++it) {
         const auto *note = documentNote(it.key());
-        if (!note || it.value()->toPlainText() == note->content) continue;
+        if (!note || !note->contentLoaded || it.value()->toPlainText() == note->content) continue;
+        const QScopedValueRollback<bool> guard(syncingDocument_, true);
         const QSignalBlocker blocker(it.value());
         const auto cursor = it.value()->textCursor();
         it.value()->setPlainText(note->content);
@@ -1504,6 +1559,7 @@ bool EditorWorkspace::saveExternalFilesAndSync() {
             const auto previous = it->editor->getTextEdit()->textCursor();
             const int anchor = previous.anchor();
             const int position = previous.position();
+            const QScopedValueRollback<bool> guard(syncingDocument_, true);
             it->editor->setText(note->content);
             auto cursor = it->editor->getTextEdit()->textCursor();
             const int end = it->editor->document()->characterCount() - 1;
@@ -1516,7 +1572,7 @@ bool EditorWorkspace::saveExternalFilesAndSync() {
         it->editor->setBasePath(directory);
         it->editor->getPreviewMgr()->refreshPreview();
     }
-    if (viewMode_ == ViewMode::Preview || viewMode_ == ViewMode::Split) {
+    if (preview_ && (viewMode_ == ViewMode::Preview || viewMode_ == ViewMode::Split)) {
         if (const auto *note = documentNote(currentNoteId()); note && note->kind == Note::Kind::Markdown) preview_->setMarkdown(note->content, note->id, noteDirectory(note->id), pyplotRoot(note->id));
     }
     for (int index = 0; index < tabs_->count(); ++index) {
@@ -1607,8 +1663,8 @@ void EditorWorkspace::refresh(bool suspended) {
     const auto *note = documentNote(id);
     toolbar_->setVisible(!fullScreenPreview_ && note && note->kind == Note::Kind::Markdown);
     if (note && note->kind == Note::Kind::Markdown) {
-        activateEditor(id);
-        setViewMode(viewMode_);
+        if (activeEditorId_ == id) setViewMode(viewMode_);
+        else activateEditor(id);
     } else {
         deactivateEditor();
         if (auto *reader = readers_.value(id)) {
@@ -1632,13 +1688,14 @@ void EditorWorkspace::refresh(bool suspended) {
             pages_->setCurrentIndex(0);
             status_->clear();
         }
-        if (preview_->revision() > 0) preview_->setMarkdown({}, {});
+        if (preview_ && preview_->revision() > 0) preview_->setMarkdown({}, {});
     }
     updateStatus();
     refreshOutline();
 }
 
 void EditorWorkspace::restoreSession(const QStringList &ids, const QString &currentId) {
+    QSignalBlocker blocker(this);
     for (const auto &id: ids) {
         const QUrl url(id);
         if (url.isLocalFile() && QFileInfo::exists(url.toLocalFile())) openExternalFile(url.toLocalFile());
@@ -1653,6 +1710,8 @@ void EditorWorkspace::restoreSession(const QStringList &ids, const QString &curr
             break;
         }
     }
+    blocker.unblock();
+    if (tabs_->count()) emit currentDocumentChanged();
 }
 
 QStringList EditorWorkspace::openDocuments() const {
@@ -1679,7 +1738,7 @@ void EditorWorkspace::removeDocuments(const QSet<QString> &ids) {
 void EditorWorkspace::reloadSettings() {
     for (const auto &session: editorSessions_) session.editor->reloadSettings();
     if (emptyIcon_) emptyIcon_->setPixmap(icon("ebook").pixmap(QSize(48, 48)));
-    preview_->applyReaderSettings();
+    if (preview_) preview_->applyReaderSettings();
 }
 
 void EditorWorkspace::showStatus(const QString &text) {

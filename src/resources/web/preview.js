@@ -13,12 +13,23 @@
     let requestedLineCentered = false;
     let ignoreScroll = false;
     let collapsedSections = new Set();
-    const folding = new HeadingFolding(content);
+    // Source positions are in document coordinates and survive ordinary scrolling.
+    let sourcePoints = null;
+    function invalidatePoints() {
+        sourcePoints = null;
+    }
+    const folding = new HeadingFolding(content, invalidatePoints);
+    new ResizeObserver(invalidatePoints).observe(content);
+    window.addEventListener('resize', invalidatePoints);
+    content.addEventListener('load', invalidatePoints, true);
+    content.addEventListener('toggle', invalidatePoints, true);
+    document.fonts.addEventListener('loadingdone', invalidatePoints);
     function foldedHeadings() {
         return new Set([...content.querySelectorAll('.vx-heading-fold-toggle[aria-expanded="false"]')]
             .map(button => button.parentElement.id));
     }
     function decorateHeadings(collapsed = new Set()) {
+        invalidatePoints();
         folding.refresh();
         content.querySelectorAll('.vx-heading-fold-toggle').forEach(button => {
             button.tabIndex = 0;
@@ -28,6 +39,7 @@
         });
     }
     function expandAll(expanded = true) {
+        invalidatePoints();
         content.querySelectorAll('.vx-heading-fold-toggle').forEach(button => {
             folding.setExpanded(button, document.getElementById(button.getAttribute('aria-controls')), expanded);
         });
@@ -36,6 +48,7 @@
         expandAll,
         setReaderStyle(options) {
             const line = currentLine();
+            invalidatePoints();
             const generation = revision;
             const root = document.documentElement;
             root.dataset.theme = options.theme;
@@ -120,6 +133,7 @@
     }
 
     function points() {
+        if (sourcePoints) return sourcePoints;
         const result = [{line: 0, y: 0}];
         content.querySelectorAll('[data-source-line]').forEach(node => {
             const line = Number(node.dataset.sourceLine);
@@ -132,6 +146,7 @@
             if (!unique.length || point.line > unique[unique.length - 1].line) unique.push(point);
         }
         unique.push({line: lineCount, y: document.documentElement.scrollHeight});
+        sourcePoints = unique;
         return unique;
     }
     function currentLine() {
@@ -150,7 +165,7 @@
         requestAnimationFrame(() => requestAnimationFrame(() => { ignoreScroll = false; }));
     }
     function scrollToLine(line, reveal = true, center = false) {
-        if (reveal) {
+        if (reveal && folding.isEnabled()) {
             const nodes = [...content.querySelectorAll('[data-source-line]')]
                 .sort((a, b) => Number(a.dataset.sourceLine) - Number(b.dataset.sourceLine));
             let target = nodes[0];
@@ -210,6 +225,7 @@
                 for (const map of markmaps) map.destroy();
                 markmaps.length = 0;
                 content.replaceChildren(root);
+                invalidatePoints();
                 lineCount = request.text.split('\n').length;
                 await qsnoteArticle.graphs(root, {
                     markmapPreview: (host, source) => markmaps.push(qsnoteMarkmap.preview(host, source)),

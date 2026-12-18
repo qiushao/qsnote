@@ -72,7 +72,12 @@ void TextFolding::handleContentsChange(int p_position, int p_charsRemoved, int p
     return;
   }
   m_documentRevision = m_document->revision();
-  m_contentsChangePending = true;
+  // Inserting within a block only shifts source anchors. No range can
+  // disappear or change block numbers, nesting or visibility.
+  if (p_charsRemoved ||
+      m_document->findBlock(p_position) != m_document->findBlock(p_position + p_charsAdded)) {
+    m_contentsChangePending = true;
+  }
   const int removedEnd = p_position + p_charsRemoved;
   const int delta = p_charsAdded - p_charsRemoved;
   for (auto range : qAsConst(m_idToFoldingRange)) {
@@ -746,6 +751,7 @@ void TextFolding::checkAndUpdateFoldings() {
     return;
   }
 
+  const bool hadFolds = !m_foldedFoldingRanges.isEmpty();
   // Flatten first: deletion can remove parents, collapse siblings or merge
   // their start blocks. Re-insertion validates ordering/nesting from scratch.
   FoldingRange::Vector survivors;
@@ -787,7 +793,12 @@ void TextFolding::checkAndUpdateFoldings() {
     }
   }
   m_foldedFoldingRanges = retrieveFoldedRanges(m_foldingRanges);
-  notifyFoldingRangesChanged();
+  if (hadFolds) {
+    notifyFoldingRangesChanged();
+  } else {
+    // All blocks remain visible. Keep the layout's incremental edit.
+    emit foldingRangesChanged();
+  }
 }
 
 QString TextFolding::debugDump() const {

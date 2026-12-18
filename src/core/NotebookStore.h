@@ -68,7 +68,7 @@ public:
     RemovalResult removeNotes(const QString &notebookId, const QSet<QString> &ids);
     RemovalResult removeCompletedTodos(const QString &notebookId);
     bool importFiles(const QString &notebookId, const QString &parentId, const QStringList &paths, QString *error);
-    static bool scanDirectory(Notebook &book, QString *error);
+    static bool scanDirectory(Notebook &book, QString *error, bool recursive = false);
     static bool loadDirectory(Notebook &book, const QString &path, QString *error);
     static bool loadAllFiles(Notebook &book, QString *error);
     static bool isEbook(const QString &path);
@@ -81,7 +81,7 @@ private:
     static bool loadNotebook(Notebook &book, QString *error);
     static bool syncNotebook(Notebook &book, QString *error);
     static QString chapterBase(const QString &path);
-    static QString relativePath(const Notebook &book, const Note &note);
+    static QString relativePath(const Notebook &book, const Note &note, const QHash<QString, const Note *> &byId);
 };
 
 #endif// QSNOTE_NOTEBOOKSTORE_H

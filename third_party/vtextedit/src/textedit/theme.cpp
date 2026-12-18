@@ -9,6 +9,7 @@
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QMetaEnum>
+#include <QRegularExpression>
 
 using namespace vte;
 
@@ -167,6 +168,7 @@ static QString chooseAvailableFont(const QStringList &p_families) {
   }
 
   const auto dbFamilies = QFontDatabase().families();
+  static const QRegularExpression foundry(QStringLiteral("\\[.*\\]"));
   for (int i = 0; i < p_families.size(); ++i) {
     const QString family = p_families.at(i).trimmed();
     if (family.isEmpty()) {
@@ -175,9 +177,11 @@ static QString chooseAvailableFont(const QStringList &p_families) {
 
     for (int j = 0; j < dbFamilies.size(); ++j) {
       QString dbFamily = dbFamilies.at(j);
-      dbFamily.remove(QRegularExpression("\\[.*\\]"));
+      if (dbFamily.contains(QLatin1Char('['))) {
+        dbFamily.remove(foundry);
+      }
       dbFamily = dbFamily.trimmed();
-      if (family == dbFamily || family.toLower() == dbFamily.toLower()) {
+      if (family.compare(dbFamily, Qt::CaseInsensitive) == 0) {
         return dbFamilies.at(j);
       }
     }

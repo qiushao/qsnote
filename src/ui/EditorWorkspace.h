@@ -5,6 +5,7 @@
 #include "core/SourceOutline.h"
 #include <QHash>
 #include <QList>
+#include <QMap>
 #include <QPixmap>
 #include <QWidget>
 #include <functional>
@@ -17,6 +18,7 @@ class QStackedWidget;
 class QSplitter;
 class QSpinBox;
 class QTimer;
+class QTextDocument;
 class QTreeWidget;
 class QTreeWidgetItem;
 class QLabel;
@@ -51,7 +53,7 @@ public:
     void setFullScreenPreview(bool enabled);
 
 signals:
-    void currentDocumentChanged();
+    void currentDocumentChanged(bool refreshTree = true);
     void saveRequested();
     void searchRequested();
     void notebookRequested(const QString &id);
@@ -85,6 +87,8 @@ private:
     void openLocalLink(const QUrl &url);
     void showTabMenu(const QPoint &position);
     void closeTab(int index);
+    void createPreview();
+    void trackEdits(const QString &id, QTextDocument *document);
     void activateEditor(const QString &id);
     void deactivateEditor();
     void activatePlainText(const QString &id);
@@ -103,12 +107,14 @@ private:
     void updateStatus();
     void showEncodingMenu();
     void showLineEndingMenu();
+    bool encodeDocument(Note note, QByteArray &bytes, QString *error) const;
     void changeEncoding(const QByteArray &encoding, bool reload);
     void updateImage();
     NotebookStore &store_;
     std::function<bool()> save_;
     QHash<QString, Note> externalFiles_;
     bool suspended_ = false;
+    bool syncingDocument_ = false;
     QWidget *outlinePanel_ = nullptr;
     QWidget *toolbar_ = nullptr;
     QPushButton *undo_ = nullptr;
@@ -145,6 +151,7 @@ private:
     bool syncingOutline_ = false;
     int outlineSyncLine_ = -1;
     QTreeWidget *outline_ = nullptr;
+    QMap<int, QTreeWidgetItem *> outlineLines_;
     QLabel *outlineTitle_ = nullptr;
     QWidget *zoomControls_ = nullptr;
     QLabel *zoomPercent_ = nullptr;

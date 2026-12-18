@@ -47,7 +47,8 @@ private:
     void selectTreeItem(const QString &id);
     void refreshDirectories();
     void watchDirectories();
-    void refreshEditor();
+    void refreshEditor(bool rebuildTree = true);
+    void syncTreeSelection();
     void updatePanels();
     void setFullScreenPreview(bool enabled);
     void updateResizeHandles();

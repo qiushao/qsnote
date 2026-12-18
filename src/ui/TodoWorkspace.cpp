@@ -23,6 +23,7 @@
 #include <QTimer>
 #include <QTreeWidget>
 #include <algorithm>
+#include <optional>
 
 namespace {
 class TodoDelegate : public QStyledItemDelegate {
@@ -333,32 +334,35 @@ void TodoWorkspace::refreshTodoList(const QString &selectedId) {
     todoList_->clear();
     const auto query = query_.trimmed();
     constexpr int pageSize = 20;
-    QList<const Note *> matches;
+    // Parse dates once per task. A missing key sorts after any valid value.
+    struct Match {
+        const Note *note;
+        std::optional<qint64> key;
+    };
+    QList<Match> matches;
+    const int sort = todoSort_->currentIndex();
     int completedCount = 0;
     for (const auto &note: book->notes) {
-        if (!note.folder && note.metadata["completed"].toBool()) ++completedCount;
-        if (note.folder || note.metadata["completed"].toBool() != completed) continue;
+        if (note.folder) continue;
+        const bool done = note.metadata["completed"].toBool();
+        if (done) ++completedCount;
+        if (done != completed) continue;
         if (!todoCategoryFilter_.isEmpty() && note.metadata["category"].toString("默认") != todoCategoryFilter_) continue;
         if (!query.isEmpty() && !note.title.contains(query, Qt::CaseInsensitive) && !note.content.contains(query, Qt::CaseInsensitive)) continue;
-        matches.append(&note);
+        std::optional<qint64> key;
+        if (sort == 0) key = note.metadata["priority"].toInt(1);
+        else if (sort == 1) {
+            const auto created = QDateTime::fromString(note.metadata["created"].toString(), Qt::ISODate);
+            if (created.isValid()) key = created.toMSecsSinceEpoch();
+        } else {
+            const auto due = QDate::fromString(note.metadata["due"].toString(), Qt::ISODate);
+            if (due.isValid()) key = -due.toJulianDay(); // Earlier deadlines first.
+        }
+        matches.append({&note, key});
     }
-    std::stable_sort(matches.begin(), matches.end(), [this](const Note *left, const Note *right) {
-        if (todoSort_->currentIndex() == 0) {
-            return left->metadata["priority"].toInt(1) > right->metadata["priority"].toInt(1);
-        }
-        if (todoSort_->currentIndex() == 1) {
-            const auto a = QDateTime::fromString(left->metadata["created"].toString(), Qt::ISODate);
-            const auto b = QDateTime::fromString(right->metadata["created"].toString(), Qt::ISODate);
-            if (a.isValid() != b.isValid()) return a.isValid();
-            return a > b;
-        }
-        const auto a = QDate::fromString(left->metadata["due"].toString(), Qt::ISODate);
-        const auto b = QDate::fromString(right->metadata["due"].toString(), Qt::ISODate);
-        if (a.isValid() != b.isValid()) return a.isValid();
-        return a < b;
-    });
+    std::stable_sort(matches.begin(), matches.end(), [](const Match &left, const Match &right) { return left.key > right.key; });
     for (int index = 0; index < matches.size(); ++index) {
-        if (matches.at(index)->id == selectedId) todoPage_ = index / pageSize;
+        if (matches.at(index).note->id == selectedId) todoPage_ = index / pageSize;
     }
     const int count = static_cast<int>(matches.size());
     todoClearCompleted_->setEnabled(completedCount > 0);
@@ -369,7 +373,7 @@ void TodoWorkspace::refreshTodoList(const QString &selectedId) {
     todoNextPage_->setEnabled(todoPage_ + 1 < pageCount);
     todoPageInfo_->setText(QCoreApplication::translate("MainWindow", "第 %1 / %2 页，共 %3 项").arg(todoPage_ + 1).arg(pageCount).arg(count));
     for (int index = todoPage_ * pageSize; index < qMin(count, (todoPage_ + 1) * pageSize); ++index) {
-        const auto &note = *matches.at(index);
+        const auto &note = *matches.at(index).note;
         auto *item = new QTreeWidgetItem(todoList_, {note.title});
         item->setData(0, Qt::UserRole, note.id);
         item->setData(0, Qt::UserRole + 1, note.metadata["due"].toString());

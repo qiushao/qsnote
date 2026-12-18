@@ -19,7 +19,6 @@
 #include <QUrl>
 #include <QUuid>
 #include <algorithm>
-#include <functional>
 #include <limits>
 #include <vtextedit/markdownutils.h>
 
@@ -82,17 +81,19 @@ QHash<QString, QString> NotebookStore::chapterTitles(const Notebook &book) {
     QHash<QString, QString> titles;
     for (const auto &note: book.notes) titles.insert(note.id, note.title);
     if (book.type != "ebook" || !book.config["autoNumberChapters"].toBool()) return titles;
+    QHash<QString, QList<const Note *>> children;
+    for (const auto &note: book.notes) children[note.parentId].append(&note);
     QList<QPair<QString, QString>> pending{{QString(), QString()}};
     QSet<QString> visited;
     while (!pending.isEmpty()) {
         const auto entry = pending.takeLast();
         int index = 0;
-        for (const auto &note: book.notes) {
-            if (note.parentId != entry.first || visited.contains(note.id)) continue;
-            visited.insert(note.id);
+        for (const auto *note: children.value(entry.first)) {
+            if (visited.contains(note->id)) continue;
+            visited.insert(note->id);
             const auto number = entry.second + QString::number(++index);
-            titles[note.id] = number + " " + note.title;
-            pending.append({note.id, number + "."});
+            titles[note->id] = number + " " + note->title;
+            pending.append({note->id, number + "."});
         }
     }
     return titles;
@@ -132,15 +133,10 @@ QString NotebookStore::chapterBase(const QString &path) {
     return path;
 }
 
-QString NotebookStore::relativePath(const Notebook &book, const Note &note) {
+QString NotebookStore::relativePath(const Notebook &book, const Note &note, const QHash<QString, const Note *> &byId) {
     if (book.type == "normal") {
-        QString directory;
-        for (const auto &parent: book.notes) {
-            if (parent.id == note.parentId) {
-                directory = parent.path;
-                break;
-            }
-        }
+        const auto *parent = byId.value(note.parentId);
+        const auto directory = parent ? parent->path : QString();
         const auto name = note.title == QFileInfo(note.path).fileName() ? note.title : sanitized(note.title);
         return directory.isEmpty() ? name : directory + '/' + name;
     }
@@ -164,14 +160,8 @@ QString NotebookStore::relativePath(const Notebook &book, const Note &note) {
     QString parentId = note.parentId;
     QSet<QString> seen{note.id};
     while (!parentId.isEmpty()) {
-        const Note *parent = nullptr;
-        for (const auto &candidate: book.notes) {
-            if (candidate.id == parentId && !seen.contains(candidate.id)) {
-                parent = &candidate;
-                break;
-            }
-        }
-        if (!parent) break;
+        const auto *parent = byId.value(parentId);
+        if (!parent || seen.contains(parentId)) break;
         seen.insert(parent->id);
         auto segment = sanitized(parent->title);
         if (segment.isEmpty()) segment = QStringLiteral("未命名");
@@ -401,31 +391,29 @@ bool NotebookStore::syncNotebook(Notebook &book, QString *error) {
         }
     }
     // 父先子后处理，移动父目录后子孙路径随前缀替换保持一致。
-    QList<Note *> order;
-    for (auto &note: book.notes) order.append(&note);
-    const std::function<int(const Note &)> depth = [&](const Note &note) {
+    QHash<QString, const Note *> byId;
+    byId.reserve(book.notes.size());
+    for (auto &note: book.notes) byId.insert(note.id, &note);
+    QList<QPair<int, Note *>> order;
+    order.reserve(book.notes.size());
+    for (auto &note: book.notes) {
         int level = 0;
-        const Note *current = &note;
-        QSet<QString> seen{current->id};
-        while (!current->parentId.isEmpty()) {
-            const Note *parent = nullptr;
-            for (const auto &candidate: book.notes) {
-                if (candidate.id == current->parentId && !seen.contains(candidate.id)) {
-                    parent = &candidate;
-                    break;
-                }
-            }
+        auto parentId = note.parentId;
+        QSet<QString> seen{note.id};
+        while (!parentId.isEmpty() && !seen.contains(parentId)) {
+            const auto *parent = byId.value(parentId);
             if (!parent) break;
-            seen.insert(parent->id);
+            seen.insert(parentId);
             ++level;
-            current = parent;
+            parentId = parent->parentId;
         }
-        return level;
-    };
-    std::stable_sort(order.begin(), order.end(), [&](const Note *first, const Note *second) { return depth(*first) < depth(*second); });
+        order.append({level, &note});
+    }
+    std::stable_sort(order.begin(), order.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
     QSet<QString> used;
     QSet<QString> movedImages;
-    for (auto *note: order) {
+    for (const auto &entry: order) {
+        auto *note = entry.second;
         const QString oldPath = note->path;
         if (book.type == "normal" && !oldPath.isEmpty() && !QFileInfo::exists(root.filePath(oldPath)) && !QFileInfo(root.filePath(oldPath)).isSymLink()) {
             if (!note->contentDirty) continue;
@@ -433,7 +421,7 @@ bool NotebookStore::syncNotebook(Notebook &book, QString *error) {
             return false;
         }
         // 目标路径与同笔记本其它条目或磁盘残留冲突时追加序号。
-        QString expected = relativePath(book, *note);
+        QString expected = relativePath(book, *note, byId);
         const auto taken = [&](const QString &candidate) {
             const QFileInfo existing(root.absoluteFilePath(candidate));
             return used.contains(candidate) || (candidate != oldPath && (existing.exists() || existing.isSymLink()));
@@ -625,15 +613,17 @@ bool NotebookStore::fileContents(const Note &note, QByteArray &bytes, QString *e
     return false;
 }
 
-bool NotebookStore::scanDirectory(Notebook &book, QString *error) {
+bool NotebookStore::scanDirectory(Notebook &book, QString *error, bool recursive) {
     const QDir root(book.path);
     if (!root.exists() || !QFileInfo(book.path).isReadable()) {
         *error = QCoreApplication::translate("NotebookStore", "无法读取目录：%1").arg(book.path);
         return false;
     }
     QHash<QString, Note> previous;
+    previous.reserve(book.notes.size());
     for (const auto &note: book.notes) previous.insert(note.path, note);
     QList<Note> scanned;
+    scanned.reserve(book.notes.size());
     auto unseenRanks = book.fileOrder;
     const bool initial = book.loadedDirectories.isEmpty();
     QSet<QString> loaded;
@@ -647,7 +637,7 @@ bool NotebookStore::scanDirectory(Notebook &book, QString *error) {
         const auto remainingRanks = unseenRanks.size();
         const auto files = directory.entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot, QDir::DirsFirst | QDir::Name | QDir::IgnoreCase);
         for (const auto &file: files) {
-            const auto path = root.relativeFilePath(file.absoluteFilePath());
+            const auto path = entry.first.isEmpty() ? file.fileName() : entry.first + '/' + file.fileName();
             unseenRanks.remove(path);
             auto note = previous.value(path);
             if (note.id.isEmpty()) {
@@ -659,18 +649,22 @@ bool NotebookStore::scanDirectory(Notebook &book, QString *error) {
             note.title = file.fileName();
             note.parentId = entry.second;
             note.folder = file.isDir() && !file.isSymLink();
+            const auto modified = file.lastModified().toMSecsSinceEpoch();
+            const bool changed = note.metadata.value("modified").toInteger(-1) != modified || note.metadata.value("size").toInteger(-1) != file.size() || note.metadata.value("extension").toString() != file.suffix();
             if (note.folder) {
-                if (book.loadedDirectories.contains(path) || (initial && entry.first.isEmpty())) pending.append({path, note.id});
-            } else if (!note.contentDirty && note.contentLoaded && (note.metadata["modified"].toVariant().toLongLong() != file.lastModified().toMSecsSinceEpoch() || note.metadata["size"].toVariant().toLongLong() != file.size() || note.metadata["extension"].toString() != file.suffix())) {
+                if (recursive || book.loadedDirectories.contains(path) || (initial && entry.first.isEmpty())) pending.append({path, note.id});
+            } else if (!note.contentDirty && note.contentLoaded && changed) {
                 QString readError;
                 note.content.clear();
                 note.metadata = {};
                 readFile(note, file.absoluteFilePath(), &readError);
                 if (!readError.isEmpty()) note.metadata["readError"] = readError;
             }
-            note.metadata["modified"] = file.lastModified().toMSecsSinceEpoch();
-            note.metadata["size"] = file.size();
-            note.metadata["extension"] = file.suffix();
+            if (changed) {
+                note.metadata["modified"] = modified;
+                note.metadata["size"] = file.size();
+                note.metadata["extension"] = file.suffix();
+            }
             scanned.append(note);
         }
         if (unseenRanks.size() != remainingRanks) {
@@ -710,22 +704,15 @@ bool NotebookStore::loadDirectory(Notebook &book, const QString &path, QString *
 }
 
 bool NotebookStore::loadAllFiles(Notebook &book, QString *error) {
-    for (;;) {
-        bool unloaded = false;
-        for (const auto &note: book.notes) {
-            if (note.folder && !book.loadedDirectories.contains(note.path)) {
-                if (!QFileInfo(QDir(book.path).filePath(note.path)).isReadable()) continue;
-                book.loadedDirectories.insert(note.path);
-                unloaded = true;
-            }
-        }
-        if (!unloaded) break;
-        if (!scanDirectory(book, error)) return false;
-    }
+    const QDir root(book.path);
+    const bool unloaded = std::any_of(book.notes.cbegin(), book.notes.cend(), [&](const Note &note) {
+        return note.folder && !book.loadedDirectories.contains(note.path) && QFileInfo(root.filePath(note.path)).isReadable();
+    });
+    if (unloaded && !scanDirectory(book, error, true)) return false;
     for (auto &note: book.notes) {
         if (note.folder || note.contentLoaded) continue;
         QString readError;
-        readFile(note, QDir(book.path).filePath(note.path), &readError);
+        readFile(note, root.filePath(note.path), &readError);
     }
     return true;
 }

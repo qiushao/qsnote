@@ -49,9 +49,11 @@ public:
         QStringList sources;
         while (files.hasNext()) sources.append(files.next());
         sources.sort();
+        QHash<QString, const Note *> notesByPath;
         QSet<QString> documentPaths;
         QMap<QString, QString> documentDirectories;
         for (const auto &note: book_.notes) {
+            if (!note.folder) notesByPath.insert(QDir::cleanPath(book_.path + "/" + note.path), &note);
             if (!SiteDocuments::isDocument(note)) continue;
             auto path = note.path.mid(7);
             if (!path.startsWith("docs/")) continue;
@@ -94,8 +96,7 @@ public:
                 if (!relative.startsWith("_posts/") && !write(target, data)) return false;
                 continue;
             }
-            const Note *note = nullptr;
-            for (const auto &entry: book_.notes) if (!entry.folder && QDir::cleanPath(book_.path + "/" + entry.path) == QDir::cleanPath(file)) { note = &entry; break; }
+            const auto *note = notesByPath.value(QDir::cleanPath(file));
             if (relative.startsWith("docs/") && (!note || !SiteDocuments::isDocument(*note))) continue;
             if (note && SiteDocuments::isDocument(*note) && note->metadata["draft"].toBool()) continue;
             SitePage page;

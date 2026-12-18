@@ -768,7 +768,10 @@ void MainWindow::refreshTree() {
     const auto query = search_->text().trimmed();
     tree_->setDragDropMode(book->type == "normal" && query.isEmpty() ? QAbstractItemView::InternalMove : QAbstractItemView::NoDragDrop);
     QHash<QString, QTreeWidgetItem *> nodes;
-    const auto titles = NotebookStore::chapterTitles(*book);
+    const auto titles = book->type == "ebook" ? NotebookStore::chapterTitles(*book) : QHash<QString, QString>();
+    const QDir root(book->path);
+    const auto folderIcon = icon("folder");
+    const auto fileIcon = icon(book->type == "normal" ? "site" : book->type);
     QFileIconProvider fileIcons;
     int matches = 0;
     QTreeWidgetItem *blogRoot = nullptr;
@@ -800,8 +803,13 @@ void MainWindow::refreshTree() {
         }
     }
     for (const auto &note: book->notes) {
-        if (book->type == "normal" && !QFileInfo::exists(QDir(book->path).filePath(note.path)) && !QFileInfo(QDir(book->path).filePath(note.path)).isSymLink()) continue;
-        if (!query.isEmpty() && (note.folder || (!note.title.contains(query, Qt::CaseInsensitive) && !note.content.contains(query, Qt::CaseInsensitive)))) continue;
+        qsizetype hit = -1;
+        if (!query.isEmpty()) {
+            if (note.folder) continue;
+            hit = note.content.indexOf(query, 0, Qt::CaseInsensitive);
+            if (hit < 0 && !note.title.contains(query, Qt::CaseInsensitive)) continue;
+        }
+        if (book->type == "normal" && !QFileInfo::exists(root.filePath(note.path)) && !QFileInfo(root.filePath(note.path)).isSymLink()) continue;
         QStringList groups{QString()};
         if (book->type == "site" && !SiteDocuments::isDocument(note) && query.isEmpty()) {
             if (groupBy_->currentIndex() == 0) groups = {note.metadata["category"].toString().isEmpty() ? QStringLiteral("default") : note.metadata["category"].toString()};
@@ -815,20 +823,18 @@ void MainWindow::refreshTree() {
         }
         for (const auto &group: groups) {
             auto *item = new QTreeWidgetItem;
-            item->setText(0, titles.value(note.id));
+            item->setText(0, titles.value(note.id, note.title));
             if (!note.folder) item->setFlags(item->flags() & ~Qt::ItemIsDropEnabled);
             if (book->type == "normal" && note.folder && !book->loadedDirectories.contains(note.path)) item->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
             if (book->type == "normal") {
-                const QFileInfo file(QDir(book->path).filePath(note.path));
+                const QFileInfo file(root.filePath(note.path));
                 const bool markdown = file.suffix().compare("md", Qt::CaseInsensitive) == 0 || file.suffix().compare("markdown", Qt::CaseInsensitive) == 0;
-                item->setIcon(0, note.folder ? icon("folder") : markdown ? icon("site")
-                                                                         : fileIcons.icon(file));
+                item->setIcon(0, note.folder ? folderIcon : markdown ? fileIcon : fileIcons.icon(file));
             } else if (book->type != "ebook")
-                item->setIcon(0, icon(note.folder ? "folder" : book->type));
+                item->setIcon(0, note.folder ? folderIcon : fileIcon);
             item->setData(0, Qt::UserRole, note.id);
             item->setToolTip(0, note.title);
             if (!query.isEmpty()) {
-                const auto hit = note.content.indexOf(query, 0, Qt::CaseInsensitive);
                 const auto snippet = note.content.mid(qMax(0, hit - 20), 90).replace('\n', ' ');
                 item->setData(0, Qt::UserRole + 2, query);
                 item->setData(0, Qt::UserRole + 3, snippet);
@@ -849,8 +855,8 @@ void MainWindow::refreshTree() {
                 nodes[group]->setText(0, group + QStringLiteral("（%1）").arg(nodes[group]->childCount()));
                 nodes[group]->setExpanded(!collapsed.contains("group:" + group));
             } else {
-                tree_->addTopLevelItem(item);
-                nodes.insert(note.id, item);
+                if (!query.isEmpty()) tree_->addTopLevelItem(item);
+                else nodes.insert(note.id, item);
             }
         }
         ++matches;
@@ -883,24 +889,29 @@ void MainWindow::refreshTree() {
         for (const auto &note: book->notes) {
             auto *item = nodes.value(note.id);
             auto *parent = nodes.value(note.parentId);
-            if (item && parent) {
-                tree_->takeTopLevelItem(tree_->indexOfTopLevelItem(item));
-                parent->addChild(item);
-            }
+            if (!item) continue;
+            if (parent) parent->addChild(item);
+            else tree_->addTopLevelItem(item);
         }
         for (auto *item: nodes) item->setExpanded(book->type == "normal" ? expanded.contains(item->data(0, Qt::UserRole).toString()) : !collapsed.contains(item->data(0, Qt::UserRole).toString()));
     }
-    QTreeWidgetItemIterator active(tree_);
-    while (*active) {
-        if ((*active)->data(0, Qt::UserRole).toString() == editorWorkspace_->currentNoteId() && !tree_->visualItemRect(*active).isEmpty())
-            tree_->setCurrentItem(*active);
-        ++active;
-    }
+    syncTreeSelection();
     if (!query.isEmpty()) treeHint_->setText(tr("找到 %1 篇笔记").arg(matches));
     else
         treeHint_->setText(book->type == "site" ? tr("暂无文章，右键新建") : book->type == "ebook" ? tr("暂无章节，右键添加")
                                                                                                : tr("暂无内容，右键新建"));
     treeHint_->setVisible(!query.isEmpty() || book->notes.isEmpty());
+}
+
+void MainWindow::syncTreeSelection() {
+    const QSignalBlocker blocker(tree_);
+    const auto current = editorWorkspace_->currentNoteId();
+    tree_->setCurrentItem(nullptr);
+    if (current.isEmpty()) return;
+    for (QTreeWidgetItemIterator it(tree_); *it; ++it) {
+        if ((*it)->data(0, Qt::UserRole).toString() == current && !tree_->visualItemRect(*it).isEmpty())
+            tree_->setCurrentItem(*it);
+    }
 }
 
 void MainWindow::watchDirectories() {
@@ -909,9 +920,11 @@ void MainWindow::watchDirectories() {
     for (const auto &book: store_.notebooks) {
         if (book.type != "normal") continue;
         paths.insert(book.path);
+        const QDir root(book.path);
         for (const auto &note: book.notes) {
-            const auto path = QDir(book.path).filePath(note.path);
-            if (!QFileInfo(path).isSymLink() && (note.folder ? book.loadedDirectories.contains(note.path) : note.contentLoaded)) paths.insert(path);
+            if (note.folder ? !book.loadedDirectories.contains(note.path) : !note.contentLoaded) continue;
+            const auto path = root.filePath(note.path);
+            if (!QFileInfo(path).isSymLink()) paths.insert(path);
         }
     }
     auto watched = fileWatcher_->directories();
@@ -941,7 +954,7 @@ void MainWindow::refreshDirectories() {
     refreshEditor();
 }
 
-void MainWindow::refreshEditor() {
+void MainWindow::refreshEditor(bool rebuildTree) {
     const auto *book = store_.notebook(currentNotebookId_);
     const bool todo = book && book->type == "todo";
     if (todo != (pages_->currentWidget() == todoWorkspace_)) {
@@ -954,7 +967,8 @@ void MainWindow::refreshEditor() {
     todoWorkspace_->detailsPanel()->setVisible(todo);
     editorWorkspace_->outlinePanel()->setVisible(!todo);
     editorWorkspace_->refresh(todo);
-    refreshTree();
+    if (rebuildTree || !search_->text().isEmpty()) refreshTree();
+    else syncTreeSelection();
 }
 
 void MainWindow::setFullScreenPreview(bool enabled) {

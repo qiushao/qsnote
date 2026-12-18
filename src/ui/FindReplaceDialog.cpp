@@ -14,6 +14,7 @@
 #include <QTextBlock>
 #include <QTextEdit>
 #include <QVBoxLayout>
+#include <algorithm>
 
 FindReplaceDialog::FindReplaceDialog(QWidget *editor, QTextDocument *document, std::function<QTextCursor()> cursor, std::function<void(const QTextCursor &)> select)
     : QDialog(editor), editor_(editor), document_(document), cursor_(std::move(cursor)), select_(std::move(select)) {
@@ -171,13 +172,14 @@ void FindReplaceDialog::saveHistory() {
 }
 
 void FindReplaceDialog::invalidate() {
+    matchesValid_ = false;
     matches_.clear();
     status_->clear();
     lastStart_ = lastEnd_ = -1;
 }
 
 bool FindReplaceDialog::collect() {
-    matches_.clear();
+    if (matchesValid_) return true;
     const auto query = query_->currentText();
     if (query.isEmpty()) {
         status_->setText(tr("请输入查找内容"));
@@ -199,6 +201,7 @@ bool FindReplaceDialog::collect() {
         if (match.capturedStart() > end) break;
         if (match.capturedEnd() <= end) matches_.append(match);
     }
+    matchesValid_ = true;
     return true;
 }
 
@@ -217,17 +220,15 @@ void FindReplaceDialog::find(bool backward) {
     if (!collect()) return;
     const auto cursor = cursor_();
     const int position = backward ? cursor.selectionStart() : cursor.selectionEnd();
-    int chosen = -1;
-    for (int index = 0; index < matches_.size(); ++index) {
-        const auto &match = matches_[index];
-        const bool sameEmpty = match.capturedStart() == match.capturedEnd() && match.capturedStart() == position && lastStart_ == position && lastEnd_ == position;
-        if (sameEmpty) continue;
-        if (backward && match.capturedEnd() <= position) chosen = index;
-        if (!backward && match.capturedStart() >= position) {
-            chosen = index;
-            break;
-        }
-    }
+    const auto begin = matches_.cbegin(), end = matches_.cend();
+    const auto it = backward
+            ? std::upper_bound(begin, end, position, [](int pos, const auto &match) { return pos < match.capturedEnd(); })
+            : std::lower_bound(begin, end, position, [](const auto &match, int pos) { return match.capturedStart() < pos; });
+    int chosen = static_cast<int>(it - begin) - (backward ? 1 : 0);
+    if (chosen >= 0 && chosen < matches_.size() && lastStart_ == position && lastEnd_ == position &&
+        matches_.at(chosen).capturedStart() == position && matches_.at(chosen).capturedEnd() == position)
+        chosen += backward ? -1 : 1;
+    if (chosen >= matches_.size()) chosen = -1;
     const bool wrapped = chosen < 0 && wrap_->isChecked() && !matches_.isEmpty();
     if (wrapped) chosen = backward ? static_cast<int>(matches_.size()) - 1 : 0;
     if (chosen < 0) {
