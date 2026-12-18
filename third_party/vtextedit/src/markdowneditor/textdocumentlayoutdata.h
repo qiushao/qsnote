@@ -43,24 +43,59 @@ struct WidgetPaintData {
   QRectF m_rect;
 };
 
+enum class ConcealKind {
+  Ellipsis,
+  Syntax,
+  Bullet,
+  TaskUnchecked,
+  TaskChecked,
+  QuotePrefix,
+  ReplaceText,
+  InlineImage
+};
+
 // Validated source coordinates, independent of cached layout geometry.
 struct ConcealedRange {
   bool operator==(const ConcealedRange &p_other) const {
-    return m_start == p_other.m_start && m_end == p_other.m_end;
+    return m_start == p_other.m_start && m_end == p_other.m_end &&
+           m_kind == p_other.m_kind && m_checkboxCharPos == p_other.m_checkboxCharPos &&
+           m_replacement == p_other.m_replacement &&
+           m_imageName == p_other.m_imageName && m_imageSize == p_other.m_imageSize &&
+           m_backgroundColor == p_other.m_backgroundColor;
   }
 
   int m_start = 0;
   int m_end = 0;
   int m_hiddenStart = 0;
   int m_hiddenEnd = 0;
+  ConcealKind m_kind = ConcealKind::Ellipsis;
+  int m_checkboxCharPos = -1;
+  QString m_replacement;
+  QString m_imageName;
+  QSize m_imageSize;
+  QColor m_backgroundColor;
+};
+
+struct LiveFormatSpec {
+  bool operator==(const LiveFormatSpec &p_other) const {
+    return m_start == p_other.m_start && m_end == p_other.m_end && m_kind == p_other.m_kind;
+  }
+
+  int m_start = 0;
+  int m_end = 0;
+  md::LivePreviewFormatKind m_kind = md::LivePreviewFormatKind::Superscript;
 };
 
 struct ConcealPaintData {
+  ConcealKind m_kind = ConcealKind::Ellipsis;
   int m_hiddenStart = 0;
   int m_hiddenEnd = 0;
+  int m_checkboxCharPos = -1;
   // Block-relative, just like the source QTextLine positions.
   QRectF m_rect;
   QSharedPointer<QTextLayout> m_layout;
+  QString m_imageName;
+  QColor m_backgroundColor;
 };
 
 // Data about a block layout.
@@ -72,6 +107,8 @@ struct BlockLayoutData {
     m_images.clear();
     m_widgets.clear();
     m_concealMarkers.clear();
+    m_liveCollapsed = false;
+    m_livePreviewOnly = false;
   }
 
   bool isNull() const { return m_rect.isNull(); }
@@ -106,6 +143,10 @@ struct BlockLayoutData {
   // Remember the ordinary cache policy while synthetic glyphs require caching.
   bool m_concealOwnsCache = false;
   bool m_sourceCacheEnabled = false;
+
+  // Live Preview block collapse states.
+  bool m_liveCollapsed = false;
+  bool m_livePreviewOnly = false;
 
   // Y offset of this block.
   // -1 for invalid.

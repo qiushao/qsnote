@@ -147,6 +147,22 @@ void VTextEdit::resizeEvent(QResizeEvent *p_event) {
   emit resized();
 }
 
+bool VTextEdit::event(QEvent *p_event) {
+  if (p_event->type() == QEvent::Wheel) {
+    auto *wheel = static_cast<QWheelEvent *>(p_event);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    const QPoint pos = wheel->position().toPoint();
+#else
+    const QPoint pos = wheel->pos();
+#endif
+    if (!viewport()->geometry().contains(pos)) {
+      wheelEvent(wheel);
+      return wheel->isAccepted();
+    }
+  }
+  return QTextEdit::event(p_event);
+}
+
 void VTextEdit::wheelEvent(QWheelEvent *p_event) {
   if (p_event->modifiers() & Qt::ControlModifier) {
     // Let editor to zoom. Explicitly ignore it.

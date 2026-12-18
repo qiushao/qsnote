@@ -58,6 +58,7 @@ MarkdownParserWorker::parseMarkdown(const QSharedPointer<MarkdownParseConfig> &p
   result->m_blockOverlays = std::move(walkResult.blockOverlays);
   if (!p_config->m_fast) {
     result->m_concealRanges = std::move(walkResult.concealRanges);
+    result->m_livePreviewData = std::move(walkResult.livePreviewData);
     result->m_imageRegions = std::move(walkResult.imageRegions);
     result->m_headerRegions = std::move(walkResult.headerRegions);
     result->m_codeBlockRegions = std::move(walkResult.codeBlockRegions);
@@ -129,6 +130,7 @@ MarkdownParser::parse(const QSharedPointer<MarkdownParseConfig> &p_config) {
   result->m_blockOverlays = std::move(walkResult.blockOverlays);
   if (!p_config->m_fast) {
     result->m_concealRanges = std::move(walkResult.concealRanges);
+    result->m_livePreviewData = std::move(walkResult.livePreviewData);
     result->m_imageRegions = std::move(walkResult.imageRegions);
     result->m_headerRegions = std::move(walkResult.headerRegions);
     result->m_codeBlockRegions = std::move(walkResult.codeBlockRegions);

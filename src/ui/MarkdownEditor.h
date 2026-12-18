@@ -18,6 +18,8 @@ public:
     void reloadSettings();
     void setPyplotContext(const QString &root, const QString &directory);
     void setSplitMode(bool enabled);
+    void setLivePreviewMode(bool enabled);
+    bool isLivePreviewMode() const { return livePreviewMode_; }
     void zoom(int delta) override;
     QMenu *createEditorMenu(QWidget *parent);
 
@@ -38,6 +40,7 @@ private:
     InplacePreview *inplacePreview_ = nullptr;
     bool applyingSettings_ = false;
     bool splitMode_ = false;
+    bool livePreviewMode_ = false;
 };
 
 #endif

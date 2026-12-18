@@ -150,6 +150,76 @@ struct ConcealRange : ElementRegion {
   MarkdownConcealElement m_element = MarkdownConcealElement::None;
 };
 
+enum class LivePreviewSpanKind {
+  Hide,
+  Bullet,
+  TaskUnchecked,
+  TaskChecked,
+  QuotePrefix,
+  ReplaceText
+};
+
+// Syntax span concealed or replaced in Live Preview mode when cursor is off its block.
+struct LivePreviewSpan : ElementRegion {
+  LivePreviewSpanKind m_kind = LivePreviewSpanKind::Hide;
+  // For TaskUnchecked/TaskChecked: absolute UTF-16 position of the ' ' / 'x' character.
+  int m_checkboxCharPos = -1;
+  // For ReplaceText: literal Unicode replacement (e.g. decoded HTML entity or emoji).
+  QString m_replacement;
+};
+
+enum class LivePreviewFormatKind {
+  Superscript,
+  Subscript,
+  Kbd,
+  BareLink
+};
+
+// Extra character styling applied only in Live Preview mode when cursor is off its block.
+struct LivePreviewFormatSpan : ElementRegion {
+  LivePreviewFormatKind m_kind = LivePreviewFormatKind::Superscript;
+};
+
+struct LivePreviewBlockDecor {
+  bool operator==(const LivePreviewBlockDecor &p_other) const {
+    return m_blockNumber == p_other.m_blockNumber && m_hrule == p_other.m_hrule &&
+           m_quoteDepth == p_other.m_quoteDepth && m_codeBlock == p_other.m_codeBlock &&
+           m_codeBlockFirst == p_other.m_codeBlockFirst &&
+           m_codeBlockLast == p_other.m_codeBlockLast &&
+           m_headingUnderline == p_other.m_headingUnderline &&
+           m_hideBlock == p_other.m_hideBlock;
+  }
+
+  int m_blockNumber = -1;
+  bool m_hrule = false;
+  int m_quoteDepth = 0;
+  bool m_codeBlock = false;
+  bool m_codeBlockFirst = false;
+  bool m_codeBlockLast = false;
+  bool m_headingUnderline = false;
+  bool m_hideBlock = false;
+};
+
+// Inclusive block extent of a block-level previewable element (standalone image,
+// display math, fenced code/diagram, or table).
+struct LivePreviewBlockRange {
+  bool operator==(const LivePreviewBlockRange &p_other) const {
+    return m_startBlock == p_other.m_startBlock && m_endBlock == p_other.m_endBlock &&
+           m_previewBlock == p_other.m_previewBlock;
+  }
+
+  int m_startBlock = -1;
+  int m_endBlock = -1;
+  int m_previewBlock = -1;
+};
+
+struct LivePreviewData {
+  QVector<LivePreviewSpan> m_spans;
+  QVector<LivePreviewFormatSpan> m_formatSpans;
+  QVector<LivePreviewBlockDecor> m_blockDecors;
+  QVector<LivePreviewBlockRange> m_blockRanges;
+};
+
 // One image link found by the parse that produced the current highlighting,
 // carrying exactly what the two consumers of the highlighter's image channel
 // need: PreviewMgr, to fetch and scale the preview, and VNote's context menu,

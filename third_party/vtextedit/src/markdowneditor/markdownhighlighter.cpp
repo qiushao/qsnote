@@ -854,6 +854,7 @@ void MarkdownHighlighter::completeHighlight(QSharedPointer<MarkdownHighlighterRe
   if (p_result->matched(m_timeStamp)) {
     emit listItemRangesUpdated(m_timeStamp, p_result->m_listItemRanges);
     emit concealRangesUpdated(m_timeStamp, p_result->m_concealRanges);
+    emit livePreviewDataUpdated(m_timeStamp, p_result->m_livePreviewData);
   }
 
   // Snapshots are built here rather than when the result is constructed, so a
@@ -1018,6 +1019,11 @@ const QVector<md::ImageLinkInfo> &MarkdownHighlighter::getImageLinks() const {
 const QVector<md::ConcealRange> &MarkdownHighlighter::getConcealRanges() const {
   static const QVector<md::ConcealRange> empty;
   return m_result && m_result->matched(m_timeStamp) ? m_result->m_concealRanges : empty;
+}
+
+const md::LivePreviewData &MarkdownHighlighter::getLivePreviewData() const {
+  static const md::LivePreviewData empty;
+  return m_result && m_result->matched(m_timeStamp) ? m_result->m_livePreviewData : empty;
 }
 
 const QVector<md::FencedCodeBlock> &MarkdownHighlighter::getCodeBlocks() const {

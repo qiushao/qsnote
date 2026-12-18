@@ -788,6 +788,14 @@
             <translation>Edit</translation>
         </message>
         <message>
+            <source>源码编辑</source>
+            <translation>Source Edit</translation>
+        </message>
+        <message>
+            <source>即写即看</source>
+            <translation>Live Preview</translation>
+        </message>
+        <message>
             <location line="+1" />
             <location line="+644" />
             <location line="+6" />

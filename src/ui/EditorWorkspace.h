@@ -63,6 +63,7 @@ protected:
 
 private:
     enum class ViewMode { Edit,
+                          LivePreview,
                           Preview,
                           Split };
     struct Heading {
@@ -89,6 +90,7 @@ private:
     void activatePlainText(const QString &id);
     void removeEditor(const QString &id);
     void setPreview(bool enabled);
+    void ensureEditable();
     void setViewMode(ViewMode mode);
     void refreshOutline();
     void updateBookPosition();
@@ -137,6 +139,7 @@ private:
     QString sourceOutlinePath_;
     QString sourceOutlineContent_;
     ViewMode viewMode_ = ViewMode::Preview;
+    ViewMode lastEditMode_ = ViewMode::Edit;
     bool fullScreenPreview_ = false;
     bool syncingPreviewScroll_ = false;
     bool syncingOutline_ = false;
@@ -153,6 +156,7 @@ private:
     QPushButton *encoding_ = nullptr;
     QPushButton *lineEnding_ = nullptr;
     QPushButton *editMode_ = nullptr;
+    QPushButton *livePreviewMode_ = nullptr;
     QPushButton *previewMode_ = nullptr;
     QPushButton *splitMode_ = nullptr;
 };

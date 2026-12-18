@@ -137,6 +137,16 @@ public:
     QTextBlock m_block;
     int m_start = 0;
     int m_end = 0;
+    ConcealKind m_kind = ConcealKind::Ellipsis;
+    int m_checkboxCharPos = -1;
+    QString m_replacement;
+  };
+
+  struct BlockFormatSpec {
+    QTextBlock m_block;
+    int m_start = 0;
+    int m_end = 0;
+    md::LivePreviewFormatKind m_kind = md::LivePreviewFormatKind::Superscript;
   };
 
   TextDocumentLayout(QTextDocument *p_doc, DocumentResourceMgr *p_resourceMgr);
@@ -145,6 +155,15 @@ public:
   bool setConcealedRanges(const QVector<ConcealSpec> &p_ranges);
   void setConcealFormat(const QTextCharFormat &p_format);
   void setConcealCursorPosition(int p_position);
+
+  void setLivePreviewEnabled(bool p_enabled);
+  bool isLivePreviewEnabled() const { return m_livePreviewEnabled; }
+  void setLivePreviewDecorations(const QVector<md::LivePreviewBlockDecor> &p_decors,
+                                 const QVector<md::LivePreviewBlockRange> &p_ranges,
+                                 const QVector<BlockFormatSpec> &p_formats = {});
+  void setLivePreviewColors(const QColor &p_accent, const QColor &p_muted,
+                            const QColor &p_codeBg, const QColor &p_border);
+  bool taskCheckboxAt(const QPointF &p_point, int &p_charPos, bool &p_checked) const;
 
   void draw(QPainter *p_painter, const PaintContext &p_context) Q_DECL_OVERRIDE;
 
@@ -320,7 +339,7 @@ private:
   void finishBlockLayout(const QTextBlock &p_block, const QVector<Marker> &p_markers,
                          const QVector<ImagePaintData> &p_images,
                          const QVector<WidgetPaintData> &p_widgets,
-                         const QVector<Marker> &p_widgetMarkers);
+                         const QVector<Marker> &p_widgetMarkers, bool p_previewOnly = false);
 
   void updateDocumentSize();
 
@@ -340,7 +359,8 @@ private:
   // will be set to the rect of that image. Return a null rect if @p_block has
   // not been layouted.
   QRectF blockRectFromTextLayout(const QTextBlock &p_block, ImagePaintData *p_image = NULL,
-                                 QVector<WidgetPaintData> *p_widgets = NULL);
+                                 QVector<WidgetPaintData> *p_widgets = NULL,
+                                 bool p_previewOnly = false);
 
   // Update document size when only @p_block is changed and the height
   // remains the same.
@@ -433,6 +453,16 @@ private:
   void queueConcealRelayout(const QTextBlock &p_block);
   void flushConcealRelayout();
   void invalidateConcealRanges(const QTextBlock &p_block);
+  bool isLiveRangePreviewReady(const md::LivePreviewBlockRange &p_range) const;
+  bool isLiveRangeCollapsedAtCursor(const md::LivePreviewBlockRange &p_range, int p_cursor) const;
+  bool isBlockInLivePreviewRange(int p_blockNumber, md::LivePreviewBlockRange &p_range) const;
+  void drawLivePreviewBlockDecor(QPainter *p_painter, const QTextBlock &p_block,
+                                 const BlockLayoutData &p_info, const QPointF &p_offset,
+                                 const QRectF &p_clip) const;
+  void drawConcealMarker(QPainter *p_painter, const ConcealPaintData &p_marker,
+                         const QPointF &p_offset,
+                         const QVector<QTextLayout::FormatRange> &p_selections,
+                         const QRectF &p_clip) const;
 
   // Live handles survive shifts caused by edits in preceding blocks. Pending
   // handles likewise must not be stored as block numbers across a busy pass.
@@ -442,6 +472,16 @@ private:
   int m_concealCursor = -1;
   bool m_concealTimerPending = false;
   bool m_concealGeometryChanged = false;
+
+  bool m_livePreviewEnabled = false;
+  QHash<int, md::LivePreviewBlockDecor> m_liveBlockDecors;
+  QHash<int, QVector<LiveFormatSpec>> m_liveBlockFormats;
+  QVector<md::LivePreviewBlockRange> m_liveBlockRanges;
+  QHash<int, int> m_liveBlockToRange;
+  QColor m_liveAccentColor = QColor(0x25, 0x63, 0xeb);
+  QColor m_liveMutedColor = QColor(0x64, 0x74, 0x8b);
+  QColor m_liveCodeBgColor = QColor(0xf3, 0xf4, 0xf6);
+  QColor m_liveBorderColor = QColor(0xcb, 0xd5, 0xe1);
 
   QVector<md::ListItemRange> m_listItemRanges;
   TimeStamp m_listItemTimeStamp = 0;

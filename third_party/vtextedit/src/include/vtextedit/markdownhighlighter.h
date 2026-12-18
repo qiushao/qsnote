@@ -76,6 +76,8 @@ public:
   // Empty unless the complete parse result matches the current document.
   const QVector<md::ConcealRange> &getConcealRanges() const;
 
+  const md::LivePreviewData &getLivePreviewData() const;
+
   const QVector<md::FencedCodeBlock> &getCodeBlocks() const;
 
   // Request typed snapshots for an external painted renderer without a widget
@@ -134,6 +136,8 @@ signals:
 
   // Includes empty snapshots so a fresh parse clears old concealment.
   void concealRangesUpdated(TimeStamp p_timeStamp, const QVector<md::ConcealRange> &p_ranges);
+
+  void livePreviewDataUpdated(TimeStamp p_timeStamp, const md::LivePreviewData &p_data);
 
   // Emitted when immutable typed preview snapshots have been produced from an
   // accepted parse result. @p_revision is the parse generation of the result.

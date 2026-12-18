@@ -237,6 +237,7 @@ struct ASTWalkResult {
   QVector<ElementRegion> tableBorderRegions;
   QVector<FoldingRegion> foldingRegions;
   QVector<ConcealRange> concealRanges; // full parse only; raw URL payloads
+  LivePreviewData livePreviewData;     // full parse only; Live Preview syntax and blocks
 
   // Typed element data for interactive previews.
   QVector<ImageElement> imageElements;

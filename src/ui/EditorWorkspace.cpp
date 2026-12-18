@@ -400,11 +400,16 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
             return;
         }
         if (!markdownEditor_) return;
-        if (viewMode_ == ViewMode::Preview) setPreview(false);
+        ensureEditable();
         FindReplaceDialog::openFor(editor_, true);
     });
     auto *mode = new QShortcut(QKeySequence("Ctrl+E"), window());
     connect(mode, &QShortcut::activated, this, [this] { setPreview(viewMode_ != ViewMode::Preview); });
+    auto *toggleLive = new QShortcut(QKeySequence("Ctrl+/"), window());
+    connect(toggleLive, &QShortcut::activated, this, [this] {
+        setFullScreenPreview(false);
+        setViewMode(viewMode_ == ViewMode::LivePreview ? ViewMode::Edit : ViewMode::LivePreview);
+    });
     auto *exitFullScreen = new QShortcut(QKeySequence(Qt::Key_Escape), window());
     exitFullScreen->setEnabled(false);
     connect(exitFullScreen, &QShortcut::activated, this, [this] { setFullScreenPreview(false); });
@@ -446,7 +451,7 @@ void EditorWorkspace::buildToolbar() {
         layout->addWidget(action);
         connect(action, &QPushButton::clicked, this, [this, undo] {
             if (!documentNote(currentNoteId())) return;
-            if (viewMode_ == ViewMode::Preview) setPreview(false);
+            ensureEditable();
             if (undo) editor_->undo();
             else
                 editor_->redo();
@@ -465,7 +470,7 @@ void EditorWorkspace::buildToolbar() {
     for (int level = 1; level <= 5; ++level) {
         headingMenu->addAction(QString("H%1").arg(level), this, [this, level] {
             if (!documentNote(currentNoteId())) return;
-            setPreview(false);
+            ensureEditable();
             markdownEditor_->type(Type::TypeHeading, level);
         });
     }
@@ -500,7 +505,7 @@ void EditorWorkspace::buildToolbar() {
         syntaxActions_.append(action);
         connect(action, &QPushButton::clicked, this, [this, tool] {
             if (!documentNote(currentNoteId())) return;
-            setPreview(false);
+            ensureEditable();
             markdownEditor_->type(tool.action, tool.data);
         });
     }
@@ -558,7 +563,7 @@ void EditorWorkspace::buildToolbar() {
     for (const auto &diagram: diagrams) {
         diagramMenu->addAction(diagram.title, this, [this, diagram] {
             if (!documentNote(currentNoteId())) return;
-            setPreview(false);
+            ensureEditable();
             auto cursor = editor_->textCursor();
             cursor.beginEditBlock();
             cursor.insertText("\n\n```" + diagram.language + "\n" + diagram.source + "\n```\n\n");
@@ -569,7 +574,7 @@ void EditorWorkspace::buildToolbar() {
     }
     diagramMenu->addAction(QCoreApplication::translate("MainWindow", "步骤时间线"), this, [this] {
         if (!documentNote(currentNoteId())) return;
-        setPreview(false);
+        ensureEditable();
         auto cursor = editor_->textCursor();
         cursor.beginEditBlock();
         cursor.insertText("\n\n::: steps\n1. **★准备环境**\n\n   安装依赖并确认版本，这一步最容易出错。\n\n2. **构建项目**\n\n   运行构建命令，等待编译完成。\n\n3. **验证结果**\n\n   启动应用，检查核心流程。\n:::\n\n");
@@ -591,7 +596,7 @@ void EditorWorkspace::buildToolbar() {
     for (const auto &alert: alerts) {
         alertMenu->addAction(alert.title, this, [this, alert] {
             if (!documentNote(currentNoteId())) return;
-            setPreview(false);
+            ensureEditable();
             auto cursor = editor_->textCursor();
             cursor.beginEditBlock();
             cursor.insertText("\n\n> [!" + alert.type + "]\n> ");
@@ -604,12 +609,12 @@ void EditorWorkspace::buildToolbar() {
     auto *mathMenu = diagramMenu->addMenu(QCoreApplication::translate("MainWindow", "公式"));
     mathMenu->addAction(QCoreApplication::translate("MainWindow", "行内公式"), this, [this] {
         if (!documentNote(currentNoteId())) return;
-        setPreview(false);
+        ensureEditable();
         markdownEditor_->type(Type::TypeMath);
     });
     mathMenu->addAction(QCoreApplication::translate("MainWindow", "公式块"), this, [this] {
         if (!documentNote(currentNoteId())) return;
-        setPreview(false);
+        ensureEditable();
         markdownEditor_->type(Type::TypeMathBlock);
     });
     auto *functionPlotMenu = diagramMenu->addMenu(QCoreApplication::translate("MainWindow", "函数绘图"));
@@ -635,7 +640,7 @@ cos(x) # cos(x))plot",
     for (const auto &diagram: functionPlots) {
         functionPlotMenu->addAction(diagram.title, this, [this, diagram] {
             if (!documentNote(currentNoteId())) return;
-            setPreview(false);
+            ensureEditable();
             auto cursor = editor_->textCursor();
             cursor.beginEditBlock();
             cursor.insertText("\n\n```" + diagram.language + "\n" + diagram.source + "\n```\n\n");
@@ -653,7 +658,11 @@ cos(x) # cos(x))plot",
     editMode_ = button({}, "editMode", modes);
     editMode_->setIcon(icon("edit"));
     editMode_->setIconSize(QSize(18, 18));
-    editMode_->setToolTip(QCoreApplication::translate("MainWindow", "编辑"));
+    editMode_->setToolTip(QCoreApplication::translate("MainWindow", "源码编辑"));
+    livePreviewMode_ = button({}, "livePreviewMode", modes);
+    livePreviewMode_->setIcon(icon("live-preview"));
+    livePreviewMode_->setIconSize(QSize(18, 18));
+    livePreviewMode_->setToolTip(QCoreApplication::translate("MainWindow", "即写即看"));
     previewMode_ = button({}, "previewMode", modes);
     previewMode_->setIcon(icon("preview"));
     previewMode_->setIconSize(QSize(18, 18));
@@ -663,7 +672,7 @@ cos(x) # cos(x))plot",
     splitMode_->setIconSize(QSize(18, 18));
     splitMode_->setToolTip(QCoreApplication::translate("MainWindow", "分屏"));
     auto *group = new QButtonGroup(modes);
-    for (auto *mode: {editMode_, previewMode_, splitMode_}) {
+    for (auto *mode: {editMode_, livePreviewMode_, previewMode_, splitMode_}) {
         mode->setProperty("mode", true);
         mode->setCheckable(true);
         group->addButton(mode);
@@ -678,7 +687,8 @@ cos(x) # cos(x))plot",
     modeLayout->addWidget(fullScreen);
     connect(fullScreen, &QPushButton::clicked, this, [this] { setFullScreenPreview(true); });
     layout->addWidget(modes);
-    connect(editMode_, &QPushButton::clicked, this, [this] { setPreview(false); });
+    connect(editMode_, &QPushButton::clicked, this, [this] { setViewMode(ViewMode::Edit); });
+    connect(livePreviewMode_, &QPushButton::clicked, this, [this] { setViewMode(ViewMode::LivePreview); });
     connect(previewMode_, &QPushButton::clicked, this, [this] { setPreview(true); });
     connect(splitMode_, &QPushButton::clicked, this, [this] { setViewMode(ViewMode::Split); });
 }
@@ -770,7 +780,7 @@ void EditorWorkspace::openNote(const QString &id, bool edit) {
     for (int index = 0; index < tabs_->count(); ++index) {
         if (tabs_->tabData(index).toString() == id) {
             tabs_->setCurrentIndex(index);
-            if (edit) setPreview(false);
+            if (edit) ensureEditable();
             return;
         }
     }
@@ -816,7 +826,7 @@ void EditorWorkspace::openNote(const QString &id, bool edit) {
         tabs_->setCurrentIndex(index);
     }
     emit currentDocumentChanged();
-    if (edit) setPreview(false);
+    if (edit) ensureEditable();
 }
 
 void EditorWorkspace::showTabMenu(const QPoint &position) {
@@ -992,7 +1002,7 @@ void EditorWorkspace::activateEditor(const QString &id) {
             if (activeEditorId_ == id) {
                 updateStatus();
                 preview_->cancelPyplot();
-                if (viewMode_ != ViewMode::Edit) previewTimer_->start();
+                if (viewMode_ == ViewMode::Preview || viewMode_ == ViewMode::Split) previewTimer_->start();
             }
             emit saveRequested();
         });
@@ -1022,7 +1032,7 @@ void EditorWorkspace::activateEditor(const QString &id) {
         const QScopedValueRollback<bool> guard(syncingPreviewScroll_, true);
         editor_->verticalScrollBar()->setValue(vertical);
         editor_->horizontalScrollBar()->setValue(horizontal);
-        if (viewMode_ != ViewMode::Edit) {
+        if (viewMode_ == ViewMode::Preview || viewMode_ == ViewMode::Split) {
             preview_->scrollToLine(viewMode_ == ViewMode::Split ? markdownEditor_->getTopLine() : editorSessions_[id].previewLine);
         }
         syncOutlineToLine(currentSourceLine());
@@ -1060,7 +1070,11 @@ void EditorWorkspace::removeEditor(const QString &id) {
 
 void EditorWorkspace::setPreview(bool enabled) {
     setFullScreenPreview(false);
-    setViewMode(enabled ? ViewMode::Preview : ViewMode::Edit);
+    setViewMode(enabled ? ViewMode::Preview : lastEditMode_);
+}
+
+void EditorWorkspace::ensureEditable() {
+    if (viewMode_ == ViewMode::Preview) setPreview(false);
 }
 
 void EditorWorkspace::setFullScreenPreview(bool enabled) {
@@ -1086,18 +1100,22 @@ void EditorWorkspace::setViewMode(ViewMode mode) {
     const QScopedValueRollback<bool> guard(syncingPreviewScroll_, true);
     viewMode_ = mode;
     const bool editing = mode != ViewMode::Preview;
+    const bool showsPreview = mode == ViewMode::Preview || mode == ViewMode::Split;
+    if (editing) lastEditMode_ = mode;
     for (auto *action: syntaxActions_) action->setEnabled(editing);
     undo_->setEnabled(editing && editor_->document()->isUndoAvailable());
     redo_->setEnabled(editing && editor_->document()->isRedoAvailable());
     markdownEditor_->setSplitMode(mode == ViewMode::Split);
+    markdownEditor_->setLivePreviewMode(mode == ViewMode::LivePreview);
     editMode_->setChecked(mode == ViewMode::Edit);
+    livePreviewMode_->setChecked(mode == ViewMode::LivePreview);
     previewMode_->setChecked(mode == ViewMode::Preview);
     splitMode_->setChecked(mode == ViewMode::Split);
-    editors_->setVisible(mode != ViewMode::Preview);
+    editors_->setVisible(editing);
     editorSessions_[activeEditorId_].mode = mode;
-    preview_->setVisible(mode != ViewMode::Edit);
+    preview_->setVisible(showsPreview);
     pages_->setCurrentIndex(1);
-    if (mode != ViewMode::Edit) preview_->setMarkdown(note->content, note->id, noteDirectory(note->id), pyplotRoot(note->id));
+    if (showsPreview) preview_->setMarkdown(note->content, note->id, noteDirectory(note->id), pyplotRoot(note->id));
     else
         previewTimer_->stop();
     if (mode == ViewMode::Split && oldMode != ViewMode::Split) {
@@ -1113,7 +1131,7 @@ void EditorWorkspace::setViewMode(ViewMode mode) {
             if (mode != ViewMode::Preview) {
                 vte::TextEditUtils::scrollBlockInPage(editor_, line, vte::TextEditUtils::PagePosition::Top);
             }
-            if (mode != ViewMode::Edit) preview_->scrollToLine(line);
+            if (mode == ViewMode::Preview || mode == ViewMode::Split) preview_->scrollToLine(line);
             syncOutlineToLine(currentSourceLine());
         });
     }
@@ -1341,9 +1359,12 @@ void EditorWorkspace::updateStatus() {
     lineEnding_->setText(TextEncoding::hasMixedLineEndings(note->format) ? tr("混合") : note->format.lineEnding == TextEncoding::LineEnding::CRLF ? QStringLiteral("CRLF")
                                                                                 : note->format.lineEnding == TextEncoding::LineEnding::CR         ? QStringLiteral("CR")
                                                                                                                                                   : QStringLiteral("LF"));
-    status_->setText(QCoreApplication::translate("MainWindow", "%1 字 · %2 行 · %3").arg(note->content.size()).arg(note->content.count('\n') + 1).arg(note->kind == Note::Kind::Text ? QCoreApplication::translate("MainWindow", "编辑中") : viewMode_ == ViewMode::Split ? QCoreApplication::translate("MainWindow", "分屏")
-                                                                                                                                                                                                                                     : viewMode_ == ViewMode::Preview     ? QCoreApplication::translate("MainWindow", "预览")
-                                                                                                                                                                                                                                                                          : QCoreApplication::translate("MainWindow", "编辑中")));
+    const auto modeLabel = note->kind == Note::Kind::Text ? QCoreApplication::translate("MainWindow", "编辑中")
+            : viewMode_ == ViewMode::Split                ? QCoreApplication::translate("MainWindow", "分屏")
+            : viewMode_ == ViewMode::Preview              ? QCoreApplication::translate("MainWindow", "预览")
+            : viewMode_ == ViewMode::LivePreview          ? QCoreApplication::translate("MainWindow", "即写即看")
+                                                          : QCoreApplication::translate("MainWindow", "编辑中");
+    status_->setText(QCoreApplication::translate("MainWindow", "%1 字 · %2 行 · %3").arg(note->content.size()).arg(note->content.count('\n') + 1).arg(modeLabel));
 }
 
 void EditorWorkspace::showLineEndingMenu() {
@@ -1495,7 +1516,7 @@ bool EditorWorkspace::saveExternalFilesAndSync() {
         it->editor->setBasePath(directory);
         it->editor->getPreviewMgr()->refreshPreview();
     }
-    if (viewMode_ != ViewMode::Edit) {
+    if (viewMode_ == ViewMode::Preview || viewMode_ == ViewMode::Split) {
         if (const auto *note = documentNote(currentNoteId()); note && note->kind == Note::Kind::Markdown) preview_->setMarkdown(note->content, note->id, noteDirectory(note->id), pyplotRoot(note->id));
     }
     for (int index = 0; index < tabs_->count(); ++index) {

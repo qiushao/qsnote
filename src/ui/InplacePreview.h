@@ -39,8 +39,11 @@ private:
     struct Request {
         QSharedPointer<const vte::Preview> preview;
         QString language;
+        QString codeLanguage;
         QString text;
         QString key;
+        int startBlock = -1;
+        int endBlock = -1;
         bool display = false;
         QSharedPointer<vte::PreviewItem> item;
     };

@@ -91,6 +91,246 @@
             width: Math.ceil(width * request.zoom), height: Math.ceil(height * request.zoom)};
     }
 
+    function highlightCssText() {
+        const sheet = [...document.styleSheets].find(value => value.href && value.href.endsWith('/highlight.css'));
+        if (!sheet) return '';
+        return [...sheet.cssRules].map(rule => rule.cssText).join('\n');
+    }
+
+    const darkTokenCss = `
+.token.comment,.token.prolog,.token.doctype,.token.cdata { color: #7f8794; }
+.token.punctuation { color: #abb2bf; }
+.token.property,.token.tag,.token.boolean,.token.number,.token.constant,.token.symbol,.token.deleted { color: #d19a66; }
+.token.selector,.token.attr-name,.token.string,.token.char,.token.builtin,.token.inserted { color: #98c379; }
+.token.operator,.token.entity,.token.url { color: #56b6c2; }
+.token.atrule,.token.attr-value,.token.keyword { color: #c678dd; }
+.token.function,.token.class-name { color: #61aeee; }
+.token.regex,.token.important,.token.variable { color: #e06c75; }`;
+
+    async function rasterHtml(innerHtml, styleText, width, scale) {
+        root.style.cssText = `display:block;width:${width}px;padding:0;margin:0;box-sizing:border-box`;
+        root.innerHTML = `<style>${styleText}</style>${innerHtml}`;
+        root.getBoundingClientRect();
+        const rect = root.getBoundingClientRect();
+        const w = Math.max(1, Math.ceil(rect.width));
+        const h = Math.max(1, Math.ceil(rect.height));
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        const foreign = document.createElementNS(svg.namespaceURI, 'foreignObject');
+        foreign.setAttribute('width', w);
+        foreign.setAttribute('height', h);
+        const wrapper = document.createElementNS('http://www.w3.org/1999/xhtml', 'div');
+        wrapper.setAttribute('style', `width:${w}px;margin:0;padding:0;box-sizing:border-box`);
+        const style = document.createElementNS(wrapper.namespaceURI, 'style');
+        style.textContent = styleText;
+        wrapper.append(style);
+        const content = document.createElementNS(wrapper.namespaceURI, 'div');
+        content.innerHTML = innerHtml;
+        wrapper.append(content);
+        foreign.append(wrapper);
+        svg.append(foreign);
+        return {png: await raster(svg, w, h, scale * 2), width: w, height: h};
+    }
+
+    async function codeBlock(request) {
+        const lang = (request.codeLanguage || '').toLowerCase();
+        const prismLang = lang === 'pyplot' ? 'python' : lang;
+        const source = request.text.replace(/\n$/, '');
+        const highlighted = prismLang && Prism.languages[prismLang]
+            ? Prism.highlight(source, Prism.languages[prismLang], prismLang)
+            : Prism.util.encode(source);
+        const dark = Boolean(request.dark);
+        const bg = dark ? '#282c34' : '#fafafa';
+        const fg = dark ? '#abb2bf' : '#383a42';
+        const headerBg = dark ? '#21252b' : '#ececee';
+        const labelColor = dark ? '#9da4b1' : '#8b8f99';
+        const borderColor = dark ? '#3b4048' : '#e2e5ea';
+        const codeFontSize = Math.max(11, Math.round(request.fontSize * 0.92));
+        const styleText = `
+${highlightCssText()}
+${dark ? darkTokenCss : ''}
+.cb-wrap { padding: 4px 6px 12px 6px; box-sizing: border-box; }
+figure.code-block {
+  position: relative; overflow: hidden; margin: 0; padding-top: 34px;
+  border-radius: 8px; background: ${headerBg}; border: 1px solid ${borderColor};
+  box-shadow: 0 3px 10px rgba(0,0,0,${dark ? '.32' : '.08'});
+}
+.cb-dots {
+  position: absolute; top: 11px; left: 14px; width: 12px; height: 12px;
+  border-radius: 50%; background: #fc625d;
+  box-shadow: 20px 0 #fdbc40, 40px 0 #35cd4b;
+}
+.cb-lang {
+  position: absolute; top: 11px; left: 50%; transform: translateX(-50%);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 11px; line-height: 12px; color: ${labelColor};
+  letter-spacing: .06em; text-transform: uppercase;
+}
+figure.code-block pre {
+  margin: 0; padding: 14px 16px; background: ${bg}; color: ${fg};
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: ${codeFontSize}px; line-height: 1.6;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+figure.code-block pre code { font-family: inherit; font-size: inherit; background: none; color: inherit; padding: 0; }`;
+        const langBadge = lang ? `<span class="cb-lang">${Prism.util.encode(lang)}</span>` : '';
+        const html = `<div class="cb-wrap"><figure class="code-block"><span class="cb-dots"></span>${langBadge}<pre><code>${highlighted || ' '}</code></pre></figure></div>`;
+        return rasterHtml(html, styleText, request.graphWidth, request.scale);
+    }
+
+    async function indentedCode(request) {
+        const source = request.text.replace(/\n$/, '');
+        const dark = Boolean(request.dark);
+        const bg = dark ? '#282c34' : '#fafafa';
+        const fg = dark ? '#abb2bf' : '#383a42';
+        const borderColor = dark ? '#3b4048' : '#e2e5ea';
+        const codeFontSize = Math.max(11, Math.round(request.fontSize * 0.92));
+        const styleText = `
+.ic-wrap { padding: 2px 2px 4px 2px; box-sizing: border-box; }
+pre.ic-pre {
+  margin: 0; padding: 14px 16px; border-radius: 6px;
+  background: ${bg}; color: ${fg}; border: 1px solid ${borderColor};
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: ${codeFontSize}px; line-height: 1.6;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}`;
+        const html = `<div class="ic-wrap"><pre class="ic-pre"><code>${Prism.util.encode(source) || ' '}</code></pre></div>`;
+        return rasterHtml(html, styleText, request.graphWidth, request.scale);
+    }
+
+    async function articleBlock(request) {
+        const md = markdownit({html: false, linkify: true, maxNesting: 500});
+        md.use(markdownitContainer, 'steps')
+            .use(markdownitContainer, 'alert', {
+                validate: text => /^alert-\w+$/.test(text.trim()),
+                render: (tokens, index) => tokens[index].nesting === 1
+                    ? `<aside class="${tokens[index].info.trim()}">` : '</aside>\n'
+            })
+            .use(markdownitMark)
+            .use(markdownitSub)
+            .use(markdownitSup)
+            .use(markdownitEmoji);
+        const host = document.createElement('div');
+        if (request.language === 'frontmatter') {
+            host.innerHTML = `<div class="fm-bar"><span class="fm-arrow">▸</span><span>${Prism.util.encode(qsnoteTranslations.metadata || '元数据')}</span></div>`;
+        } else if (request.language === 'toc') {
+            host.innerHTML = `<nav class="toc-card">${md.render(request.text)}</nav>`;
+        } else {
+            host.innerHTML = md.render(request.text);
+        }
+        // GitHub-style alerts (> [!NOTE] etc.)
+        for (const quote of [...host.querySelectorAll('blockquote')]) {
+            const paragraph = quote.querySelector(':scope > p');
+            const marker = paragraph?.firstChild;
+            const match = marker?.nodeType === 3
+                && /^\s*\[!(note|tip|important|warning|caution)\][ \t]*(\n|$)/i.exec(marker.textContent);
+            if (!match) continue;
+            marker.textContent = marker.textContent.slice(match[0].length);
+            if (!paragraph.textContent.trim()) paragraph.remove();
+            const type = match[1].toLowerCase();
+            const title = document.createElement('p');
+            title.className = 'alert-title';
+            title.textContent = type[0].toUpperCase() + type.slice(1);
+            const aside = document.createElement('aside');
+            aside.className = `alert-${type}`;
+            aside.append(title);
+            while (quote.firstChild) aside.append(quote.firstChild);
+            quote.replaceWith(aside);
+        }
+        // Steps timeline transform
+        for (const list of host.querySelectorAll('.steps > ol')) {
+            for (const item of list.children) {
+                if (item.tagName !== 'LI') continue;
+                let paragraphs = item.querySelectorAll(':scope > p');
+                if (!paragraphs.length) {
+                    const html = item.innerHTML.trim();
+                    const newline = html.indexOf('\n');
+                    item.innerHTML = newline > -1
+                        ? `<p>${html.slice(0, newline)}</p><p>${html.slice(newline + 1)}</p>`
+                        : `<p>${html}</p>`;
+                    paragraphs = item.querySelectorAll(':scope > p');
+                }
+                paragraphs.forEach((paragraph, index) => paragraph.classList.add(index === 0 ? 't' : 'd'));
+                const title = item.querySelector('.t strong');
+                if (title && title.textContent.startsWith('★')) {
+                    item.classList.add('k');
+                    title.textContent = title.textContent.slice(1);
+                }
+            }
+        }
+        const dark = Boolean(request.dark);
+        const surface = request.surface || (dark ? '#1a1e26' : '#ffffff');
+        const fg = request.color || (dark ? '#e6edf3' : '#24292f');
+        const ruleColor = dark ? '#485463' : '#cfd1c7';
+        const badgeBorder = dark ? '#566070' : '#afb3a7';
+        const badgeText = dark ? '#9da4b1' : '#7c8078';
+        const keyColor = dark ? '#e06c75' : '#b93a1c';
+        const descColor = dark ? '#aab6c4' : '#4d524c';
+        const inlineCodeBg = dark ? '#282c34' : '#fcfaf2';
+        const inlineCodeFg = dark ? '#d05a6e' : '#cb1b45';
+        const linkColor = dark ? '#8cb4ff' : '#3567c7';
+        const fontFamily = request.fontFamily
+            ? `"${request.fontFamily.replace(/"/g, '')}", system-ui, sans-serif`
+            : 'system-ui, sans-serif';
+        const styleText = `
+.ab-wrap {
+  padding: 4px 2px 6px 2px; box-sizing: border-box;
+  font-family: ${fontFamily}; font-size: ${request.fontSize}px; line-height: 1.75;
+  color: ${fg}; overflow-wrap: anywhere;
+}
+.ab-wrap p { margin: .4em 0; }
+.ab-wrap p:first-child { margin-top: 0; }
+.ab-wrap p:last-child { margin-bottom: 0; }
+.ab-wrap code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  background: ${inlineCodeBg}; color: ${inlineCodeFg}; padding: 1px 4px; border-radius: 3px; font-size: .9em;
+}
+.ab-wrap a { color: ${linkColor}; text-decoration: underline; }
+.ab-wrap mark { background: #ffff76; color: #222222; padding: 0 2px; border-radius: 2px; }
+aside {
+  padding: 12px 14px; border-radius: 8px;
+  background: ${dark ? '#25364e' : '#eef4ff'};
+  border-left: 4px solid #3b6fd4;
+}
+aside .alert-title { font-weight: 600; margin: 0 0 .3em; }
+aside.alert-note { background: ${dark ? '#1b2e44' : '#ddf4ff'}; border-left-color: #0969da; }
+aside.alert-note .alert-title { color: ${dark ? '#58a6ff' : '#0969da'}; }
+aside.alert-tip { background: ${dark ? '#183226' : '#dafbe1'}; border-left-color: #1a7f37; }
+aside.alert-tip .alert-title { color: ${dark ? '#3fb950' : '#1a7f37'}; }
+aside.alert-important { background: ${dark ? '#2b2042' : '#fbefff'}; border-left-color: #8250df; }
+aside.alert-important .alert-title { color: ${dark ? '#bc8cff' : '#8250df'}; }
+aside.alert-warning { background: ${dark ? '#362c16' : '#fff8c5'}; border-left-color: #9a6700; }
+aside.alert-warning .alert-title { color: ${dark ? '#d29922' : '#9a6700'}; }
+aside.alert-caution { background: ${dark ? '#3a1f24' : '#ffebe9'}; border-left-color: #cf222e; }
+aside.alert-caution .alert-title { color: ${dark ? '#f85149' : '#cf222e'}; }
+.steps > ol { list-style: none; counter-reset: qsnote-step; margin: 4px 0 0; padding: 0; }
+.steps > ol > li {
+  position: relative; margin-left: 13px; padding: 0 0 24px 42px;
+  counter-increment: qsnote-step; border-left: 1px solid ${ruleColor};
+}
+.steps > ol > li:last-child { border-left-color: transparent; padding-bottom: 0; }
+.steps > ol > li::before {
+  content: counter(qsnote-step, decimal-leading-zero);
+  position: absolute; left: -14px; top: -1px; box-sizing: border-box;
+  width: 28px; height: 28px; background: ${surface};
+  border: 1px solid ${badgeBorder};
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 9px; line-height: 26px; text-align: center; color: ${badgeText};
+}
+.steps > ol > li.k::before { border-color: ${keyColor}; color: ${keyColor}; }
+.steps .t { margin: 0 0 4px; font-size: .95em; font-weight: 600; line-height: 1.6; }
+.steps .d { margin: 0; font-size: .88em; line-height: 1.8; color: ${descColor}; }
+.fm-bar {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+  border-radius: 6px; font-size: .88em; color: ${descColor};
+  background: ${dark ? '#262b36' : '#f1f3f6'}; border: 1px solid ${ruleColor};
+}
+.fm-arrow { font-size: .8em; }
+.toc-card ul { margin: 4px 0; padding-left: 20px; }
+.toc-card li { margin: 2px 0; color: ${linkColor}; }`;
+        const html = `<div class="ab-wrap">${host.innerHTML}</div>`;
+        return rasterHtml(html, styleText, request.graphWidth, request.scale);
+    }
+
     function highlightStyles() {
         const styles = {};
         const sheet = [...document.styleSheets].find(value => value.href && value.href.endsWith('/highlight.css'));
@@ -139,7 +379,12 @@
             const request = JSON.parse(json);
             root.replaceChildren();
             try {
-                const result = await (['math', 'mathjax'].includes(request.language) ? math(request) : graph(request));
+                let result;
+                if (['math', 'mathjax'].includes(request.language)) result = await math(request);
+                else if (request.language === 'codeblock') result = await codeBlock(request);
+                else if (request.language === 'indentedcode') result = await indentedCode(request);
+                else if (['steps', 'alert', 'toc', 'frontmatter'].includes(request.language)) result = await articleBlock(request);
+                else result = await graph(request);
                 bridge.rendered(request.generation, request.index, result.png, result.width, result.height, '');
             } catch (error) {
                 bridge.rendered(request.generation, request.index, '', 0, 0, String(error.message || error));

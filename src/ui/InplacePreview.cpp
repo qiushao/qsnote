@@ -1,5 +1,6 @@
 #include "InplacePreview.h"
 #include "MarkdownEditor.h"
+#include "Theme.h"
 #include "core/DiagramRuntime.h"
 #include "core/MathStylesheet.h"
 #include "core/PlantUmlRenderer.h"
@@ -14,6 +15,7 @@
 #include <QRegularExpression>
 #include <QScrollBar>
 #include <QSettings>
+#include <QTextBlock>
 #include <QWebChannel>
 #include <QWebEnginePage>
 #include <QWebEngineSettings>
@@ -68,8 +70,9 @@ int InplacePreview::graphWidth() const {
     // Reserve scrollbar space even when hidden, so preview layout cannot
     // alternate between two widths as the scrollbar appears and disappears.
     const auto *edit = editor_->getTextEdit();
-    return qMax(1, edit->contentsRect().width() - edit->verticalScrollBar()->sizeHint().width()
-            - static_cast<int>(2 * editor_->document()->documentMargin()) - 16);
+    int contentWidth = edit->contentsRect().width() - edit->verticalScrollBar()->sizeHint().width();
+    if (edit->maxContentWidth() > 0) contentWidth = qMin(contentWidth, edit->maxContentWidth());
+    return qMax(1, contentWidth - static_cast<int>(2 * editor_->document()->documentMargin()) - 16);
 }
 
 bool InplacePreview::eventFilter(QObject *watched, QEvent *event) {
@@ -112,10 +115,11 @@ void InplacePreview::invalidate() {
 void InplacePreview::refresh() {
     invalidate();
     QSettings settings;
+    const bool live = editor_->isLivePreviewMode();
     QVector<vte::PreviewElementType> types;
-    if (settings.value("editor/inplacePreview", true).toBool()) {
-        if (settings.value("editor/previewMath", true).toBool()) types.append(vte::PreviewElementType::Math);
-        if (settings.value("editor/previewGraphs", true).toBool() || settings.value("editor/previewMath", true).toBool()) types.append(vte::PreviewElementType::Code);
+    if (live || settings.value("editor/inplacePreview", true).toBool()) {
+        if (live || settings.value("editor/previewMath", true).toBool()) types.append(vte::PreviewElementType::Math);
+        if (live || settings.value("editor/previewGraphs", true).toBool() || settings.value("editor/previewMath", true).toBool()) types.append(vte::PreviewElementType::Code);
     }
     editor_->getHighlighter()->setPreviewSnapshotTypes(types);
     // Defer out of config and layout callbacks.
@@ -131,15 +135,34 @@ void InplacePreview::update(const QVector<QSharedPointer<const vte::Preview>> &p
     requests_.clear();
     next_ = 0;
     QSettings settings;
-    if (!settings.value("editor/inplacePreview", true).toBool()) {
+    const bool live = editor_->isLivePreviewMode();
+    if (!live && !settings.value("editor/inplacePreview", true).toBool()) {
         publish();
         return;
     }
-    const bool mathEnabled = settings.value("editor/previewMath", true).toBool();
-    const bool graphsEnabled = settings.value("editor/previewGraphs", true).toBool();
+    const bool mathEnabled = live || settings.value("editor/previewMath", true).toBool();
+    const bool graphsEnabled = live || settings.value("editor/previewGraphs", true).toBool();
     const auto fontSize = editor_->editorFontPointSize();
     const auto color = QColor(editor_->theme()->editorStyle(vte::Theme::Text).m_textColor).name();
+    const auto surface = QColor(editor_->theme()->editorStyle(vte::Theme::Text).m_backgroundColor).name();
+    const auto fontFamily = editor_->getTextEdit()->font().family();
+    const bool dark = Theme::isDark();
     const auto scale = editor_->devicePixelRatioF();
+    auto appendRequest = [&](Request request) {
+        QJsonObject identity{{"language", request.language}, {"codeLanguage", request.codeLanguage}, {"text", request.text}, {"display", request.display}, {"font", fontSize}, {"baseFont", editor_->baseEditorFontPointSize()}, {"dpi", editor_->logicalDpiY()}, {"color", color}, {"surface", surface}, {"fontFamily", fontFamily}, {"dark", dark}, {"scale", scale}, {"graphWidth", graphWidth()}};
+        if (request.language == "pyplot") {
+            identity.insert("directory", directory_);
+            identity.insert("interpreter", PyplotEnvironment::interpreter());
+        }
+        request.key = QString::fromLatin1(QCryptographicHash::hash(QJsonDocument(identity).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256).toHex());
+        requests_.append(request);
+        const auto previous = previousImages.constFind(request.key);
+        const auto *image = previous != previousImages.cend() ? &previous.value() : cache_.object(request.key);
+        if (image) {
+            activeImages_.insert(request.key, *image);
+            attach(static_cast<int>(requests_.size()) - 1, *image);
+        }
+    };
     for (const auto &preview: previews) {
         Request request;
         request.preview = preview;
@@ -160,25 +183,182 @@ void InplacePreview::update(const QVector<QSharedPointer<const vte::Preview>> &p
         } else if (preview->type() == vte::PreviewElementType::Code) {
             const auto code = preview.staticCast<const vte::CodePreview>();
             request.language = graphLanguage(code->language());
-            if (request.language.isEmpty() || (request.language == "mathjax" ? !mathEnabled : !graphsEnabled)) continue;
+            if (!request.language.isEmpty()) {
+                if (request.language == "mathjax" ? !mathEnabled : !graphsEnabled) continue;
+            } else if (live) {
+                request.language = "codeblock";
+                request.codeLanguage = code->language().section(QRegularExpression("\\s+"), 0, 0).toLower();
+            } else {
+                continue;
+            }
             request.text = code->code();
             request.display = true;
         } else {
             continue;
         }
-        if (request.language == "pyplot" && !PyplotEnvironment::executionError(notebookRoot_, directory_).isEmpty()) continue;
-        QJsonObject identity{{"language", request.language}, {"text", request.text}, {"display", request.display}, {"font", fontSize}, {"baseFont", editor_->baseEditorFontPointSize()}, {"dpi", editor_->logicalDpiY()}, {"color", color}, {"scale", scale}, {"graphWidth", graphWidth()}};
-        if (request.language == "pyplot") {
-            identity.insert("directory", directory_);
-            identity.insert("interpreter", PyplotEnvironment::interpreter());
+        if (request.language == "pyplot" && !PyplotEnvironment::executionError(notebookRoot_, directory_).isEmpty()) {
+            if (!live) continue;
+            // Match Preview fallback: show disabled pyplot blocks as Python code cards.
+            request.language = "codeblock";
+            request.codeLanguage = "python";
         }
-        request.key = QString::fromLatin1(QCryptographicHash::hash(QJsonDocument(identity).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256).toHex());
-        requests_.append(request);
-        const auto previous = previousImages.constFind(request.key);
-        const auto *image = previous != previousImages.cend() ? &previous.value() : cache_.object(request.key);
-        if (image) {
-            activeImages_.insert(request.key, *image);
-            attach(static_cast<int>(requests_.size()) - 1, *image);
+        appendRequest(std::move(request));
+    }
+    if (live || graphsEnabled) {
+        const auto &codeBlocks = editor_->getHighlighter()->getCodeBlocks();
+        auto inCodeBlock = [&codeBlocks](int blockNumber) {
+            for (const auto &cb: codeBlocks) {
+                if (blockNumber >= cb.m_startBlock && blockNumber <= cb.m_endBlock) return true;
+            }
+            return false;
+        };
+        auto isAlertTag = [](const QString &rest) {
+            if (!rest.startsWith(QLatin1String("alert-")) || rest.size() <= 6) return false;
+            for (int k = 6; k < rest.size(); ++k) {
+                const QChar c = rest.at(k);
+                if (!(c.isLetterOrNumber() || c == QLatin1Char('_'))) return false;
+            }
+            return true;
+        };
+        int openBlock = -1;
+        int openColons = 0;
+        QString openKind;
+        QStringList lines;
+        for (auto block = editor_->document()->firstBlock(); block.isValid(); block = block.next()) {
+            const int bn = block.blockNumber();
+            const QString text = block.text();
+            if (openBlock >= 0) lines.append(text);
+            if (inCodeBlock(bn)) continue;
+            int pos = 0;
+            while (pos < text.size() && pos < 3 && text.at(pos) == QLatin1Char(' ')) ++pos;
+            int colons = 0;
+            while (pos + colons < text.size() && text.at(pos + colons) == QLatin1Char(':')) ++colons;
+            if (colons < 3) continue;
+            const QString rest = text.mid(pos + colons).trimmed();
+            if (openBlock < 0) {
+                if (rest == QLatin1String("steps") || isAlertTag(rest)) {
+                    openBlock = bn;
+                    openColons = colons;
+                    openKind = rest == QLatin1String("steps") ? QStringLiteral("steps") : QStringLiteral("alert");
+                    lines = {text};
+                }
+            } else if (rest.isEmpty() && colons >= openColons) {
+                Request request;
+                request.language = openKind;
+                request.text = lines.join('\n');
+                request.startBlock = openBlock;
+                request.endBlock = bn;
+                request.display = true;
+                appendRequest(std::move(request));
+                openBlock = -1;
+                openColons = 0;
+                openKind.clear();
+                lines.clear();
+            }
+        }
+    }
+    if (live) {
+        const auto &lp = editor_->getHighlighter()->getLivePreviewData();
+        QHash<int, vte::md::LivePreviewBlockDecor> decors;
+        decors.reserve(lp.m_blockDecors.size());
+        for (const auto &d: lp.m_blockDecors) decors.insert(d.m_blockNumber, d);
+
+        auto rangeLines = [this](int sb, int eb) {
+            QStringList out;
+            for (int bn = sb; bn <= eb; ++bn) {
+                const auto blk = editor_->document()->findBlockByNumber(bn);
+                if (blk.isValid()) out.append(blk.text());
+            }
+            return out;
+        };
+
+        static const QRegularExpression ghAlertRe(R"(^\s*>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$)",
+                                                  QRegularExpression::CaseInsensitiveOption);
+
+        for (const auto &range: lp.m_blockRanges) {
+            const auto firstBlk = editor_->document()->findBlockByNumber(range.m_startBlock);
+            const auto lastBlk = editor_->document()->findBlockByNumber(range.m_endBlock);
+            if (!firstBlk.isValid() || !lastBlk.isValid()) continue;
+            const QString firstText = firstBlk.text();
+
+            // 1. GitHub-style Alerts (> [!NOTE] ...)
+            if (ghAlertRe.match(firstText).hasMatch()) {
+                Request request;
+                request.language = "alert";
+                request.text = rangeLines(range.m_startBlock, range.m_endBlock).join('\n');
+                request.startBlock = range.m_startBlock;
+                request.endBlock = range.m_endBlock;
+                request.display = true;
+                appendRequest(std::move(request));
+                continue;
+            }
+
+            // 2. Front matter (--- ... --- at document start)
+            if (range.m_startBlock == 0 && range.m_endBlock > 0 &&
+                (firstText.trimmed() == QLatin1String("---") || firstText.trimmed() == QLatin1String("+++")) &&
+                lastBlk.text().trimmed() == firstText.trimmed()) {
+                Request request;
+                request.language = "frontmatter";
+                request.text = rangeLines(range.m_startBlock, range.m_endBlock).join('\n');
+                request.startBlock = range.m_startBlock;
+                request.endBlock = range.m_endBlock;
+                request.display = true;
+                appendRequest(std::move(request));
+                continue;
+            }
+
+            // 3. Standalone [[toc]]
+            if (range.m_startBlock == range.m_endBlock &&
+                firstText.trimmed().compare(QLatin1String("[[toc]]"), Qt::CaseInsensitive) == 0) {
+                QStringList tocLines;
+                int minLevel = 6;
+                QList<QPair<int, QString>> headings;
+                for (const auto &hr: editor_->getHighlighter()->getHeaderRegions()) {
+                    const auto hb = editor_->document()->findBlock(hr.m_startPos);
+                    if (!hb.isValid()) continue;
+                    const QString line = hb.text().trimmed();
+                    int level = 0;
+                    while (level < line.size() && level < 6 && line.at(level) == QLatin1Char('#')) ++level;
+                    QString title = level > 0 ? line.mid(level).trimmed() : line;
+                    if (level == 0) {
+                        const auto next = hb.next();
+                        level = (next.isValid() && next.text().trimmed().startsWith(QLatin1Char('='))) ? 1 : 2;
+                    }
+                    if (!title.isEmpty()) {
+                        minLevel = qMin(minLevel, level);
+                        headings.append({level, title});
+                    }
+                }
+                for (const auto &h: headings) {
+                    tocLines.append(QString(qMax(0, h.first - minLevel) * 2, QLatin1Char(' ')) + QStringLiteral("- ") + h.second);
+                }
+                Request request;
+                request.language = "toc";
+                request.text = tocLines.isEmpty() ? QStringLiteral("- (无标题)") : tocLines.join('\n');
+                request.startBlock = range.m_startBlock;
+                request.endBlock = range.m_endBlock;
+                request.display = true;
+                appendRequest(std::move(request));
+                continue;
+            }
+
+            // 4. Indented code block (m_codeBlock && !m_codeBlockFirst)
+            const auto dIt = decors.constFind(range.m_startBlock);
+            if (dIt != decors.cend() && dIt->m_codeBlock && !dIt->m_codeBlockFirst) {
+                QStringList stripped;
+                for (const auto &line: rangeLines(range.m_startBlock, range.m_endBlock)) {
+                    if (line.startsWith(QLatin1String("    "))) stripped.append(line.mid(4));
+                    else if (line.startsWith(QLatin1Char('\t'))) stripped.append(line.mid(1));
+                    else stripped.append(line);
+                }
+                Request request;
+                request.language = "indentedcode";
+                request.text = stripped.join('\n');
+                request.startBlock = range.m_startBlock;
+                request.endBlock = range.m_endBlock;
+                request.display = true;
+                appendRequest(std::move(request));
+            }
         }
     }
     publishTimer_.start();
@@ -293,7 +473,7 @@ void InplacePreview::renderNext() {
         return;
     }
     busy_ = true;
-    const QJsonObject data{{"generation", generation_}, {"index", next_}, {"directory", directory_}, {"interpreter", PyplotEnvironment::interpreter()}, {"language", request.language}, {"text", request.text}, {"display", request.display}, {"fontSize", editor_->editorFontPointSize() * editor_->logicalDpiY() / 72.0}, {"zoom", static_cast<double>(editor_->editorFontPointSize()) / editor_->baseEditorFontPointSize()}, {"color", QColor(editor_->theme()->editorStyle(vte::Theme::Text).m_textColor).name()}, {"scale", editor_->devicePixelRatioF()}, {"graphWidth", graphWidth()}};
+    const QJsonObject data{{"generation", generation_}, {"index", next_}, {"directory", directory_}, {"interpreter", PyplotEnvironment::interpreter()}, {"language", request.language}, {"codeLanguage", request.codeLanguage}, {"text", request.text}, {"display", request.display}, {"fontSize", editor_->editorFontPointSize() * editor_->logicalDpiY() / 72.0}, {"zoom", static_cast<double>(editor_->editorFontPointSize()) / editor_->baseEditorFontPointSize()}, {"color", QColor(editor_->theme()->editorStyle(vte::Theme::Text).m_textColor).name()}, {"surface", QColor(editor_->theme()->editorStyle(vte::Theme::Text).m_backgroundColor).name()}, {"fontFamily", editor_->getTextEdit()->font().family()}, {"dark", Theme::isDark()}, {"scale", editor_->devicePixelRatioF()}, {"graphWidth", graphWidth()}};
     emit renderRequested(QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact)));
 }
 
@@ -323,24 +503,28 @@ void InplacePreview::rendered(int generation, int index, const QString &png, int
 void InplacePreview::attach(int index, const Image &image) {
     auto &request = requests_[index];
     const auto &preview = request.preview;
-    const auto block = editor_->document()->findBlock(preview->endPos() - 1);
+    const auto block = preview ? editor_->document()->findBlock(preview->endPos() - 1)
+                               : editor_->document()->findBlockByNumber(request.endBlock);
     if (!block.isValid()) return;
     auto item = QSharedPointer<vte::PreviewItem>::create();
     item->m_blockNumber = block.blockNumber();
     item->m_blockPos = block.position();
-    item->m_isBlockwise = preview->placement() == vte::PreviewPlacement::BlockAfterSource;
-    item->m_startPos = qMax(preview->startPos(), block.position());
-    item->m_endPos = preview->endPos();
+    item->m_isBlockwise = !preview || preview->placement() == vte::PreviewPlacement::BlockAfterSource;
+    item->m_startPos = preview ? qMax(preview->startPos(), block.position()) : block.position();
+    item->m_endPos = preview ? preview->endPos() : block.position() + block.length() - 1;
     item->m_padding = vte::PreviewMgr::calculateBlockMargin(block, qRound(editor_->getTextEdit()->tabStopDistance()));
     item->m_name = "inplace-" + request.key;
     item->m_image = image.pixmap;
     item->m_logicalSize = image.size;
-    if (preview->type() == vte::PreviewElementType::Code && request.language != "mathjax") {
+    if (!preview || (preview->type() == vte::PreviewElementType::Code && request.language != "mathjax")) {
         const int width = qMax(1, graphWidth() - item->m_padding);
         if (item->m_logicalSize.width() > width) {
             item->m_logicalSize.scale(width, item->m_logicalSize.height(), Qt::KeepAspectRatio);
         }
-        item->m_backgroundColor = qRgb(255, 255, 255);
+        static const QStringList transparentBlocks = {"codeblock", "indentedcode", "steps", "alert", "toc", "frontmatter"};
+        if (!transparentBlocks.contains(request.language)) {
+            item->m_backgroundColor = qRgb(255, 255, 255);
+        }
     }
     request.item = item;
 }
@@ -350,7 +534,7 @@ void InplacePreview::publish() {
     QVector<QSharedPointer<vte::PreviewItem>> math, graphs;
     for (const auto &request: requests_) {
         if (!request.item) continue;
-        if (request.preview->type() == vte::PreviewElementType::Math) math.append(request.item);
+        if (request.preview && request.preview->type() == vte::PreviewElementType::Math) math.append(request.item);
         else
             graphs.append(request.item);
     }

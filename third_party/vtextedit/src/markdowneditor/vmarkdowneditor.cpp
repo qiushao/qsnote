@@ -2013,6 +2013,11 @@ void VMarkdownEditor::setupSyntaxHighlighter() {
             Q_UNUSED(p_timeStamp);
             applyConcealRanges(p_ranges);
           });
+  connect(getHighlighter(), &MarkdownHighlighter::livePreviewDataUpdated, this,
+          [this](TimeStamp p_timeStamp, const md::LivePreviewData &p_data) {
+            Q_UNUSED(p_timeStamp);
+            applyLivePreviewData(p_data);
+          });
   updateSpellCheck();
   connect(getHighlighter(), &MarkdownHighlighter::highlightCompleted, this, [this]() {
     m_textEdit->updateCursorWidth();
@@ -2292,7 +2297,11 @@ void VMarkdownEditor::updateFromConfig() {
       theme()->editorStyle(Theme::ListItemGuide).textColor(),
       theme()->editorStyle(Theme::ActiveListItem).backgroundColor());
   documentLayout()->setConcealFormat(theme()->editorStyle(Theme::ConcealedText).toTextCharFormat());
-  applyConcealRanges(getHighlighter()->getConcealRanges());
+  if (isLivePreviewEnabled()) {
+    applyLivePreviewData(getHighlighter()->getLivePreviewData());
+  } else {
+    applyConcealRanges(getHighlighter()->getConcealRanges());
+  }
 
   updateInplacePreviewSources();
 
@@ -2319,7 +2328,36 @@ void VMarkdownEditor::updateFromConfig() {
   updateSpaceWidth();
 }
 
+void VMarkdownEditor::setLivePreviewEnabled(bool p_enabled) {
+  auto *layout = documentLayout();
+  if (layout->isLivePreviewEnabled() == p_enabled) {
+    return;
+  }
+  layout->setLivePreviewEnabled(p_enabled);
+  if (p_enabled) {
+    applyLivePreviewData(getHighlighter()->getLivePreviewData());
+  } else {
+    if (m_textEdit->viewport()->property("vte_live_checkbox_hover").toBool()) {
+      m_textEdit->viewport()->setProperty("vte_live_checkbox_hover", false);
+      m_textEdit->viewport()->setCursor(Qt::IBeamCursor);
+    }
+    applyConcealRanges(getHighlighter()->getConcealRanges());
+  }
+}
+
+bool VMarkdownEditor::isLivePreviewEnabled() const {
+  return documentLayout()->isLivePreviewEnabled();
+}
+
+void VMarkdownEditor::setLivePreviewColors(const QColor &p_accent, const QColor &p_muted,
+                                           const QColor &p_codeBg, const QColor &p_border) {
+  documentLayout()->setLivePreviewColors(p_accent, p_muted, p_codeBg, p_border);
+}
+
 void VMarkdownEditor::applyConcealRanges(const QVector<md::ConcealRange> &p_ranges) {
+  if (isLivePreviewEnabled()) {
+    return;
+  }
   auto *layout = documentLayout();
   if (!m_config->m_concealElements || p_ranges.isEmpty()) {
     layout->setConcealedRanges({});
@@ -2373,6 +2411,64 @@ void VMarkdownEditor::applyConcealRanges(const QVector<md::ConcealRange> &p_rang
     // Never leave an old snapshot attached to a newly rejected parse result.
     layout->setConcealedRanges({});
   }
+}
+
+void VMarkdownEditor::applyLivePreviewData(const md::LivePreviewData &p_data) {
+  if (!isLivePreviewEnabled()) {
+    return;
+  }
+  auto *layout = documentLayout();
+  auto *doc = document();
+  const int documentEnd = doc->characterCount() - 1;
+  QVector<TextDocumentLayout::ConcealSpec> specs;
+  specs.reserve(p_data.m_spans.size());
+  for (const auto &span : p_data.m_spans) {
+    if (span.m_startPos < 0 || span.m_endPos <= span.m_startPos || span.m_endPos > documentEnd) {
+      continue;
+    }
+    const auto block = doc->findBlock(span.m_startPos);
+    if (!block.isValid() || span.m_endPos - block.position() > block.length() - 1) {
+      continue;
+    }
+    ConcealKind kind = ConcealKind::Syntax;
+    switch (span.m_kind) {
+    case md::LivePreviewSpanKind::Hide:
+      kind = ConcealKind::Syntax;
+      break;
+    case md::LivePreviewSpanKind::Bullet:
+      kind = ConcealKind::Bullet;
+      break;
+    case md::LivePreviewSpanKind::TaskUnchecked:
+      kind = ConcealKind::TaskUnchecked;
+      break;
+    case md::LivePreviewSpanKind::TaskChecked:
+      kind = ConcealKind::TaskChecked;
+      break;
+    case md::LivePreviewSpanKind::QuotePrefix:
+      kind = ConcealKind::QuotePrefix;
+      break;
+    case md::LivePreviewSpanKind::ReplaceText:
+      kind = ConcealKind::ReplaceText;
+      break;
+    }
+    specs.append({block, span.m_startPos - block.position(), span.m_endPos - block.position(),
+                  kind, span.m_checkboxCharPos, span.m_replacement});
+  }
+  QVector<TextDocumentLayout::BlockFormatSpec> formatSpecs;
+  formatSpecs.reserve(p_data.m_formatSpans.size());
+  for (const auto &fs : p_data.m_formatSpans) {
+    if (fs.m_startPos < 0 || fs.m_endPos <= fs.m_startPos || fs.m_endPos > documentEnd) {
+      continue;
+    }
+    const auto block = doc->findBlock(fs.m_startPos);
+    if (!block.isValid() || fs.m_endPos - block.position() > block.length() - 1) {
+      continue;
+    }
+    formatSpecs.append(
+        {block, fs.m_startPos - block.position(), fs.m_endPos - block.position(), fs.m_kind});
+  }
+  layout->setConcealedRanges(specs);
+  layout->setLivePreviewDecorations(p_data.m_blockDecors, p_data.m_blockRanges, formatSpecs);
 }
 
 void VMarkdownEditor::applyPreviewFolding() {
@@ -2568,6 +2664,53 @@ void VMarkdownEditor::updateInplacePreviewSources() {
 }
 
 bool VMarkdownEditor::eventFilter(QObject *p_obj, QEvent *p_event) {
+  if (p_obj == m_textEdit->viewport() && isLivePreviewEnabled()) {
+    auto viewportScroll = [this]() {
+      const auto horizontalBar = m_textEdit->horizontalScrollBar();
+      return QPoint(m_textEdit->isRightToLeft() ? horizontalBar->maximum() - horizontalBar->value()
+                                                : horizontalBar->value(),
+                    m_textEdit->verticalScrollBar()->value());
+    };
+    if (p_event->type() == QEvent::MouseMove) {
+      const auto *mouseEvent = static_cast<QMouseEvent *>(p_event);
+      int charPos = -1;
+      bool checked = false;
+      const bool overCheckbox =
+          documentLayout()->taskCheckboxAt(mouseEvent->pos() + viewportScroll(), charPos, checked);
+      auto *viewport = m_textEdit->viewport();
+      const bool wasHover = viewport->property("vte_live_checkbox_hover").toBool();
+      if (overCheckbox && !wasHover) {
+        viewport->setProperty("vte_live_checkbox_hover", true);
+        viewport->setCursor(Qt::PointingHandCursor);
+      } else if (!overCheckbox && wasHover) {
+        viewport->setProperty("vte_live_checkbox_hover", false);
+        viewport->setCursor(Qt::IBeamCursor);
+      }
+    } else if (p_event->type() == QEvent::MouseButtonPress) {
+      auto *mouseEvent = static_cast<QMouseEvent *>(p_event);
+      if (mouseEvent->button() == Qt::LeftButton && mouseEvent->modifiers() == Qt::NoModifier &&
+          !m_textEdit->isReadOnly()) {
+        int charPos = -1;
+        bool checked = false;
+        if (documentLayout()->taskCheckboxAt(mouseEvent->pos() + viewportScroll(), charPos,
+                                             checked)) {
+          auto *doc = document();
+          if (charPos >= 0 && charPos < doc->characterCount() - 1) {
+            QTextCursor cursor(doc);
+            cursor.setPosition(charPos);
+            cursor.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
+            const QString current = cursor.selectedText();
+            if (current == QLatin1String(" ") || current == QLatin1String("x") ||
+                current == QLatin1String("X")) {
+              cursor.insertText(checked ? QStringLiteral(" ") : QStringLiteral("x"));
+              mouseEvent->accept();
+              return true;
+            }
+          }
+        }
+      }
+    }
+  }
   if (p_obj == m_textEdit->viewport() && p_event->type() == QEvent::ToolTip) {
     const auto helpEvent = static_cast<QHelpEvent *>(p_event);
     auto viewport = m_textEdit->viewport();
@@ -2583,7 +2726,8 @@ bool VMarkdownEditor::eventFilter(QObject *p_obj, QEvent *p_event) {
       if (data->m_concealRevision == block.revision()) {
         const int column = position - block.position();
         for (const auto &range : data->m_concealedRanges) {
-          if (column < range.m_start || column >= range.m_end) {
+          if (range.m_kind != ConcealKind::Ellipsis || column < range.m_start ||
+              column >= range.m_end) {
             continue;
           }
           // A submitted range may be revealed by the caret or IME, or rejected by shaping.

@@ -123,6 +123,7 @@ MarkdownHighlighterResult::MarkdownHighlighterResult(
 
   // Implicit sharing.
   m_concealRanges = p_result->m_concealRanges;
+  m_livePreviewData = p_result->m_livePreviewData;
   m_headerRegions = p_result->m_headerRegions;
   m_foldingRegions = p_result->m_foldingRegions;
 

@@ -83,6 +83,8 @@ public:
   // Must be public.
   void wheelEvent(QWheelEvent *p_event) Q_DECL_OVERRIDE;
 
+  bool event(QEvent *p_event) Q_DECL_OVERRIDE;
+
   // Must be public.
   void mousePressEvent(QMouseEvent *p_event) Q_DECL_OVERRIDE;
 

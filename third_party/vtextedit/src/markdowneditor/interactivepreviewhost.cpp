@@ -3222,7 +3222,7 @@ void InteractivePreviewHost::syncWidgetGeometryImpl() {
         // exactly what "the preview is painted on top of the markdown" looks
         // like. Reported unconditionally because it is never expected.
         const QRectF overlap = item.m_sourceTextRect.intersected(docRect);
-        if (overlap.width() > 1 && overlap.height() > 1) {
+        if (!m_layout->isLivePreviewEnabled() && overlap.width() > 1 && overlap.height() > 1) {
           qCWarning(previewLayoutLog)
               << "preview" << item.m_id << previewTypeName(item.m_preview->type())
               << "overlaps its own source text by" << overlap << ": widget at" << docRect

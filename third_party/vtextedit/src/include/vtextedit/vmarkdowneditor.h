@@ -103,6 +103,13 @@ public:
   // sources.
   void setInplacePreviewEnabled(bool p_enabled);
 
+  // Enable/disable Typora/Obsidian-style Live Preview (cursor-line syntax
+  // concealment, inline preview replacement, and block preview source hiding).
+  void setLivePreviewEnabled(bool p_enabled);
+  bool isLivePreviewEnabled() const;
+  void setLivePreviewColors(const QColor &p_accent, const QColor &p_muted,
+                            const QColor &p_codeBg, const QColor &p_border);
+
   // Register an interactive preview renderer.
   //
   // Factories are tried by descending explicit priority, then by registration
@@ -185,6 +192,8 @@ private:
   void updateFromConfig();
 
   void applyConcealRanges(const QVector<md::ConcealRange> &p_ranges);
+
+  void applyLivePreviewData(const md::LivePreviewData &p_data);
 
   // Re-evaluate the preview driven fold state of every foldable region and
   // write the outcome back onto the interactive preview items. Always called

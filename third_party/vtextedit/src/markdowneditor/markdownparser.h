@@ -70,6 +70,7 @@ struct MarkdownParseResult {
   QVector<ElementRegion> m_imageRegions;
 
   QVector<ConcealRange> m_concealRanges;
+  LivePreviewData m_livePreviewData;
 
   // All header regions.
   // Sorted by start position.
