@@ -539,13 +539,13 @@ def postprocess_qsnote_html(
 
     # Rewrite relative image src attributes (leave assets/rendered and data: untouched)
     def rewrite_img_src(m: re.Match[str]) -> str:
-        raw = html.unescape(m.group(1))
+        raw = html.unescape(m.group(2))
         if raw.startswith((f"{depth_prefix}assets/rendered/", "data:", "http://", "https://")):
             return m.group(0)
         rewritten, _ = rewrite_href(raw, current_md_rel, is_image=True)
-        return f'src="{html.escape(rewritten, quote=True)}"'
+        return f'{m.group(1)}src="{html.escape(rewritten, quote=True)}"'
 
-    article_html = re.sub(r'(<img\b[^>]*?\s)src="([^"]+)"', lambda m: m.group(1) + rewrite_img_src(re.match(r'(.*)', m.group(2))), article_html)
+    article_html = re.sub(r'(<img\b[^>]*?\s)src="([^"]+)"', rewrite_img_src, article_html)
 
     # Rewrite anchor href attributes
     def rewrite_a(m: re.Match[str]) -> str:

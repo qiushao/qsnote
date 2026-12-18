@@ -305,17 +305,17 @@ int main() {
 **语法示例：**
 
 ````markdown
-![搜索图标](resources/images/markdown-syntax/search.svg)
+![搜索图标](../../assets/search.svg)
 
-[![可点击的搜索图标](resources/images/markdown-syntax/search.svg)](https://example.com)
+[![可点击的搜索图标](../../assets/search.svg)](https://example.com)
 ````
 
 **显示效果：**
 
-![搜索图标](resources/images/markdown-syntax/search.svg)
+![搜索图标](../../assets/search.svg)
 
 
-[![可点击的搜索图标](resources/images/markdown-syntax/search.svg)](https://example.com)
+[![可点击的搜索图标](../../assets/search.svg)](https://example.com)
 
 示例引用仓库真实资源，离线可用。迁移本文件时需一起保留资源及相对目录。普通图片语法是 `![替代文字](地址 "可选标题")`，也支持引用式 `![说明][图片标识]` 配合 `[图片标识]: 地址`。QSNote 独立图片的替代文字还可能成为图注。
 
@@ -478,12 +478,12 @@ QSNote 开启 linkify，但关闭模糊域名识别；不要依赖裸写 `exampl
 **语法示例：**
 
 ````markdown
-![搜索图标](resources/images/markdown-syntax/search.svg =128x128)
+![搜索图标](../../assets/search.svg =128x128)
 ````
 
 **显示效果：**
 
-![搜索图标](resources/images/markdown-syntax/search.svg =128x128)
+![搜索图标](../../assets/search.svg =128x128)
 
 尺寸扩展使用 `=宽x高`；这是扩展语法，普通 Markdown 阅读器未必支持。
 
