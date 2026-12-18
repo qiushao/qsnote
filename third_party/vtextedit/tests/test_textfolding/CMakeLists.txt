@@ -23,6 +23,7 @@ target_include_directories(test_textfolding PRIVATE
 
 target_compile_definitions(test_textfolding PRIVATE
     VTEXTEDIT_STATIC_DEFINE
+    VTE_FOLDING_TEST_STATS
 )
 
 target_link_libraries(test_textfolding PRIVATE

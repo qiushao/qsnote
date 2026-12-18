@@ -81,6 +81,9 @@ void TextFolding::handleContentsChange(int p_position, int p_charsRemoved, int p
   const int removedEnd = p_position + p_charsRemoved;
   const int delta = p_charsAdded - p_charsRemoved;
   for (auto range : qAsConst(m_idToFoldingRange)) {
+#ifdef VTE_FOLDING_TEST_STATS
+    ++m_stats.m_visits;
+#endif
     for (int *anchor : {&range->m_firstPosition, &range->m_lastPosition}) {
       if (*anchor < 0) {
         continue;
@@ -757,6 +760,9 @@ void TextFolding::checkAndUpdateFoldings() {
   FoldingRange::Vector survivors;
   survivors.reserve(m_idToFoldingRange.size());
   for (auto range : qAsConst(m_idToFoldingRange)) {
+#ifdef VTE_FOLDING_TEST_STATS
+    ++m_stats.m_visits;
+#endif
     range->m_nestedRanges.clear();
     range->m_parent = nullptr;
     if (range->m_firstPosition < 0 || range->m_lastPosition < range->m_firstPosition ||
@@ -772,6 +778,9 @@ void TextFolding::checkAndUpdateFoldings() {
     }
     survivors.append(range);
   }
+#ifdef VTE_FOLDING_TEST_STATS
+  ++m_stats.m_sorts;
+#endif
   std::sort(survivors.begin(), survivors.end(), [](const FoldingRange *a, const FoldingRange *b) {
     if (a->first() != b->first()) {
       return a->first() < b->first();
@@ -794,6 +803,9 @@ void TextFolding::checkAndUpdateFoldings() {
   }
   m_foldedFoldingRanges = retrieveFoldedRanges(m_foldingRanges);
   if (hadFolds) {
+#ifdef VTE_FOLDING_TEST_STATS
+    ++m_stats.m_relayouts;
+#endif
     notifyFoldingRangesChanged();
   } else {
     // All blocks remain visible. Keep the layout's incremental edit.

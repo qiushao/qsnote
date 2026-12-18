@@ -226,6 +226,14 @@ private:
 
   bool m_enabled = true;
 
+#ifdef VTE_FOLDING_TEST_STATS
+  struct {
+    int m_visits = 0;
+    int m_sorts = 0;
+    int m_relayouts = 0;
+  } m_stats;
+#endif
+
   int m_documentRevision = 0;
   bool m_contentsChangePending = false;
 

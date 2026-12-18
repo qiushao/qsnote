@@ -40,6 +40,8 @@ private slots:
 
   void testGroupedBoundaryInsertionsUndoRedo();
 
+  void testEditingFoldedDocument();
+
   void cleanupTestCase();
 
   // Will be executed before any test function.

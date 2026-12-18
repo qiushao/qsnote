@@ -918,4 +918,56 @@ void TestTextFolding::testFoldQueriesWhenDisabled() {
   m_textFolding->setEnabled(true);
 }
 
+void TestTextFolding::testEditingFoldedDocument() {
+  QTextDocument doc(QStringLiteral("header\nbody text\nend\n").repeated(3000));
+  TextFolding folding(&doc);
+  QVector<TextFolding::RangeSpec> specs;
+  specs.append({0, 8, TextFolding::Persistent});
+  for (int block = 0; block < 9000; block += 3) {
+    specs.append({block, block + 2, TextFolding::Persistent});
+  }
+  specs[2].m_flags |= TextFolding::Folded;
+  folding.replaceFoldingRanges(specs);
+  folding.notifyFoldingRangesChanged();
+  const auto folded = specs[2].m_id;
+  QVERIFY(folding.isRangeFolded(folded));
+  QVERIFY(!doc.findBlockByNumber(4).isVisible());
+
+  auto report = [&](const char *p_action) {
+    const auto &stats = folding.m_stats;
+    qInfo() << "FoldingCost" << p_action << "visits" << stats.m_visits << "sorts" << stats.m_sorts
+            << "relayouts" << stats.m_relayouts;
+    folding.m_stats = {};
+  };
+  QTextCursor cursor(&doc);
+  cursor.setPosition(doc.findBlockByNumber(4501).position() + 4);
+  cursor.insertText(QStringLiteral("z"));
+  report("insert");
+  cursor.deletePreviousChar();
+  report("backspace");
+  cursor.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor, 2);
+  cursor.insertText(QStringLiteral("xyz"));
+  report("replace");
+  QCOMPARE(doc.findBlockByNumber(4501).text(), QStringLiteral("bodyxyzext"));
+  QVERIFY(!doc.findBlockByNumber(4).isVisible());
+  QCOMPARE(folding.deepestFoldableRangeOnBlock(4501), specs[1501].m_id);
+
+  cursor.setPosition(doc.findBlockByNumber(2).position());
+  cursor.deletePreviousChar();
+  report("join");
+  QCOMPARE(folding.outermostFoldedRangeOnBlock(3), folded);
+  QVERIFY(!doc.findBlockByNumber(3).isVisible());
+  doc.undo();
+  QCOMPARE(folding.outermostFoldedRangeOnBlock(4), folded);
+  QVERIFY(!doc.findBlockByNumber(4).isVisible());
+
+  // Replacing the source at a range endpoint invalidates its identity.
+  cursor.setPosition(doc.findBlockByNumber(3).position());
+  cursor.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
+  cursor.insertText(QStringLiteral("H"));
+  QVERIFY(!folding.foldingRangeBlocks(folded, nullptr, nullptr));
+  QVERIFY(doc.findBlockByNumber(4).isVisible());
+  QCOMPARE(folding.deepestFoldableRangeOnBlock(4), specs[0].m_id);
+}
+
 QTEST_MAIN(tests::TestTextFolding)

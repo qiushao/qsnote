@@ -51,3 +51,7 @@ SHA256 记录在 `tree-sitter/sources.json`。
 WaveDrom、Viz.js、Prism 的原始文件和内嵌版权说明；本地未改动这些 JS 库。
 `vnote-web.qrc` 把资源编入程序，运行不依赖 CDN。宿主渲染与通信代码位于
 `src/resources/web` 和 `src/ui/MarkdownPreview.*`。
+
+### VTextEdit 折叠优化记录
+
+基于上表的 VTextEdit 版本。单独编译的 `test_textfolding` 启用 `VTE_FOLDING_TEST_STATS`。运行 `testEditingFoldedDocument` 可观察每次编辑在锚点更新和重建两次遍历中访问的区间总数、排序次数及全局布局刷新次数。统计不进入应用构建。复测命令见 [编辑器基准](../tests/perf/README.md)。
