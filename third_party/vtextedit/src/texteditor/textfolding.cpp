@@ -56,7 +56,8 @@ QString TextFolding::FoldingRange::toString() const {
 }
 
 TextFolding::TextFolding(QTextDocument *p_document)
-    : QObject(p_document), m_document(p_document), m_documentRevision(p_document->revision()) {
+    : QObject(p_document), m_document(p_document), m_documentRevision(p_document->revision()),
+      m_blockCount(p_document->blockCount()) {
   // QTextDocument only delivers contentsChange when it has a layout.
   m_document->documentLayout();
   connect(m_document, &QTextDocument::contentsChange, this, &TextFolding::handleContentsChange);
@@ -72,12 +73,13 @@ void TextFolding::handleContentsChange(int p_position, int p_charsRemoved, int p
     return;
   }
   m_documentRevision = m_document->revision();
-  // Inserting within a block only shifts source anchors. No range can
-  // disappear or change block numbers, nesting or visibility.
-  if (p_charsRemoved ||
+  // An unchanged block count alone is insufficient: a replacement can
+  // remove and insert the same number of paragraph separators.
+  if (m_blockCount != m_document->blockCount() ||
       m_document->findBlock(p_position) != m_document->findBlock(p_position + p_charsAdded)) {
     m_contentsChangePending = true;
   }
+  m_blockCount = m_document->blockCount();
   const int removedEnd = p_position + p_charsRemoved;
   const int delta = p_charsAdded - p_charsRemoved;
   for (auto range : qAsConst(m_idToFoldingRange)) {
@@ -90,6 +92,7 @@ void TextFolding::handleContentsChange(int p_position, int p_charsRemoved, int p
       }
       if (p_charsRemoved > 0 && p_position <= *anchor && *anchor < removedEnd) {
         *anchor = -1;
+        m_contentsChangePending = true;
       } else if (*anchor >= removedEnd) {
         // Right affinity keeps an insertion before an endpoint attached to
         // the original source, not to the newly inserted text.

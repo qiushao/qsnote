@@ -55,3 +55,5 @@ WaveDrom、Viz.js、Prism 的原始文件和内嵌版权说明；本地未改动
 ### VTextEdit 折叠优化记录
 
 基于上表的 VTextEdit 版本。单独编译的 `test_textfolding` 启用 `VTE_FOLDING_TEST_STATS`。运行 `testEditingFoldedDocument` 可观察每次编辑在锚点更新和重建两次遍历中访问的区间总数、排序次数及全局布局刷新次数。统计不进入应用构建。复测命令见 [编辑器基准](../tests/perf/README.md)。
+
+同行删除或替换在段落数不变、插入内容不跨段且没有移除锚点时复用原折叠树。删除换行和覆盖锚点仍重新检查区间。

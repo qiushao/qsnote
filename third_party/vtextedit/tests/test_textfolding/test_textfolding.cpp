@@ -944,9 +944,13 @@ void TestTextFolding::testEditingFoldedDocument() {
   cursor.insertText(QStringLiteral("z"));
   report("insert");
   cursor.deletePreviousChar();
+  QCOMPARE(folding.m_stats.m_sorts, 0);
+  QCOMPARE(folding.m_stats.m_relayouts, 0);
   report("backspace");
   cursor.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor, 2);
   cursor.insertText(QStringLiteral("xyz"));
+  QCOMPARE(folding.m_stats.m_sorts, 0);
+  QCOMPARE(folding.m_stats.m_relayouts, 0);
   report("replace");
   QCOMPARE(doc.findBlockByNumber(4501).text(), QStringLiteral("bodyxyzext"));
   QVERIFY(!doc.findBlockByNumber(4).isVisible());

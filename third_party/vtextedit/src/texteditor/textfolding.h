@@ -235,6 +235,7 @@ private:
 #endif
 
   int m_documentRevision = 0;
+  int m_blockCount = 0;
   bool m_contentsChangePending = false;
 
   // Used to highlight folded ranges via extra selection.
