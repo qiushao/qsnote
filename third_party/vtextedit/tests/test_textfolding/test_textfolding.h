@@ -42,6 +42,8 @@ private slots:
 
   void testEditingFoldedDocument();
 
+  void testRepeatedEdits();
+
   void cleanupTestCase();
 
   // Will be executed before any test function.

@@ -238,6 +238,16 @@ private:
   int m_blockCount = 0;
   bool m_contentsChangePending = false;
 
+  // Between adjacent source anchors, consecutive edits only move the suffix.
+  // Coordinates are those at the last materialization of the anchors.
+  struct AnchorGap {
+    int m_start = 0;
+    int m_end = -1;
+    int m_delta = 0;
+  } m_gap;
+
+  void flushAnchorGap();
+
   // Used to highlight folded ranges via extra selection.
   ExtraSelectionMgr *m_extraSelectionMgr = nullptr;
 

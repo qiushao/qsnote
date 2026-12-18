@@ -82,6 +82,14 @@ void TextFolding::handleContentsChange(int p_position, int p_charsRemoved, int p
   m_blockCount = m_document->blockCount();
   const int removedEnd = p_position + p_charsRemoved;
   const int delta = p_charsAdded - p_charsRemoved;
+  if (!m_contentsChangePending && p_position >= m_gap.m_start &&
+      removedEnd <= m_gap.m_end + m_gap.m_delta) {
+    m_gap.m_delta += delta;
+    return;
+  }
+
+  flushAnchorGap();
+  AnchorGap gap{0, m_document->characterCount(), 0};
   for (auto range : qAsConst(m_idToFoldingRange)) {
 #ifdef VTE_FOLDING_TEST_STATS
     ++m_stats.m_visits;
@@ -97,9 +105,31 @@ void TextFolding::handleContentsChange(int p_position, int p_charsRemoved, int p
         // Right affinity keeps an insertion before an endpoint attached to
         // the original source, not to the newly inserted text.
         *anchor += delta;
+        gap.m_end = qMin(gap.m_end, *anchor);
+      } else {
+        gap.m_start = qMax(gap.m_start, *anchor + 1);
       }
     }
   }
+  if (!m_contentsChangePending) {
+    m_gap = gap;
+  }
+}
+
+void TextFolding::flushAnchorGap() {
+  if (m_gap.m_delta != 0) {
+    for (auto range : qAsConst(m_idToFoldingRange)) {
+#ifdef VTE_FOLDING_TEST_STATS
+      ++m_stats.m_visits;
+#endif
+      for (int *anchor : {&range->m_firstPosition, &range->m_lastPosition}) {
+        if (*anchor >= m_gap.m_end) {
+          *anchor += m_gap.m_delta;
+        }
+      }
+    }
+  }
+  m_gap = {};
 }
 
 TextFolding::~TextFolding() { qDeleteAll(m_foldingRanges); }
@@ -199,6 +229,7 @@ void TextFolding::replaceFoldingRanges(QVector<RangeSpec> &p_ranges) {
   m_foldingRanges.swap(roots);
   m_foldedFoldingRanges.swap(folded);
   m_idToFoldingRange.swap(ids);
+  m_gap = {};
   qDeleteAll(roots);
 }
 
@@ -229,6 +260,7 @@ qint64 TextFolding::newFoldingRange(const TextBlockRange &p_range, FoldingRangeF
   if (id == InvalidRangeId) {
     return InvalidRangeId;
   }
+  flushAnchorGap();
   auto newRange = new FoldingRange(p_range, p_flags);
   if (!insertNewFoldingRange(nullptr, m_foldingRanges, newRange)) {
     delete newRange;

@@ -1,6 +1,7 @@
 #include "test_textfolding.h"
 
 #include <QDebug>
+#include <QPlainTextDocumentLayout>
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocument>
@@ -972,6 +973,50 @@ void TestTextFolding::testEditingFoldedDocument() {
   QVERIFY(!folding.foldingRangeBlocks(folded, nullptr, nullptr));
   QVERIFY(doc.findBlockByNumber(4).isVisible());
   QCOMPARE(folding.deepestFoldableRangeOnBlock(4), specs[0].m_id);
+}
+
+void TestTextFolding::testRepeatedEdits() {
+  for (int count : {300, 3000, 10000}) {
+    QTextDocument doc(QStringLiteral("title\nbody\nend\n").repeated(count));
+    doc.setDocumentLayout(new QPlainTextDocumentLayout(&doc));
+    TextFolding folding(&doc);
+    QVector<TextFolding::RangeSpec> specs;
+    for (int i = 0; i < count; ++i) {
+      specs.append({3 * i, 3 * i + 2, TextFolding::Persistent});
+    }
+    folding.replaceFoldingRanges(specs);
+    for (int index : {0, count / 2, count - 1}) {
+      QTextCursor cursor(doc.findBlockByNumber(index * 3 + 1));
+      cursor.movePosition(QTextCursor::NextCharacter);
+      folding.m_stats = {};
+      QElapsedTimer timer;
+      timer.start();
+      for (int i = 0; i < 30; ++i) {
+        cursor.insertText(QStringLiteral("z"));
+      }
+      for (int i = 0; i < 30; ++i) {
+        cursor.deletePreviousChar();
+      }
+      const auto elapsed = timer.nsecsElapsed();
+      qInfo() << "ranges" << count << "index" << index << "visits" << folding.m_stats.m_visits
+              << "us/edit" << elapsed / 60000.0;
+      QCOMPARE(folding.m_stats.m_sorts, 0);
+      QCOMPARE(folding.m_stats.m_visits, count);
+      QCOMPARE(folding.deepestFoldableRangeOnBlock(3 * index + 1), specs[index].m_id);
+      cursor.insertText(QStringLiteral("ab"));
+      cursor.insertText(QStringLiteral("cd"));
+      cursor.setPosition(doc.findBlockByNumber(index * 3 + 2).position());
+      cursor.insertText(QStringLiteral("abc\n"));
+      int first = -1;
+      int last = -1;
+      QVERIFY(folding.foldingRangeBlocks(specs[index].m_id, &first, &last));
+      QCOMPARE(first, 3 * index);
+      QCOMPARE(last, 3 * index + 3);
+      doc.undo();
+      QVERIFY(folding.foldingRangeBlocks(specs[index].m_id, &first, &last));
+      QCOMPARE(last, 3 * index + 2);
+    }
+  }
 }
 
 QTEST_MAIN(tests::TestTextFolding)
