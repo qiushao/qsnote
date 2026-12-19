@@ -1,5 +1,6 @@
 #include "SourceHighlighter.h"
 #include "core/SourceLanguage.h"
+#include "core/SourceTree.h"
 #include <Definition>
 #include <Format>
 #include <QDebug>
@@ -45,7 +46,7 @@ SourceHighlighter::SourceHighlighter(QTextDocument *document, const QString &fil
         qWarning() << "Cannot load source highlighting query" << language.name << errorOffset << error;
         return;
     }
-    grammar_ = language.grammar;
+    tree_ = std::make_shared<SourceTree>(language.grammar);
     connect(&watcher_, &QFutureWatcher<Spans>::finished, this, [this] {
         if (timer_.isActive()) return; // A newer edit is waiting to be parsed.
         spans_ = watcher_.future().takeResult();
@@ -75,21 +76,16 @@ void SourceHighlighter::updateSymbols() {
         timer_.start();
         return;
     }
-    watcher_.setFuture(QtConcurrent::run([source = document()->toPlainText(), grammar = grammar_, query = query_, dark = dark_] {
-        return parseSymbols(source, grammar, query.get(), dark);
+    watcher_.setFuture(QtConcurrent::run([source = document()->toPlainText(), tree = tree_, query = query_, dark = dark_] {
+        return parseSymbols(tree->parse(source), query.get(), dark);
     }));
 }
 
-SourceHighlighter::Spans SourceHighlighter::parseSymbols(const QString &source, const TSLanguage *grammar, const TSQuery *query, bool dark) {
-    const std::unique_ptr<TSParser, decltype(&ts_parser_delete)> parser(ts_parser_new(), ts_parser_delete);
-    if (!ts_parser_set_language(parser.get(), grammar)) return {};
+SourceHighlighter::Spans SourceHighlighter::parseSymbols(const TSTree *tree, const TSQuery *query, bool dark) {
     Spans spans;
-    const auto encoding = Q_BYTE_ORDER == Q_LITTLE_ENDIAN ? TSInputEncodingUTF16LE : TSInputEncodingUTF16BE;
-    const std::unique_ptr<TSTree, decltype(&ts_tree_delete)> tree(
-            ts_parser_parse_string_encoding(parser.get(), nullptr, reinterpret_cast<const char *>(source.utf16()), static_cast<uint32_t>(source.size() * sizeof(char16_t)), encoding), ts_tree_delete);
     if (tree) {
         const std::unique_ptr<TSQueryCursor, decltype(&ts_query_cursor_delete)> cursor(ts_query_cursor_new(), ts_query_cursor_delete);
-        ts_query_cursor_exec(cursor.get(), query, ts_tree_root_node(tree.get()));
+        ts_query_cursor_exec(cursor.get(), query, ts_tree_root_node(tree));
         TSQueryMatch match;
         uint32_t index = 0;
         while (ts_query_cursor_next_capture(cursor.get(), &match, &index)) {

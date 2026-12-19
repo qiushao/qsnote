@@ -8,6 +8,8 @@
 #include <memory>
 #include <tree_sitter/api.h>
 
+class SourceTree;
+
 // Keep KSyntaxHighlighting's lexical rules and supplement identifier roles with the AST.
 class SourceHighlighter : public KSyntaxHighlighting::SyntaxHighlighter {
 public:
@@ -25,14 +27,14 @@ private:
     };
     void updateSymbols();
     using Spans = QHash<int, QVector<Span>>;
-    static Spans parseSymbols(const QString &source, const TSLanguage *grammar, const TSQuery *query, bool dark);
+    static Spans parseSymbols(const TSTree *tree, const TSQuery *query, bool dark);
     static QColor colorFor(const QByteArray &capture, bool dark);
 
     bool dark_;
     QTimer timer_;
     Spans spans_;
     QFutureWatcher<Spans> watcher_;
-    const TSLanguage *grammar_ = nullptr;
+    std::shared_ptr<SourceTree> tree_;
     std::shared_ptr<TSQuery> query_;
 };
 

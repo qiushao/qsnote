@@ -105,6 +105,8 @@ add_executable(qsnote WIN32 MACOSX_BUNDLE
         core/SourceOutline.h
         core/SourceLanguage.cpp
         core/SourceLanguage.h
+        core/SourceTree.cpp
+        core/SourceTree.h
         core/SitePublisher.cpp
         core/SitePublisher.h
         core/StaticSite.h

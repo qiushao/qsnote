@@ -9,3 +9,8 @@ target_link_libraries(test_markdownfolding PRIVATE Qt6::Network Qt6::Core5Compat
 add_test(NAME editor_replay COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
         --build "${CMAKE_BINARY_DIR}" replay)
 target_include_directories(test_markdownparser PRIVATE "${PROJECT_BINARY_DIR}/third_party/vtextedit/libs/cmark/src")
+
+add_executable(source_tree_test SourceTreeTest.cpp ../../src/core/SourceLanguage.cpp ../../src/core/SourceTree.cpp)
+target_include_directories(source_tree_test PRIVATE ../../src)
+target_link_libraries(source_tree_test PRIVATE Qt6::Core qsnote_tree_sitter)
+add_test(NAME source_tree_test COMMAND source_tree_test)

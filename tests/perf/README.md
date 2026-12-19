@@ -24,7 +24,7 @@ python3 tests/perf/run.py md3000 md10000
 ## 折叠和编辑回放
 
 ```bash
-cmake --build build-perf --parallel --target qsnote_perf test_textfolding test_markdownfolding test_markdownparser test_markdowneditor test_previewscrollstability
+cmake --build build-perf --parallel --target qsnote_perf test_textfolding test_markdownfolding test_markdownparser test_markdowneditor test_previewscrollstability source_tree_test
 QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --output-on-failure
 ```
 
@@ -33,3 +33,5 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --output-on-failure
 `test_markdownparser` 覆盖完整解析与编辑后高亮对照，`test_markdowneditor` 覆盖交互、章节编号、输入法和撤销。后者包含异步等待，用时较长。
 
 `editor_replay` 另用本地图片、公式、链接和表格切换就地预览，检查正文和撤销栈并输出预览发布次数。`test_previewscrollstability` 验证预览到达前后的滚动定位、光标可见性和折叠行为。
+
+`ctest --test-dir build-perf -V -R source_tree_test` 对照每个语法节点的类型、行列和字节偏移。5,000 行 C++ 样本连续修改 30 次，报告每次完整和增量解析的平均耗时。RSS 含两棵对照树，不能视为单个编辑器的内存增量。
