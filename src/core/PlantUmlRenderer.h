@@ -10,6 +10,7 @@ class PlantUmlRenderer : public QObject {
 public:
     explicit PlantUmlRenderer(QObject *parent = nullptr);
     void render(const QString &source);
+    void cancel() { process_.kill(); }
 signals:
     void finished(const QByteArray &png, const QString &error);
 private:

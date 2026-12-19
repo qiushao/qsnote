@@ -82,15 +82,20 @@ void removePageItems(QMenu *menu) {
 }
 }// namespace
 
-QString PreviewBridge::localImage(const QString &url) { // NOLINT(readability-convert-member-functions-to-static): WebChannel slot.
+QVariantMap PreviewBridge::localImage(const QString &url, const QString &knownVersion) { // NOLINT(readability-convert-member-functions-to-static): WebChannel slot.
     const QUrl location(url);
     if (!location.isLocalFile()) return {};
     const auto path = location.toLocalFile();
+    const QFileInfo info(path);
+    if (!info.isFile() || !info.isReadable()) return {};
+    const auto version = QStringLiteral("%1:%2:%3").arg(info.size()).arg(info.lastModified().toMSecsSinceEpoch())
+                             .arg(info.metadataChangeTime().toMSecsSinceEpoch());
+    if (version == knownVersion) return {{"version", version}};
     if (!QImageReader(path).canRead()) return {};
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) return {};
     const auto mime = QMimeDatabase().mimeTypeForFile(path, QMimeDatabase::MatchContent).name();
-    return "data:" + mime + ";base64," + QString::fromLatin1(file.readAll().toBase64());
+    return {{"version", version}, {"data", "data:" + mime + ";base64," + QString::fromLatin1(file.readAll().toBase64())}};
 }
 
 void PreviewBridge::setPyplotContext(const QString &root, const QString &directory, int revision) {
@@ -98,6 +103,7 @@ void PreviewBridge::setPyplotContext(const QString &root, const QString &directo
     notebookRoot_ = root;
     directory_ = directory;
     if (pyplot_) pyplot_->cancel();
+    if (plantUml_) plantUml_->cancel();
 }
 
 void PreviewBridge::renderPyplot(const QString &source, int revision, int id) {
@@ -106,6 +112,7 @@ void PreviewBridge::renderPyplot(const QString &source, int revision, int id) {
         return;
     }
     if (pyplot_) pyplot_->cancel();
+    if (plantUml_) plantUml_->cancel();
     auto *renderer = new PyplotRenderer(this);
     pyplot_ = renderer;
     connect(renderer, &PyplotRenderer::finished, this, [this, renderer, revision, id](const QByteArray &png, const QString &error) {
@@ -117,8 +124,14 @@ void PreviewBridge::renderPyplot(const QString &source, int revision, int id) {
 }
 
 void PreviewBridge::renderPlantUml(const QString &source, int revision, int id) {
+    if (revision != revision_) {
+        emit plantUmlRendered(revision, id, {}, {});
+        return;
+    }
     auto *renderer = new PlantUmlRenderer(this);
+    plantUml_ = renderer;
     connect(renderer, &PlantUmlRenderer::finished, this, [this, renderer, revision, id](const QByteArray &png, const QString &error) {
+        if (plantUml_ == renderer) plantUml_.clear();
         emit plantUmlRendered(revision, id, QString::fromLatin1(png.toBase64()), error);
         renderer->deleteLater();
     });
@@ -491,7 +504,7 @@ void MarkdownPreview::setMarkdown(const QString &markdown, const QString &docume
     const auto baseUrl = directory.isEmpty() ? QString() : QUrl::fromLocalFile(directory + '/').toString(QUrl::FullyEncoded);
     if (!pyplotCancelled_ && loading_ && markdown == markdown_ && documentId == documentId_ && baseUrl == baseUrl_ && notebookRoot == notebookRoot_) return;
     if (headingDialog_) headingDialog_->close();
-    const bool reset = documentId != documentId_;
+    const bool reset = documentId != documentId_ || baseUrl != baseUrl_ || notebookRoot != notebookRoot_;
     if (reset) {
         pendingLine_ = -1;
         pendingAnchor_.clear();

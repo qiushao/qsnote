@@ -177,6 +177,13 @@ window.qsnoteArticle = (() => {
         for (const code of root.querySelectorAll('pre > code')) {
             if (options.cancelled?.()) return;
             const language = codeLanguage(code);
+            const cached = options.takeDiagram?.(language, code.textContent);
+            if (cached) {
+                if (code.dataset.sourceLine === undefined) delete cached.dataset.sourceLine;
+                else cached.dataset.sourceLine = code.dataset.sourceLine;
+                code.parentElement.replaceWith(cached);
+                continue;
+            }
             const graph = document.createElement('div');
             graph.className = 'diagram';
             graph.id = `diagram-${++graphId}`;
@@ -237,6 +244,7 @@ window.qsnoteArticle = (() => {
                 }
                 if (options.cancelled?.()) { graph.remove(); return; }
                 parent.replaceWith(graph);
+                options.diagramRendered?.(graph, language, source);
             } catch (error) {
                 if (options.strict) throw new Error(`${language === 'mermaid' ? 'Mermaid' : language} ${qsnoteTranslations.diagramError}${error.message || error}`);
                 if (language === 'pyplot') {

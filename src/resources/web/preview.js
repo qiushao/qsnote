@@ -2,12 +2,16 @@
 
 (() => {
     const content = document.getElementById('content');
-    const markmaps = [];
+    const markmaps = new Map();
+    let images = new Map();
+    let diagrams = new Map();
+    let diagramWidth = 0;
     let bridge;
     let revision = -1;
     let requestedRevision = -1;
     let lineCount = 1;
     let pending = null;
+    let resetPending = false;
     let rendering = false;
     let requestedLine = null;
     let requestedLineCentered = false;
@@ -47,6 +51,7 @@
     window.qsnotePreview = {
         expandAll,
         setReaderStyle(options) {
+            diagrams.clear();
             const line = currentLine();
             invalidatePoints();
             const generation = revision;
@@ -186,6 +191,11 @@
             }
         }
     }
+    async function localImage(url, reset) {
+        const old = reset ? null : await images.get(url);
+        const result = await new Promise(resolve => bridge.localImage(url, old?.version || '', resolve));
+        return result.version && result.version === old?.version ? old : result;
+    }
     function updateArticle(root, reset) {
         const previous = content.firstElementChild;
         // Compare fully resolved markup so changes to links, numbering and source lines
@@ -221,6 +231,7 @@
                 if (request.reset) collapsedSections.clear();
                 else if (content.querySelector('.vx-heading-fold-toggle')) collapsedSections = foldedHeadings();
                 const root = qsnoteArticle.markdown(request.text);
+                const nextImages = new Map();
                 if (request.baseUrl) {
                     for (const anchor of root.querySelectorAll('a[href]')) {
                         const href = anchor.getAttribute('href');
@@ -234,8 +245,9 @@
                         try {
                             const url = new URL(image.getAttribute('src'), request.baseUrl);
                             if (url.protocol === 'file:') {
-                                const data = await new Promise(resolve => bridge.localImage(url.href, resolve));
-                                if (data) image.src = data;
+                                if (!nextImages.has(url.href)) nextImages.set(url.href, localImage(url.href, request.reset));
+                                const result = await nextImages.get(url.href);
+                                if (result.data) image.src = result.data;
                                 else image.removeAttribute('src');
                             } else image.src = url.href;
                         } catch (_) { /* Keep invalid image links as written. */ }
@@ -243,13 +255,30 @@
                 }
                 if (request.revision !== requestedRevision) continue;
                 ignoreScroll = true;
-                for (const map of markmaps) map.destroy();
-                markmaps.length = 0;
+                resetPending = false;
+                images = nextImages;
+                const width = window.innerWidth;
+                const previous = !request.reset && width === diagramWidth ? diagrams : new Map();
+                diagramWidth = width;
+                diagrams = new Map();
+                function remember(graph, language, source) {
+                    // Python and PlantUML can depend on files outside the Markdown.
+                    if (language === 'pyplot' || language === 'plantuml') return;
+                    const key = language + '\n' + source;
+                    if (!diagrams.has(key)) diagrams.set(key, []);
+                    diagrams.get(key).push(graph);
+                }
                 const article = updateArticle(root, request.reset);
                 invalidatePoints();
                 lineCount = request.text.split('\n').length;
                 await qsnoteArticle.graphs(article, {
-                    markmapPreview: (host, source) => markmaps.push(qsnoteMarkmap.preview(host, source)),
+                    takeDiagram(language, source) {
+                        const graph = previous.get(language + '\n' + source)?.shift();
+                        if (graph) remember(graph, language, source);
+                        return graph;
+                    },
+                    diagramRendered: remember,
+                    markmapPreview: (host, source) => markmaps.set(host, qsnoteMarkmap.preview(host, source)),
                     cancelled: () => request.revision !== requestedRevision,
                     pyplot: (source, id) => new Promise(resolve => {
                         const receive = (generation, renderedId, data, error) => {
@@ -270,6 +299,12 @@
                         bridge.renderPlantUml(source, request.revision, id);
                     })
                 });
+                for (const [host, map] of markmaps) {
+                    if (!host.isConnected) {
+                        map.destroy();
+                        markmaps.delete(host);
+                    }
+                }
                 if (request.revision !== requestedRevision) continue;
                 decorateHeadings(collapsedSections);
                 revision = request.revision;
@@ -328,10 +363,11 @@
         bridge.documentChanged.connect((text, generation, reset, baseUrl) => {
             requestedRevision = generation;
             if (reset) {
+                resetPending = true;
                 requestedLine = 0;
                 requestedLineCentered = false;
             }
-            pending = {text, revision: generation, reset: reset || !!pending?.reset, baseUrl};
+            pending = {text, revision: generation, reset: resetPending, baseUrl};
             renderLatest();
         });
         bridge.scrollRequested.connect((generation, line, center) => {

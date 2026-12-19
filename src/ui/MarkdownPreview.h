@@ -4,6 +4,7 @@
 #include <QWebEngineView>
 #include <QPointer>
 
+class PlantUmlRenderer;
 class PyplotRenderer;
 class QCheckBox;
 class QDialog;
@@ -20,6 +21,7 @@ private:
     QString directory_;
     int revision_ = 0;
     QPointer<PyplotRenderer> pyplot_;
+    QPointer<PlantUmlRenderer> plantUml_;
 public:
 public slots:
     void ready() { emit readyReceived(); }
@@ -28,7 +30,7 @@ public slots:
     void taskChanged(int revision, int line, bool checked) { emit taskChangedReceived(revision, line, checked); }
     void renderPyplot(const QString &source, int revision, int id);
     void renderPlantUml(const QString &source, int revision, int id);
-    QString localImage(const QString &url);
+    QVariantMap localImage(const QString &url, const QString &knownVersion);
     void openLocalLink(int revision, const QString &url) { emit localLinkRequested(revision, url); }
     void diagramPng(int requestId, const QString &data) { emit diagramPngReceived(requestId, data); }
 signals:

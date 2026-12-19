@@ -148,6 +148,11 @@ int benchmarkPreview() {
             if (window.stats && data.includes('sample.png')) stats.imageStart = performance.now();
             send(data);
         };
+        const draw = mermaid.render.bind(mermaid);
+        mermaid.render = (...args) => {
+            ++stats.draws;
+            return draw(...args);
+        };
         const {markdown, graphs} = qsnoteArticle;
         qsnoteArticle.markdown = text => {
             const start = performance.now();
@@ -178,7 +183,7 @@ int benchmarkPreview() {
     const QString section = "## Heading\n\nParagraph with bold **text** for test.\n\n";
     auto text = section.repeated(1500) + "![local](sample.png)\n\n```mermaid\ngraph LR\nA-->B\n```\n";
     for (const auto *phase : {"first", "edit"}) {
-        evaluate(view, "window.stats = {bytes: 0, imageMs: 0}");
+        evaluate(view, "window.stats = {bytes: 0, imageMs: 0, draws: 0}");
         const auto start = std::chrono::system_clock::now().time_since_epoch();
         const double total = render(view, text, "note");
         auto stats = evaluate(view, R"JS((() => {
@@ -187,6 +192,7 @@ int benchmarkPreview() {
             return stats;
         })())JS").toMap();
         if (!stats.contains("received") || !stats.contains("graphsMs")) qFatal("Incomplete preview metrics");
+        if (stats["draws"].toInt() != (QString(phase) == "first" ? 1 : 0)) qFatal("Unexpected Mermaid render count");
         stats["deliveryMs"] = stats.take("received").toDouble() - std::chrono::duration<double, std::milli>(start).count();
         stats["totalMs"] = total;
         stats["mainKiB"] = rssKiB(QCoreApplication::applicationPid());
@@ -194,6 +200,24 @@ int benchmarkPreview() {
         printf("%s %s\n", phase, QJsonDocument::fromVariant(stats).toJson(QJsonDocument::Compact).constData());
         text.insert(section.size() * 750 + 14, 'x');
     }
+    const auto original = evaluate(view, "document.querySelector('#content img').src");
+    image = image.scaled(128, 128);
+    image.fill(Qt::red);
+    if (!image.save("sample.png")) qFatal("Cannot replace preview fixture");
+    text = text.mid(section.size() * 1499);
+    render(view, text, "note");
+    if (original == evaluate(view, "document.querySelector('#content img').src") || evaluate(view, "stats.draws").toInt())
+        qFatal("Image or diagram cache invalidation failed");
+    view.resize(900, 760);
+    render(view, text + "resized", "note");
+    if (evaluate(view, "stats.draws").toInt() != 1) qFatal("Stale diagram width");
+    evaluate(view, R"JS(qsnotePreview.setReaderStyle({theme: 'dark', fontSize: 18, lineHeight: 1.6}); true)JS");
+    render(view, text + "theme", "note");
+    if (evaluate(view, "stats.draws").toInt() != 2) qFatal("Stale diagram theme");
+    if (!QFile::remove("sample.png")) qFatal("Cannot remove preview fixture");
+    render(view, text, "other");
+    if (evaluate(view, "stats.draws").toInt() != 3 || evaluate(view, "document.querySelector('#content img').hasAttribute('src')").toBool())
+        qFatal("Reused resources across documents");
     checkArticle(view, section);
     return 0;
 }
