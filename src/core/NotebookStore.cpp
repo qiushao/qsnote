@@ -1,4 +1,5 @@
 #include "NotebookStore.h"
+#include "LargeTextBuffer.h"
 #include "ArticleRenderer.h"
 #include "AtomicFile.h"
 #include "StaticSite.h"
@@ -68,10 +69,14 @@ bool copyInsertedImages(QString &content, const QString &oldDirectory, const QSt
 }
 
 bool writeNote(const Notebook &book, Note &note, const QString &path, QString *error) {
-    auto source = note;
-    if (book.type == "site") TextEncoding::updateText(source.content, QString::fromUtf8(StaticSite::postSource(note)), source.format);
-    QByteArray bytes;
-    if (!NotebookStore::fileContents(source, bytes, error) || !AtomicFile::write(path, bytes, error)) return false;
+    if (note.largeText) {
+        if (!note.largeText->save(path, note.format, error)) return false;
+    } else {
+        auto source = note;
+        if (book.type == "site") TextEncoding::updateText(source.content, QString::fromUtf8(StaticSite::postSource(note)), source.format);
+        QByteArray bytes;
+        if (!NotebookStore::fileContents(source, bytes, error) || !AtomicFile::write(path, bytes, error)) return false;
+    }
     note.contentDirty = false;
     if (book.type == "normal") {
         const QFileInfo saved(path);
@@ -585,7 +590,7 @@ bool NotebookStore::isEbook(const QString &path) {
     return extension == "pdf" || extension == "epub" || extension == "chm";
 }
 
-bool NotebookStore::readFile(Note &note, const QString &path, QString *error, const QByteArray &encoding) {
+bool NotebookStore::readFile(Note &note, const QString &path, QString *error, const QByteArray &encoding, bool forEditor) {
     const QFileInfo info(path);
     note.kind = Note::Kind::Unsupported;
     note.contentLoaded = true;
@@ -601,6 +606,17 @@ bool NotebookStore::readFile(Note &note, const QString &path, QString *error, co
     }
     const bool markdown = info.suffix().compare("md", Qt::CaseInsensitive) == 0 || info.suffix().compare("markdown", Qt::CaseInsensitive) == 0;
     if (!markdown && info.size() != 0 && !mime.inherits("text/plain")) return true;
+    // Keep an open windowed editor on the same model type across disk reloads.
+    if (note.largeText || (forEditor && info.size() >= 32 * 1024 * 1024 && info.suffix().compare("txt", Qt::CaseInsensitive) == 0)) {
+        auto buffer = std::make_shared<LargeTextBuffer>();
+        TextEncoding::Format format;
+        if (!buffer->load(path, format, error, encoding)) return false;
+        note.kind = Note::Kind::Text;
+        note.content.clear();
+        note.format = format;
+        note.largeText = std::move(buffer);
+        return true;
+    }
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         *error = file.errorString();
@@ -750,6 +766,14 @@ bool NotebookStore::loadAllFiles(Notebook &book, QString *error) {
     if (!loadAllDirectories(book, error)) return false;
     const QDir root(book.path);
     for (auto &note: book.notes) {
+        if (note.largeText) {
+            note.content = note.largeText->text(0, note.largeText->size());
+            if (note.content.size() != note.largeText->size()) {
+                *error = note.largeText->errorString();
+                return false;
+            }
+            note.largeText.reset();
+        }
         if (note.folder || note.contentLoaded) continue;
         QString readError;
         readFile(note, root.filePath(note.path), &readError);

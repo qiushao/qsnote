@@ -35,6 +35,7 @@
 #include <QTextBlock>
 #include <QTextEdit>
 #include <QTimer>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QTreeWidget>
 #include <cstdio>
@@ -146,6 +147,18 @@ static void checkWindow() {
     scroll->setValue(999900);
     settle(30);
     if (lineAtTop() != 999900) qFatal("Jump near EOF failed");
+    for (int i = 0; i < 400; ++i) {
+        QWheelEvent wheel(start, start, {}, {0, 120}, Qt::NoButton, Qt::NoModifier, Qt::ScrollUpdate, false);
+        QCoreApplication::sendEvent(editor.viewport(), &wheel);
+        QCoreApplication::processEvents();
+    }
+    if (lineAtTop() >= 999600 || editor.anchor() != middle) qFatal("Wheel stopped at window edge");
+    key(Qt::Key_A, Qt::ControlModifier);
+    key(Qt::Key_Delete);
+    settle(20);
+    if (model->size() || editor.position()) qFatal("Delete all failed");
+    key(Qt::Key_Z, Qt::ControlModifier);
+    if (model->size() != 101000000 || editor.position() != model->size()) qFatal("Undo after delete all");
 }
 
 static void profileLayout(const QString &path) {
@@ -738,6 +751,18 @@ int main(int argc, char **argv) {
     }
     if (mode == "preview") return benchmarkPreview();
     if (mode == "cycles") return previewCycles();
+    if (mode == "prepareBig") {
+        NotebookStore store;
+        auto &book = store.notebooks.emplaceBack();
+        book.type = "normal";
+        book.id = "sample";
+        book.name = "Sample";
+        book.path = QDir::current().absoluteFilePath("book");
+        QString error;
+        if (!NotebookStore::scanDirectory(book, &error) || !store.save(&error)) qFatal("Prepare notebook");
+        QSettings().setValue("session/notebookId", book.id);
+        return 0;
+    }
     if (mode == "prepare") {
         prepareSession();
         return 0;
@@ -821,10 +846,15 @@ int main(int argc, char **argv) {
         replay(workspace, document, path);
         return 0;
     }
+    auto *large = qobject_cast<LargeTextEditor *>(plain);
+    if (QFile(path).size() > 100000000 && !large) qFatal("Missing windowed editor");
     int middle = document->blockCount() / 2;
     QTextCursor cursor(document->findBlockByNumber(middle + (markdown ? 2 : 0)));
     cursor.movePosition(QTextCursor::NextCharacter, QTextCursor::MoveAnchor, 9);
-    if (plain) plain->setTextCursor(cursor);
+    if (large) {
+        const auto pos = large->buffer().lineStart(large->buffer().lineCount() / 2) + 9;
+        large->selectRange(pos, pos);
+    } else if (plain) plain->setTextCursor(cursor);
     else markdown->setTextCursor(cursor);
     settle(800);
 
@@ -840,7 +870,7 @@ int main(int argc, char **argv) {
             if (!i) sample(insert ? "firstInsert" : "firstBackspace", timer);
             else sample(insert ? "insert" : "backspace", timer);
         }
-        if (document->characterCount() != QFile(path).size() + 1 + (insert ? 31 : 0)) qFatal("Unexpected edit size");
+        if ((large ? large->buffer().size() : document->characterCount() - 1) != QFile(path).size() + (insert ? 31 : 0)) qFatal("Unexpected edit size");
     }
     settle(600);
     if (path.endsWith(".cpp")) {
@@ -870,6 +900,72 @@ int main(int argc, char **argv) {
             if (!watch.painted) qFatal("No paint after edit");
             sample(insert ? "insertPaint" : "backspacePaint", timer);
         }
+    }
+    if (large) {
+        auto *scroll = large->findChild<QScrollBar *>("documentScroll");
+        for (int i = 0; i < 20; ++i) {
+            const auto line = (i * 7919LL % 97 + 1) * large->buffer().lineCount() / 100;
+            timer.restart();
+            scroll->setValue(static_cast<int>(line));
+            app.processEvents();
+            sample("scroll", timer);
+            if (large->firstLine() + large->cursorForPosition({0, 0}).blockNumber() != line) qFatal("Random jump");
+        }
+        large->selectRange(large->position(), large->position());
+        const auto id = workspace->currentNoteId();
+        const auto position = large->position();
+        const auto marker = QStringLiteral("pending-marker");
+        large->insertPlainText(marker);
+        if (large->buffer().text(position, marker.size()) != marker) qFatal("Marker missing");
+        if (path.contains("/book/")) {
+            auto *search = window.findChild<QLineEdit *>("search");
+            search->setText(marker);
+            settle(450);
+            auto *tree = window.findChild<QTreeWidget *>("noteTree");
+            if (tree->topLevelItemCount() != 1 || tree->topLevelItem(0)->data(0, Qt::UserRole) != id ||
+                !tree->topLevelItem(0)->toolTip(0).contains(marker)) qFatal("Unsaved notebook search");
+            search->clear();
+        }
+        const auto other = QDir::current().filePath("small.txt");
+        QFile small(other);
+        if (!small.open(QIODevice::WriteOnly) || small.write("other") != 5) qFatal("Sibling tab");
+        small.close();
+        workspace->openExternalFile(other);
+        timer.restart();
+        workspace->openNote(id);
+        app.processEvents();
+        sample("switch", timer);
+        if (!large->isVisible() || large->position() != position + marker.size()) qFatal("Cursor lost");
+        const auto timers = window.findChildren<QTimer *>(QString(), Qt::FindDirectChildrenOnly);
+        const auto it = std::find_if(timers.begin(), timers.end(), [](QTimer *timer) {
+            return timer->isActive() && timer->isSingleShot() && timer->interval() == 5000;
+        });
+        if (it == timers.end()) qFatal("No pending save");
+        timer.restart();
+        QMetaObject::invokeMethod(*it, "timeout");
+        sample("save", timer);
+        QFile saved(path);
+        if (!saved.open(QIODevice::ReadOnly) || saved.size() != large->buffer().size()) qFatal("Saved file size");
+        for (qsizetype pos = 0; pos < saved.size();) {
+            const auto bytes = saved.read(1024 * 1024);
+            if (bytes.isEmpty() || bytes != large->buffer().text(pos, bytes.size()).toUtf8()) qFatal("Saved bytes");
+            pos += bytes.size();
+        }
+        saved.close();
+        auto *tabs = workspace->findChild<QTabBar *>("noteTabs");
+        QPointer<LargeTextEditor> held(large);
+        timer.restart();
+        emit tabs->tabCloseRequested(tabs->currentIndex());
+        sample("close", timer);
+        if (held) qFatal("Editor retained after close");
+        timer.restart();
+        workspace->restoreSession({id}, id);
+        app.processEvents();
+        sample("restore", timer);
+        large = workspace->findChild<LargeTextEditor *>();
+        if (!large || !large->isVisible() || large->buffer().text(position, marker.size()) != marker)
+            qFatal("Restored text mismatch");
+        return 0;
     }
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly) || file.readAll() != document->toPlainText().toUtf8()) qFatal("Text did not round-trip");

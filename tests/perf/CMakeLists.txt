@@ -45,3 +45,5 @@ target_link_libraries(large_text_test PRIVATE Qt6::Core Qt6::Core5Compat)
 add_test(NAME large_text_buffer COMMAND large_text_test)
 add_test(NAME large_text_window COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
         --build "${CMAKE_BINARY_DIR}" windowed)
+add_test(NAME large_text_files COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
+        --build "${CMAKE_BINARY_DIR}" big bigbook)

@@ -22,6 +22,8 @@ CASES = {
     "cpp20000": (".cpp", b"int foo(int x) { return x + 1; }\n", 20000),
     "txt": (".txt", TEXT, 100000),
     "big": (".txt", TEXT, 1000000),
+    "bigbook": (".txt", TEXT, 1000000),
+    "gb": (".txt", TEXT, 10000000),
 }
 
 
@@ -133,10 +135,14 @@ def samples(binary, name):
     suffix, block, count = CASES["big" if name in ("layout", "prototype") else name]
     with tempfile.TemporaryDirectory(prefix="qsnote-perf-") as home:
         root = Path(home)
-        path = root / (name + suffix)
+        if name == "bigbook":
+            (root / "book").mkdir()
+        path = (root / "book" if name == "bigbook" else root) / (name + suffix)
         with path.open("wb") as stream:
             for start in range(0, count, 10000):
                 stream.write(block * min(count - start, 10000))
+        if name == "bigbook":
+            launch(binary, root, "prepareBig")
         if name == "prototype":
             for mode in ("prototype-full", "prototype-paged"):
                 yield from measure(binary, root, path, mode)
@@ -172,7 +178,7 @@ if __name__ == "__main__":
             print(launch(args.build.resolve() / "src/qsnote_perf", Path(home), args.cases[0]), end="")
         raise SystemExit
     print("case,operation,n,median_ms,p95_ms,max_ms,peak_rss_MiB")
-    for case in args.cases or ["startup", *CASES]:
+    for case in args.cases or ["startup", *(case for case in CASES if case != "gb")]:
         if case not in ("startup", "session", "directory", "find", "search", "export", "todo", "readers", "layout", "prototype", "windowed", "replay", "sources") and case not in CASES:
             parser.error(f"unknown case {case}")
         report(args.build.resolve() / "src/qsnote_perf", case)

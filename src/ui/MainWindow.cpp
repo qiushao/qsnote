@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "core/LargeTextBuffer.h"
 #include "EbookExportDialog.h"
 #include "EditorWorkspace.h"
 #include "FlowLayout.h"
@@ -826,7 +827,16 @@ void MainWindow::refreshTree() {
         qsizetype hit = -1;
         if (!query.isEmpty()) {
             if (note.folder) continue;
-            hit = note.content.indexOf(query, 0, Qt::CaseInsensitive);
+            if (note.largeText) {
+                constexpr qsizetype chunk = 1024 * 1024;
+                for (qsizetype pos = 0; pos < note.largeText->size(); pos += chunk) {
+                    const auto part = note.largeText->text(pos, qMin(chunk + query.size() - 1, note.largeText->size() - pos));
+                    const auto offset = part.indexOf(query, 0, Qt::CaseInsensitive);
+                    if (offset < 0) continue;
+                    hit = pos + offset;
+                    break;
+                }
+            } else hit = note.content.indexOf(query, 0, Qt::CaseInsensitive);
             if (hit < 0 && !note.title.contains(query, Qt::CaseInsensitive)) continue;
         }
         if (book->type == "normal" && !QFileInfo::exists(root.filePath(note.path)) && !QFileInfo(root.filePath(note.path)).isSymLink()) continue;
@@ -855,7 +865,10 @@ void MainWindow::refreshTree() {
             item->setData(0, Qt::UserRole, note.id);
             item->setToolTip(0, note.title);
             if (!query.isEmpty()) {
-                const auto snippet = note.content.mid(qMax(0, hit - 20), 90).replace('\n', ' ');
+                const auto start = qMax<qsizetype>(0, hit - 20);
+                auto snippet = note.largeText ? note.largeText->text(start, qMin<qsizetype>(90, note.largeText->size() - start))
+                                              : note.content.mid(start, 90);
+                snippet.replace('\n', ' ');
                 item->setData(0, Qt::UserRole + 2, query);
                 item->setData(0, Qt::UserRole + 3, snippet);
                 item->setToolTip(0, note.title + "\n" + snippet);

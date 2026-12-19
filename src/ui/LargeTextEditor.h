@@ -13,6 +13,7 @@ public:
     [[nodiscard]] qsizetype position() const { return position_; }
     [[nodiscard]] qsizetype firstLine() const { return firstLine_; }
     void selectRange(qsizetype anchor, qsizetype position);
+    void setBuffer(std::shared_ptr<LargeTextBuffer> buffer);
     void refreshWindow();
     bool replaceRange(qsizetype position, qsizetype length, QStringView insertion);
 

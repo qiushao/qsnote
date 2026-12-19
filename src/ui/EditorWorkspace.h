@@ -88,6 +88,7 @@ private:
     void showTabMenu(const QPoint &position);
     void closeTab(int index);
     void createPreview();
+    void markEdited(const QString &id);
     void trackEdits(const QString &id, QTextDocument *document);
     void activateEditor(const QString &id);
     void deactivateEditor();

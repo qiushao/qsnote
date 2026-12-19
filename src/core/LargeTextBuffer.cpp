@@ -198,7 +198,7 @@ bool LargeTextBuffer::load(const QString &path, TextEncoding::Format &format, QS
         *error = source.errorString();
         return false;
     }
-    QCryptographicHash hash(QCryptographicHash::Sha256);
+    QCryptographicHash hash(QCryptographicHash::Blake2b_256);
     const auto bom = QStringConverter::encodingForData(source.peek(4));
     format = {};
     format.bom = bom.has_value();
@@ -273,7 +273,7 @@ bool LargeTextBuffer::load(const QString &path, TextEncoding::Format &format, QS
 }
 
 bool LargeTextBuffer::encode(QIODevice *output, const TextEncoding::Format &format, QString *error, QByteArray *hash) const {
-    QCryptographicHash digest(QCryptographicHash::Sha256);
+    QCryptographicHash digest(QCryptographicHash::Blake2b_256);
     qsizetype pos = 0;
     qsizetype line = 0;
     do {
@@ -317,7 +317,7 @@ bool LargeTextBuffer::save(const QString &path, const TextEncoding::Format &form
     QByteArray hash;
     if (!encode(&output, format, error, &hash)) return false;
     QFile original(path);
-    QCryptographicHash digest(QCryptographicHash::Sha256);
+    QCryptographicHash digest(QCryptographicHash::Blake2b_256);
     if (!original.open(QIODevice::ReadOnly) || !digest.addData(&original) || original.error() != QFileDevice::NoError ||
         digest.result() != originalHash_) {
         *error = QCoreApplication::translate("NotebookStore", "文件已在外部修改，未覆盖原文件：%1").arg(path);

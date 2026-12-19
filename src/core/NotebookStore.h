@@ -10,6 +10,9 @@
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
+#include <memory>
+
+class LargeTextBuffer;
 
 struct Note {
     enum class Kind { Markdown,
@@ -28,6 +31,7 @@ struct Note {
     Kind kind = Kind::Markdown;
     bool contentLoaded = true;
     TextEncoding::Format format;
+    std::shared_ptr<LargeTextBuffer> largeText;
 };
 
 struct Notebook {
@@ -73,7 +77,7 @@ public:
     static bool loadAllDirectories(Notebook &book, QString *error);
     static bool loadAllFiles(Notebook &book, QString *error);
     static bool isEbook(const QString &path);
-    static bool readFile(Note &note, const QString &path, QString *error, const QByteArray &encoding = {});
+    static bool readFile(Note &note, const QString &path, QString *error, const QByteArray &encoding = {}, bool forEditor = false);
     static bool fileContents(const Note &note, QByteArray &bytes, QString *error);
     static bool readNotebook(const QString &path, Notebook &book, QString *error);
 

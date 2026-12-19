@@ -113,6 +113,13 @@ void LargeTextEditor::selectRange(qsizetype anchor, qsizetype position) {
     ensureCursorVisible();
 }
 
+void LargeTextEditor::setBuffer(std::shared_ptr<LargeTextBuffer> buffer) {
+    if (buffer_ == buffer) return;
+    buffer_ = std::move(buffer);
+    refreshWindow();
+    emit edited();
+}
+
 void LargeTextEditor::refreshWindow() {
     anchor_ = qMin(anchor_, buffer_->size());
     position_ = qMin(position_, buffer_->size());

@@ -24,7 +24,7 @@ python3 tests/perf/run.py md3000 md10000
 ## 折叠和编辑回放
 
 ```bash
-cmake --build build-perf --parallel --target qsnote_perf test_textfolding test_markdownfolding test_markdownparser test_markdowneditor test_previewscrollstability source_tree_test
+cmake --build build-perf --parallel --target qsnote_perf test_textfolding test_markdownfolding test_markdownparser test_markdowneditor test_previewscrollstability source_tree_test large_text_test
 QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --output-on-failure
 ```
 
@@ -77,3 +77,9 @@ launch 用 Linux 单调时钟从 Python 调用子进程前计至测试 main 入�
 `cmake --build build-perf --target large_text_test` 后运行 `ctest --test-dir build-perf -V -R large_text_buffer`。固定种子对照 QString 随机编辑和撤销链，另覆盖 UTF-16 代理对跨段、20 万字符长行、跨段替换、大粘贴、删除全部和末尾无换行。最后在约 1.01 亿个 UTF-16 单元中间连续插入 1,000 次，记录纯存储层耗时，不含界面。
 
 `python3 tests/perf/run.py windowed` 在百万行快照上测量按键到重绘，并验证折行、定位、输入法、缩放、拖选、跨窗口复制替换和撤销重做。Qt 文档只包含光标或滚动位置附近的 384 个逻辑行，单条超长行仍需完整布局。
+
+## 大文本文件
+
+`python3 tests/perf/run.py big bigbook` 对比独立文件和笔记本内的 101 MB 文本，`python3 tests/perf/run.py gb` 单独生成 1.01 GB 样本。后者需约 4 GB 可用磁盘空间（含输入、快照和原子保存）。测量首次编辑、30 次连续输入和退格、20 次随机滚动定位、切换、保存、关闭及标签恢复。保存后逐块比对所有字节，笔记本另查找未保存的内容。scroll 统计滚动条跳转并处理一次事件队列。
+
+编辑器对达到 32 MiB 的 .txt 使用分块快照，避免改变其他文件的语法高亮及大纲。UTF-8 顺序解码，编辑器临时目录需有足够空间存放 UTF-16 文本及编辑历史。文件版本比较使用 Qt 的 BLAKE2b-256，保存仍需读回原文件。非 UTF-8 加载、查找替换对话框的全文匹配以及显式导出仍可能分配全文大小的内存。单个逻辑行仍由 Qt 完整布局。

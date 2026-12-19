@@ -809,7 +809,7 @@ void EditorWorkspace::openNote(const QString &id, bool edit) {
     const auto path = owner ? QDir(owner->path).filePath(note->path) : note->path;
     if ((owner && owner->type == "normal") || externalFiles_.contains(id)) {
         QString error;
-        if (!note->contentDirty && !NotebookStore::readFile(*note, path, &error)) {
+        if (!note->contentDirty && !NotebookStore::readFile(*note, path, &error, {}, true)) {
             externalFiles_.remove(id);
             QMessageBox::warning(this, QCoreApplication::translate("MainWindow", "无法打开文件"), error);
             return;
@@ -958,45 +958,60 @@ void EditorWorkspace::trackEdits(const QString &id, QTextDocument *document) {
                 content.replace(position, removed, inserted);
             }
         }
-        if (!note->contentDirty) {
-            note->contentDirty = true;
-            for (int index = 0; index < tabs_->count(); ++index) {
-                if (tabs_->tabData(index).toString() == id) tabs_->setTabIcon(index, icon("dirty"));
-            }
-        }
-        if (currentNoteId() == id) {
-            updateStatus();
-            if (note->kind == Note::Kind::Text) {
-                if (note->contentLoaded) outlineTimer_->start();
-            } else if (viewMode_ == ViewMode::Preview || viewMode_ == ViewMode::Split) {
-                preview_->cancelPyplot();
-                previewTimer_->start();
-            }
-        }
-        emit saveRequested();
+        markEdited(id);
     });
+}
+
+void EditorWorkspace::markEdited(const QString &id) {
+    if (syncingDocument_) return;
+    auto *note = documentNote(id);
+    if (!note) return;
+    if (!note->contentDirty) {
+        note->contentDirty = true;
+        for (int index = 0; index < tabs_->count(); ++index) {
+            if (tabs_->tabData(index).toString() == id) tabs_->setTabIcon(index, icon("dirty"));
+        }
+    }
+    if (currentNoteId() == id) {
+        updateStatus();
+        if (note->kind == Note::Kind::Text) {
+            if (note->contentLoaded && !note->largeText) outlineTimer_->start();
+        } else if (viewMode_ == ViewMode::Preview || viewMode_ == ViewMode::Split) {
+            preview_->cancelPyplot();
+            previewTimer_->start();
+        }
+    }
+    emit saveRequested();
 }
 
 void EditorWorkspace::activatePlainText(const QString &id) {
     auto *editor = textEditors_.value(id);
     const auto *note = documentNote(id);
     if (!editor) {
-        editor = new PlainTextEditor(pages_);
+        auto *large = note->largeText ? new LargeTextEditor(note->largeText, pages_) : nullptr;
+        editor = large ? large : new PlainTextEditor(pages_);
         editor->setObjectName("plainTextEditor");
         textEditors_.insert(id, editor);
         pages_->addWidget(editor);
         // Settle the viewport width before laying out a potentially large document.
         pages_->setCurrentWidget(editor);
-        auto *highlighter = new SourceHighlighter(editor->document(), note->path, editor->palette().color(QPalette::Base).lightness() < 128);
-        connect(highlighter, &SourceHighlighter::outlineReady, this, [this, id] {
-            if (currentNoteId() == id && !outlineTimer_->isActive()) refreshOutline();
-        });
-        editor->document()->setPlainText(note->content);
-        editor->moveCursor(QTextCursor::Start);
-        trackEdits(id, editor->document());
-        connect(editor->verticalScrollBar(), &QScrollBar::valueChanged, this, [this, id, editor] {
-            if (currentNoteId() == id) syncOutlineToLine(topVisibleLine(editor));
-        });
+        if (large) {
+            connect(large, &LargeTextEditor::edited, this, [this, id] { markEdited(id); });
+            connect(large, &LargeTextEditor::storageError, this, [this](const QString &error) {
+                QMessageBox::warning(this, QCoreApplication::translate("MainWindow", "无法保存笔记"), error);
+            }, Qt::QueuedConnection);
+        } else {
+            auto *highlighter = new SourceHighlighter(editor->document(), note->path, editor->palette().color(QPalette::Base).lightness() < 128);
+            connect(highlighter, &SourceHighlighter::outlineReady, this, [this, id] {
+                if (currentNoteId() == id && !outlineTimer_->isActive()) refreshOutline();
+            });
+            editor->document()->setPlainText(note->content);
+            editor->moveCursor(QTextCursor::Start);
+            trackEdits(id, editor->document());
+            connect(editor->verticalScrollBar(), &QScrollBar::valueChanged, this, [this, id, editor] {
+                if (currentNoteId() == id) syncOutlineToLine(topVisibleLine(editor));
+            });
+        }
     } else {
         pages_->setCurrentWidget(editor);
     }
@@ -1102,6 +1117,10 @@ void EditorWorkspace::removeEditor(const QString &id) {
     if (auto *editor = textEditors_.take(id)) {
         pages_->removeWidget(editor);
         delete editor;
+        if (auto *note = store_.note(id); note && note->largeText && !note->contentDirty) {
+            note->largeText.reset();
+            note->contentLoaded = false;
+        }
     }
     externalFiles_.remove(id);
     if (!editorSessions_.contains(id)) return;
@@ -1428,8 +1447,8 @@ void EditorWorkspace::updateStatus() {
                                                           : QCoreApplication::translate("MainWindow", "编辑中");
     const auto *plain = textEditors_.value(note->id);
     const auto *document = plain ? plain->document() : editor_ ? editor_->document() : nullptr;
-    const auto lines = document ? document->blockCount() : note->content.count('\n') + 1;
-    const auto characters = document ? document->characterCount() - 1 : note->content.size();
+    const auto lines = note->largeText ? note->largeText->lineCount() : document ? document->blockCount() : note->content.count('\n') + 1;
+    const auto characters = note->largeText ? note->largeText->size() : document ? document->characterCount() - 1 : note->content.size();
     status_->setText(QCoreApplication::translate("MainWindow", "%1 字 · %2 行 · %3").arg(characters).arg(lines).arg(modeLabel));
 }
 
@@ -1507,7 +1526,9 @@ void EditorWorkspace::changeEncoding(const QByteArray &encoding, bool reload) {
     *note = changed;
     if (reload) {
         const QScopedValueRollback<bool> guard(syncingDocument_, true);
-        if (auto *editor = textEditors_.value(id)) {
+        if (auto *large = qobject_cast<LargeTextEditor *>(textEditors_.value(id))) {
+            large->setBuffer(note->largeText);
+        } else if (auto *editor = textEditors_.value(id)) {
             const QSignalBlocker blocker(editor);
             editor->setPlainText(note->content);
         }
@@ -1536,6 +1557,7 @@ bool EditorWorkspace::reloadSiteFiles(const QStringList &roots) {
 }
 
 bool EditorWorkspace::encodeDocument(Note note, QByteArray &bytes, QString *error) const {
+    if (note.largeText) return note.largeText->encode(nullptr, note.format, error);
     if (!note.contentLoaded) note.content = textEditors_.value(note.id)->toPlainText();
     return NotebookStore::fileContents(note, bytes, error);
 }
@@ -1545,6 +1567,14 @@ bool EditorWorkspace::saveExternalFilesAndSync() {
         if (!note.contentDirty) continue;
         QByteArray bytes;
         QString error;
+        if (note.largeText) {
+            if (!note.largeText->save(note.path, note.format, &error)) {
+                QMessageBox::warning(this, QCoreApplication::translate("MainWindow", "无法保存笔记"), error);
+                return false;
+            }
+            note.contentDirty = false;
+            continue;
+        }
         if (!encodeDocument(note, bytes, &error)) {
             QMessageBox::warning(this, QCoreApplication::translate("MainWindow", "无法保存笔记"), error);
             return false;
@@ -1558,7 +1588,13 @@ bool EditorWorkspace::saveExternalFilesAndSync() {
     }
     for (auto it = textEditors_.cbegin(); it != textEditors_.cend(); ++it) {
         const auto *note = documentNote(it.key());
-        if (!note || !note->contentLoaded || it.value()->toPlainText() == note->content) continue;
+        if (!note || !note->contentLoaded) continue;
+        if (auto *large = qobject_cast<LargeTextEditor *>(it.value())) {
+            const QScopedValueRollback<bool> guard(syncingDocument_, true);
+            large->setBuffer(note->largeText);
+            continue;
+        }
+        if (it.value()->toPlainText() == note->content) continue;
         const QScopedValueRollback<bool> guard(syncingDocument_, true);
         const QSignalBlocker blocker(it.value());
         const auto cursor = it.value()->textCursor();
