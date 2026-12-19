@@ -297,7 +297,6 @@ void MarkdownHighlighter::handleContentsChange(int p_position, int p_charsRemove
   }
 
   ++m_timeStamp;
-  m_fullParseScheduled = false;
 
   m_parseTimer->stop();
 
@@ -315,10 +314,9 @@ void MarkdownHighlighter::handleContentsChange(int p_position, int p_charsRemove
 void MarkdownHighlighter::startParse() {
   // Preview hosts can request the same revision before its worker returns.
   // They consume the latest settings when completeHighlight() publishes it.
-  if (m_fullParseScheduled) {
+  if (m_parser->isScheduled(m_timeStamp)) {
     return;
   }
-  m_fullParseScheduled = true;
   QSharedPointer<md::MarkdownParseConfig> config(new md::MarkdownParseConfig());
   config->m_timeStamp = m_timeStamp;
   config->m_data = document()->toPlainText().toUtf8();
@@ -335,6 +333,10 @@ void MarkdownHighlighter::startParse() {
 }
 
 void MarkdownHighlighter::startFastParse(int p_position, int p_charsRemoved, int p_charsAdded) {
+  // A complete result can arrive before the delayed local parse.
+  if (m_result->matched(m_timeStamp)) {
+    return;
+  }
   // Get affected block range.
   int firstBlockNum, lastBlockNum;
   getFastParseBlockRange(p_position, p_charsRemoved, p_charsAdded, firstBlockNum, lastBlockNum);
@@ -357,7 +359,7 @@ void MarkdownHighlighter::startFastParse(int p_position, int p_charsRemoved, int
     } else if (blockNum == firstBlockNum) {
       text = block.text();
     } else {
-      text = text + "\n" + block.text();
+      text.append(QLatin1Char('\n')).append(block.text());
     }
 
     block = block.next();

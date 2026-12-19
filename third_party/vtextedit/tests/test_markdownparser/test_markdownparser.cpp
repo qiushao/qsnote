@@ -571,6 +571,46 @@ void TestMarkdownParser::testFontColorUpdatesUneditedContinuation() {
   QCOMPARE(middle.revision(), revision);
 }
 
+void TestMarkdownParser::testRepeatedRequestsMatchFreshDocument() {
+  auto config = QSharedPointer<vte::MarkdownEditorConfig>::create(
+      QSharedPointer<vte::TextEditorConfig>::create());
+  config->m_inplacePreviewSources = vte::MarkdownEditorConfig::NoInplacePreview;
+  auto parameters = QSharedPointer<vte::TextEditorParameters>::create();
+  vte::VMarkdownEditor edited(config, parameters);
+  vte::VMarkdownEditor fresh(config, parameters);
+  const QString source = QStringLiteral(
+      "# 1. Title\n\n##\n\n- a\n- b\n\n| x |\n|---|\n| y |\n\n"
+      "```\ncode\n```\n\n[ref][link] and [^a]\n\n[link]: target\n\n[^a]: footnote\n");
+  QSignalSpy changed(edited.getHighlighter(), &vte::MarkdownHighlighter::highlightCompleted);
+  QSignalSpy ready(fresh.getHighlighter(), &vte::MarkdownHighlighter::highlightCompleted);
+  edited.setText(source);
+  edited.getHighlighter()->updateHighlight();
+  QTRY_VERIFY(!changed.isEmpty());
+  changed.clear();
+
+  QTextCursor cursor(edited.document());
+  cursor.setPosition(source.indexOf(QStringLiteral("code")));
+  cursor.insertText(QStringLiteral("new "));
+  edited.getHighlighter()->updateHighlight();
+  cursor.movePosition(QTextCursor::End);
+  cursor.insertText(QStringLiteral("\n## Last"));
+  for (int i = 0; i < 4; ++i) {
+    edited.getHighlighter()->updateHighlight();
+  }
+  fresh.setText(edited.getText());
+  fresh.getHighlighter()->updateHighlight();
+  QTRY_VERIFY(!changed.isEmpty() && !ready.isEmpty());
+  QCOMPARE(edited.getHighlighter()->getHeaderRegions().size(),
+           fresh.getHighlighter()->getHeaderRegions().size());
+  QCOMPARE(edited.document()->blockCount(), fresh.document()->blockCount());
+  for (int i = 0; i < fresh.document()->blockCount(); ++i) {
+    const auto actual = edited.document()->findBlockByNumber(i);
+    const auto expected = fresh.document()->findBlockByNumber(i);
+    QCOMPARE(actual.layout()->formats(), expected.layout()->formats());
+    QCOMPARE(actual.isVisible(), expected.isVisible());
+  }
+}
+
 void TestMarkdownParser::testIndentedCodeBlocks() {
   const QString input = QStringLiteral("    indented code\n");
   auto result = parse(input);

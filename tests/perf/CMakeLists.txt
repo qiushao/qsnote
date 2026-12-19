@@ -1,10 +1,11 @@
 find_package(Qt6 REQUIRED COMPONENTS Test)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(vte_tests "${PROJECT_SOURCE_DIR}/third_party/vtextedit/tests")
-foreach(suite IN ITEMS test_textfolding test_markdownfolding)
+foreach(suite IN ITEMS test_textfolding test_markdownfolding test_markdownparser test_markdowneditor)
     add_subdirectory("${vte_tests}/${suite}" ${suite})
     set_target_properties(${suite} PROPERTIES CXX_CLANG_TIDY "")
 endforeach()
 target_link_libraries(test_markdownfolding PRIVATE Qt6::Network Qt6::Core5Compat)
 add_test(NAME editor_replay COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
         --build "${CMAKE_BINARY_DIR}" replay)
+target_include_directories(test_markdownparser PRIVATE "${PROJECT_BINARY_DIR}/third_party/vtextedit/libs/cmark/src")

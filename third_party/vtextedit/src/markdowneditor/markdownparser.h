@@ -171,6 +171,8 @@ public:
 
   QSharedPointer<MarkdownParseResult> parse(const QSharedPointer<MarkdownParseConfig> &p_config);
 
+  bool isScheduled(TimeStamp p_timeStamp) const;
+
   void parseAsync(const QSharedPointer<MarkdownParseConfig> &p_config);
 
   static QVector<ElementRegion>

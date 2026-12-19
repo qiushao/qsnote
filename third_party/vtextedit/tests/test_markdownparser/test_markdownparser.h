@@ -22,6 +22,7 @@ private slots:
   void testFontColorHighlighting();
   void testFontColorPreservesMarkdownAndUpdates();
   void testFontColorUpdatesUneditedContinuation();
+  void testRepeatedRequestsMatchFreshDocument();
   void testIndentedCodeBlocks();
   void testHTMLBlocks();
   void testHtmlBlockClosingTagIsStyled();

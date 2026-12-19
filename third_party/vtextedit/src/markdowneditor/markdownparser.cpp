@@ -108,6 +108,18 @@ void MarkdownParser::clear() {
 
 MarkdownParser::~MarkdownParser() { clear(); }
 
+bool MarkdownParser::isScheduled(TimeStamp p_timeStamp) const {
+  if (m_pendingWork && m_pendingWork->m_timeStamp == p_timeStamp) {
+    return true;
+  }
+  for (auto worker : m_workers) {
+    if (worker->parseConfig() && worker->workTimeStamp() == p_timeStamp) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void MarkdownParser::parseAsync(const QSharedPointer<MarkdownParseConfig> &p_config) {
   m_pendingWork = p_config;
 

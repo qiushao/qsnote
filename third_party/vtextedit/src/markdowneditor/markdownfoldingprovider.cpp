@@ -241,6 +241,7 @@ void MarkdownFoldingProvider::updateFoldingRegions(const QVector<md::FoldingRegi
   // 5. Replace once, without callbacks; publish only after the provider's
   // index describes every accepted range. The parser owns the whole tree, so
   // ranges absent from this snapshot are retired, including orphan aliases.
+  const bool hadFolds = m_textFolding->hasFoldedFolding();
   m_textFolding->replaceFoldingRanges(ranges);
   QHash<QPair<int, int>, Entry> newEntries;
   newEntries.reserve(ranges.size());
@@ -267,7 +268,12 @@ void MarkdownFoldingProvider::updateFoldingRegions(const QVector<md::FoldingRegi
                              << m_entries.size();
   // Observers may disable folding or reset/rebuild the provider. Do not touch
   // the committed state or a remembered iterator after this notification.
-  m_textFolding->notifyFoldingRangesChanged();
+  if (hadFolds || m_textFolding->hasFoldedFolding()) {
+    m_textFolding->notifyFoldingRangesChanged();
+  } else {
+    // The gutter needs the new ranges, but every block is still visible.
+    emit m_textFolding->foldingRangesChanged();
+  }
 }
 
 void MarkdownFoldingProvider::clear() {

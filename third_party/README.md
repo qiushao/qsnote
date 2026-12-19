@@ -63,3 +63,5 @@ WaveDrom、Viz.js、Prism 的原始文件和内嵌版权说明；本地未改动
 从段首插入多行时只平移受影响的区间端点，复用排序和嵌套关系。用 `testChapterPasteAndReorder` 检查整章粘贴、移动、撤销后的区间 ID 和折叠可见性。
 
 MarkdownHighlighter 对同一文本版本只调度一次完整解析，发布时读取当前预览配置。编辑回放连续请求多次高亮、切换和关闭标签，并检查最终标题版本。用 `vte.preview.snapshot` 日志检查时间戳和 UTF-8 字节数。
+
+解析器通过现有待处理任务和工作线程配置识别同一时间戳。完整结果已经可用时跳过延迟局部解析。更新折叠范围前后均无隐藏区间时仅通知侧栏，无须重新排版全部正文。回归用例 `testRepeatedRequestsMatchFreshDocument` 对照编辑后及从头载入的逐块格式和可见性。
