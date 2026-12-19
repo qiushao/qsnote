@@ -171,6 +171,11 @@ add_custom_command(
 add_custom_target(qsnote_user_docs ALL DEPENDS "${QSNOTE_USER_DOCS_OUTPUT_DIR}/index.html")
 
 if (WIN32)
+    if (MSVC)
+        # App-local CRT for qsnote and QtWebEngineProcess in the portable package.
+        set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION "${CMAKE_INSTALL_BINDIR}")
+        include(InstallRequiredSystemLibraries)
+    endif ()
     target_link_libraries(qsnote PRIVATE shell32)
     add_custom_command(TARGET qsnote POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different

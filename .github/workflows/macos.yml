@@ -47,6 +47,9 @@ jobs:
           fi
           ./scripts/macos-build.sh "$version"
 
+      - name: Test packaged WebEngine
+        run: python3 scripts/check-package.py build-macos/package/qsnote.app/Contents/MacOS/qsnote
+
       - name: Verify Homebrew Cask
         run: |
           brew tap-new qsnote/ci

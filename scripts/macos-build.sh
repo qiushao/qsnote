@@ -47,6 +47,12 @@ done < <(find qsnote.app/Contents/PlugIns -name '*.dylib' -print0)
 # (QtCore was copied 75 times, ~5200 copies in total), so deployment crawls.
 echo "==> Deploying Qt frameworks with macdeployqt (silent for a couple of minutes)"
 macdeployqt qsnote.app "-qmldir=${projectDir}/src/resources/reader" -no-plugins "${pluginArgs[@]}"
+echo "==> Preparing $arch runtime"
+du -sh qsnote.app
+# Remove only deployment copies of development resources. Keep Chromium locales,
+# high-DPI assets and the QML files and plugins used by the PDF viewer.
+find qsnote.app/Contents/Frameworks/QtWebEngineCore.framework -type f -name qtwebengine_devtools_resources.pak -delete
+find qsnote.app/Contents/Resources/qml -type f -name '*.qmltypes' -delete
 echo "==> Rewriting bundled dependencies"
 # macdeployqt only writes qt.conf when it deploys plugins itself.
 cat > qsnote.app/Contents/Resources/qt.conf <<'EOF'
@@ -56,6 +62,7 @@ QmlImports = Resources/qml
 EOF
 
 isMachO() { file -b "$1" | grep -q 'Mach-O'; }
+binaryArchs() { lipo -archs "$1" | xargs; }
 # Dependencies that are not part of the OS and must be bundled.
 externalDeps() {
     local id
@@ -67,6 +74,12 @@ externalDeps() {
 # Homebrew paths; redirect every such dependency to the bundled copy.
 while IFS= read -r -d '' binary; do
     isMachO "$binary" || continue
+    # Qt's macOS SDK ships universal binaries, including the WebEngine helper.
+    # Thin the staged copies before changing load commands and signing.
+    if [[ "$(binaryArchs "$binary")" != "$arch" ]]; then
+        lipo "$binary" -thin "$arch" -output "$binary.thin"
+        mv -f "$binary.thin" "$binary"
+    fi
     for dep in $(externalDeps "$binary"); do
         if [[ "$dep" == *.framework/* ]]; then
             target="$(sed -E 's|^.*/([^/]+\.framework/.*)$|\1|' <<<"$dep")"
@@ -83,13 +96,16 @@ test -f qsnote.app/Contents/Resources/licenses/vtextedit/COPYING.LESSER
 test -f qsnote.app/Contents/Resources/licenses/chmlib/COPYING
 test -f qsnote.app/Contents/Resources/qml/QtQuick/Pdf/qmldir
 test -d qsnote.app/Contents/Frameworks/QtWebEngineCore.framework
+test -f qsnote.app/Contents/Frameworks/QtWebEngineCore.framework/Resources/qtwebengine_resources.pak
+test -x qsnote.app/Contents/Frameworks/QtWebEngineCore.framework/Helpers/QtWebEngineProcess.app/Contents/MacOS/QtWebEngineProcess
+test -x qsnote.app/Contents/MacOS/qsnote
 test -f qsnote.app/Contents/Resources/qsnote.icns
 test -f qsnote.app/Contents/Resources/docs/index.html
 
 echo "==> Verifying bundle dependencies"
 while IFS= read -r -d '' binary; do
     isMachO "$binary" || continue
-    lipo "$binary" -verify_arch "$arch"
+    [[ "$(binaryArchs "$binary")" == "$arch" ]] || { echo "Wrong architecture: $binary" >&2; exit 1; }
     deps="$(externalDeps "$binary")"
     if [[ -n "$deps" ]]; then
         echo "Unbundled dependencies in ${binary}:" >&2
@@ -106,6 +122,7 @@ done < <(find qsnote.app -type f -print0)
 echo "==> Signing bundle"
 codesign --force --deep --sign - qsnote.app
 codesign --verify --deep --strict qsnote.app
+du -sh qsnote.app
 
 # Build the DMG with an Applications link so the app can be dragged to install.
 echo "==> Creating DMG"
@@ -115,7 +132,8 @@ rm -rf "$dmgRoot" "$dmgPath"
 mkdir -p "$dmgRoot"
 cp -a qsnote.app "$dmgRoot/"
 ln -s /Applications "$dmgRoot/Applications"
-hdiutil create -volname "QSNote" -srcfolder "$dmgRoot" -ov -format UDZO "$dmgPath"
+hdiutil create -volname "QSNote" -srcfolder "$dmgRoot" -ov -format ULMO "$dmgPath"
 rm -rf "$dmgRoot"
 hdiutil verify "$dmgPath"
 echo "==> DMG: ${dmgPath}"
+du -h "$dmgPath"

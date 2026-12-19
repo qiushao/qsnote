@@ -49,11 +49,17 @@ jobs:
             $version = $env:GITHUB_REF_NAME -replace '^[Vv]', ''
           }
           ./scripts/windows-build.ps1 -Version $version
+          if (!(Test-Path "build-windows/qsnote-$version-windows-x64.7z")) { throw 'Missing compact archive' }
+
+      - name: Test packaged WebEngine and Graphviz
+        run: python scripts/check-package.py build-windows/package/bin/qsnote.exe
 
       - uses: actions/upload-artifact@v4
         with:
           name: qsnote-windows
-          path: build-windows/*.zip
+          path: |
+            build-windows/*.zip
+            build-windows/*.7z
           if-no-files-found: error
 
   release:
@@ -69,6 +75,8 @@ jobs:
           path: packages
       - uses: softprops/action-gh-release@v3
         with:
-          files: packages/*.zip
+          files: |
+            packages/*.zip
+            packages/*.7z
           fail_on_unmatched_files: true
           generate_release_notes: true

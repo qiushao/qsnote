@@ -86,7 +86,7 @@ export Qt6_DIR="$(brew --prefix qt)"
 ```
 
 - 脚本在独立目录 `build-macos/` 中构建，生成 `qsnote.icns` 图标，通过 `macdeployqt` 收集 Qt、WebEngine、QML PDF 与 VTextEdit 动态库，并附带第三方许可证文件。
-- 完成架构与动态库依赖校验后，输出 `build-macos/qsnote-macos-x86_64.dmg`（Intel）或 `build-macos/qsnote-macos-arm64.dmg`（Apple Silicon）。macOS 包目前未进行 Apple 签名或公证。
+- 签名前，用 `lipo` 将包内的通用二进制文件裁剪到目标架构，包括 Qt 框架、插件和 WebEngine 辅助进程。检查架构与动态库依赖并完成本地签名后，用 ULMO（LZMA）压缩生成 `build-macos/qsnote-macos-x86_64.dmg`（Intel）或 `build-macos/qsnote-macos-arm64.dmg`（Apple Silicon）。macOS 包目前未进行 Apple 签名或公证。
 
 ### 3.3 Homebrew Cask 分发
 
@@ -103,7 +103,7 @@ brew upgrade --cask --greedy qiushao/qsnote/qsnote
 
 ---
 
-## 4. Windows 编译与 ZIP 打包
+## 4. Windows 编译与打包
 
 ### 4.1 环境要求
 
@@ -132,14 +132,16 @@ cmake --build build --config Release --parallel
 - 构建与安装会自动将 PlantUML、Graphviz 复制到可执行文件旁的 `runtime/`；Java 不随包分发，运行时由应用从 `PATH` 或 `JAVA_HOME/bin` 查找。
 - 若使用 Ninja，请在 MSVC Developer PowerShell 中配置构建，或在 CLion 中选择 Visual Studio 工具链。
 
-### 4.3 一键打包 Windows x64 ZIP
+### 4.3 一键打包 Windows x64
 
 ```powershell
 $env:Qt6_DIR = "C:/Qt/6.8.3/msvc2022_64"
 ./scripts/windows-build.ps1 -Version 1.2.3
 ```
 
-产物位于 `build-windows/qsnote-1.2.3-windows-x64.zip`，包含 `qsnote.exe`、`VTextEdit.dll`、Qt/WebEngine/PDF 运行时、`runtime/` 图表引擎、第三方许可证及本构建说明。若目标机器缺少 VC++ 运行库，可安装随包 `vc_redist.x64.exe` 或微软官方 Visual C++ x64 Redistributable。
+脚本在 `build-windows/` 生成 `qsnote-1.2.3-windows-x64.zip`。安装 7-Zip 并将 `7z.exe` 加入 PATH 或使用默认安装位置，可同时生成更小的 `.7z`。ZIP 使用标准 Deflate，7z 使用固实压缩，脚本会用 7-Zip 校验两个文件。没有 7-Zip 时仍可用 PowerShell 构建 ZIP。
+
+两个包共用同一个发布目录，包含主程序、VTextEdit、Qt/WebEngine/PDF、图表引擎、离线文档和第三方许可证。CMake 从 Visual Studio 的可再发行目录安装 x64 CRT DLL 到主程序旁，无需另行运行 `vc_redist.x64.exe`。本地部署的 DLL 随应用更新，制作发布包前应更新 Visual Studio 工具链。Graphviz 保留 dot、布局插件和运行库，省去开发文件、示例、Tcl 绑定及独立命令行工具。
 
 ---
 
@@ -185,4 +187,6 @@ lupdate src/ui src/core -no-obsolete -locations relative -ts src/translations/qs
   git tag V1.2.3
   git push origin V1.2.3
   ```
-  三端工作流全部校验通过后，对应 GitHub Release 将自动附带 `.deb`、Intel/ARM64 `.dmg` 与 Windows x64 `.zip`。
+  三端工作流全部校验通过后，对应 GitHub Release 将自动附带 `.deb`、Intel/ARM64 `.dmg` 与 Windows x64 `.7z` 和 `.zip`。
+
+Windows 与 macOS 发布包保留 Chromium 语言包、高分屏资源和 PDF 阅读器的 QML 组件，省去 QML 类型描述及 WebEngine 远程调试前端。调试时使用开发环境中的完整 Qt。两个工作流均调用 `scripts/check-package.py`，用发布目录内的程序渲染离线图表并检查 PNG 输出。Windows 还验证随包 Graphviz 的 dot 和 sfdp 布局。

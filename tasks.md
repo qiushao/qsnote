@@ -141,3 +141,10 @@
   - 2026-12-19 Linux Release 常规构建启用 clang-tidy，19/19 组 CTest 通过（334.83 秒），git diff --check 通过。tests/perf/final.csv 收录 202 组，方法和回退复核见 tests/perf/README.md。7 项目标达成 5 项。新配置启动仍超 13.70 ms，主要在应用初始化和窗口构造。3,000 标题打开超 78.21 ms，仍有全文布局成本。5,000 行 C++ 插入重绘中位数 1.93 → 3.23 ms，对前序负载敏感，未用预热掩盖。
 - [x] **V02** 在可用的 Linux、macOS、Windows 环境验证构建、打包和真实窗口交互。记录系统、硬件、Qt 版本及未测项，检查第三方许可证和本地补丁说明。只有相同平台、样本和计时边界的数据才用于与 Winc 直接比较。
   - 2026-12-19 Linux Mint 22.2、Ryzen 9 3900X、31 GiB、Qt 6.4.2。Release DEB 1.0.4 amd64 依赖、解包运行、桌面文件及 23 个许可目录文件核对通过，VTextEdit 补丁说明见 third_party/README.md。X11 实窗验证小文本和 101 MB 文件输入、保存和关闭，大文本另验撤销重做及恢复，详见 tests/perf/README.md。未安装 DEB，未改系统 Qt。缺少 macOS、Windows 测试环境，未做跨平台 Winc 排名。
+
+## 发布包体积优化
+
+- [x] **D01** 缩小 Windows 与 macOS 离线包，保留两端的 WebEngine、PDF、图表、语言和软件渲染支持。
+  - 2026-12-19 在 Linux 上校验 [V1.0.7 发布文件](https://github.com/qiushao/qsnote/releases/tag/V1.0.7) 的 SHA-256 后重打包测试。以下按十进制 MB 计。Windows 以原包中 Graphviz 自带的 x64 CRT DLL 模拟 VS 发布目录，补入本次生成的离线文档。PowerShell 7.4.13 与 7-Zip 23.01 实测 ZIP 195.57 → 152.57 MB，固实压缩 7z 为 110.73 MB。两份归档解压后均与暂存目录的 688 个文件逐字节一致，共 333.37 MB，保留的 PE 文件未导入已移除 DLL。
+  - LLVM 18 对两个已发布的 macOS 应用执行相同的架构裁剪及依赖检查，各 88 个 Mach-O 文件仅含目标架构。签名前应用目录 ARM64 557.29 → 293.87 MB，x86_64 557.62 → 318.06 MB。最终签名、ULMO 压缩后的 DMG 大小与两平台原生运行待 CI 验证。
+  - Linux Release 构建通过，单独指定不含 DevTools 前端的 WebEngine 资源目录后，预览、切换、导出、阅读器 4 组回归均通过。发布包省去调试前端和开发工具，系统 Qt 保持原样。原生工作流新增离线渲染及 Windows Graphviz 检查。
