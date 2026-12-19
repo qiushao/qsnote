@@ -323,6 +323,7 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
     outline_ = new RoundedTreeWidget(outlinePanel_);
     outline_->setObjectName("outline");
     outline_->setHeaderHidden(true);
+    outline_->setUniformRowHeights(true);
     outline_->setRootIsDecorated(true);
     setTreeBranchWidth(outline_, 14);
     outline_->setContentsMargins(10, 4, 10, 20);

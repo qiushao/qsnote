@@ -469,6 +469,46 @@ void TestMarkdownFolding::testFoldingBlockHeights() {
   QVERIFY(qFuzzyCompare(unfoldedHeight, preFoldHeight));
 }
 
+void TestMarkdownFolding::testHighlightedBlockEdit() {
+  QTextDocument doc(QStringLiteral("Title\n中文🔎 אבג\nunchanged\nend"));
+  doc.setTextWidth(220);
+  DocumentResourceMgr resourceMgr;
+  auto *layout = new TextDocumentLayout(&doc, &resourceMgr);
+  doc.setDocumentLayout(layout);
+  layout->relayout();
+  // Merge the same full-block invalidation as a syntax highlighter.
+  connect(&doc, &QTextDocument::contentsChange, &doc, [&](int p_pos, int, int) {
+    const auto block = doc.findBlock(p_pos);
+    doc.markContentsDirty(block.position(), block.length());
+  });
+  auto verify = [&]() {
+    QVector<QRectF> rects;
+    for (auto block = doc.begin(); block.isValid(); block = block.next()) {
+      rects.append(layout->blockBoundingRect(block));
+    }
+    const auto size = layout->documentSize();
+    layout->relayout();
+    QCOMPARE(layout->documentSize(), size);
+    for (int i = 0; i < rects.size(); ++i) {
+      QCOMPARE(layout->blockBoundingRect(doc.findBlockByNumber(i)), rects[i]);
+    }
+  };
+  QSignalSpy updated(layout, &QAbstractTextDocumentLayout::updateBlock);
+  QTextCursor cursor(doc.findBlockByNumber(1));
+  cursor.insertText(QStringLiteral("新"));
+  QCOMPARE(updated.size(), 1);
+  verify();
+  cursor.deletePreviousChar();
+  QCOMPARE(updated.size(), 2);
+  verify();
+  cursor.insertText(QStringLiteral("换行 text ").repeated(15));
+  verify();
+  doc.undo();
+  verify();
+  cursor.insertText(QStringLiteral("line\nbreak"));
+  verify();
+}
+
 void TestMarkdownFolding::testFractionalBlockCoordinates() {
   QTextDocument doc(generateLines(10));
   doc.setTextWidth(600);

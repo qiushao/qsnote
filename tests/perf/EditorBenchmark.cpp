@@ -3,6 +3,7 @@
 #include "ui/MainWindow.h"
 #include "ui/MarkdownEditor.h"
 #include <vtextedit/markdownhighlighter.h>
+#include <vtextedit/vtextedit.h>
 #include <QApplication>
 #include <QElapsedTimer>
 #include <QFile>
@@ -99,6 +100,17 @@ static void replay(EditorWorkspace *workspace, QTextDocument *document, const QS
     for (int i = 0; i < 100 && heading != "Revision 5"; ++i) settle(20);
     QObject::disconnect(connection);
     if (heading != "Revision 5") qFatal("Outdated heading after switching editors");
+
+    auto *editor = workspace->activeEditor();
+    const auto source = editor->getText();
+    const auto position = editor->getTextEdit()->textCursor().position();
+    editor->zoom(1);
+    settle(100);
+    editor->zoom(-1);
+    settle(100);
+    if (editor->getText() != source || editor->getTextEdit()->textCursor().position() != position) {
+        qFatal("Zoom moved the cursor or changed the source");
+    }
 }
 
 int main(int argc, char **argv) {

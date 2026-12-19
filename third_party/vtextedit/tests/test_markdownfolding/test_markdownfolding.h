@@ -45,6 +45,8 @@ private slots:
 
   void testFoldingBlockHeights();
 
+  void testHighlightedBlockEdit();
+
   void testFractionalBlockCoordinates();
 
   void testFractionalClipDraw();

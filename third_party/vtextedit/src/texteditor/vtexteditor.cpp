@@ -187,7 +187,15 @@ void VTextEditor::setupTextEdit() {
 }
 
 void VTextEditor::setText(const QString &p_text) {
-  m_textEdit->setPlainText(p_text);
+  // Initializing the empty document directly avoids laying it out twice
+  // while QTextEdit resets its page size.
+  if (m_textEdit->document()->isEmpty() && !m_textEdit->document()->isModified()) {
+    m_textEdit->document()->setPlainText(p_text);
+    m_textEdit->document()->setModified(false);
+    m_textEdit->moveCursor(QTextCursor::Start);
+  } else {
+    m_textEdit->setPlainText(p_text);
+  }
   if (m_config->m_lineEndingPolicy == LineEndingPolicy::File) {
     m_lineEnding = TextUtils::detectLineEnding(p_text);
   }

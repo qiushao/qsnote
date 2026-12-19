@@ -1994,9 +1994,10 @@ void TextDocumentLayout::documentChanged(int p_from, int p_charsRemoved, int p_c
   QTextBlock changeStartBlock = doc->findBlock(p_from);
   // May be an invalid block.
   QTextBlock changeEndBlock;
-  if (p_charsRemoved == p_charsAdded && newBlockCount == m_blockCount &&
+  // Qt merges a text edit with the highlighter's whole-block invalidation.
+  // The removed length is in the old document, not part of the new span.
+  if (p_charsRemoved > 0 && newBlockCount == m_blockCount && changeStartBlock.isValid() &&
       changeStartBlock.position() == p_from && changeStartBlock.length() == p_charsAdded) {
-    // TODO: we may need one more next block.
     changeEndBlock = changeStartBlock;
   } else {
     changeEndBlock = doc->findBlock(p_from + charsChanged);
