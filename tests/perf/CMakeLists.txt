@@ -39,9 +39,9 @@ if (CHMCMD AND GHOSTSCRIPT)
     set_tests_properties(ebook_readers PROPERTIES ENVIRONMENT "QT_QUICK_BACKEND=software")
 endif()
 
-add_executable(large_text_test LargeTextTest.cpp ../../src/core/LargeTextBuffer.cpp)
+add_executable(large_text_test LargeTextTest.cpp ../../src/core/LargeTextBuffer.cpp ../../src/core/TextEncoding.cpp)
 target_include_directories(large_text_test PRIVATE ../../src)
-target_link_libraries(large_text_test PRIVATE Qt6::Core)
+target_link_libraries(large_text_test PRIVATE Qt6::Core Qt6::Core5Compat)
 add_test(NAME large_text_buffer COMMAND large_text_test)
 add_test(NAME large_text_window COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
         --build "${CMAKE_BINARY_DIR}" windowed)

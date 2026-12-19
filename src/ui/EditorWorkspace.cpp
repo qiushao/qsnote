@@ -7,6 +7,7 @@
 #include "MarkdownEditor.h"
 #include "MarkdownPreview.h"
 #include "PlainTextEditor.h"
+#include "LargeTextEditor.h"
 #include "RoundedTreeWidget.h"
 #include "SourceHighlighter.h"
 #include "Theme.h"
@@ -155,6 +156,11 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
         for (auto it = textEditors_.cbegin(); it != textEditors_.cend(); ++it) {
             if (it.value()->document() != document) continue;
             openNote(it.key(), true);
+            if (auto *large = qobject_cast<LargeTextEditor *>(it.value())) {
+                large->selectRange(start, end);
+                large->setFocus();
+                return;
+            }
             QTextCursor cursor(document);
             cursor.setPosition(start);
             cursor.setPosition(end, QTextCursor::KeepAnchor);

@@ -14,6 +14,7 @@ public:
     [[nodiscard]] qsizetype firstLine() const { return firstLine_; }
     void selectRange(qsizetype anchor, qsizetype position);
     void refreshWindow();
+    bool replaceRange(qsizetype position, qsizetype length, QStringView insertion);
 
 signals:
     void edited();

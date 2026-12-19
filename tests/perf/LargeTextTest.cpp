@@ -2,6 +2,7 @@
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QRandomGenerator>
+#include <QTemporaryDir>
 
 static void check(const LargeTextBuffer &buffer, const QString &expected, qsizetype position) {
     if (buffer.size() != expected.size() || buffer.lineCount() != expected.count('\n') + 1 ||
@@ -12,8 +13,74 @@ static void check(const LargeTextBuffer &buffer, const QString &expected, qsizet
         buffer.lineStart(buffer.lineCount()) != expected.size()) qFatal("Incorrect line mapping");
 }
 
+class FailingDevice : public QIODevice {
+public:
+    qint64 readData(char *, qint64) override { return -1; }
+    qint64 writeData(const char *, qint64) override { return -1; }
+};
+
+static void checkFiles() {
+    QTemporaryDir dir;
+    const auto path = dir.filePath("original.txt");
+    QFile file(path);
+    auto write = [&](const QByteArray &bytes) {
+        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()) qFatal("Fixture write");
+        file.close();
+    };
+    auto read = [&] {
+        if (!file.open(QIODevice::ReadOnly)) qFatal("Fixture read");
+        const auto bytes = file.readAll();
+        file.close();
+        return bytes;
+    };
+    QString error;
+    for (const auto &input : {QByteArray(1048575, 'a') + "\r\n中文\rfoo\nlast",
+                              QByteArray(1048575, 'a') + "🔍\nlast", QByteArray("\xef\xbb\xbf") + "abc\r\n\r\nxyz\nend"}) {
+        write(input);
+        LargeTextBuffer buffer;
+        TextEncoding::Format format;
+        QString expected;
+        TextEncoding::Format reference;
+        if (!TextEncoding::decode(input, expected, reference) || !buffer.load(path, format, &error)) qFatal("Load");
+        check(buffer, expected, expected.size());
+        if (!buffer.save(path, format, &error) || read() != input) qFatal("Byte round trip");
+        const auto first = expected.indexOf('\n');
+        if (!buffer.replace(first, 1, {}) || !buffer.replace(first, 0, u"\nz\n") ||
+            buffer.undo() < 0 || buffer.undo() < 0 || !buffer.save(path, format, &error) || read() != input)
+            qFatal("Mixed newline undo");
+        for (const auto encoding : {"UTF-16LE", "UTF-16BE", "UTF-8"}) {
+            format.name = encoding;
+            format.bom = true;
+            QByteArray bytes;
+            if (!TextEncoding::encode(expected, format, bytes) || !buffer.save(path, format, &error) || read() != bytes)
+                qFatal("Conversion failed");
+            LargeTextBuffer reload;
+            TextEncoding::Format actual;
+            if (!reload.load(path, actual, &error) || actual.name != encoding || !actual.bom) qFatal("BOM read");
+            check(reload, expected, 0);
+        }
+        if (!buffer.replace(0, 1, u"编辑🔍")) qFatal("Edit failed");
+        FailingDevice failed;
+        failed.open(QIODevice::WriteOnly);
+        const auto original = read();
+        if (buffer.encode(&failed, format, &error) || buffer.save(dir.filePath("no/file"), format, &error) ||
+            read() != original || !buffer.canUndo()) qFatal("Write failure lost changes");
+        auto legacy = format;
+        legacy.name = "GBK";
+        legacy.bom = false;
+        if (buffer.save(path, legacy, &error) || read() != original) qFatal("Lossy conversion");
+        const QByteArray external(original.size(), 'q');
+        write(external);
+        if (buffer.save(path, format, &error) || read() != external || buffer.text(0, 4) != "编辑🔍") qFatal("External overwrite");
+    }
+    write(QByteArray(1048576, 'a') + "\xf0\x9f");
+    LargeTextBuffer invalid;
+    TextEncoding::Format format;
+    if (invalid.load(path, format, &error, "UTF-8")) qFatal("Incomplete UTF-8");
+}
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
+    checkFiles();
     LargeTextBuffer buffer;
     QString expected = QString(65535, 'a') + "🔍\n" + QString(200000, 'b') + "\nlast";
     if (!buffer.appendInitial(expected)) qFatal("Snapshot failed");

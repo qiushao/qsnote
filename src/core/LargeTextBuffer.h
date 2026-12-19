@@ -1,5 +1,6 @@
 #pragma once
 
+#include "TextEncoding.h"
 #include <QList>
 #include <QString>
 #include <QTemporaryFile>
@@ -9,6 +10,9 @@
 class LargeTextBuffer {
 public:
     LargeTextBuffer();
+    bool load(const QString &path, TextEncoding::Format &format, QString *error, const QByteArray &encoding = {});
+    bool save(const QString &path, const TextEncoding::Format &format, QString *error);
+    bool encode(QIODevice *output, const TextEncoding::Format &format, QString *error, QByteArray *hash = nullptr) const;
     bool appendInitial(QStringView text);
     [[nodiscard]] qsizetype size() const { return size_; }
     [[nodiscard]] qsizetype lineCount() const { return breaks_ + 1; }
@@ -34,12 +38,19 @@ private:
         qsizetype position;
         QList<Span> removed;
         QList<Span> added;
+        qsizetype line = 0;
+        QList<TextEncoding::LineEnding> removedEndings;
+        QList<TextEncoding::LineEnding> addedEndings;
     };
     bool store(QStringView text, QList<Span> &spans);
     qsizetype split(qsizetype position);
     void merge(qsizetype index);
     bool splice(qsizetype position, qsizetype length, const QList<Span> &insertion, QList<Span> *removed);
     qsizetype replay(QList<Edit> &from, QList<Edit> &to, bool undo);
+    QByteArray originalHash_;
+    bool mixed_ = false;
+    QList<TextEncoding::LineEnding> endings_;
+    TextEncoding::LineEnding defaultEnding_ = TextEncoding::LineEnding::LF;
     mutable QTemporaryFile file_;
     QList<Span> spans_;
     qsizetype size_ = 0;

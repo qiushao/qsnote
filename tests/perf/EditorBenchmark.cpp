@@ -35,6 +35,7 @@
 #include <QTextBlock>
 #include <QTextEdit>
 #include <QTimer>
+#include <QTabWidget>
 #include <QTreeWidget>
 #include <cstdio>
 #include <sys/resource.h>
@@ -524,6 +525,43 @@ static void checkFind() {
     query->setEditText("中文🔍");
     action(2);
     if (!status->text().contains('2')) qFatal("Unicode search failed");
+
+    auto buffer = std::make_shared<LargeTextBuffer>();
+    const QString prefix = QString("012345678\n").repeated(6553) + "1234";
+    const auto original = prefix + "foobar\n" + prefix + "foobar";
+    if (!buffer->appendInitial(original)) qFatal("Search fixture");
+    LargeTextEditor large(buffer, &host);
+    large.show();
+    FindReplaceDialog::openFor(&large, true);
+    dialog = large.findChild<FindReplaceDialog *>();
+    query = dialog->findChild<QComboBox *>("findText");
+    query->setEditText("foobar");
+    action(1);
+    if (large.anchor() != 65534 || large.position() != 65540) qFatal("Cross-span literal");
+    action(1);
+    if (large.position() != original.size()) qFatal("Next window");
+    action(3);
+    auto *largeTree = qobject_cast<QTreeWidget *>(dock.findChild<QTabWidget *>()->currentWidget());
+    if (!largeTree || largeTree->topLevelItem(0)->childCount() != 2) qFatal("Large result count");
+    auto *row = largeTree->topLevelItem(0)->child(0);
+    large.selectRange(0, 0);
+    if (row->isDisabled() || !row->text(0).contains("6554")) qFatal("Scrolled result lost");
+    dialog->findChild<QComboBox *>("searchMode")->setCurrentIndex(2);
+    query->setEditText("(foo)bar");
+    dialog->findChild<QComboBox *>("replaceText")->setEditText("$1x");
+    action(5);
+    if (!row->isDisabled() || buffer->text(0, buffer->size()) != QString(original).replace("foobar", "foox"))
+        qFatal("Large replace all");
+    QKeyEvent undo(QEvent::KeyPress, Qt::Key_Z, Qt::ControlModifier);
+    QCoreApplication::sendEvent(&large, &undo);
+    if (buffer->text(0, buffer->size()) != original) qFatal("Large replace undo");
+    large.selectRange(100, 100000);
+    FindReplaceDialog::openFor(&large, true);
+    dialog->findChild<QCheckBox *>("inSelection")->setChecked(true);
+    dialog->findChild<QComboBox *>("searchMode")->setCurrentIndex(0);
+    query->setEditText("foobar");
+    action(5);
+    if (buffer->text(0, buffer->size()) != QString(original).replace(65534, 6, "$1x")) qFatal("Scoped replacement");
 }
 
 static void checkSearch(MainWindow &window, EditorWorkspace *workspace, bool cancel) {

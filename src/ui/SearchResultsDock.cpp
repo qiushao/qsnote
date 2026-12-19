@@ -1,4 +1,5 @@
 #include "SearchResultsDock.h"
+#include "LargeTextEditor.h"
 #include "RoundedTreeWidget.h"
 #include "Theme.h"
 #include <QCoreApplication>
@@ -26,8 +27,8 @@ enum Role { Start = Qt::UserRole, End, HighlightStart, HighlightLength };
 // matches and format only the rows requested by the view.
 class ResultItem : public QTreeWidgetItem {
 public:
-    ResultItem(QTreeWidgetItem *parent, const TextSearch::Match &match, const QTextBlock &block, QString line)
-        : QTreeWidgetItem(parent), line_(std::move(line)), number_(block.blockNumber() + 1), offset_(match.start - block.position()),
+    ResultItem(QTreeWidgetItem *parent, const TextSearch::Match &match, int number, int position, QString line)
+        : QTreeWidgetItem(parent), line_(std::move(line)), number_(number), offset_(match.start - position),
           start_(match.start), end_(match.end) {}
 
     [[nodiscard]] QVariant data(int column, int role) const override {
@@ -135,7 +136,7 @@ SearchResultsDock::SearchResultsDock(QMainWindow *window) : QDockWidget(tr("搜�
     });
 }
 
-void SearchResultsDock::showResults(const QString &query, const QString &file, QTextDocument *document, const QVector<TextSearch::Match> &matches) {
+void SearchResultsDock::showResults(const QString &query, const QString &file, QTextDocument *document, const QVector<TextSearch::Match> &matches, LargeTextEditor *large) {
     const auto title = tr("搜索“%1”（%2 个匹配，1 个文档）").arg(query).arg(matches.size());
     auto *results = new RoundedTreeWidget(tabs_);
     results->setObjectName("findResults");
@@ -152,15 +153,31 @@ void SearchResultsDock::showResults(const QString &query, const QString &file, Q
         const auto document = documents_.value(item->parent());
         if (document) emit matchActivated(document, item->data(0, Start).toInt(), item->data(0, End).toInt());
     });
-    QTextBlock block;
+    const auto snapshot = large ? large->buffer().text(0, large->buffer().size()) : QString();
+    int number = 0;
+    int position = 0;
     QString line;
     for (const auto &match: matches) {
-        if (!block.isValid() || !block.contains(match.start)) {
-            block = document->findBlock(match.start);
-            line = block.text();
+        if (!number || match.start > position + line.size()) {
+            if (large) {
+                const auto start = match.start ? snapshot.lastIndexOf('\n', match.start - 1) + 1 : 0;
+                number += static_cast<int>(QStringView(snapshot).mid(position, start - position).count('\n')) + (number ? 0 : 1);
+                position = static_cast<int>(start);
+                const auto end = snapshot.indexOf('\n', position);
+                line = snapshot.mid(position, end < 0 ? -1 : end - position);
+            } else {
+                const auto block = document->findBlock(match.start);
+                number = block.blockNumber() + 1;
+                position = block.position();
+                line = block.text();
+            }
         }
-        auto *item = new ResultItem(fileItem, match, block, line);
-        if (match.end > block.position() + line.size()) {
+        auto *item = new ResultItem(fileItem, match, number, position, line);
+        if (match.end > position + line.size()) {
+            if (large) {
+                item->setToolTip(0, snapshot.mid(match.start, match.end - match.start));
+                continue;
+            }
             QTextCursor cursor(document);
             cursor.setPosition(match.start);
             cursor.setPosition(match.end, QTextCursor::KeepAnchor);
@@ -172,7 +189,8 @@ void SearchResultsDock::showResults(const QString &query, const QString &file, Q
     results->resizeColumnToContents(0);
     if (!watchedDocuments_.contains(document)) {
         watchedDocuments_.insert(document);
-        connect(document, &QTextDocument::contentsChange, this, [this, document](int, int removed, int added) {
+        if (large) connect(large, &LargeTextEditor::edited, this, [this, document] { invalidateDocument(document); });
+        else connect(document, &QTextDocument::contentsChange, this, [this, document](int, int removed, int added) {
             if (removed || added) invalidateDocument(document);
         });
         connect(document, &QObject::destroyed, this, [this, document] {

@@ -2601,6 +2601,10 @@ It will be removed from the list. Files on disk will be kept, and you can add it
             <translation>Unable to decode text file: %1</translation>
         </message>
         <message>
+            <source>文件已在外部修改，未覆盖原文件：%1</source>
+            <translation>The file was modified externally and has not been overwritten: %1</translation>
+        </message>
+        <message>
             <source>文件已被移除，未保存的编辑仍保留：%1</source>
             <translation>The file was removed. Unsaved edits have been retained: %1</translation>
         </message>

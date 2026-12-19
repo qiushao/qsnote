@@ -5,6 +5,7 @@
 #include <QTextCursor>
 #include <functional>
 
+class LargeTextEditor;
 class QCheckBox;
 class QComboBox;
 class QLabel;
@@ -35,6 +36,10 @@ private:
     void saveHistory();
     void invalidate();
 
+    [[nodiscard]] QPair<int, int> selection() const;
+    LargeTextEditor *large_;
+    int scopeStart_ = 0;
+    int scopeEnd_ = 0;
     QWidget *editor_;
     QTextDocument *document_;
     std::function<QTextCursor()> cursor_;

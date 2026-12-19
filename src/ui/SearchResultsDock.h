@@ -6,6 +6,7 @@
 #include "core/TextSearch.h"
 #include <QSet>
 
+class LargeTextEditor;
 class QLabel;
 class QMainWindow;
 class QTextDocument;
@@ -16,7 +17,7 @@ class SearchResultsDock : public QDockWidget {
     Q_OBJECT
 public:
     explicit SearchResultsDock(QMainWindow *window);
-    void showResults(const QString &query, const QString &file, QTextDocument *document, const QVector<TextSearch::Match> &matches);
+    void showResults(const QString &query, const QString &file, QTextDocument *document, const QVector<TextSearch::Match> &matches, LargeTextEditor *large = nullptr);
 
 signals:
     void matchActivated(QTextDocument *document, int start, int end);

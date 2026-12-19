@@ -144,6 +144,17 @@ void LargeTextEditor::applyChange(int position, int removed, int added) {
     emit edited();
 }
 
+bool LargeTextEditor::replaceRange(qsizetype position, qsizetype length, QStringView insertion) {
+    if (!buffer_->replace(position, length, insertion)) {
+        emit storageError(buffer_->errorString());
+        return false;
+    }
+    anchor_ = position_ = position + insertion.size();
+    refreshWindow();
+    emit edited();
+    return true;
+}
+
 void LargeTextEditor::replay(bool undo) {
     if (undo ? !buffer_->canUndo() : !buffer_->canRedo()) return;
     const auto caret = undo ? buffer_->undo() : buffer_->redo();

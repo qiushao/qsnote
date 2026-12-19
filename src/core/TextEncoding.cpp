@@ -29,11 +29,16 @@ bool TextEncoding::decode(const QByteArray &bytes, QString &text, Format &format
     }
     format.name = name;
     format.bom = bomEncoding && name == bomName;
+    normalize(decoded, text, format);
+    return true;
+}
+
+void TextEncoding::normalize(const QString &decoded, QString &text, Format &format) {
     format.lineEndings.clear();
     if (!decoded.contains('\r')) {
         format.lineEnding = LineEnding::LF;
         text = decoded;
-        return true;
+        return;
     }
     text.clear();
     text.reserve(decoded.size());
@@ -51,7 +56,6 @@ bool TextEncoding::decode(const QByteArray &bytes, QString &text, Format &format
     }
     format.lineEnding = format.lineEndings.isEmpty() ? LineEnding::LF : format.lineEndings.first();
     if (!hasMixedLineEndings(format)) format.lineEndings = {};
-    return true;
 }
 
 bool TextEncoding::encode(const QString &text, const Format &format, QByteArray &bytes) {

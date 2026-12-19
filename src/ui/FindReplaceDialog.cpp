@@ -1,4 +1,5 @@
 #include "FindReplaceDialog.h"
+#include "LargeTextEditor.h"
 #include "SearchResultsDock.h"
 #include <QCheckBox>
 #include <QComboBox>
@@ -17,7 +18,7 @@
 #include <algorithm>
 
 FindReplaceDialog::FindReplaceDialog(QWidget *editor, QTextDocument *document, std::function<QTextCursor()> cursor, std::function<void(const QTextCursor &)> select)
-    : QDialog(editor), editor_(editor), document_(document), cursor_(std::move(cursor)), select_(std::move(select)) {
+    : QDialog(editor), large_(qobject_cast<LargeTextEditor *>(editor)), editor_(editor), document_(document), cursor_(std::move(cursor)), select_(std::move(select)) {
     setObjectName("findReplace");
     setWindowTitle(tr("查找和替换"));
     setWindowFlag(Qt::Tool);
@@ -102,7 +103,8 @@ FindReplaceDialog::FindReplaceDialog(QWidget *editor, QTextDocument *document, s
         dot_->setEnabled(index == 2);
         invalidate();
     });
-    connect(document_, &QTextDocument::contentsChange, this, [this](int, int removed, int added) {
+    if (large_) connect(large_, &LargeTextEditor::edited, this, &FindReplaceDialog::invalidate);
+    else connect(document_, &QTextDocument::contentsChange, this, [this](int, int removed, int added) {
         if (removed || added) invalidate();
     });
     for (const bool replace: {false, true}) {
@@ -133,10 +135,21 @@ template<typename Editor> void FindReplaceDialog::openEditor(Editor *editor, boo
 void FindReplaceDialog::openFor(QPlainTextEdit *editor, bool replace) { openEditor(editor, replace); }
 void FindReplaceDialog::openFor(QTextEdit *editor, bool replace) { openEditor(editor, replace); }
 
+QPair<int, int> FindReplaceDialog::selection() const {
+    if (large_) return {static_cast<int>(qMin(large_->anchor(), large_->position())),
+                        static_cast<int>(qMax(large_->anchor(), large_->position()))};
+    const auto cursor = cursor_();
+    return {cursor.selectionStart(), cursor.selectionEnd()};
+}
+
 void FindReplaceDialog::present(bool replace) {
     const auto cursor = cursor_();
     if (!isVisible()) {
         scope_ = cursor;
+        const auto range = selection();
+        scopeStart_ = range.first;
+        scopeEnd_ = range.second;
+        invalidate();
         selectionOnly_->setChecked(false);
         selectionOnly_->setEnabled(cursor.hasSelection());
         if (cursor.hasSelection() && !cursor.selectedText().contains(QChar::ParagraphSeparator)) query_->setEditText(cursor.selectedText());
@@ -192,9 +205,9 @@ bool FindReplaceDialog::collect() {
     }
     remember(query_);
     saveHistory();
-    const auto text = document_->toPlainText();
-    const int start = selectionOnly_->isChecked() ? scope_.selectionStart() : 0;
-    const auto end = selectionOnly_->isChecked() ? scope_.selectionEnd() : text.size();
+    const auto text = large_ ? large_->buffer().text(0, large_->buffer().size()) : document_->toPlainText();
+    const int start = selectionOnly_->isChecked() ? (large_ ? scopeStart_ : scope_.selectionStart()) : 0;
+    const auto end = selectionOnly_->isChecked() ? (large_ ? scopeEnd_ : scope_.selectionEnd()) : text.size();
     const auto settings = options();
     // Keep PCRE's Unicode folding and word boundary semantics for non-ASCII searches.
     const auto ascii = [](QChar c) { return c.unicode() < 128; };
@@ -225,6 +238,7 @@ void FindReplaceDialog::selectMatch(int index) {
     QTextCursor cursor(document_);
     lastStart_ = match.start;
     lastEnd_ = match.end;
+    if (large_) return large_->selectRange(lastStart_, lastEnd_);
     cursor.setPosition(lastStart_);
     cursor.setPosition(lastEnd_, QTextCursor::KeepAnchor);
     select_(cursor);
@@ -232,8 +246,8 @@ void FindReplaceDialog::selectMatch(int index) {
 
 void FindReplaceDialog::find(bool backward) {
     if (!collect()) return;
-    const auto cursor = cursor_();
-    const int position = backward ? cursor.selectionStart() : cursor.selectionEnd();
+    const auto range = selection();
+    const int position = backward ? range.first : range.second;
     const auto begin = matches_.cbegin(), end = matches_.cend();
     const auto it = backward
             ? std::upper_bound(begin, end, position, [](int pos, const auto &match) { return pos < match.end; })
@@ -258,11 +272,11 @@ void FindReplaceDialog::replace(bool all) {
     remember(replacement_);
     auto matches = matches_;
     if (!all) {
-        const auto cursor = cursor_();
+        const auto range = selection();
         matches.clear();
         for (const auto &match: matches_) {
-            if (match.start == cursor.selectionStart() && match.end == cursor.selectionEnd()
-                && (cursor.hasSelection() || (lastStart_ == cursor.position() && lastEnd_ == cursor.position()))) {
+            if (match.start == range.first && match.end == range.second
+                && (range.first != range.second || (lastStart_ == range.first && lastEnd_ == range.second))) {
                 matches.append(match);
                 break;
             }
@@ -272,12 +286,36 @@ void FindReplaceDialog::replace(bool all) {
             return;
         }
     }
+    const auto replacement = replacement_->currentText();
+    const auto mode = options().mode;
+    if (large_ && !matches.isEmpty()) {
+        const auto start = matches.first().start;
+        const auto length = matches.last().end - start;
+        const auto original = large_->buffer().text(start, length);
+        if (original.size() != length) {
+            status_->setText(large_->buffer().errorString());
+            return;
+        }
+        QString updated;
+        int offset = start;
+        for (const auto &match : std::as_const(matches)) {
+            updated += QStringView(original).mid(offset - start, match.start - offset);
+            updated += match.captures ? TextSearch::replacement(replacement, mode, *match.captures) : replacement;
+            offset = match.end;
+        }
+        if (!large_->replaceRange(start, length, updated)) return;
+        if (selectionOnly_->isChecked()) scopeEnd_ += static_cast<int>(updated.size()) - length;
+        if (!all) {
+            lastStart_ = lastEnd_ = static_cast<int>(large_->position());
+            find(false);
+        }
+        status_->setText(tr("已替换 %1 处").arg(matches.size()));
+        return;
+    }
     const int scopeStart = scope_.selectionStart();
     const int scopeEnd = scope_.selectionEnd();
     const int oldLength = document_->characterCount();
     QTextCursor edit(document_);
-    const auto replacement = replacement_->currentText();
-    const auto mode = options().mode;
     edit.beginEditBlock();
     for (auto it = matches.crbegin(); it != matches.crend(); ++it) {
         edit.setPosition(it->start);
@@ -303,7 +341,7 @@ void FindReplaceDialog::showMatches() {
     auto *results = editor_->window()->findChild<SearchResultsDock *>();
     if (!results) return;
     const auto file = document_->metaInformation(QTextDocument::DocumentTitle);
-    results->showResults(query_->currentText(), file.isEmpty() ? tr("当前文档") : file, document_, matches_);
+    results->showResults(query_->currentText(), file.isEmpty() ? tr("当前文档") : file, document_, matches_, large_);
     status_->setText(tr("%1 个匹配").arg(matches_.size()));
     hide();
 }
