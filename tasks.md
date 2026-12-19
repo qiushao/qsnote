@@ -1,6 +1,6 @@
 # QSNote 性能优化任务清单
 
-下一项为 **V02** 在可用的 Linux、macOS、Windows 环境验证构建、打包和真实窗口交互。当前无进行中或阻塞任务。
+本轮 B01–V02 共 33 项已逐项提交。7 项性能目标达成 5 项，余下两项为启动和 Markdown 打开耗时。已完成 Linux 验收，macOS 和 Windows 未测。
 
 ## 执行和更新规则
 
@@ -139,4 +139,5 @@
 
 - [x] **V01** 在 Linux Release 下重跑全部基准和相关功能回归，检查 clang-tidy 和 `git diff --check`。逐项填写目标表的最终数据、未达标原因和剩余瓶颈，复核历史优化没有退化。
   - 2026-12-19 Linux Release 常规构建启用 clang-tidy，19/19 组 CTest 通过（334.83 秒），git diff --check 通过。tests/perf/final.csv 收录 202 组，方法和回退复核见 tests/perf/README.md。7 项目标达成 5 项。新配置启动仍超 13.70 ms，主要在应用初始化和窗口构造。3,000 标题打开超 78.21 ms，仍有全文布局成本。5,000 行 C++ 插入重绘中位数 1.93 → 3.23 ms，对前序负载敏感，未用预热掩盖。
-- [ ] **V02** 在可用的 Linux、macOS、Windows 环境验证构建、打包和真实窗口交互。记录系统、硬件、Qt 版本及未测项，检查第三方许可证和本地补丁说明。只有相同平台、样本和计时边界的数据才用于与 Winc 直接比较。
+- [x] **V02** 在可用的 Linux、macOS、Windows 环境验证构建、打包和真实窗口交互。记录系统、硬件、Qt 版本及未测项，检查第三方许可证和本地补丁说明。只有相同平台、样本和计时边界的数据才用于与 Winc 直接比较。
+  - 2026-12-19 Linux Mint 22.2、Ryzen 9 3900X、31 GiB、Qt 6.4.2。Release DEB 1.0.4 amd64 依赖、解包运行、桌面文件及 23 个许可目录文件核对通过，VTextEdit 补丁说明见 third_party/README.md。X11 实窗验证小文本和 101 MB 文件输入、保存和关闭，大文本另验撤销重做及恢复，详见 tests/perf/README.md。未安装 DEB，未改系统 Qt。缺少 macOS、Windows 测试环境，未做跨平台 Winc 排名。
