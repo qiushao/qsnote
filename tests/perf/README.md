@@ -39,3 +39,11 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --output-on-failure
 `python3 tests/perf/run.py sources` 使用带中文和表情注释的 C、C++、Java、Python、JavaScript、TypeScript、TSX、Bash 样本。编辑标识符后核对界面大纲、独立解析得到的符号和重新创建的文档高亮。对应 CTest 名为 `source_editors`。
 
 `python3 tests/perf/run.py cpp cpp20000` 比较 5,000 行和 20,000 行源码。highlightReady 从一个按键开始，计入 100 ms 防抖、解析、查询和高亮应用，结束于 outlineReady，不包含大纲控件绘制。restoreReady 测量删除该字符。sources 还会在另一个文档解析期间切换和关闭标签，快速切换深浅主题并插入一行，随后与新建深色编辑器逐块对比。
+
+## WebEngine 预览
+
+单独运行 `python3 tests/perf/run.py preview`。先计空页面启动，随后测 1,500 个标题、本地 PNG 和 Mermaid 图的首次渲染与中间一段插字。总时长从 setMarkdown 到同版本 rendered 通知，不含最终屏幕呈现。仅基准页面注入采样脚本。
+
+- deliveryMs 估算发送至 WebChannel 收到首条消息的时间，跨进程使用系统时钟，亚毫秒有误差。bytes 是渲染端收到的 WebChannel JSON 的 UTF-8 大小，含本地图片返回值。
+- markdownMs 含生成离线 DOM。imageMs 为本地图片请求至响应。domMs 只计同步节点替换，graphsMs 含图表触发的布局。等待下一帧及滚动定位等时间计入 totalMs。
+- mainKiB 和 rendererKiB 是每次完成后主进程和当前页面渲染进程的驻留内存，含共享页，不应直接相加。未计入其他辅助进程。

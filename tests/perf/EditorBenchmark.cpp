@@ -197,6 +197,8 @@ static void checkSource(EditorWorkspace *workspace, QTextDocument *document, con
     }
 }
 
+int benchmarkPreview();
+
 int main(int argc, char **argv) {
     QElapsedTimer timer;
     timer.start();
@@ -206,6 +208,7 @@ int main(int argc, char **argv) {
     BookArchive::registerScheme();
     QApplication app(argc, argv);
     QSettings().setValue("General/checkUpdatesOnStartup", false);
+    if (argc == 2 && QString::fromLocal8Bit(argv[1]) == "preview") return benchmarkPreview();
     MainWindow window;
     window.resize(1200, 760);
     window.show();

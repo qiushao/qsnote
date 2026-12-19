@@ -22,13 +22,17 @@ CASES = {
 }
 
 
-def measure(binary, root, *paths):
+def launch(binary, root, *paths):
     env = dict(os.environ, HOME=str(root), XDG_CONFIG_HOME=str(root / "config"),
                XDG_CACHE_HOME=str(root / "cache"), XDG_DATA_HOME=str(root / "data"),
                QT_QPA_PLATFORM="offscreen", QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu")
     result = subprocess.run([binary, *paths], cwd=root, env=env, check=True, timeout=120,
                             stdout=subprocess.PIPE, text=True)
-    for row in result.stdout.splitlines():
+    return result.stdout
+
+
+def measure(binary, root, *paths):
+    for row in launch(binary, root, *paths).splitlines():
         operation, ms, kib = row.split()
         yield operation, float(ms), int(kib)
 
@@ -101,11 +105,15 @@ def report(binary, name):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
-    parser.add_argument("cases", nargs="*", help="startup, replay, sources, " + ", ".join(CASES))
+    parser.add_argument("cases", nargs="*", help="startup, replay, sources, preview, " + ", ".join(CASES))
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     revision = subprocess.check_output(["git", "describe", "--always", "--dirty"], cwd=root, text=True).strip()
     print(f"# {revision} {platform.platform()} {platform.machine()} offscreen GPU=off OS-cache=uncontrolled")
+    if args.cases == ["preview"]:
+        with tempfile.TemporaryDirectory(prefix="qsnote-perf-") as home:
+            print(launch(args.build.resolve() / "src/qsnote_perf", Path(home), "preview"), end="")
+        raise SystemExit
     print("case,operation,n,median_ms,p95_ms,max_ms,peak_rss_MiB")
     for case in args.cases or ["startup", *CASES]:
         if case not in ("startup", "replay", "sources") and case not in CASES:
