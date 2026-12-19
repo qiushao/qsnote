@@ -248,7 +248,7 @@ void TodoWorkspace::buildUi() {
         note->metadata["priority"] = priority;
         const auto id = note->id;
         save();
-        refreshTodoList(id);
+        if (todoSort_->currentIndex() == 0) refreshTodoList(id);
     });
     connect(todoCompleted_, &QCheckBox::toggled, this, [this](bool checked) {
         const auto *item = todoList_->currentItem();
@@ -295,6 +295,7 @@ void TodoWorkspace::refreshTodoCategories(const QString &selectedId) {
     if (!book || book->type != "todo") return;
     if (todoNotebookId_ != book->id) {
         todoNotebookId_ = book->id;
+        createdTimes_.clear();
         todoPage_ = 0;
         todoCategoryFilter_.clear();
         const QSignalBlocker blocker(todoStatus_);
@@ -334,7 +335,9 @@ void TodoWorkspace::refreshTodoList(const QString &selectedId) {
     todoList_->clear();
     const auto query = query_.trimmed();
     constexpr int pageSize = 20;
-    // Parse dates once per task. A missing key sorts after any valid value.
+    // Creation timestamps are immutable. Bound the cache when tasks are removed.
+    if (createdTimes_.size() > book->notes.size()) createdTimes_.clear();
+    // A missing key sorts after any valid value.
     struct Match {
         const Note *note;
         std::optional<qint64> key;
@@ -352,8 +355,16 @@ void TodoWorkspace::refreshTodoList(const QString &selectedId) {
         std::optional<qint64> key;
         if (sort == 0) key = note.metadata["priority"].toInt(1);
         else if (sort == 1) {
-            const auto created = QDateTime::fromString(note.metadata["created"].toString(), Qt::ISODate);
-            if (created.isValid()) key = created.toMSecsSinceEpoch();
+            const auto value = note.metadata["created"].toString();
+            auto it = createdTimes_.constFind(value);
+            if (it != createdTimes_.cend()) key = it.value();
+            else {
+                const auto created = QDateTime::fromString(value, Qt::ISODate);
+                if (created.isValid()) {
+                    key = created.toMSecsSinceEpoch();
+                    createdTimes_.insert(value, *key);
+                }
+            }
         } else {
             const auto due = QDate::fromString(note.metadata["due"].toString(), Qt::ISODate);
             if (due.isValid()) key = -due.toJulianDay(); // Earlier deadlines first.

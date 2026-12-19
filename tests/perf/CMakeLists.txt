@@ -29,3 +29,5 @@ add_test(NAME text_search COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURC
         --build "${CMAKE_BINARY_DIR}" find search)
 add_test(NAME article_export COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
         --build "${CMAKE_BINARY_DIR}" export)
+add_test(NAME todo_list COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
+        --build "${CMAKE_BINARY_DIR}" todo)

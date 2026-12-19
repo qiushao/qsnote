@@ -72,5 +72,6 @@ private:
     QDateEdit *todoDue_ = nullptr;
     QPlainTextEdit *todoContent_ = nullptr;
     QString todoNotebookId_;
+    QHash<QString, qint64> createdTimes_;
     QString todoCategoryFilter_;
 };

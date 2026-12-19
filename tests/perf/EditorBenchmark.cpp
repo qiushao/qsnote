@@ -208,6 +208,91 @@ static void checkSource(EditorWorkspace *workspace, QTextDocument *document, con
     }
 }
 
+static void checkTodos() {
+    NotebookStore store;
+    QString error;
+    auto &book = store.notebooks.emplaceBack();
+    QElapsedTimer timer;
+    timer.start();
+    if (!NotebookStore::readNotebook("todo", book, &error)) qFatal("Todo load: %s", qPrintable(error));
+    sample("load", timer);
+    TodoWorkspace workspace(store);
+    workspace.resize(1000, 640);
+    workspace.setNotebook(book.id, true);
+    auto *list = workspace.findChild<QTreeWidget *>("todoList");
+    auto *sort = workspace.findChild<QComboBox *>("todoSort");
+    auto *priority = workspace.findChild<QComboBox *>("todoPriority");
+    auto firstId = [&] { return list->topLevelItem(0)->data(0, Qt::UserRole).toInt(); };
+    workspace.show();
+    for (int mode = 0; mode < 3; ++mode) {
+        timer.restart();
+        sort->setCurrentIndex(mode);
+        if (mode == 1) sample("firstCreated", timer);
+        for (int i = 0; i < 4; ++i) {
+            timer.restart();
+            workspace.refresh();
+            sample(mode == 0 ? "priority" : mode == 1 ? "created" : "due", timer);
+            if (list->topLevelItemCount() != 20 || firstId() != (mode == 0 ? 2 : mode == 1 ? 299 : 1))
+                qFatal("Unexpected todo order");
+            if (mode == 1 && list->topLevelItem(1)->data(0, Qt::UserRole).toInt() != 599) qFatal("Unstable date sort");
+        }
+    }
+    workspace.setSearch("task 9999");
+    timer.restart();
+    workspace.refresh();
+    sample("filter", timer);
+    if (list->topLevelItemCount() != 1 || firstId() != 9999) qFatal("Todo filter failed");
+    workspace.setSearch({});
+    sort->setCurrentIndex(1);
+    workspace.refresh();
+    list->setCurrentItem(list->topLevelItem(0));
+    int created = 0;
+    QObject::connect(list->model(), &QAbstractItemModel::rowsInserted, [&](const QModelIndex &, int start, int end) {
+        created += end - start + 1;
+    });
+    QObject::connect(&workspace, &TodoWorkspace::saveRequested, [&] {
+        QElapsedTimer save;
+        save.start();
+        if (!store.save(&error)) qFatal("Todo save: %s", qPrintable(error));
+        sample("persist", save);
+        timer.restart();
+    });
+    priority->setCurrentIndex(0);
+    sample("priorityRefresh", timer);
+    qInfo("Todo rows inserted after priority update: %d", created);
+    if (created || firstId() != 299) qFatal("Unexpected row change");
+    Notebook restored;
+    if (!NotebookStore::readNotebook("todo", restored, &error) || restored.notes.size() != 10000 ||
+        restored.notes[299].metadata["priority"].toInt() != 0 || restored.notes[299].content != "description")
+        qFatal("Todo persistence failed");
+    sort->setCurrentIndex(0);
+    const auto date = QDateTime(QDate(2022, 1, 1), QTime(12, 0));
+    for (int i = 0; i < book.notes.size(); ++i) {
+        book.notes[i].metadata["created"] = date.addSecs(i).toString(Qt::ISODate);
+    }
+    book.notes.last().metadata["created"] = "invalid";
+    book.id = "unique";
+    workspace.setNotebook(book.id, true);
+    workspace.refresh();
+    timer.restart();
+    sort->setCurrentIndex(1);
+    sample("uniqueFirst", timer);
+    timer.restart();
+    workspace.refresh();
+    sample("uniqueRepeat", timer);
+    if (firstId() != 9998) qFatal("Invalid or stale creation timestamp");
+    sort->setCurrentIndex(0);
+    list->setCurrentItem(list->topLevelItem(0));
+    const auto id = list->currentItem()->data(0, Qt::UserRole);
+    QObject::disconnect(&workspace, &TodoWorkspace::saveRequested, nullptr, nullptr);
+    priority->setCurrentIndex(0);
+    const auto rank = std::count_if(book.notes.cbegin(), book.notes.cend(), [&](const Note &note) {
+        return note.metadata["priority"].toInt() > 0 || note.id.toInt() < id.toInt();
+    });
+    if (list->currentItem()->data(0, Qt::UserRole) != id || list->indexOfTopLevelItem(list->currentItem()) != rank % 20)
+        qFatal("Priority sort lost selected item");
+}
+
 static void checkFind() {
     QMainWindow host;
     SearchResultsDock dock(&host);
@@ -436,6 +521,10 @@ int main(int argc, char **argv) {
     QSettings().setValue("General/checkUpdatesOnStartup", false);
     const auto mode = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString();
     if (mode == "site" || mode == "html" || mode == "epub") return benchmarkExport(mode);
+    if (mode == "todo") {
+        checkTodos();
+        return 0;
+    }
     if (mode == "preview") return benchmarkPreview();
     if (mode == "cycles") return previewCycles();
     if (mode == "prepare") {

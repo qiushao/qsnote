@@ -120,7 +120,8 @@ QString NotebookStore::indexFileName() { return QStringLiteral("_index.json"); }
 
 QString NotebookStore::sanitized(const QString &name) {
     auto result = name;
-    result.replace(QRegularExpression(QStringLiteral(R"([\\/:*?"<>|\x00-\x1f])")), QStringLiteral("_"));
+    static const QRegularExpression invalid(QStringLiteral(R"([\\/:*?"<>|\x00-\x1f])"));
+    result.replace(invalid, QStringLiteral("_"));
     result = result.trimmed();
     while (result.endsWith('.')) result.chop(1);
     return result;
