@@ -581,6 +581,7 @@ int benchmarkPreview();
 int previewCycles();
 int benchmarkExport(const QString &format);
 int benchmarkReader(const QString &format);
+int benchmarkWindow(const QString &path, bool paged);
 
 int main(int argc, char **argv) {
     QElapsedTimer timer;
@@ -595,6 +596,8 @@ int main(int argc, char **argv) {
     const auto mode = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString();
     if (mode == "pdf" || mode == "chm" || mode == "epub-reader") return benchmarkReader(mode.section('-', 0, 0));
     if (mode == "site" || mode == "html" || mode == "epub") return benchmarkExport(mode);
+    if (argc == 3 && QString::fromLocal8Bit(argv[2]).startsWith("prototype"))
+        return benchmarkWindow(mode, QString::fromLocal8Bit(argv[2]) == "prototype-paged");
     if (argc == 3 && QString::fromLocal8Bit(argv[2]) == "layout") {
         profileLayout(mode);
         return 0;
