@@ -17,6 +17,7 @@ class SourceHighlighter : public KSyntaxHighlighting::SyntaxHighlighter {
 public:
     SourceHighlighter(QTextDocument *document, const QString &fileName, bool dark);
 
+    void setDark(bool dark);
     bool providesOutline(const QString &path) const;
     const SourceOutline::Result &outline() const { return outline_; }
 
@@ -32,6 +33,9 @@ private:
         int start;
         int length;
         QColor color;
+        bool operator==(const Span &other) const {
+            return start == other.start && length == other.length && color == other.color;
+        }
     };
     void updateSymbols();
     using Spans = QHash<int, QVector<Span>>;
@@ -45,6 +49,9 @@ private:
         Spans spans;
         SourceOutline::Result outline;
     };
+    int blockCount_ = 0;
+    int firstDirty_ = 0;
+    int lastDirty_ = -1;
     QFutureWatcher<Analysis> watcher_;
     SourceOutline::Result outline_;
     const TSLanguage *grammar_ = nullptr;

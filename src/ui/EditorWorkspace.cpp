@@ -1748,6 +1748,11 @@ void EditorWorkspace::removeDocuments(const QSet<QString> &ids) {
 }
 
 void EditorWorkspace::reloadSettings() {
+    for (auto *editor: std::as_const(textEditors_)) {
+        if (auto *highlighter = editor->document()->findChild<SourceHighlighter *>()) {
+            highlighter->setDark(editor->palette().color(QPalette::Base).lightness() < 128);
+        }
+    }
     for (const auto &session: editorSessions_) session.editor->reloadSettings();
     if (emptyIcon_) emptyIcon_->setPixmap(icon("ebook").pixmap(QSize(48, 48)));
     if (preview_) preview_->applyReaderSettings();

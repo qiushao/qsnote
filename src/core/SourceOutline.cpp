@@ -99,8 +99,9 @@ public:
 private:
     [[nodiscard]] QString text(TSNode node) const {
         if (ts_node_is_null(node)) return {};
-        return source_.mid(ts_node_start_byte(node) / sizeof(char16_t),
-                           (ts_node_end_byte(node) - ts_node_start_byte(node)) / sizeof(char16_t));
+        const auto start = static_cast<qsizetype>(ts_node_start_byte(node) / sizeof(char16_t));
+        const auto end = static_cast<qsizetype>(ts_node_end_byte(node) / sizeof(char16_t));
+        return source_.mid(start, end - start);
     }
 
     [[nodiscard]] QString qualifiedName(int index) const {

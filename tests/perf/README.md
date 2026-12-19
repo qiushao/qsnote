@@ -37,3 +37,5 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --output-on-failure
 `ctest --test-dir build-perf -V -R source_tree_test` 对照每个语法节点的类型、行列和字节偏移。5,000 行 C++ 样本连续修改 30 次，报告每次完整和增量解析的平均耗时。RSS 含两棵对照树，不能视为单个编辑器的内存增量。
 
 `python3 tests/perf/run.py sources` 使用带中文和表情注释的 C、C++、Java、Python、JavaScript、TypeScript、TSX、Bash 样本。编辑标识符后核对界面大纲、独立解析得到的符号和重新创建的文档高亮。对应 CTest 名为 `source_editors`。
+
+`python3 tests/perf/run.py cpp cpp20000` 比较 5,000 行和 20,000 行源码。highlightReady 从一个按键开始，计入 100 ms 防抖、解析、查询和高亮应用，结束于 outlineReady，不包含大纲控件绘制。restoreReady 测量删除该字符。sources 还会在另一个文档解析期间切换和关闭标签，快速切换深浅主题并插入一行，随后与新建深色编辑器逐块对比。

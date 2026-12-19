@@ -12,6 +12,12 @@
 #include <QtConcurrentRun>
 
 namespace {
+KSyntaxHighlighting::Repository &syntaxRepository() {
+    static KSyntaxHighlighting::Repository repository;
+    if (repository.customSearchPaths().isEmpty()) repository.addCustomSearchPath(":/demo/data");
+    return repository;
+}
+
 QByteArray querySource(const QString &name) {
     QFile file(":/syntax/" + name + ".scm");
     if (!file.open(QIODevice::ReadOnly)) return {};
@@ -21,8 +27,7 @@ QByteArray querySource(const QString &name) {
 
 SourceHighlighter::SourceHighlighter(QTextDocument *document, const QString &fileName, bool dark)
     : KSyntaxHighlighting::SyntaxHighlighter(document), dark_(dark) {
-    static KSyntaxHighlighting::Repository repository;
-    if (repository.customSearchPaths().isEmpty()) repository.addCustomSearchPath(":/demo/data");
+    auto &repository = syntaxRepository();
     setTheme(repository.defaultTheme(dark ? KSyntaxHighlighting::Repository::DarkTheme : KSyntaxHighlighting::Repository::LightTheme));
     const auto language = SourceLanguage::forFile(fileName);
     auto definition = repository.definitionForFileName(fileName);
@@ -48,24 +53,56 @@ SourceHighlighter::SourceHighlighter(QTextDocument *document, const QString &fil
     }
     grammar_ = language.grammar;
     tree_ = std::make_shared<SourceTree>(grammar_);
-    connect(&watcher_, &QFutureWatcher<Analysis>::finished, this, [this] {
+    connect(&watcher_, &QFutureWatcher<Analysis>::finished, this, [this, document] {
         if (timer_.isActive()) return; // A newer edit is waiting to be parsed.
         auto analysis = watcher_.future().takeResult();
+        const auto previous = std::move(spans_);
         spans_ = std::move(analysis.spans);
         outline_ = std::move(analysis.outline);
-        rehighlight();
+        const int count = document->blockCount();
+        if (!blockCount_ || (firstDirty_ == 0 && lastDirty_ >= count - 1)) {
+            rehighlight();
+        } else {
+            // The lexical highlighter already followed state changes during editing.
+            // Reapply semantic formatting only where edits or query captures changed.
+            for (int line = 0; line < count; ++line) {
+                if ((line >= firstDirty_ && line <= lastDirty_) || previous.value(line) != spans_.value(line)) {
+                    rehighlightBlock(document->findBlockByNumber(line));
+                }
+            }
+        }
+        blockCount_ = count;
+        firstDirty_ = count;
+        lastDirty_ = -1;
         emit outlineReady();
     });
     timer_.setSingleShot(true);
     timer_.setInterval(100);
     connect(&timer_, &QTimer::timeout, this, &SourceHighlighter::updateSymbols);
-    connect(document, &QTextDocument::contentsChange, this, [this](int, int removed, int added) {
+    connect(document, &QTextDocument::contentsChange, this, [this, document](int position, int removed, int added) {
         if (removed == 0 && added == 0) return;
-        spans_.clear();
+        const int first = document->findBlock(position).blockNumber();
+        firstDirty_ = qMin(firstDirty_, qMax(0, first));
+        const int last = document->findBlock(position + added).blockNumber();
+        if (document->blockCount() != blockCount_ || last < 0) lastDirty_ = document->blockCount() - 1;
+        else lastDirty_ = qMax(lastDirty_, last);
         outline_ = {};
         timer_.start();
     });
     timer_.start();
+}
+
+void SourceHighlighter::setDark(bool dark) {
+    if (dark_ == dark || !document()) return;
+    dark_ = dark;
+    setTheme(syntaxRepository().defaultTheme(dark ? KSyntaxHighlighting::Repository::DarkTheme : KSyntaxHighlighting::Repository::LightTheme));
+    spans_.clear();
+    if (tree_) {
+        blockCount_ = 0;
+        timer_.start();
+    } else {
+        rehighlight();
+    }
 }
 
 bool SourceHighlighter::providesOutline(const QString &path) const {

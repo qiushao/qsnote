@@ -170,6 +170,31 @@ static void checkSource(EditorWorkspace *workspace, QTextDocument *document, con
         const auto other = reference.findBlockByNumber(block.blockNumber());
         if (block.layout()->formats() != other.layout()->formats()) qFatal("Highlight mismatch in %s", qPrintable(path));
     }
+
+    const auto id = workspace->currentNoteId();
+    const auto other = path + ".cpp";
+    QFile large(other);
+    if (!large.open(QIODevice::WriteOnly)) qFatal("Cannot create pending source document");
+    large.write(QByteArray("int waiting() { return 1; }\n").repeated(5000));
+    large.close();
+    workspace->openExternalFile(other);
+    const auto otherId = workspace->currentNoteId();
+    settle(110);
+    workspace->openNote(id);
+    workspace->removeDocuments({otherId});
+    highlighter->setDark(true);
+    highlighter->setDark(false);
+    highlighter->setDark(true);
+    cursor.movePosition(QTextCursor::Start);
+    cursor.insertText("\n");
+    QTextDocument darkReference(document->toPlainText());
+    SourceHighlighter dark(&darkReference, path, true);
+    for (int i = 0; i < 100 && (!highlighter->outline().supported || !dark.outline().supported); ++i) settle(20);
+    if (highlighter->outline().symbols.isEmpty() || highlighter->outline().symbols.first().line != 2) qFatal("Stale source version");
+    for (auto block = document->begin(); block.isValid(); block = block.next()) {
+        const auto otherBlock = darkReference.findBlockByNumber(block.blockNumber());
+        if (block.layout()->formats() != otherBlock.layout()->formats()) qFatal("Stale theme in %s", qPrintable(path));
+    }
 }
 
 int main(int argc, char **argv) {
@@ -234,6 +259,21 @@ int main(int argc, char **argv) {
         if (document->characterCount() != QFile(path).size() + 1 + (insert ? 31 : 0)) qFatal("Unexpected edit size");
     }
     settle(600);
+    if (path.endsWith(".cpp")) {
+        auto *highlighter = document->findChild<SourceHighlighter *>();
+        if (!highlighter) qFatal("Missing C++ highlighter");
+        for (int i = 0; i < 2; ++i) {
+            QEventLoop loop;
+            const auto connection = QObject::connect(highlighter, &SourceHighlighter::outlineReady, &loop, &QEventLoop::quit);
+            QTimer::singleShot(10000, &loop, &QEventLoop::quit);
+            timer.restart();
+            sendKey(i == 0);
+            loop.exec();
+            QObject::disconnect(connection);
+            if (!highlighter->outline().supported) qFatal("Timed out waiting for highlighting");
+            sample(i == 0 ? "highlightReady" : "restoreReady", timer);
+        }
+    }
     PaintWatch watch;
     auto *viewport = plain ? plain->viewport() : markdown->viewport();
     viewport->installEventFilter(&watch);

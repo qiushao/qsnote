@@ -16,6 +16,7 @@ CASES = {
     "md3000": (".md", MARKDOWN, 3000),
     "md10000": (".md", MARKDOWN, 10000),
     "cpp": (".cpp", b"int foo(int x) { return x + 1; }\n", 5000),
+    "cpp20000": (".cpp", b"int foo(int x) { return x + 1; }\n", 20000),
     "txt": (".txt", TEXT, 100000),
     "big": (".txt", TEXT, 1000000),
 }
