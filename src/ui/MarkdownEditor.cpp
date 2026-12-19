@@ -392,7 +392,7 @@ void MarkdownEditor::showFindReplace() {
 
 void MarkdownEditor::reloadSettings() {
     const QScopedValueRollback<bool> guard(applyingSettings_, true);
-    zoom(0);
+    VMarkdownEditor::zoom(0);
     config_ = editorConfig(livePreviewMode_);
     setConfig(config_);
     setLivePreviewColors(Theme::color("accent"), Theme::color("textSecondary"),
@@ -415,7 +415,6 @@ void MarkdownEditor::setLivePreviewMode(bool enabled) {
     if (livePreviewMode_ == enabled) return;
     livePreviewMode_ = enabled;
     reloadSettings();
-    if (inplacePreview_) inplacePreview_->refresh();
 }
 
 void MarkdownEditor::zoom(int delta) {

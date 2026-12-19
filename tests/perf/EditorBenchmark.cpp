@@ -7,6 +7,8 @@
 #include <QApplication>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
+#include <QImage>
 #include <QKeyEvent>
 #include <QPlainTextEdit>
 #include <QRandomGenerator>
@@ -111,6 +113,32 @@ static void replay(EditorWorkspace *workspace, QTextDocument *document, const QS
     if (editor->getText() != source || editor->getTextEdit()->textCursor().position() != position) {
         qFatal("Zoom moved the cursor or changed the source");
     }
+
+    QImage image(12, 12, QImage::Format_RGB32);
+    image.fill(Qt::green);
+    if (!image.save(path + ".png")) qFatal("Cannot write preview fixture");
+    const auto sampleText = QString("# Heading\n\n[link](local.md) $x^2$\n\n![picture](%1.png)\n\n"
+                                    "| a | b |\n|---|---|\n| 1 | 2 |\n\n").arg(QFileInfo(path).fileName());
+    editor->setText(sampleText);
+    settle(500);
+    int publications = 0;
+    const auto counter = QObject::connect(highlighter, &vte::MarkdownHighlighter::previewElementsUpdated,
+                                           [&] { ++publications; });
+    auto *edit = editor->getTextEdit();
+    edit->moveCursor(QTextCursor::End);
+    edit->insertPlainText("tail");
+    for (bool live : {true, false}) {
+        editor->setLivePreviewMode(live);
+        settle(750);
+        if (editor->getText() != sampleText + "tail" || !document->isUndoAvailable()) {
+            qFatal("Mode switch modified Markdown or lost undo history");
+        }
+    }
+    QObject::disconnect(counter);
+    if (!publications) qFatal("Preview was not refreshed");
+    qInfo("Preview publications %d", publications);
+    edit->undo();
+    if (editor->getText() != sampleText) qFatal("Undo after preview switch failed");
 }
 
 int main(int argc, char **argv) {

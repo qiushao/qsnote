@@ -206,12 +206,8 @@ void InplacePreview::update(const QVector<QSharedPointer<const vte::Preview>> &p
     }
     if (live || graphsEnabled) {
         const auto &codeBlocks = editor_->getHighlighter()->getCodeBlocks();
-        auto inCodeBlock = [&codeBlocks](int blockNumber) {
-            for (const auto &cb: codeBlocks) {
-                if (blockNumber >= cb.m_startBlock && blockNumber <= cb.m_endBlock) return true;
-            }
-            return false;
-        };
+        // Both the fenced regions and the document are in source order.
+        auto code = codeBlocks.cbegin();
         auto isAlertTag = [](const QString &rest) {
             if (!rest.startsWith(QLatin1String("alert-")) || rest.size() <= 6) return false;
             for (int k = 6; k < rest.size(); ++k) {
@@ -228,7 +224,8 @@ void InplacePreview::update(const QVector<QSharedPointer<const vte::Preview>> &p
             const int bn = block.blockNumber();
             const QString text = block.text();
             if (openBlock >= 0) lines.append(text);
-            if (inCodeBlock(bn)) continue;
+            while (code != codeBlocks.cend() && code->m_endBlock < bn) ++code;
+            if (code != codeBlocks.cend() && code->m_startBlock <= bn) continue;
             int pos = 0;
             while (pos < text.size() && pos < 3 && text.at(pos) == QLatin1Char(' ')) ++pos;
             int colons = 0;
@@ -362,7 +359,8 @@ void InplacePreview::update(const QVector<QSharedPointer<const vte::Preview>> &p
         }
     }
     publishTimer_.start();
-    renderTimer_.start();
+    // With no rendered elements there is no preview-driven fold to refresh.
+    if (!requests_.isEmpty()) renderTimer_.start();
 }
 
 void InplacePreview::ensurePage() {
