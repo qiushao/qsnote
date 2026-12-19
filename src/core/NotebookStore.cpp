@@ -66,6 +66,21 @@ bool copyInsertedImages(QString &content, const QString &oldDirectory, const QSt
     }
     return true;
 }
+
+bool writeNote(const Notebook &book, Note &note, const QString &path, QString *error) {
+    auto source = note;
+    if (book.type == "site") TextEncoding::updateText(source.content, QString::fromUtf8(StaticSite::postSource(note)), source.format);
+    QByteArray bytes;
+    if (!NotebookStore::fileContents(source, bytes, error) || !AtomicFile::write(path, bytes, error)) return false;
+    note.contentDirty = false;
+    if (book.type == "normal") {
+        const QFileInfo saved(path);
+        note.metadata["modified"] = saved.lastModified().toMSecsSinceEpoch();
+        note.metadata["size"] = saved.size();
+        note.metadata["extension"] = saved.suffix();
+    }
+    return true;
+}
 }// namespace
 
 QString NotebookStore::newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
@@ -502,17 +517,7 @@ bool NotebookStore::syncNotebook(Notebook &book, QString *error) {
                 return false;
             }
         } else if ((book.type != "normal" || note->kind == Note::Kind::Markdown || note->kind == Note::Kind::Text) && (book.type == "site" || note->contentDirty || !QFileInfo::exists(root.absoluteFilePath(expected)))) {
-            auto source = *note;
-            if (book.type == "site") TextEncoding::updateText(source.content, QString::fromUtf8(StaticSite::postSource(*note)), source.format);
-            QByteArray bytes;
-            if (!fileContents(source, bytes, error) || !AtomicFile::write(root.absoluteFilePath(expected), bytes, error)) return false;
-            note->contentDirty = false;
-            if (book.type == "normal") {
-                const QFileInfo saved(root.absoluteFilePath(expected));
-                note->metadata["modified"] = saved.lastModified().toMSecsSinceEpoch();
-                note->metadata["size"] = saved.size();
-                note->metadata["extension"] = saved.suffix();
-            }
+            if (!writeNote(book, *note, root.absoluteFilePath(expected), error)) return false;
         }
         if (book.type == "normal" && oldPath != expected && !note->parentId.isEmpty()) {
             book.loadedDirectories.insert(QFileInfo(expected).path());
@@ -552,9 +557,20 @@ bool NotebookStore::syncNotebook(Notebook &book, QString *error) {
     return true;
 }
 
-bool NotebookStore::save(QString *error) {
+bool NotebookStore::save(QString *error, bool autoSave) {
     for (auto &book: notebooks) {
-        if (!syncNotebook(book, error)) return false;
+        if (autoSave && book.type == "normal") {
+            // Tree operations use the full save path. Typing only changes existing files.
+            for (auto &note : book.notes) {
+                if (!note.contentDirty) continue;
+                const auto path = QDir(book.path).filePath(note.path);
+                if (!QFileInfo::exists(path)) {
+                    *error = QCoreApplication::translate("NotebookStore", "文件已被移除，未保存的编辑仍保留：%1").arg(note.path);
+                    return false;
+                }
+                if (!writeNote(book, note, path, error)) return false;
+            }
+        } else if (!syncNotebook(book, error)) return false;
     }
     QJsonArray books;
     for (const auto &book: notebooks) {
@@ -613,15 +629,22 @@ bool NotebookStore::fileContents(const Note &note, QByteArray &bytes, QString *e
     return false;
 }
 
-bool NotebookStore::scanDirectory(Notebook &book, QString *error, bool recursive) {
+bool NotebookStore::scanDirectory(Notebook &book, QString *error, bool recursive, const QSet<QString> &changedDirectories) {
     const QDir root(book.path);
     if (!root.exists() || !QFileInfo(book.path).isReadable()) {
         *error = QCoreApplication::translate("NotebookStore", "无法读取目录：%1").arg(book.path);
         return false;
     }
-    QHash<QString, Note> previous;
+    QHash<QString, const Note *> previous;
     previous.reserve(book.notes.size());
-    for (const auto &note: book.notes) previous.insert(note.path, note);
+    // The changed directory's own size and mtime are recorded in its parent.
+    auto rescan = changedDirectories;
+    for (const auto &path : changedDirectories) rescan.insert(QFileInfo(path).absolutePath());
+    QHash<QString, QList<const Note *>> children;
+    for (const auto &note: book.notes) {
+        previous.insert(note.path, &note);
+        if (!changedDirectories.isEmpty()) children[note.parentId].append(&note);
+    }
     QList<Note> scanned;
     scanned.reserve(book.notes.size());
     auto unseenRanks = book.fileOrder;
@@ -631,6 +654,16 @@ bool NotebookStore::scanDirectory(Notebook &book, QString *error, bool recursive
     while (!pending.isEmpty()) {
         const auto entry = pending.takeLast();
         const QDir directory(root.filePath(entry.first));
+        if (!changedDirectories.isEmpty() && !rescan.contains(directory.absolutePath()) && book.loadedDirectories.contains(entry.first)) {
+            loaded.insert(entry.first);
+            for (const auto *note : children.value(entry.second)) {
+                if (note->contentDirty && !QFileInfo::exists(root.filePath(note->path))) continue;
+                scanned.append(*note);
+                unseenRanks.remove(note->path);
+                if (note->folder && book.loadedDirectories.contains(note->path)) pending.append({note->path, note->id});
+            }
+            continue;
+        }
         if (!QFileInfo(directory.path()).isReadable()) continue;
         loaded.insert(entry.first);
         const auto firstChild = scanned.size();
@@ -639,7 +672,8 @@ bool NotebookStore::scanDirectory(Notebook &book, QString *error, bool recursive
         for (const auto &file: files) {
             const auto path = entry.first.isEmpty() ? file.fileName() : entry.first + '/' + file.fileName();
             unseenRanks.remove(path);
-            auto note = previous.value(path);
+            const auto *old = previous.value(path);
+            auto note = old ? *old : Note{};
             if (note.id.isEmpty()) {
                 note.id = QUrl::fromLocalFile(file.absoluteFilePath()).toString();
                 note.contentLoaded = false;

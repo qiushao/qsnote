@@ -284,14 +284,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     auto *refreshTimer = new QTimer(this);
     refreshTimer->setSingleShot(true);
     refreshTimer->setInterval(200);
-    connect(fileWatcher_, &QFileSystemWatcher::directoryChanged, refreshTimer, [refreshTimer] { refreshTimer->start(); });
+    connect(fileWatcher_, &QFileSystemWatcher::directoryChanged, refreshTimer, [this, refreshTimer](const QString &path) {
+        changedDirectories_.insert(QDir(path).absolutePath());
+        refreshTimer->start();
+    });
     connect(fileWatcher_, &QFileSystemWatcher::fileChanged, refreshTimer, [this, refreshTimer](const QString &path) {
-        for (auto &book: store_.notebooks) {
-            if (book.type != "normal") continue;
-            for (auto &note: book.notes) {
-                if (QDir(book.path).filePath(note.path) == path) note.metadata.remove("modified");
-            }
-        }
+        changedFiles_.insert(path);
+        changedDirectories_.insert(QFileInfo(path).absolutePath());
         refreshTimer->start();
     });
     connect(refreshTimer, &QTimer::timeout, this, &MainWindow::refreshDirectories);
@@ -351,7 +350,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     saveTimer_ = new QTimer(this);
     saveTimer_->setSingleShot(true);
     saveTimer_->setInterval(5000);
-    connect(saveTimer_, &QTimer::timeout, this, [this] { save(); });
+    connect(saveTimer_, &QTimer::timeout, this, [this] { save(true); });
     auto *findAll = new QShortcut(QKeySequence("Ctrl+Shift+F"), this);
     connect(findAll, &QShortcut::activated, this, [this] {
         editorWorkspace_->setFullScreenPreview(false);
@@ -943,21 +942,38 @@ void MainWindow::watchDirectories() {
 
 void MainWindow::refreshDirectories() {
     QSet<QString> removed;
+    bool rebuild = false;
     for (auto &book: store_.notebooks) {
         if (book.type != "normal") continue;
-        QSet<QString> before;
-        for (const auto &note: book.notes) before.insert(note.id);
+        const QDir root(book.path);
+        const auto prefix = root.isRoot() ? root.absolutePath() : root.absolutePath() + '/';
+        if (!std::any_of(changedDirectories_.cbegin(), changedDirectories_.cend(), [&](const QString &path) {
+            return path == root.absolutePath() || path.startsWith(prefix);
+        })) continue;
+        QHash<QString, qsizetype> before;
+        before.reserve(book.notes.size());
+        for (auto &note: book.notes) {
+            before.insert(note.id, before.size() + 1);
+            if (note.contentLoaded && changedFiles_.contains(root.filePath(note.path))) note.metadata.remove("modified");
+        }
         QString error;
-        if (!NotebookStore::scanDirectory(book, &error)) {
+        if (!NotebookStore::scanDirectory(book, &error, false, changedDirectories_)) {
             editorWorkspace_->showStatus(error);
             continue;
         }
-        for (const auto &note: book.notes) before.remove(note.id);
-        removed.unite(before);
+        for (qsizetype i = 0; i < book.notes.size(); ++i) {
+            const auto &note = book.notes.at(i);
+            if (before.take(note.id) != i + 1 || note.contentDirty) rebuild = true;
+        }
+        for (auto it = before.cbegin(); it != before.cend(); ++it) removed.insert(it.key());
     }
+    changedDirectories_.clear();
+    changedFiles_.clear();
     editorWorkspace_->removeDocuments(removed);
     editorWorkspace_->saveExternalFilesAndSync();
-    refreshEditor();
+    rebuild = rebuild || !removed.isEmpty() || !search_->text().isEmpty();
+    if (!rebuild) watchDirectories();
+    refreshEditor(rebuild);
 }
 
 void MainWindow::refreshEditor(bool rebuildTree) {
@@ -1277,7 +1293,7 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
     return QMainWindow::eventFilter(watched, event);
 }
 
-bool MainWindow::save() {
+bool MainWindow::save(bool autoSave) {
     if (!storageReady_) {
         QMessageBox::warning(this, tr("无法保存"), tr("原有笔记数据读取失败，为避免覆盖，当前修改尚未写入磁盘。"));
         return false;
@@ -1291,12 +1307,14 @@ bool MainWindow::save() {
     }
     if (!movedSites.isEmpty() && !editorWorkspace_->saveExternalFilesAndSync()) return false;
     QString error;
-    if (!store_.save(&error)) {
+    if (!store_.save(&error, autoSave)) {
         QMessageBox::warning(this, tr("无法保存笔记"), error);
         return false;
     }
     if (!movedSites.isEmpty() && !editorWorkspace_->reloadSiteFiles(movedSites)) return false;
-    return editorWorkspace_->saveExternalFilesAndSync();
+    if (!editorWorkspace_->saveExternalFilesAndSync()) return false;
+    saveTimer_->stop();
+    return true;
 }
 
 void MainWindow::applyRemoval(const NotebookStore::RemovalResult &result) {

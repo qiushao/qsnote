@@ -72,7 +72,7 @@ private:
     void showSitePreview();
     void exportNotebook();
     void publishSite(const Notebook &book);
-    bool save();
+    bool save(bool autoSave = false);
     void applyRemoval(const NotebookStore::RemovalResult &result);
     bool generateSite(const Notebook &book);
 
@@ -92,6 +92,8 @@ private:
     QLineEdit *search_ = nullptr;
     QTreeWidget *tree_ = nullptr;
     QFileSystemWatcher *fileWatcher_ = nullptr;
+    QSet<QString> changedDirectories_;
+    QSet<QString> changedFiles_;
     QLabel *treeHint_ = nullptr;
     QStackedWidget *pages_ = nullptr;
     EditorWorkspace *editorWorkspace_ = nullptr;

@@ -57,3 +57,5 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --output-on-failure
 `python3 tests/perf/run.py startup session` 分别测空窗口和 100 目录 × 40 文件的笔记本，后者复用准备好的配置启动三次，恢复 8 个 Markdown 标签，测完后另验证待办面板往返切换。
 
 launch 用 Linux 单调时钟从 Python 调用子进程前计至测试 main 入口，含进程创建和动态加载，此项未采集内存。app 含 QApplication 和测试配置初始化，construct 计主窗口构造，events 计 show 后两轮事件（含会话恢复）。window 和 allActive 均从测试 main 计时，后者含切换至其余七个标签各一次。firstSwitch 只计第一次切换。各项不等候异步高亮或 WebEngine 渲染。测试入口未包含正式程序的单实例通信。
+
+`python3 tests/perf/run.py directory` 使用同一目录样本。直接触发编辑后已启动的自动保存定时器，测同步写入，再以 5 ms 定时器记录保存后、外部写入、批量移动和重命名期间事件循环最大间隔。间隔含定时器自身开销，此类行的内存栏为 0 表示未采样。对照完整扫描的路径、层次、元数据、自定义顺序和章节编号，同时检查已打开的未保存内容。

@@ -202,6 +202,89 @@ static void checkSource(EditorWorkspace *workspace, QTextDocument *document, con
     }
 }
 
+static void checkDirectory(MainWindow &window, EditorWorkspace *workspace) {
+    auto *tree = window.findChild<QTreeWidget *>("noteTree");
+    auto *editor = workspace->activeEditor();
+    if (!editor || !tree) qFatal("No restored editor");
+    int rebuilds = 0;
+    const auto connection = QObject::connect(tree->model(), &QAbstractItemModel::modelReset, [&] { ++rebuilds; });
+    auto *edit = editor->getTextEdit();
+    const auto path = QUrl(workspace->currentNoteId()).toLocalFile();
+    auto write = [&](const QByteArray &data) {
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size()) qFatal("Cannot update file");
+    };
+    auto read = [&] {
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) qFatal("Cannot read file");
+        return file.readAll();
+    };
+    auto waitForWatcher = [&](const char *operation) {
+        QTimer heartbeat;
+        QElapsedTimer clock;
+        qint64 longest = 0;
+        clock.start();
+        QObject::connect(&heartbeat, &QTimer::timeout, [&] {
+            longest = qMax(longest, clock.nsecsElapsed());
+            clock.restart();
+        });
+        heartbeat.start(5);
+        settle(650);
+        qInfo("watch %s resets %d", operation, rebuilds);
+        printf("%s %.6f 0\n", operation, longest / 1e6);
+        rebuilds = 0;
+    };
+    edit->insertPlainText("autosaved");
+    auto timers = window.findChildren<QTimer *>(QString(), Qt::FindDirectChildrenOnly);
+    const auto it = std::find_if(timers.begin(), timers.end(), [](QTimer *timer) {
+        return timer->isActive() && timer->isSingleShot() && timer->interval() == 5000;
+    });
+    if (it == timers.end()) qFatal("No pending autosave");
+    (*it)->stop();
+    QElapsedTimer save;
+    save.start();
+    QMetaObject::invokeMethod(*it, "timeout");
+    sample("autosave", save);
+    if (!read().contains("autosaved")) qFatal("Autosave failed");
+    waitForWatcher("afterSave");
+    write("external");
+    waitForWatcher("external");
+    if (editor->getText() != "external") qFatal("Missed external update");
+    NotebookStore store;
+    QString error;
+    if (!store.load(&error)) qFatal("Cannot load scan reference");
+    auto &book = *store.notebook("sample");
+    book.fileOrder = {{"d1/n9.md", 0}, {"d2/n8.md", 0}, {"d1/n7.md", 1}};
+    if (!NotebookStore::scanDirectory(book, &error)) qFatal("Cannot order notebook");
+    auto reference = book;
+    edit->insertPlainText("unsaved");
+    const auto unsaved = editor->getText();
+    for (int i = 1; i <= 20; ++i) {
+        if (!QFile::rename(QString("book/d0/n%1.md").arg(i), QString("book/d1/moved%1.md").arg(i))) qFatal("Move failed");
+    }
+    if (!QFile::rename(path, path + ".moved")) qFatal("Rename failed");
+    waitForWatcher("move");
+    if (workspace->activeEditor() != editor || editor->getText() != unsaved ||
+        tree->findItems("moved1.md", Qt::MatchExactly | Qt::MatchRecursive).size() != 1 ||
+        tree->findItems("n0.md.moved", Qt::MatchExactly | Qt::MatchRecursive).size() != 1)
+        qFatal("Move lost documents or edits");
+    const QDir root(book.path);
+    if (!NotebookStore::scanDirectory(book, &error, false, {root.filePath("d0"), root.filePath("d1")}) ||
+        !NotebookStore::scanDirectory(reference, &error) || book.notes.size() != reference.notes.size() ||
+        book.fileOrder != reference.fileOrder || book.loadedDirectories != reference.loadedDirectories)
+        qFatal("Partial scan metadata differs");
+    for (int i = 0; i < book.notes.size(); ++i) {
+        const auto &a = book.notes.at(i);
+        const auto &b = reference.notes.at(i);
+        if (a.id != b.id || a.path != b.path || a.parentId != b.parentId || a.metadata != b.metadata)
+            qFatal("Scan order differs at %d", i);
+    }
+    book.type = reference.type = "ebook";
+    book.config["autoNumberChapters"] = reference.config["autoNumberChapters"] = true;
+    if (NotebookStore::chapterTitles(book) != NotebookStore::chapterTitles(reference)) qFatal("Chapter order differs");
+    QObject::disconnect(connection);
+}
+
 static void prepareSession() {
     NotebookStore store;
     auto &todo = store.notebooks.emplaceBack();
@@ -295,6 +378,10 @@ int main(int argc, char **argv) {
         return 0;
     }
     auto *workspace = window.findChild<EditorWorkspace *>();
+    if (mode == "directory") {
+        checkDirectory(window, workspace);
+        return 0;
+    }
     if (!workspace || (argc != 2 && argc != 3)) qFatal("Run via tests/perf/run.py");
     const auto path = QString::fromLocal8Bit(argv[1]);
     timer.restart();

@@ -53,7 +53,7 @@ public:
     };
     QList<Notebook> notebooks;
     bool load(QString *error);
-    bool save(QString *error);
+    bool save(QString *error, bool autoSave = false);
     Notebook *notebook(const QString &id);
     Note *note(const QString &id);
     Notebook *owner(const QString &noteId);
@@ -68,7 +68,7 @@ public:
     RemovalResult removeNotes(const QString &notebookId, const QSet<QString> &ids);
     RemovalResult removeCompletedTodos(const QString &notebookId);
     bool importFiles(const QString &notebookId, const QString &parentId, const QStringList &paths, QString *error);
-    static bool scanDirectory(Notebook &book, QString *error, bool recursive = false);
+    static bool scanDirectory(Notebook &book, QString *error, bool recursive = false, const QSet<QString> &changedDirectories = {});
     static bool loadDirectory(Notebook &book, const QString &path, QString *error);
     static bool loadAllFiles(Notebook &book, QString *error);
     static bool isEbook(const QString &path);
