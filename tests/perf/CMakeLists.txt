@@ -25,3 +25,5 @@ add_test(NAME startup_session COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_S
         --build "${CMAKE_BINARY_DIR}" session)
 add_test(NAME directory_changes COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
         --build "${CMAKE_BINARY_DIR}" directory)
+add_test(NAME text_search COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
+        --build "${CMAKE_BINARY_DIR}" find search)

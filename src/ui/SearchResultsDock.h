@@ -3,7 +3,7 @@
 #include <QDockWidget>
 #include <QHash>
 #include <QPointer>
-#include <QRegularExpression>
+#include "core/TextSearch.h"
 #include <QSet>
 
 class QLabel;
@@ -16,7 +16,7 @@ class SearchResultsDock : public QDockWidget {
     Q_OBJECT
 public:
     explicit SearchResultsDock(QMainWindow *window);
-    void showResults(const QString &query, const QString &file, QTextDocument *document, const QVector<QRegularExpressionMatch> &matches);
+    void showResults(const QString &query, const QString &file, QTextDocument *document, const QVector<TextSearch::Match> &matches);
 
 signals:
     void matchActivated(QTextDocument *document, int start, int end);

@@ -14,12 +14,43 @@
 #include <QTabWidget>
 #include <QTextBlock>
 #include <QTextDocument>
+#include <QTextCursor>
 #include <QTextLayout>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <utility>
 
 namespace {
 enum Role { Start = Qt::UserRole, End, HighlightStart, HighlightLength };
+// Results remain readable after the document changes. Share lines across adjacent
+// matches and format only the rows requested by the view.
+class ResultItem : public QTreeWidgetItem {
+public:
+    ResultItem(QTreeWidgetItem *parent, const TextSearch::Match &match, const QTextBlock &block, QString line)
+        : QTreeWidgetItem(parent), line_(std::move(line)), number_(block.blockNumber() + 1), offset_(match.start - block.position()),
+          start_(match.start), end_(match.end) {}
+
+    [[nodiscard]] QVariant data(int column, int role) const override {
+        if (role == Start) return start_;
+        if (role == End) return end_;
+        if (role == HighlightLength) return qMin(end_ - start_, line_.size() - offset_);
+        if (role == Qt::DisplayRole || role == HighlightStart) {
+            const auto prefix = SearchResultsDock::tr("行 %1：").arg(number_);
+            if (role == HighlightStart) return prefix.size() + offset_;
+            return prefix + line_;
+        }
+        if (role == Qt::ToolTipRole && offset_ + end_ - start_ <= line_.size()) return line_.mid(offset_, end_ - start_);
+        return QTreeWidgetItem::data(column, role);
+    }
+
+private:
+    QString line_;
+    int number_;
+    int offset_;
+    int start_;
+    int end_;
+};
+
 class ResultDelegate : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
@@ -104,7 +135,7 @@ SearchResultsDock::SearchResultsDock(QMainWindow *window) : QDockWidget(tr("搜�
     });
 }
 
-void SearchResultsDock::showResults(const QString &query, const QString &file, QTextDocument *document, const QVector<QRegularExpressionMatch> &matches) {
+void SearchResultsDock::showResults(const QString &query, const QString &file, QTextDocument *document, const QVector<TextSearch::Match> &matches) {
     const auto title = tr("搜索“%1”（%2 个匹配，1 个文档）").arg(query).arg(matches.size());
     auto *results = new RoundedTreeWidget(tabs_);
     results->setObjectName("findResults");
@@ -113,7 +144,7 @@ void SearchResultsDock::showResults(const QString &query, const QString &file, Q
     results->setUniformRowHeights(true);
     results->setTextElideMode(Qt::ElideNone);
     results->setItemDelegate(new ResultDelegate(results));
-    auto *fileItem = new QTreeWidgetItem(results, {tr("%1（%2 个匹配）").arg(file).arg(matches.size())});
+    auto *fileItem = new QTreeWidgetItem(QStringList{tr("%1（%2 个匹配）").arg(file).arg(matches.size())});
     documents_.insert(fileItem, document);
     fileItem->setToolTip(0, file);
     connect(results, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem *item) {
@@ -121,18 +152,22 @@ void SearchResultsDock::showResults(const QString &query, const QString &file, Q
         const auto document = documents_.value(item->parent());
         if (document) emit matchActivated(document, item->data(0, Start).toInt(), item->data(0, End).toInt());
     });
+    QTextBlock block;
+    QString line;
     for (const auto &match: matches) {
-        const int start = static_cast<int>(match.capturedStart());
-        const int end = static_cast<int>(match.capturedEnd());
-        const auto block = document->findBlock(start);
-        const auto prefix = tr("行 %1：").arg(block.blockNumber() + 1);
-        auto *item = new QTreeWidgetItem(fileItem, {prefix + block.text()});
-        item->setData(0, Start, start);
-        item->setData(0, End, end);
-        item->setData(0, HighlightStart, prefix.size() + start - block.position());
-        item->setData(0, HighlightLength, qMin(end - start, block.position() + static_cast<int>(block.text().size()) - start));
-        item->setToolTip(0, match.captured());
+        if (!block.isValid() || !block.contains(match.start)) {
+            block = document->findBlock(match.start);
+            line = block.text();
+        }
+        auto *item = new ResultItem(fileItem, match, block, line);
+        if (match.end > block.position() + line.size()) {
+            QTextCursor cursor(document);
+            cursor.setPosition(match.start);
+            cursor.setPosition(match.end, QTextCursor::KeepAnchor);
+            item->setToolTip(0, cursor.selectedText().replace(QChar::ParagraphSeparator, '\n'));
+        }
     }
+    results->addTopLevelItem(fileItem);
     fileItem->setExpanded(true);
     results->resizeColumnToContents(0);
     if (!watchedDocuments_.contains(document)) {

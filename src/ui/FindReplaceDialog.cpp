@@ -195,11 +195,25 @@ bool FindReplaceDialog::collect() {
     const auto text = document_->toPlainText();
     const int start = selectionOnly_->isChecked() ? scope_.selectionStart() : 0;
     const auto end = selectionOnly_->isChecked() ? scope_.selectionEnd() : text.size();
-    auto iterator = regex.globalMatch(text, start);
-    while (iterator.hasNext()) {
-        const auto match = iterator.next();
-        if (match.capturedStart() > end) break;
-        if (match.capturedEnd() <= end) matches_.append(match);
+    const auto settings = options();
+    // Keep PCRE's Unicode folding and word boundary semantics for non-ASCII searches.
+    const auto ascii = [](QChar c) { return c.unicode() < 128; };
+    if (settings.mode == TextSearch::Mode::Normal && !settings.wholeWord &&
+        (settings.caseSensitive || (std::all_of(query.cbegin(), query.cend(), ascii) && std::all_of(text.cbegin(), text.cend(), ascii)))) {
+        const auto cs = settings.caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
+        qsizetype offset = start;
+        while ((offset = text.indexOf(query, offset, cs)) >= 0 && offset + query.size() <= end) {
+            matches_.append({static_cast<int>(offset), static_cast<int>(offset + query.size()), std::nullopt});
+            offset += query.size();
+        }
+    } else {
+        auto iterator = regex.globalMatch(text, start);
+        while (iterator.hasNext()) {
+            const auto match = iterator.next();
+            if (match.capturedStart() > end) break;
+            if (match.capturedEnd() <= end)
+                matches_.append({static_cast<int>(match.capturedStart()), static_cast<int>(match.capturedEnd()), match});
+        }
     }
     matchesValid_ = true;
     return true;
@@ -209,8 +223,8 @@ void FindReplaceDialog::selectMatch(int index) {
     if (index < 0 || index >= matches_.size()) return;
     const auto &match = matches_[index];
     QTextCursor cursor(document_);
-    lastStart_ = static_cast<int>(match.capturedStart());
-    lastEnd_ = static_cast<int>(match.capturedEnd());
+    lastStart_ = match.start;
+    lastEnd_ = match.end;
     cursor.setPosition(lastStart_);
     cursor.setPosition(lastEnd_, QTextCursor::KeepAnchor);
     select_(cursor);
@@ -222,11 +236,11 @@ void FindReplaceDialog::find(bool backward) {
     const int position = backward ? cursor.selectionStart() : cursor.selectionEnd();
     const auto begin = matches_.cbegin(), end = matches_.cend();
     const auto it = backward
-            ? std::upper_bound(begin, end, position, [](int pos, const auto &match) { return pos < match.capturedEnd(); })
-            : std::lower_bound(begin, end, position, [](const auto &match, int pos) { return match.capturedStart() < pos; });
+            ? std::upper_bound(begin, end, position, [](int pos, const auto &match) { return pos < match.end; })
+            : std::lower_bound(begin, end, position, [](const auto &match, int pos) { return match.start < pos; });
     int chosen = static_cast<int>(it - begin) - (backward ? 1 : 0);
     if (chosen >= 0 && chosen < matches_.size() && lastStart_ == position && lastEnd_ == position &&
-        matches_.at(chosen).capturedStart() == position && matches_.at(chosen).capturedEnd() == position)
+        matches_.at(chosen).start == position && matches_.at(chosen).end == position)
         chosen += backward ? -1 : 1;
     if (chosen >= matches_.size()) chosen = -1;
     const bool wrapped = chosen < 0 && wrap_->isChecked() && !matches_.isEmpty();
@@ -247,7 +261,7 @@ void FindReplaceDialog::replace(bool all) {
         const auto cursor = cursor_();
         matches.clear();
         for (const auto &match: matches_) {
-            if (match.capturedStart() == cursor.selectionStart() && match.capturedEnd() == cursor.selectionEnd()
+            if (match.start == cursor.selectionStart() && match.end == cursor.selectionEnd()
                 && (cursor.hasSelection() || (lastStart_ == cursor.position() && lastEnd_ == cursor.position()))) {
                 matches.append(match);
                 break;
@@ -262,11 +276,13 @@ void FindReplaceDialog::replace(bool all) {
     const int scopeEnd = scope_.selectionEnd();
     const int oldLength = document_->characterCount();
     QTextCursor edit(document_);
+    const auto replacement = replacement_->currentText();
+    const auto mode = options().mode;
     edit.beginEditBlock();
     for (auto it = matches.crbegin(); it != matches.crend(); ++it) {
-        edit.setPosition(static_cast<int>(it->capturedStart()));
-        edit.setPosition(static_cast<int>(it->capturedEnd()), QTextCursor::KeepAnchor);
-        edit.insertText(TextSearch::replacement(replacement_->currentText(), options().mode, *it));
+        edit.setPosition(it->start);
+        edit.setPosition(it->end, QTextCursor::KeepAnchor);
+        edit.insertText(it->captures ? TextSearch::replacement(replacement, mode, *it->captures) : replacement);
     }
     edit.endEditBlock();
     if (selectionOnly_->isChecked()) {

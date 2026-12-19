@@ -50,7 +50,7 @@ private:
     QCheckBox *dot_;
     QLabel *status_;
     QTextCursor scope_;
-    QVector<QRegularExpressionMatch> matches_;
+    QVector<TextSearch::Match> matches_;
     bool matchesValid_ = false;
     int lastStart_ = -1;
     int lastEnd_ = -1;

@@ -70,6 +70,7 @@ public:
     bool importFiles(const QString &notebookId, const QString &parentId, const QStringList &paths, QString *error);
     static bool scanDirectory(Notebook &book, QString *error, bool recursive = false, const QSet<QString> &changedDirectories = {});
     static bool loadDirectory(Notebook &book, const QString &path, QString *error);
+    static bool loadAllDirectories(Notebook &book, QString *error);
     static bool loadAllFiles(Notebook &book, QString *error);
     static bool isEbook(const QString &path);
     static bool readFile(Note &note, const QString &path, QString *error, const QByteArray &encoding = {});

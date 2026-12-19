@@ -4,6 +4,12 @@
 #include "ui/SourceHighlighter.h"
 #include "ui/TodoWorkspace.h"
 #include <QComboBox>
+#include <QCheckBox>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include "ui/FindReplaceDialog.h"
+#include "ui/SearchResultsDock.h"
 #include "ui/MarkdownEditor.h"
 #include <vtextedit/markdownhighlighter.h>
 #include <vtextedit/vtextedit.h>
@@ -202,6 +208,112 @@ static void checkSource(EditorWorkspace *workspace, QTextDocument *document, con
     }
 }
 
+static void checkFind() {
+    QMainWindow host;
+    SearchResultsDock dock(&host);
+    QPlainTextEdit editor(&host);
+    host.setCentralWidget(&editor);
+    host.show();
+    editor.setPlainText(QString("foo bar\n").repeated(100000));
+    editor.show();
+    FindReplaceDialog::openFor(&editor, true);
+    auto *dialog = editor.findChild<FindReplaceDialog *>();
+    auto *query = dialog->findChild<QComboBox *>("findText");
+    auto *status = dialog->findChild<QLabel *>("findResult");
+    auto action = [&](int i) { dialog->findChild<QPushButton *>(QString("findAction%1").arg(i))->click(); };
+    query->setEditText("foo");
+    QElapsedTimer elapsed;
+    elapsed.start();
+    action(1);
+    sample("first", elapsed);
+    if (editor.textCursor().selectionStart() || !status->text().contains("100000")) qFatal("Wrong initial match");
+    for (int i = 0; i < 30; ++i) {
+        elapsed.restart();
+        action(1);
+        sample("next", elapsed);
+    }
+    elapsed.restart();
+    query->setEditText("bar");
+    sample("invalidate", elapsed);
+    elapsed.restart();
+    action(2);
+    sample("count", elapsed);
+    if (!status->text().contains("100000")) qFatal("Wrong count");
+    elapsed.restart();
+    action(3);
+    sample("results", elapsed);
+    auto *tree = dock.findChild<QTreeWidget *>("findResults");
+    if (!tree || tree->topLevelItem(0)->childCount() != 100000) qFatal("Missing search rows");
+    auto *last = tree->topLevelItem(0)->child(99999);
+    if (!last->text(0).contains("100000") || last->toolTip(0) != "bar" || last->data(0, Qt::UserRole).toInt() != 799996)
+        qFatal("Invalid result row");
+    editor.setPlainText("foo FOO foo\nx foo\n");
+    if (!last->isDisabled()) qFatal("Old results still active");
+    query->setEditText("foo");
+    action(0);
+    if (editor.textCursor().selectionStart() != 14) qFatal("Backward wrap failed");
+    dialog->findChild<QCheckBox *>("matchCase")->setChecked(true);
+    dialog->findChild<QComboBox *>("searchMode")->setCurrentIndex(2);
+    query->setEditText("(?=foo)");
+    editor.moveCursor(QTextCursor::Start);
+    action(1);
+    action(1);
+    if (editor.textCursor().position() != 8) qFatal("Empty match did not advance");
+    action(0);
+    if (editor.textCursor().position()) qFatal("Backward empty match failed");
+    query->setEditText("(fo)o");
+    dialog->findChild<QComboBox *>("replaceText")->setEditText("$1x");
+    action(5);
+    if (editor.toPlainText() != "fox FOO fox\nx fox\n") qFatal("Capture substitution failed");
+    action(2);
+    if (!status->text().contains('0')) qFatal("Stale count after replace");
+    editor.undo();
+    action(2);
+    if (!status->text().contains('3')) qFatal("Stale count after undo");
+    dialog->findChild<QComboBox *>("searchMode")->setCurrentIndex(0);
+    query->setEditText("foo");
+    dialog->findChild<QComboBox *>("replaceText")->setEditText("bar");
+    action(5);
+    if (editor.toPlainText() != "bar FOO bar\nx bar\n") qFatal("Literal replacement failed");
+    editor.setPlainText("中文🔍 abc 中文🔍");
+    query->setEditText("中文🔍");
+    action(2);
+    if (!status->text().contains('2')) qFatal("Unicode search failed");
+}
+
+static void checkSearch(MainWindow &window, EditorWorkspace *workspace, bool cancel) {
+    auto *tree = window.findChild<QTreeWidget *>("noteTree");
+    auto *search = window.findChild<QLineEdit *>("search");
+    workspace->activeEditor()->getTextEdit()->insertPlainText("needle ");
+    QElapsedTimer elapsed;
+    bool found = false;
+    QElapsedTimer delivery;
+    const auto connection = QObject::connect(tree->model(), &QAbstractItemModel::rowsInserted, [&](const QModelIndex &parent) {
+        if (found || parent.isValid()) return;
+        found = true;
+        if (cancel) {
+            delivery.start();
+            QTimer::singleShot(0, search, [&] {
+                search->setText("needle");
+                sample("cancel", delivery);
+            });
+        } else sample("firstRow", elapsed);
+    });
+    elapsed.start();
+    search->setText("hello");
+    if (!cancel) {
+        while (tree->topLevelItemCount() != 4000 && elapsed.elapsed() < 10000) settle(2);
+        sample("allRows", elapsed);
+        QObject::disconnect(connection);
+        if (!found || tree->topLevelItemCount() != 4000) qFatal("Missing notebook matches");
+        return;
+    }
+    settle(1100);
+    QObject::disconnect(connection);
+    if (tree->topLevelItemCount() != 1 || tree->topLevelItem(0)->data(0, Qt::UserRole) != workspace->currentNoteId())
+        qFatal("Cancelled search or unsaved match incorrect");
+}
+
 static void checkDirectory(MainWindow &window, EditorWorkspace *workspace) {
     auto *tree = window.findChild<QTreeWidget *>("noteTree");
     auto *editor = workspace->activeEditor();
@@ -378,6 +490,11 @@ int main(int argc, char **argv) {
         return 0;
     }
     auto *workspace = window.findChild<EditorWorkspace *>();
+    if (mode == "find" || mode == "search" || mode == "cancel") {
+        if (mode == "find") checkFind();
+        else checkSearch(window, workspace, mode == "cancel");
+        return 0;
+    }
     if (mode == "directory") {
         checkDirectory(window, workspace);
         return 0;

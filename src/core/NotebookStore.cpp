@@ -737,12 +737,17 @@ bool NotebookStore::loadDirectory(Notebook &book, const QString &path, QString *
     return scanDirectory(book, error);
 }
 
-bool NotebookStore::loadAllFiles(Notebook &book, QString *error) {
+bool NotebookStore::loadAllDirectories(Notebook &book, QString *error) {
     const QDir root(book.path);
     const bool unloaded = std::any_of(book.notes.cbegin(), book.notes.cend(), [&](const Note &note) {
         return note.folder && !book.loadedDirectories.contains(note.path) && QFileInfo(root.filePath(note.path)).isReadable();
     });
-    if (unloaded && !scanDirectory(book, error, true)) return false;
+    return !unloaded || scanDirectory(book, error, true);
+}
+
+bool NotebookStore::loadAllFiles(Notebook &book, QString *error) {
+    if (!loadAllDirectories(book, error)) return false;
+    const QDir root(book.path);
     for (auto &note: book.notes) {
         if (note.folder || note.contentLoaded) continue;
         QString readError;

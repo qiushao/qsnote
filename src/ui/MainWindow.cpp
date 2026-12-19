@@ -33,6 +33,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFileDialog>
 #include <QFileIconProvider>
 #include <QFileInfo>
@@ -638,13 +639,27 @@ void MainWindow::buildUi() {
     });
     auto *searchTimer = new QTimer(this);
     searchTimer->setSingleShot(true);
-    searchTimer->setInterval(200);
-    connect(search_, &QLineEdit::textChanged, searchTimer, [searchTimer] { searchTimer->start(); });
-    connect(searchTimer, &QTimer::timeout, this, [this] {
+    connect(search_, &QLineEdit::textChanged, searchTimer, [searchTimer] { searchTimer->start(200); });
+    connect(searchTimer, &QTimer::timeout, this, [this, searchTimer] {
         auto *book = store_.notebook(currentNotebookId_);
         if (book && book->type == "normal" && !search_->text().trimmed().isEmpty()) {
             QString error;
-            if (!NotebookStore::loadAllFiles(*book, &error)) editorWorkspace_->showStatus(error);
+            const bool first = searchTimer->interval() != 0;
+            if (first && !NotebookStore::loadAllDirectories(*book, &error)) editorWorkspace_->showStatus(error);
+            // Yield between batches. Typing a new query restarts the same timer, and
+            // rescanning the loaded flags also tolerates moves during the search.
+            QElapsedTimer batch;
+            batch.start();
+            const QDir root(book->path);
+            for (auto &note: book->notes) {
+                if (note.folder || note.contentLoaded) continue;
+                NotebookStore::readFile(note, root.filePath(note.path), &error);
+                if (batch.hasExpired(5)) {
+                    if (first) refreshTree();
+                    searchTimer->start(0);
+                    return;
+                }
+            }
         }
         refreshTree();
     });
