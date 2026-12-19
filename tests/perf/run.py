@@ -75,6 +75,13 @@ def samples(binary, name):
                 if expected is not None and path.read_bytes() != expected:
                     raise RuntimeError(f"Incorrect saved bytes in {filename}")
         return
+    if name == "readers":
+        from readers import create_books
+        with tempfile.TemporaryDirectory(prefix="qsnote-perf-") as home:
+            create_books(Path(home))
+            for mode in ("epub-reader", "chm", "pdf"):
+                yield from measure(binary, Path(home), mode)
+        return
     if name == "todo":
         with tempfile.TemporaryDirectory(prefix="qsnote-perf-") as home:
             root = Path(home) / "todo"
@@ -149,7 +156,7 @@ def report(binary, name):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
-    parser.add_argument("cases", nargs="*", help="startup, session, directory, find, search, export, todo, replay, sources, preview, cycles, " + ", ".join(CASES))
+    parser.add_argument("cases", nargs="*", help="startup, session, directory, find, search, export, todo, readers, replay, sources, preview, cycles, " + ", ".join(CASES))
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     revision = subprocess.check_output(["git", "describe", "--always", "--dirty"], cwd=root, text=True).strip()
@@ -160,6 +167,6 @@ if __name__ == "__main__":
         raise SystemExit
     print("case,operation,n,median_ms,p95_ms,max_ms,peak_rss_MiB")
     for case in args.cases or ["startup", *CASES]:
-        if case not in ("startup", "session", "directory", "find", "search", "export", "todo", "replay", "sources") and case not in CASES:
+        if case not in ("startup", "session", "directory", "find", "search", "export", "todo", "readers", "replay", "sources") and case not in CASES:
             parser.error(f"unknown case {case}")
         report(args.build.resolve() / "src/qsnote_perf", case)

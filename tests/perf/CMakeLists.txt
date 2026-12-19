@@ -31,3 +31,10 @@ add_test(NAME article_export COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SO
         --build "${CMAKE_BINARY_DIR}" export)
 add_test(NAME todo_list COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
         --build "${CMAKE_BINARY_DIR}" todo)
+find_program(CHMCMD chmcmd)
+find_program(GHOSTSCRIPT gs)
+if (CHMCMD AND GHOSTSCRIPT)
+    add_test(NAME ebook_readers COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
+            --build "${CMAKE_BINARY_DIR}" readers)
+    set_tests_properties(ebook_readers PROPERTIES ENVIRONMENT "QT_QUICK_BACKEND=software")
+endif()

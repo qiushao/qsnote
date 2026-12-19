@@ -67,3 +67,7 @@ launch 用 Linux 单调时钟从 Python 调用子进程前计至测试 main 入�
 `python3 tests/perf/run.py export` 为站点、HTML 和 EPUB 各启动一个进程，对 100 章分别测首次、命中缓存、只编辑首章和只替换图片（站点同时切换主题）。不计样本写入与结果校验。核对目录和链接、正文、勾选、图片像素、公式、Mermaid、Graphviz、站点主题及冷暖正文一致性。EPUB 比较内部 XHTML，忽略归档时间和随机标识。
 
 `python3 tests/perf/run.py todo` 在磁盘写入 1 万个待办文件及索引，测读取、排序、筛选和单项保存。创建日期分别覆盖 300 个重复值和另一笔记本 9,999 个不同值加 1 个无效值。priorityRefresh 只含写盘返回后的同步界面更新，persist 单列。核对同值顺序、选中项、日期失效和保存后重新读取。
+
+## 阅读器
+
+`QT_QUICK_BACKEND=software python3 -B tests/perf/run.py readers` 使用 chmcmd、Ghostscript 和项目所需的 QtQuick.Pdf 运行模块（含 Shapes、PDF 图像插件）。在临时目录生成 1,000 个带图章节或页面，连续跳转 30 次，放大 20% 后关闭并重新打开。PDF 首次计至初始页就绪，跳转计至当前页更新，不代表页面全部光栅化。EPUB 和 CHM 计至 loadFinished 和目录定位完成。lookup100 是同一位置连续反查 100 次，settle 是最后跳转后固定等待 500 ms 采集进程峰值。恢复检查包括章节、缩放和 WebEngine 页内偏移。

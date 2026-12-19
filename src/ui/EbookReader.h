@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QUrl>
 #include <QVariantMap>
 #include <QWidget>
@@ -49,6 +50,8 @@ private:
     QQuickWidget *pdf_ = nullptr;
     QPdfBookmarkModel *bookmarks_ = nullptr;
     BookArchive *archive_ = nullptr;
+    QHash<QUrl, int> outlineTargets_;
+    QHash<QUrl, int> chapterTargets_;
     QWebEngineView *web_ = nullptr;
     QWebEnginePage *scanner_ = nullptr;
     QLineEdit *query_ = nullptr;

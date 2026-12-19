@@ -66,6 +66,13 @@ EbookReader::EbookReader(const QString &path, QWidget *parent)
 }
 
 void EbookReader::buildArchiveView(const QVariantMap &state) {
+    // Index backwards so duplicate targets keep their first outline position.
+    for (auto i = archive_->contents.size(); i > 0; --i) {
+        const auto &target = archive_->contents.at(i - 1).url;
+        const auto index = static_cast<int>(i - 1);
+        outlineTargets_.insert(target, index);
+        chapterTargets_.insert(target.adjusted(QUrl::RemoveFragment | QUrl::RemoveQuery), index);
+    }
     auto *profile = new QWebEngineProfile(this);
     profile->installUrlSchemeHandler("qsbook", archive_);
     profile->setUrlRequestInterceptor(new BookRequests(profile));
@@ -113,7 +120,9 @@ void EbookReader::buildArchiveView(const QVariantMap &state) {
         ready_ = ok;
         if (!ok) return;
         if (first && web_->url() == start && state.contains("y")) {
-            web_->page()->runJavaScript(QStringLiteral("scrollTo(0,%1)").arg(state.value("y").toDouble()), QWebEngineScript::ApplicationWorld);
+            // WebEngine reports a zoomed offset, while scrollTo expects CSS pixels.
+            const auto y = state.value("y").toDouble() / web_->zoomFactor();
+            web_->page()->runJavaScript(QStringLiteral("scrollTo(0,%1)").arg(y), QWebEngineScript::ApplicationWorld);
         }
         first = false;
         revealHit();
@@ -191,14 +200,9 @@ int EbookReader::outlinePosition() const {
     if (pdf_ && pdf_->rootObject()) return pdf_->rootObject()->property("currentPage").toInt();
     if (!web_) return -1;
     const auto url = web_->url();
-    const auto chapter = url.adjusted(QUrl::RemoveFragment | QUrl::RemoveQuery);
-    int first = -1;
-    for (int i = 0; i < archive_->contents.size(); ++i) {
-        const auto &target = archive_->contents.at(i).url;
-        if (target == url) return i;
-        if (first < 0 && target.adjusted(QUrl::RemoveFragment | QUrl::RemoveQuery) == chapter) first = i;
-    }
-    return first;
+    const auto it = outlineTargets_.constFind(url);
+    if (it != outlineTargets_.cend()) return it.value();
+    return chapterTargets_.value(url.adjusted(QUrl::RemoveFragment | QUrl::RemoveQuery), -1);
 }
 
 int EbookReader::pageCount() const {
@@ -223,7 +227,7 @@ void EbookReader::changeZoom(bool increase) {
         web_->setZoomFactor(next);
         emit viewChanged();
     } else {
-        pdf_->rootObject()->setProperty("zoomFactor", next);
+        QMetaObject::invokeMethod(pdf_->rootObject(), "setZoom", Q_ARG(QVariant, next));
     }
 }
 

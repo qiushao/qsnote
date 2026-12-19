@@ -35,12 +35,18 @@ Item {
         if (!fitWidth || !pages || doc.status !== PdfDocument.Ready) return
         const width = pages.width - pages.ScrollBar.vertical.width
         if (width <= 0) return
-        const page = pages.topRow
+        fitting = true
+        preservePage(() => view.scaleToWidth(width, view.height))
+        fitting = false
+    }
+    function setZoom(scale) {
+        preservePage(() => { view.renderScale = scale })
+    }
+    function preservePage(changeScale) {
+        const page = pages ? pages.topRow : -1
         const item = page >= 0 ? pages.itemAtCell(0, page) : null
         const offset = item ? (pages.contentY - item.y) / view.renderScale : 0
-        fitting = true
-        view.scaleToWidth(width, view.height)
-        fitting = false
+        changeScale()
         if (restored && item) {
             pages.forceLayout()
             pages.positionViewAtRow(page, TableView.AlignTop, offset * view.renderScale)
