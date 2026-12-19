@@ -42,6 +42,7 @@ protected:
 
 private:
     void buildUi();
+    void createTodoWorkspace();
     void refreshNotebooks();
     void refreshTree();
     void selectTreeItem(const QString &id);

@@ -21,3 +21,5 @@ add_test(NAME web_preview COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURC
         --build "${CMAKE_BINARY_DIR}" preview)
 add_test(NAME preview_cycles COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
         --build "${CMAKE_BINARY_DIR}" cycles)
+add_test(NAME startup_session COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
+        --build "${CMAKE_BINARY_DIR}" session)

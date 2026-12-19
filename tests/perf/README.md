@@ -51,3 +51,9 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --output-on-failure
 `web_preview` 还会比对增量与完整渲染的 HTML、标题和 40 次双向滚动结果，并验证任务、折叠与稳定段落的选区。这里每对滚动操作包含两帧等待和 80 ms 防抖，不能与纯脚本循环的旧数据直接比较。局部更新的 replaceMs 汇总元素 replaceWith 调用，不包含节点比较。
 
 单独运行 `python3 tests/perf/run.py cycles`。离屏窗口连续 40 轮打开 Markdown、切换编辑、分屏、阅读、全屏并关闭，每五轮允许提前关闭。关闭后核对最新渲染完成且正文已清空，每十轮再等 500 ms，记录主进程和页面进程 RSS、Linux 后代进程数、预览下的运行中 QProcess 与工作区单次定时器数量。stale 统计版本检查后仍分发的过期渲染完成信号，测试也会主动注入旧版本通知。
+
+## 启动和会话
+
+`python3 tests/perf/run.py startup session` 分别测空窗口和 100 目录 × 40 文件的笔记本，后者复用准备好的配置启动三次，恢复 8 个 Markdown 标签，测完后另验证待办面板往返切换。
+
+launch 用 Linux 单调时钟从 Python 调用子进程前计至测试 main 入口，含进程创建和动态加载，此项未采集内存。app 含 QApplication 和测试配置初始化，construct 计主窗口构造，events 计 show 后两轮事件（含会话恢复）。window 和 allActive 均从测试 main 计时，后者含切换至其余七个标签各一次。firstSwitch 只计第一次切换。各项不等候异步高亮或 WebEngine 渲染。测试入口未包含正式程序的单实例通信。

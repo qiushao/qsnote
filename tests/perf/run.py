@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 
 MARKDOWN = b"## heading\n\nthis is **bold** text.\n\n"
 TEXT = b"a string of sample text with enough words to display a test and foo bar abcdefghijklmnopqrstu0123456\n"
@@ -26,6 +27,7 @@ def launch(binary, root, *paths):
     env = dict(os.environ, HOME=str(root), XDG_CONFIG_HOME=str(root / "config"),
                XDG_CACHE_HOME=str(root / "cache"), XDG_DATA_HOME=str(root / "data"),
                QT_QPA_PLATFORM="offscreen", QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu")
+    env["QSNOTE_LAUNCH_NS"] = str(time.monotonic_ns())
     result = subprocess.run([binary, *paths], cwd=root, env=env, check=True, timeout=120,
                             stdout=subprocess.PIPE, text=True)
     return result.stdout
@@ -71,6 +73,18 @@ def samples(binary, name):
                 if expected is not None and path.read_bytes() != expected:
                     raise RuntimeError(f"Incorrect saved bytes in {filename}")
         return
+    if name == "session":
+        with tempfile.TemporaryDirectory(prefix="qsnote-perf-") as home:
+            root = Path(home)
+            for d in range(100):
+                folder = root / "book" / f"d{d}"
+                folder.mkdir(parents=True)
+                for i in range(40):
+                    (folder / f"n{i}.md").write_bytes(b"# abc\nhello world\n")
+            launch(binary, root, "prepare")
+            for _ in range(3):
+                yield from measure(binary, root, "session")
+        return
     if name == "startup":
         for _ in range(7):
             with tempfile.TemporaryDirectory(prefix="qsnote-perf-") as home:
@@ -105,7 +119,7 @@ def report(binary, name):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
-    parser.add_argument("cases", nargs="*", help="startup, replay, sources, preview, cycles, " + ", ".join(CASES))
+    parser.add_argument("cases", nargs="*", help="startup, session, replay, sources, preview, cycles, " + ", ".join(CASES))
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     revision = subprocess.check_output(["git", "describe", "--always", "--dirty"], cwd=root, text=True).strip()
@@ -116,6 +130,6 @@ if __name__ == "__main__":
         raise SystemExit
     print("case,operation,n,median_ms,p95_ms,max_ms,peak_rss_MiB")
     for case in args.cases or ["startup", *CASES]:
-        if case not in ("startup", "replay", "sources") and case not in CASES:
+        if case not in ("startup", "session", "replay", "sources") and case not in CASES:
             parser.error(f"unknown case {case}")
         report(args.build.resolve() / "src/qsnote_perf", case)

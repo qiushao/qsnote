@@ -621,21 +621,6 @@ void MainWindow::buildUi() {
         updatePanels();
     });
     connect(editorWorkspace_, &EditorWorkspace::fullScreenPreviewChanged, this, &MainWindow::setFullScreenPreview);
-    todoWorkspace_ = new TodoWorkspace(store_, pages_);
-    pages_->addWidget(todoWorkspace_);
-    bodyLayout->addWidget(todoWorkspace_->categoryPanel(), 2, 0);
-    rightLayout->addWidget(todoWorkspace_->detailsPanel());
-    connect(todoWorkspace_, &TodoWorkspace::saveRequested, this, [this](bool delayed) {
-        if (delayed) saveTimer_->start();
-        else save();
-    });
-    connect(todoWorkspace_, &TodoWorkspace::removalApplied, this, &MainWindow::applyRemoval);
-    connect(todoWorkspace_, &TodoWorkspace::searchCleared, this, [this] {
-        const QSignalBlocker blocker(search_);
-        search_->clear();
-    });
-    connect(todoWorkspace_, &TodoWorkspace::openNotebookRequested, this, &MainWindow::openNotebook);
-    connect(todoWorkspace_, &TodoWorkspace::closeNotebookRequested, this, &MainWindow::closeNotebook);
     splitter_->setStretchFactor(0, 0);
     splitter_->setStretchFactor(1, 1);
     splitter_->setStretchFactor(2, 0);
@@ -701,6 +686,25 @@ void MainWindow::buildUi() {
     });
 }
 
+void MainWindow::createTodoWorkspace() {
+    todoWorkspace_ = new TodoWorkspace(store_, pages_);
+    pages_->addWidget(todoWorkspace_);
+    auto *bodyLayout = qobject_cast<QGridLayout *>(tree_->parentWidget()->layout());
+    bodyLayout->addWidget(todoWorkspace_->categoryPanel(), 2, 0);
+    right_->layout()->addWidget(todoWorkspace_->detailsPanel());
+    connect(todoWorkspace_, &TodoWorkspace::saveRequested, this, [this](bool delayed) {
+        if (delayed) saveTimer_->start();
+        else save();
+    });
+    connect(todoWorkspace_, &TodoWorkspace::removalApplied, this, &MainWindow::applyRemoval);
+    connect(todoWorkspace_, &TodoWorkspace::searchCleared, this, [this] {
+        const QSignalBlocker blocker(search_);
+        search_->clear();
+    });
+    connect(todoWorkspace_, &TodoWorkspace::openNotebookRequested, this, &MainWindow::openNotebook);
+    connect(todoWorkspace_, &TodoWorkspace::closeNotebookRequested, this, &MainWindow::closeNotebook);
+}
+
 void MainWindow::refreshNotebooks() {
     const QSignalBlocker blocker(notebooks_);
     notebooks_->clear();
@@ -742,9 +746,11 @@ void MainWindow::refreshTree() {
     const QSignalBlocker treeBlocker(tree_);
     const auto *currentBook = store_.notebook(currentNotebookId_);
     const bool todo = currentBook && currentBook->type == "todo";
-    todoWorkspace_->setNotebook(currentNotebookId_, storageReady_);
-    todoWorkspace_->setSearch(search_->text());
-    todoWorkspace_->categoryPanel()->setVisible(todo);
+    if (todoWorkspace_) {
+        todoWorkspace_->setNotebook(currentNotebookId_, storageReady_);
+        todoWorkspace_->setSearch(search_->text());
+        todoWorkspace_->categoryPanel()->setVisible(todo);
+    }
     tree_->setVisible(!todo);
     if (todo) {
         groupBy_->hide();
@@ -957,6 +963,7 @@ void MainWindow::refreshDirectories() {
 void MainWindow::refreshEditor(bool rebuildTree) {
     const auto *book = store_.notebook(currentNotebookId_);
     const bool todo = book && book->type == "todo";
+    if (todo && !todoWorkspace_) createTodoWorkspace();
     if (todo != (pages_->currentWidget() == todoWorkspace_)) {
         splitter_->setStretchFactor(1, todo ? 0 : 1);
         splitter_->setStretchFactor(2, todo ? 1 : 0);
@@ -964,7 +971,7 @@ void MainWindow::refreshEditor(bool rebuildTree) {
                                 : QList<int>{264, qMax(240, width() - 496), 232});
     }
     pages_->setCurrentWidget(todo ? static_cast<QWidget *>(todoWorkspace_) : editorWorkspace_);
-    todoWorkspace_->detailsPanel()->setVisible(todo);
+    if (todoWorkspace_) todoWorkspace_->detailsPanel()->setVisible(todo);
     editorWorkspace_->outlinePanel()->setVisible(!todo);
     editorWorkspace_->refresh(todo);
     if (rebuildTree || !search_->text().isEmpty()) refreshTree();

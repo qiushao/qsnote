@@ -2,11 +2,16 @@
 #include "ui/EditorWorkspace.h"
 #include "ui/MainWindow.h"
 #include "ui/SourceHighlighter.h"
+#include "ui/TodoWorkspace.h"
+#include <QComboBox>
 #include "ui/MarkdownEditor.h"
 #include <vtextedit/markdownhighlighter.h>
 #include <vtextedit/vtextedit.h>
 #include <QApplication>
 #include <QElapsedTimer>
+#include <QDir>
+#include <QUrl>
+#include <chrono>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
@@ -197,28 +202,96 @@ static void checkSource(EditorWorkspace *workspace, QTextDocument *document, con
     }
 }
 
+static void prepareSession() {
+    NotebookStore store;
+    auto &todo = store.notebooks.emplaceBack();
+    todo.type = "todo";
+    todo.id = "todo";
+    todo.name = "Todos";
+    todo.path = QDir::current().absoluteFilePath("todo");
+    auto &book = store.notebooks.emplaceBack();
+    book.type = "normal";
+    book.id = "sample";
+    book.name = "Sample";
+    book.path = QDir::current().absoluteFilePath("book");
+    QString error;
+    if (!NotebookStore::scanDirectory(book, &error) || book.notes.size() != 4100 || !store.save(&error))
+        qFatal("Cannot prepare notebook: %s", qPrintable(error));
+    QStringList ids;
+    for (int i = 0; i < 8; ++i) ids << QUrl::fromLocalFile(book.path + QString("/d%1/n0.md").arg(i)).toString();
+    QSettings settings;
+    settings.setValue("session/notebookId", book.id);
+    settings.setValue("session/openNotes", ids);
+    settings.setValue("session/noteId", ids.first());
+}
+
 int benchmarkPreview();
 int previewCycles();
 
 int main(int argc, char **argv) {
     QElapsedTimer timer;
     timer.start();
+    const auto launchNs = std::chrono::steady_clock::now().time_since_epoch();
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
     QCoreApplication::setApplicationName("qsnote-perf");
     QCoreApplication::setOrganizationName("qsnote-test");
     BookArchive::registerScheme();
     QApplication app(argc, argv);
     QSettings().setValue("General/checkUpdatesOnStartup", false);
-    if (argc == 2 && QString::fromLocal8Bit(argv[1]) == "preview") return benchmarkPreview();
-    if (argc == 2 && QString::fromLocal8Bit(argv[1]) == "cycles") return previewCycles();
+    const auto mode = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString();
+    if (mode == "preview") return benchmarkPreview();
+    if (mode == "cycles") return previewCycles();
+    if (mode == "prepare") {
+        prepareSession();
+        return 0;
+    }
+    const bool startup = argc == 1 || mode == "session";
+    if (startup) {
+        sample("app", timer);
+        const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(launchNs).count()
+            - qgetenv("QSNOTE_LAUNCH_NS").toLongLong();
+        printf("launch %.6f 0\n", elapsed / 1e6);
+    }
+    QElapsedTimer phase;
+    phase.start();
     MainWindow window;
+    if (startup) sample("construct", phase);
     window.resize(1200, 760);
     window.show();
+    phase.restart();
     app.processEvents();
     app.processEvents();
 
-    if (argc == 1) {
+    if (startup) {
         sample("window", timer);
+        sample("events", phase);
+        if (mode == "session") {
+            auto *workspace = window.findChild<EditorWorkspace *>();
+            const auto ids = workspace->openDocuments();
+            if (ids.size() != 8 || ids.first() != workspace->currentNoteId()) qFatal("Session not restored");
+            phase.restart();
+            for (int i = 1; i < 8; ++i) {
+                workspace->openNote(ids.at(i));
+                app.processEvents();
+                if (!workspace->activeEditor() || workspace->currentNoteId() != ids.at(i)) qFatal("Failed to activate tab");
+                if (i == 1) sample("firstSwitch", phase);
+            }
+            sample("activateRemaining", phase);
+            sample("allActive", timer);
+            auto *picker = window.findChild<QComboBox *>("notebooks");
+            if (window.findChild<TodoWorkspace *>()) qFatal("Unexpected task panel at startup");
+            for (int i = 0; i < 2; ++i) {
+                picker->setCurrentIndex(picker->findData("todo"));
+                app.processEvents();
+                auto *todo = window.findChild<TodoWorkspace *>();
+                if (!todo || !todo->isVisible() || !todo->categoryPanel()->isVisible() || !todo->detailsPanel()->isVisible())
+                    qFatal("Missing task panel");
+                picker->setCurrentIndex(picker->findData("sample"));
+                app.processEvents();
+                if (todo->isVisible() || !workspace->isVisible() || workspace->currentNoteId() != ids.last())
+                    qFatal("Switching back lost the session");
+            }
+        }
         return 0;
     }
     auto *workspace = window.findChild<EditorWorkspace *>();
