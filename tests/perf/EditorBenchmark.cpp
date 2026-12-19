@@ -25,6 +25,8 @@
 #include <QPlainTextEdit>
 #include <QRandomGenerator>
 #include <QSettings>
+#include <QSaveFile>
+#include "ui/PlainTextEditor.h"
 #include <QTextBlock>
 #include <QTextEdit>
 #include <QTimer>
@@ -55,6 +57,76 @@ static void settle(int milliseconds) {
     QEventLoop loop;
     QTimer::singleShot(milliseconds, &loop, &QEventLoop::quit);
     loop.exec();
+}
+
+static void profileLayout(const QString &path) {
+    PlainTextEditor editor(nullptr);
+    editor.resize(900, 680);
+    editor.show();
+    settle(50);
+    QElapsedTimer timer;
+    timer.start();
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) qFatal("Cannot read profile input");
+    auto bytes = file.readAll();
+    file.close();
+    sample("read", timer);
+    timer.restart();
+    TextEncoding::Format format;
+    QString text;
+    if (!TextEncoding::decode(bytes, text, format)) qFatal("Decode failed");
+    sample("decode", timer);
+    bytes.clear();
+    timer.restart();
+    editor.document()->setPlainText(text);
+    sample("document", timer);
+    timer.restart();
+    QCoreApplication::processEvents();
+    sample("initialPaint", timer);
+    text.clear();
+    PaintWatch watch;
+    editor.viewport()->installEventFilter(&watch);
+    for (int extra : {0, 4096}) {
+        QTextCursor cursor(editor.document()->findBlockByNumber(500000));
+        cursor.movePosition(QTextCursor::NextCharacter, QTextCursor::MoveAnchor, 9);
+        cursor.insertText(QString(extra, 'z'));
+        editor.setTextCursor(cursor);
+        for (int width : {560, 1600}) {
+            timer.restart();
+            editor.resize(width, 680);
+            sample(width == 560 ? "resizeNarrow" : "resizeWide", timer);
+            editor.centerCursor();
+            settle(50);
+            const auto block = editor.textCursor().block();
+            qInfo("viewport %d chars %d lines %d", editor.viewport()->width(), block.length() - 1, block.layout()->lineCount());
+            for (bool insert : {true, false}) {
+                const auto name = QByteArray::number(extra + 100) + "-" + QByteArray::number(width) + (insert ? "-insert" : "-backspace");
+                for (int i = 0; i < 30; ++i) {
+                    watch.painted = false;
+                    QKeyEvent event(QEvent::KeyPress, insert ? Qt::Key_Z : Qt::Key_Backspace, Qt::NoModifier, insert ? "z" : "\b");
+                    timer.restart();
+                    QCoreApplication::sendEvent(&editor, &event);
+                    const auto key = timer.nsecsElapsed();
+                    while (!watch.painted && timer.elapsed() < 5000) QCoreApplication::processEvents();
+                    if (!watch.painted) qFatal("Missing viewport paint");
+                    const auto paint = timer.nsecsElapsed();
+                    sample(name.constData(), timer);
+                    printf("%s-key %.6f 0\n%s-paint %.6f 0\n", name.constData(), key / 1e6, name.constData(), (paint - key) / 1e6);
+                }
+            }
+        }
+    }
+    timer.restart();
+    text = editor.toPlainText();
+    sample("snapshot", timer);
+    timer.restart();
+    if (!TextEncoding::encode(text, format, bytes)) qFatal("Encode failed");
+    sample("encode", timer);
+    timer.restart();
+    QSaveFile output(path);
+    if (!output.open(QIODevice::WriteOnly) || output.write(bytes) != bytes.size() || !output.commit()) qFatal("Save failed");
+    sample("commit", timer);
+    if (bytes.size() != 101000000 + 4096) qFatal("Lost text");
 }
 
 static void replay(EditorWorkspace *workspace, QTextDocument *document, const QString &path) {
@@ -523,6 +595,10 @@ int main(int argc, char **argv) {
     const auto mode = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString();
     if (mode == "pdf" || mode == "chm" || mode == "epub-reader") return benchmarkReader(mode.section('-', 0, 0));
     if (mode == "site" || mode == "html" || mode == "epub") return benchmarkExport(mode);
+    if (argc == 3 && QString::fromLocal8Bit(argv[2]) == "layout") {
+        profileLayout(mode);
+        return 0;
+    }
     if (mode == "todo") {
         checkTodos();
         return 0;
