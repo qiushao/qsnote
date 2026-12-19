@@ -38,3 +38,8 @@ if (CHMCMD AND GHOSTSCRIPT)
             --build "${CMAKE_BINARY_DIR}" readers)
     set_tests_properties(ebook_readers PROPERTIES ENVIRONMENT "QT_QUICK_BACKEND=software")
 endif()
+
+add_executable(large_text_test LargeTextTest.cpp ../../src/core/LargeTextBuffer.cpp)
+target_include_directories(large_text_test PRIVATE ../../src)
+target_link_libraries(large_text_test PRIVATE Qt6::Core)
+add_test(NAME large_text_buffer COMMAND large_text_test)

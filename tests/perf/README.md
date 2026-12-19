@@ -73,3 +73,5 @@ launch 用 Linux 单调时钟从 Python 调用子进程前计至测试 main 入�
 `QT_QUICK_BACKEND=software python3 -B tests/perf/run.py readers` 使用 chmcmd、Ghostscript 和项目所需的 QtQuick.Pdf 运行模块（含 Shapes、PDF 图像插件）。在临时目录生成 1,000 个带图章节或页面，连续跳转 30 次，放大 20% 后关闭并重新打开。PDF 首次计至初始页就绪，跳转计至当前页更新，不代表页面全部光栅化。EPUB 和 CHM 计至 loadFinished 和目录定位完成。lookup100 是同一位置连续反查 100 次，settle 是最后跳转后固定等待 500 ms 采集进程峰值。恢复检查包括章节、缩放和 WebEngine 页内偏移。
 
 `python3 tests/perf/run.py layout big` 的复现步骤、调用栈、窗口宽度和长行对照见[百万行纯文本性能分解](large-text-profile.md)。layout 会写回测试文件，请仅通过隔离脚本运行。
+
+`cmake --build build-perf --target large_text_test` 后运行 `ctest --test-dir build-perf -V -R large_text_buffer`。固定种子对照 QString 随机编辑和撤销链，另覆盖 UTF-16 代理对跨段、20 万字符长行、跨段替换、大粘贴、删除全部和末尾无换行。最后在约 1.01 亿个 UTF-16 单元中间连续插入 1,000 次，记录纯存储层耗时，不含界面。
