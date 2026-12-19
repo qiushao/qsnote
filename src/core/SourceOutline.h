@@ -4,6 +4,8 @@
 #include <QString>
 #include <QVector>
 
+struct TSTree;
+
 namespace SourceOutline {
 enum class Kind { Namespace,
                   Class,
@@ -29,6 +31,7 @@ struct Result {
 
 // Parses an editor snapshot; line numbers are zero-based. Safe to run off the UI thread.
 Result parse(const QString &fileName, const QString &source);
+Result fromTree(const TSTree *tree, const QString &source);
 QString kindName(Kind kind);
 }// namespace SourceOutline
 

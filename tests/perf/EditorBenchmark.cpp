@@ -1,6 +1,7 @@
 #include "core/BookArchive.h"
 #include "ui/EditorWorkspace.h"
 #include "ui/MainWindow.h"
+#include "ui/SourceHighlighter.h"
 #include "ui/MarkdownEditor.h"
 #include <vtextedit/markdownhighlighter.h>
 #include <vtextedit/vtextedit.h>
@@ -16,6 +17,7 @@
 #include <QTextBlock>
 #include <QTextEdit>
 #include <QTimer>
+#include <QTreeWidget>
 #include <cstdio>
 #include <sys/resource.h>
 
@@ -141,6 +143,35 @@ static void replay(EditorWorkspace *workspace, QTextDocument *document, const QS
     if (editor->getText() != sampleText) qFatal("Undo after preview switch failed");
 }
 
+static void checkSource(EditorWorkspace *workspace, QTextDocument *document, const QString &path) {
+    auto *highlighter = document->findChild<SourceHighlighter *>();
+    auto *outline = workspace->outlinePanel()->findChild<QTreeWidget *>("outline");
+    if (!highlighter || !highlighter->providesOutline(path) || !outline) qFatal("Source editor is not using a shared tree");
+    QTextCursor cursor = document->find("sample");
+    cursor.insertText("updated");
+    QTextDocument reference(document->toPlainText());
+    SourceHighlighter fresh(&reference, path, false);
+    for (int i = 0; i < 100; ++i) {
+        if (highlighter->outline().supported && fresh.outline().supported && outline->topLevelItemCount() &&
+            outline->topLevelItem(0)->text(0) == "updated") break;
+        settle(20);
+    }
+    const auto &symbols = highlighter->outline().symbols;
+    const auto full = SourceOutline::parse(path, reference.toPlainText());
+    if (symbols.isEmpty() || symbols.first().name != "updated" || symbols.first().line != 1 ||
+        symbols.size() != full.symbols.size() || !outline->topLevelItemCount() ||
+        outline->topLevelItem(0)->text(0) != "updated") qFatal("Incorrect source outline");
+    for (int i = 0; i < symbols.size(); ++i) {
+        const auto &a = symbols.at(i);
+        const auto &b = full.symbols.at(i);
+        if (a.name != b.name || a.kind != b.kind || a.line != b.line || a.parent != b.parent) qFatal("Outline mismatch");
+    }
+    for (auto block = document->begin(); block.isValid(); block = block.next()) {
+        const auto other = reference.findBlockByNumber(block.blockNumber());
+        if (block.layout()->formats() != other.layout()->formats()) qFatal("Highlight mismatch in %s", qPrintable(path));
+    }
+}
+
 int main(int argc, char **argv) {
     QElapsedTimer timer;
     timer.start();
@@ -173,6 +204,10 @@ int main(int argc, char **argv) {
     auto *markdown = window.findChild<QTextEdit *>("editor");
     if (!plain && !markdown) qFatal("Editor missing");
     auto *document = plain ? plain->document() : markdown->document();
+    if (argc == 3 && QString::fromLocal8Bit(argv[2]) == "sources") {
+        checkSource(workspace, document, path);
+        return 0;
+    }
     if (argc == 3 && QString::fromLocal8Bit(argv[2]) == "replay") {
         replay(workspace, document, path);
         return 0;

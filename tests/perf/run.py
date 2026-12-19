@@ -33,6 +33,24 @@ def measure(binary, root, *paths):
 
 
 def samples(binary, name):
+    if name == "sources":
+        sources = {
+            "c": "int sample(void) { return 0; }",
+            "cpp": "int sample() { return 0; }",
+            "java": "class sample { void method() {} }",
+            "py": "def sample():\n    return 0",
+            "js": "function sample() { return 0; }",
+            "ts": "function sample(): number { return 0; }",
+            "tsx": "function sample() { return <div/>; }",
+            "sh": "sample() { echo hi; }",
+        }
+        for suffix, body in sources.items():
+            with tempfile.TemporaryDirectory(prefix="qsnote-perf-") as home:
+                path = Path(home) / ("sample." + suffix)
+                comment = "#" if suffix in ("py", "sh") else "//"
+                path.write_text(f"{comment} 中文 🔍\n{body}\n", encoding="utf-8")
+                yield from measure(binary, path.parent, path, "sources")
+        return
     if name == "replay":
         fixtures = [
             ("random.md", b"# test\n\ntext\n", None),
@@ -82,13 +100,13 @@ def report(binary, name):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
-    parser.add_argument("cases", nargs="*", help="startup, replay, " + ", ".join(CASES))
+    parser.add_argument("cases", nargs="*", help="startup, replay, sources, " + ", ".join(CASES))
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     revision = subprocess.check_output(["git", "describe", "--always", "--dirty"], cwd=root, text=True).strip()
     print(f"# {revision} {platform.platform()} {platform.machine()} offscreen GPU=off OS-cache=uncontrolled")
     print("case,operation,n,median_ms,p95_ms,max_ms,peak_rss_MiB")
     for case in args.cases or ["startup", *CASES]:
-        if case not in ("startup", "replay") and case not in CASES:
+        if case not in ("startup", "replay", "sources") and case not in CASES:
             parser.error(f"unknown case {case}")
         report(args.build.resolve() / "src/qsnote_perf", case)

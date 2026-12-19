@@ -46,11 +46,15 @@ SourceHighlighter::SourceHighlighter(QTextDocument *document, const QString &fil
         qWarning() << "Cannot load source highlighting query" << language.name << errorOffset << error;
         return;
     }
-    tree_ = std::make_shared<SourceTree>(language.grammar);
-    connect(&watcher_, &QFutureWatcher<Spans>::finished, this, [this] {
+    grammar_ = language.grammar;
+    tree_ = std::make_shared<SourceTree>(grammar_);
+    connect(&watcher_, &QFutureWatcher<Analysis>::finished, this, [this] {
         if (timer_.isActive()) return; // A newer edit is waiting to be parsed.
-        spans_ = watcher_.future().takeResult();
+        auto analysis = watcher_.future().takeResult();
+        spans_ = std::move(analysis.spans);
+        outline_ = std::move(analysis.outline);
         rehighlight();
+        emit outlineReady();
     });
     timer_.setSingleShot(true);
     timer_.setInterval(100);
@@ -58,9 +62,14 @@ SourceHighlighter::SourceHighlighter(QTextDocument *document, const QString &fil
     connect(document, &QTextDocument::contentsChange, this, [this](int, int removed, int added) {
         if (removed == 0 && added == 0) return;
         spans_.clear();
+        outline_ = {};
         timer_.start();
     });
     timer_.start();
+}
+
+bool SourceHighlighter::providesOutline(const QString &path) const {
+    return grammar_ && grammar_ == SourceLanguage::forFile(path).grammar;
 }
 
 QColor SourceHighlighter::colorFor(const QByteArray &capture, bool dark) {
@@ -77,7 +86,8 @@ void SourceHighlighter::updateSymbols() {
         return;
     }
     watcher_.setFuture(QtConcurrent::run([source = document()->toPlainText(), tree = tree_, query = query_, dark = dark_] {
-        return parseSymbols(tree->parse(source), query.get(), dark);
+        const auto *parsed = tree->parse(source);
+        return Analysis{parseSymbols(parsed, query.get(), dark), SourceOutline::fromTree(parsed, source)};
     }));
 }
 

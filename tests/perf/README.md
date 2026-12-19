@@ -35,3 +35,5 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --output-on-failure
 `editor_replay` 另用本地图片、公式、链接和表格切换就地预览，检查正文和撤销栈并输出预览发布次数。`test_previewscrollstability` 验证预览到达前后的滚动定位、光标可见性和折叠行为。
 
 `ctest --test-dir build-perf -V -R source_tree_test` 对照每个语法节点的类型、行列和字节偏移。5,000 行 C++ 样本连续修改 30 次，报告每次完整和增量解析的平均耗时。RSS 含两棵对照树，不能视为单个编辑器的内存增量。
+
+`python3 tests/perf/run.py sources` 使用带中文和表情注释的 C、C++、Java、Python、JavaScript、TypeScript、TSX、Bash 样本。编辑标识符后核对界面大纲、独立解析得到的符号和重新创建的文档高亮。对应 CTest 名为 `source_editors`。

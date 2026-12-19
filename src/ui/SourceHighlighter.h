@@ -1,6 +1,7 @@
 #ifndef QSNOTE_SOURCEHIGHLIGHTER_H
 #define QSNOTE_SOURCEHIGHLIGHTER_H
 
+#include "core/SourceOutline.h"
 #include <QFutureWatcher>
 #include <QHash>
 #include <QTimer>
@@ -12,8 +13,15 @@ class SourceTree;
 
 // Keep KSyntaxHighlighting's lexical rules and supplement identifier roles with the AST.
 class SourceHighlighter : public KSyntaxHighlighting::SyntaxHighlighter {
+    Q_OBJECT
 public:
     SourceHighlighter(QTextDocument *document, const QString &fileName, bool dark);
+
+    bool providesOutline(const QString &path) const;
+    const SourceOutline::Result &outline() const { return outline_; }
+
+signals:
+    void outlineReady();
 
 protected:
     void highlightBlock(const QString &text) override;
@@ -33,7 +41,13 @@ private:
     bool dark_;
     QTimer timer_;
     Spans spans_;
-    QFutureWatcher<Spans> watcher_;
+    struct Analysis {
+        Spans spans;
+        SourceOutline::Result outline;
+    };
+    QFutureWatcher<Analysis> watcher_;
+    SourceOutline::Result outline_;
+    const TSLanguage *grammar_ = nullptr;
     std::shared_ptr<SourceTree> tree_;
     std::shared_ptr<TSQuery> query_;
 };

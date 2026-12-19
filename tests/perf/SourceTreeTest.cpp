@@ -1,5 +1,6 @@
 #include "core/SourceLanguage.h"
 #include "core/SourceTree.h"
+#include "core/SourceOutline.h"
 #include <QElapsedTimer>
 #include <QList>
 #include <sys/resource.h>
@@ -44,6 +45,14 @@ int main() {
         if (!result || !reference || ts_node_has_error(ts_tree_root_node(result))) qFatal("C++ parse failed");
         if (i == 29) compare(ts_tree_root_node(result), ts_tree_root_node(reference));
     }
+    timer.restart();
+    const auto separate = SourceOutline::parse("sample.cpp", source);
+    const auto separateNs = timer.nsecsElapsed();
+    timer.restart();
+    const auto shared = SourceOutline::fromTree(tree.parse(source), source);
+    const auto sharedNs = timer.nsecsElapsed();
+    if (shared.symbols.size() != 5000 || shared.symbols.size() != separate.symbols.size()) qFatal("Missing functions");
+    qInfo("5000 symbols: separate %.3f ms, shared %.3f ms", separateNs / 1e6, sharedNs / 1e6);
     rusage usage{};
     getrusage(RUSAGE_SELF, &usage);
     qInfo("5000 lines, 30 edits: full %.3f ms, incremental %.3f ms, combined peak %.1f MiB",

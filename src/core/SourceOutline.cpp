@@ -1,12 +1,12 @@
 #include "SourceOutline.h"
 #include "SourceLanguage.h"
+#include "SourceTree.h"
 #include <QCoreApplication>
 #include <QHash>
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QSet>
 #include <cstring>
-#include <memory>
 #include <tree_sitter/api.h>
 
 namespace {
@@ -53,7 +53,7 @@ bool isCallableValue(TSNode node) {
 
 class Collector {
 public:
-    explicit Collector(const QByteArray &source) : source_(source) {}
+    explicit Collector(const QString &source) : source_(source) {}
 
     QVector<Symbol> collect(TSNode root) {
         visit(root, -1);
@@ -99,7 +99,8 @@ public:
 private:
     [[nodiscard]] QString text(TSNode node) const {
         if (ts_node_is_null(node)) return {};
-        return QString::fromUtf8(source_.constData() + ts_node_start_byte(node), ts_node_end_byte(node) - ts_node_start_byte(node));
+        return source_.mid(ts_node_start_byte(node) / sizeof(char16_t),
+                           (ts_node_end_byte(node) - ts_node_start_byte(node)) / sizeof(char16_t));
     }
 
     [[nodiscard]] QString qualifiedName(int index) const {
@@ -240,7 +241,7 @@ private:
         for (uint32_t index = 0; index < ts_node_named_child_count(node); ++index) visit(ts_node_named_child(node, index), parent);
     }
 
-    const QByteArray &source_;
+    const QString &source_;
     QVector<Symbol> symbols_;
 };
 }// namespace
@@ -260,11 +261,12 @@ SourceOutline::Result SourceOutline::parse(const QString &fileName, const QStrin
     }
     const auto *language = SourceLanguage::forFile(fileName).grammar;
     if (!language) return {};
-    const std::unique_ptr<TSParser, decltype(&ts_parser_delete)> parser(ts_parser_new(), ts_parser_delete);
-    if (!ts_parser_set_language(parser.get(), language)) return {};
-    const auto bytes = source.toUtf8();
-    const std::unique_ptr<TSTree, decltype(&ts_tree_delete)> tree(ts_parser_parse_string(parser.get(), nullptr, bytes.constData(), static_cast<uint32_t>(bytes.size())), ts_tree_delete);
-    return {true, tree ? Collector(bytes).collect(ts_tree_root_node(tree.get())) : QVector<Symbol>()};
+    SourceTree tree(language);
+    return fromTree(tree.parse(source), source);
+}
+
+SourceOutline::Result SourceOutline::fromTree(const TSTree *tree, const QString &source) {
+    return {true, tree ? Collector(source).collect(ts_tree_root_node(tree)) : QVector<Symbol>()};
 }
 
 QString SourceOutline::kindName(Kind kind) {

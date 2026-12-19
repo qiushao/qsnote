@@ -981,7 +981,10 @@ void EditorWorkspace::activatePlainText(const QString &id) {
         pages_->addWidget(editor);
         // Settle the viewport width before laying out a potentially large document.
         pages_->setCurrentWidget(editor);
-        new SourceHighlighter(editor->document(), note->path, editor->palette().color(QPalette::Base).lightness() < 128);
+        auto *highlighter = new SourceHighlighter(editor->document(), note->path, editor->palette().color(QPalette::Base).lightness() < 128);
+        connect(highlighter, &SourceHighlighter::outlineReady, this, [this, id] {
+            if (currentNoteId() == id && !outlineTimer_->isActive()) refreshOutline();
+        });
         editor->document()->setPlainText(note->content);
         editor->moveCursor(QTextCursor::Start);
         trackEdits(id, editor->document());
@@ -1200,13 +1203,21 @@ void EditorWorkspace::refreshOutline() {
             showSourceOutline({});
             return;
         }
+        const auto *editor = textEditors_.value(note->id);
+        const auto *highlighter = editor ? editor->document()->findChild<SourceHighlighter *>() : nullptr;
+        const bool shared = highlighter && highlighter->providesOutline(note->path);
+        if (shared && highlighter->outline().supported) {
+            showSourceOutline(highlighter->outline());
+            return;
+        }
         const bool matches = note->id == sourceOutlineId_ && note->path == sourceOutlinePath_ && note->content == sourceOutlineContent_;
-        if (matches && sourceOutlineWatcher_->isFinished()) {
+        if (!shared && matches && sourceOutlineWatcher_->isFinished()) {
             showSourceOutline(sourceOutlineWatcher_->result());
             return;
         }
         outlineHint_->setText(tr("正在解析源码..."));
         outlineHint_->show();
+        if (shared) return;
         if (sourceOutlineWatcher_->isRunning()) {
             if (!matches) outlineTimer_->start();
             return;
