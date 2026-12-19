@@ -16,3 +16,6 @@ add_executable(source_tree_test SourceTreeTest.cpp ../../src/core/SourceOutline.
 target_include_directories(source_tree_test PRIVATE ../../src)
 target_link_libraries(source_tree_test PRIVATE Qt6::Core qsnote_tree_sitter)
 add_test(NAME source_tree_test COMMAND source_tree_test)
+
+add_test(NAME web_preview COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
+        --build "${CMAKE_BINARY_DIR}" preview)

@@ -146,11 +146,13 @@
             if (!unique.length || point.line > unique[unique.length - 1].line) unique.push(point);
         }
         unique.push({line: lineCount, y: document.documentElement.scrollHeight});
-        sourcePoints = unique;
-        return unique;
+        // Footnotes can be displayed after paragraphs with higher source lines.
+        // Keep forward lookup in source order and reverse lookup in visual order.
+        sourcePoints = {byLine: unique, byY: unique.slice().sort((a, b) => a.y - b.y)};
+        return sourcePoints;
     }
     function currentLine() {
-        const map = points();
+        const map = points().byY;
         for (let i = 1; i < map.length; ++i) {
             if (map[i].y > scrollY) {
                 const a = map[i - 1], b = map[i];
@@ -175,7 +177,7 @@
             }
             if (target) folding.expandHiddenAncestors(target);
         }
-        const map = points();
+        const map = points().byLine;
         for (let i = 1; i < map.length; ++i) {
             if (map[i].line >= line) {
                 const a = map[i - 1], b = map[i];
@@ -183,6 +185,25 @@
                 return;
             }
         }
+    }
+    function updateArticle(root, reset) {
+        const previous = content.firstElementChild;
+        // Compare fully resolved markup so changes to links, numbering and source lines
+        // propagate even when the corresponding Markdown paragraph was not edited.
+        if (reset || folding.isEnabled() || !previous || previous.childNodes.length !== root.childNodes.length) {
+            content.replaceChildren(root);
+            return root;
+        }
+        let old = previous.firstChild;
+        for (const node of Array.from(root.childNodes)) {
+            const next = old.nextSibling;
+            // Checkbox state may differ from the checked attribute after a click.
+            if (!old.isEqualNode(node) || node.querySelector?.('input') || node.nodeName === 'INPUT') {
+                old.replaceWith(node);
+            }
+            old = next;
+        }
+        return previous;
     }
     async function renderLatest() {
         if (rendering) return;
@@ -224,10 +245,10 @@
                 ignoreScroll = true;
                 for (const map of markmaps) map.destroy();
                 markmaps.length = 0;
-                content.replaceChildren(root);
+                const article = updateArticle(root, request.reset);
                 invalidatePoints();
                 lineCount = request.text.split('\n').length;
-                await qsnoteArticle.graphs(root, {
+                await qsnoteArticle.graphs(article, {
                     markmapPreview: (host, source) => markmaps.push(qsnoteMarkmap.preview(host, source)),
                     cancelled: () => request.revision !== requestedRevision,
                     pyplot: (source, id) => new Promise(resolve => {

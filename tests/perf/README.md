@@ -47,3 +47,5 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --output-on-failure
 - deliveryMs 估算发送至 WebChannel 收到首条消息的时间，跨进程使用系统时钟，亚毫秒有误差。bytes 是渲染端收到的 WebChannel JSON 的 UTF-8 大小，含本地图片返回值。
 - markdownMs 含生成离线 DOM。imageMs 为本地图片请求至响应。domMs 只计同步节点替换，graphsMs 含图表触发的布局。等待下一帧及滚动定位等时间计入 totalMs。
 - mainKiB 和 rendererKiB 是每次完成后主进程和当前页面渲染进程的驻留内存，含共享页，不应直接相加。未计入其他辅助进程。
+
+`web_preview` 还会比对增量与完整渲染的 HTML、标题和 40 次双向滚动结果，并验证任务、折叠与稳定段落的选区。这里每对滚动操作包含两帧等待和 80 ms 防抖，不能与纯脚本循环的旧数据直接比较。局部更新的 replaceMs 汇总元素 replaceWith 调用，不包含节点比较。

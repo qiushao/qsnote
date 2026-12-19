@@ -47,6 +47,79 @@ static double render(MarkdownPreview &view, const QString &text, const QString &
     return timer.nsecsElapsed() / 1e6;
 }
 
+static QList<int> scrollPairs(MarkdownPreview &view) {
+    QList<int> pairs;
+    QElapsedTimer timer;
+    timer.start();
+    for (int i = 0; i < 40; ++i) {
+        QEventLoop loop;
+        int line = -1;
+        QObject::connect(&view, &MarkdownPreview::sourceLineChanged, &loop, [&](int value) {
+            line = value;
+            loop.quit();
+        });
+        view.scrollToLine(137 * i);
+        // The preview suppresses its own scroll events for two animation frames.
+        evaluate(view, "requestAnimationFrame(() => requestAnimationFrame(() => window.dispatchEvent(new Event('scroll')))); true");
+        QTimer::singleShot(2000, &loop, &QEventLoop::quit);
+        loop.exec();
+        if (line < 0 || qAbs(line - 137 * i) > 2) qFatal("Reverse scroll mismatch %d at %d", line, i);
+        pairs << evaluate(view, "scrollY").toInt() << line;
+    }
+    printf("40 scroll pairs including debounce %lld ms\n", static_cast<long long>(timer.elapsed()));
+    return pairs;
+}
+
+static void checkArticle(MarkdownPreview &view, const QString &section) {
+    auto text = QString("# Start\n\n[[toc]]\n\n[link][ref] and [^one]\n\n- [ ] task\n\n"
+                        "## Next\n\nEdit me\n\n[ref]: #start\n\n[^one]: Note\n\n");
+    render(view, text, "check");
+    evaluate(view, R"JS(
+        window.stable = document.querySelector('#content h1');
+        getSelection().selectAllChildren(stable);
+        true
+    )JS");
+    text.replace("Edit me", "Updated");
+    render(view, text, "check");
+    if (!evaluate(view, "stable.isConnected && getSelection().toString() === 'Start'").toBool())
+        qFatal("Lost stable selection");
+    int taskLine = -1;
+    const auto connection = QObject::connect(&view, &MarkdownPreview::taskToggled, [&](int line, bool checked) {
+        if (checked) taskLine = line;
+    });
+    evaluate(view, "document.querySelector('#content input').click(); true");
+    QObject::disconnect(connection);
+    if (taskLine != 6) qFatal("Task toggle at %d", taskLine);
+    text.replace("[ ]", "[x]").replace("[ref]: #start", "[ref]: #next").replace("## Next", "## Next title");
+    render(view, text, "check");
+    if (!evaluate(view, "document.querySelector('#content input').checked && !!document.getElementById('next-title')").toBool())
+        qFatal("Task or anchor mismatch");
+    const auto html = evaluate(view, "document.getElementById('content').innerHTML");
+    const auto headings = evaluate(view, "JSON.stringify(qsnotePreview.headings())");
+    render(view, text, "full");
+    if (html != evaluate(view, "document.getElementById('content').innerHTML") ||
+        headings != evaluate(view, "JSON.stringify(qsnotePreview.headings())"))
+        qFatal("Partial and full preview differ");
+    view.setHeadingFoldingEnabled(true);
+    evaluate(view, "document.querySelector('.vx-heading-fold-toggle').click(); true");
+    text.replace("Updated", "Folded");
+    render(view, text, "full");
+    if (!evaluate(view, "document.querySelector('.vx-heading-fold-toggle').ariaExpanded === 'false'").toBool())
+        qFatal("Lost folded section");
+    view.scrollToAnchor("next-title");
+    if (!evaluate(view, "document.querySelector('.vx-heading-fold-toggle').ariaExpanded === 'true'").toBool())
+        qFatal("Anchor remained folded");
+    view.setHeadingFoldingEnabled(false);
+    text.remove("[[toc]]");
+    text += section.repeated(1500);
+    render(view, text, "scroll");
+    text.insert(section.size() * 750 + 14, 'x');
+    render(view, text, "scroll");
+    const auto pairs = scrollPairs(view);
+    render(view, text, "reference");
+    if (pairs != scrollPairs(view)) qFatal("Scroll positions differ");
+}
+
 int benchmarkPreview() {
     MarkdownPreview view;
     view.resize(1200, 760);
@@ -89,6 +162,12 @@ int benchmarkPreview() {
             replace(root);
             stats.domMs = performance.now() - start;
         };
+        const replaceNode = Element.prototype.replaceWith;
+        Element.prototype.replaceWith = function (...nodes) {
+            const start = performance.now();
+            replaceNode.apply(this, nodes);
+            stats.replaceMs = (stats.replaceMs || 0) + performance.now() - start;
+        };
         qsnoteArticle.graphs = async (...args) => {
             const start = performance.now();
             await graphs(...args);
@@ -115,5 +194,6 @@ int benchmarkPreview() {
         printf("%s %s\n", phase, QJsonDocument::fromVariant(stats).toJson(QJsonDocument::Compact).constData());
         text.insert(section.size() * 750 + 14, 'x');
     }
+    checkArticle(view, section);
     return 0;
 }
