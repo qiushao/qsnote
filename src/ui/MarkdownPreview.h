@@ -25,7 +25,9 @@ private:
 public:
 public slots:
     void ready() { emit readyReceived(); }
-    void rendered(int revision) { emit renderedReceived(revision); }
+    void rendered(int revision) {
+        if (revision == revision_) emit renderedReceived(revision);
+    }
     void sourceLine(int revision, int line) { emit sourceLineReceived(revision, line); }
     void taskChanged(int revision, int line, bool checked) { emit taskChangedReceived(revision, line, checked); }
     void renderPyplot(const QString &source, int revision, int id);

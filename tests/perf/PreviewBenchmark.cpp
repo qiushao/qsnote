@@ -1,3 +1,8 @@
+#include "ui/MainWindow.h"
+#include "ui/EditorWorkspace.h"
+#include <QProcess>
+#include <QPushButton>
+#include <QTabBar>
 #include "ui/MarkdownPreview.h"
 #include <QCoreApplication>
 #include <QDir>
@@ -7,6 +12,7 @@
 #include <QImage>
 #include <QJsonDocument>
 #include <QTimer>
+#include <algorithm>
 #include <chrono>
 
 static int rssKiB(qint64 pid) {
@@ -219,5 +225,84 @@ int benchmarkPreview() {
     if (evaluate(view, "stats.draws").toInt() != 3 || evaluate(view, "document.querySelector('#content img').hasAttribute('src')").toBool())
         qFatal("Reused resources across documents");
     checkArticle(view, section);
+    return 0;
+}
+
+static int descendants(qint64 pid) {
+    const QDir threads(QString("/proc/%1/task").arg(pid));
+    int count = 0;
+    for (const auto &tid : threads.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        QFile file(threads.filePath(tid + "/children"));
+        if (!file.open(QIODevice::ReadOnly)) continue;
+        for (const auto &child : file.readAll().simplified().split(' ')) {
+            if (!child.isEmpty()) count += 1 + descendants(child.toLongLong());
+        }
+    }
+    return count;
+}
+
+static void waitForEvents(int ms) {
+    QEventLoop loop;
+    QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+    loop.exec();
+}
+
+int previewCycles() {
+    MainWindow window;
+    window.resize(1200, 760);
+    window.show();
+    auto *workspace = window.findChild<EditorWorkspace *>();
+    auto *tabs = workspace->findChild<QTabBar *>("noteTabs");
+    MarkdownPreview *view = nullptr;
+    int last = -1;
+    int stale = 0;
+    for (int cycle = 1; cycle <= 40; ++cycle) {
+        QFile file("cycle.md");
+        if (!file.open(QIODevice::WriteOnly)) qFatal("Cannot create cycle fixture");
+        file.write("# Cycle " + QByteArray::number(cycle) + "\n\n" + QByteArray("## Heading\n\nTest\n\n").repeated(100));
+        file.close();
+        workspace->openExternalFile(QFileInfo(file).absoluteFilePath());
+        auto mode = [&](const char *name) {
+            workspace->findChild<QPushButton *>(name)->click();
+            waitForEvents(20);
+        };
+        mode("editMode");
+        workspace->findChild<QPushButton *>("splitMode")->click();
+        if (!view) {
+            view = workspace->findChild<MarkdownPreview *>();
+            QObject::connect(view->findChild<PreviewBridge *>(), &PreviewBridge::renderedReceived, &window, [&](int revision) {
+                if (revision != view->revision()) ++stale;
+                else last = revision;
+            });
+        }
+        auto settle = [&] {
+            for (int i = 0; last != view->revision() && i < 250; ++i) waitForEvents(20);
+            if (last != view->revision()) qFatal("Pending preview in cycle %d", cycle);
+        };
+        if (cycle % 5) settle();
+        mode("previewMode");
+        workspace->setFullScreenPreview(true);
+        waitForEvents(20);
+        workspace->setFullScreenPreview(false);
+        if (cycle % 5 && evaluate(*view, "document.querySelector('#content h1').textContent") != QString("Cycle %1").arg(cycle))
+            qFatal("Wrong preview content");
+        tabs->tabCloseRequested(tabs->currentIndex());
+        settle();
+        if (tabs->count() || !view->matchesDocument({}, {}) || evaluate(*view, "document.querySelectorAll('#content h1').length").toInt())
+            qFatal("Stale document after closing");
+        if (cycle % 10 == 0) {
+            view->findChild<PreviewBridge *>()->rendered(last - 1);
+            waitForEvents(500);
+            const auto pid = QCoreApplication::applicationPid();
+            const auto processes = view->findChildren<QProcess *>();
+            const auto timers = workspace->findChildren<QTimer *>(QString(), Qt::FindDirectChildrenOnly);
+            const auto pending = std::count_if(processes.begin(), processes.end(), [](QProcess *p) { return p->state() != QProcess::NotRunning; })
+                + std::count_if(timers.begin(), timers.end(), [](QTimer *t) { return t->isActive() && t->isSingleShot(); });
+            printf("cycle %d main %d KiB renderer %d KiB processes %d pending %d stale %d\n", cycle, rssKiB(pid),
+                   rssKiB(view->page()->renderProcessPid()), descendants(pid), static_cast<int>(pending), stale);
+            if (stale) qFatal("Obsolete preview callback");
+            if (pending || last != view->revision()) qFatal("Unfinished preview tasks");
+        }
+    }
     return 0;
 }

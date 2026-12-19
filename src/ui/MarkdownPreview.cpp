@@ -178,7 +178,6 @@ MarkdownPreview::MarkdownPreview(QWidget *parent) : QWebEngineView(parent), brid
         if (pendingLine_ >= 0) scrollToLine(pendingLine_, pendingLineCentered_);
     });
     connect(bridge_, &PreviewBridge::renderedReceived, this, [this](int revision) {
-        if (revision != revision_) return;
         renderedRevision_ = revision;
         if (!pendingAnchor_.isEmpty()) scrollToAnchor(pendingAnchor_);
         if (findDialog_ && findDialog_->isVisible()) findInPreview(false, true);

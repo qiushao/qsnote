@@ -198,6 +198,7 @@ static void checkSource(EditorWorkspace *workspace, QTextDocument *document, con
 }
 
 int benchmarkPreview();
+int previewCycles();
 
 int main(int argc, char **argv) {
     QElapsedTimer timer;
@@ -209,6 +210,7 @@ int main(int argc, char **argv) {
     QApplication app(argc, argv);
     QSettings().setValue("General/checkUpdatesOnStartup", false);
     if (argc == 2 && QString::fromLocal8Bit(argv[1]) == "preview") return benchmarkPreview();
+    if (argc == 2 && QString::fromLocal8Bit(argv[1]) == "cycles") return previewCycles();
     MainWindow window;
     window.resize(1200, 760);
     window.show();

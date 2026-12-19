@@ -105,14 +105,14 @@ def report(binary, name):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
-    parser.add_argument("cases", nargs="*", help="startup, replay, sources, preview, " + ", ".join(CASES))
+    parser.add_argument("cases", nargs="*", help="startup, replay, sources, preview, cycles, " + ", ".join(CASES))
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     revision = subprocess.check_output(["git", "describe", "--always", "--dirty"], cwd=root, text=True).strip()
     print(f"# {revision} {platform.platform()} {platform.machine()} offscreen GPU=off OS-cache=uncontrolled")
-    if args.cases == ["preview"]:
+    if args.cases in (["preview"], ["cycles"]):
         with tempfile.TemporaryDirectory(prefix="qsnote-perf-") as home:
-            print(launch(args.build.resolve() / "src/qsnote_perf", Path(home), "preview"), end="")
+            print(launch(args.build.resolve() / "src/qsnote_perf", Path(home), args.cases[0]), end="")
         raise SystemExit
     print("case,operation,n,median_ms,p95_ms,max_ms,peak_rss_MiB")
     for case in args.cases or ["startup", *CASES]:

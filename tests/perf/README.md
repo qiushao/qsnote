@@ -49,3 +49,5 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --output-on-failure
 - mainKiB 和 rendererKiB 是每次完成后主进程和当前页面渲染进程的驻留内存，含共享页，不应直接相加。未计入其他辅助进程。
 
 `web_preview` 还会比对增量与完整渲染的 HTML、标题和 40 次双向滚动结果，并验证任务、折叠与稳定段落的选区。这里每对滚动操作包含两帧等待和 80 ms 防抖，不能与纯脚本循环的旧数据直接比较。局部更新的 replaceMs 汇总元素 replaceWith 调用，不包含节点比较。
+
+单独运行 `python3 tests/perf/run.py cycles`。离屏窗口连续 40 轮打开 Markdown、切换编辑、分屏、阅读、全屏并关闭，每五轮允许提前关闭。关闭后核对最新渲染完成且正文已清空，每十轮再等 500 ms，记录主进程和页面进程 RSS、Linux 后代进程数、预览下的运行中 QProcess 与工作区单次定时器数量。stale 统计版本检查后仍分发的过期渲染完成信号，测试也会主动注入旧版本通知。
