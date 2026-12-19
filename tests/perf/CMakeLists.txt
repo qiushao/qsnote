@@ -27,3 +27,5 @@ add_test(NAME directory_changes COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT
         --build "${CMAKE_BINARY_DIR}" directory)
 add_test(NAME text_search COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
         --build "${CMAKE_BINARY_DIR}" find search)
+add_test(NAME article_export COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
+        --build "${CMAKE_BINARY_DIR}" export)

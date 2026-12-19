@@ -3,9 +3,17 @@ document.documentElement.lang = qsnoteTranslations.language;
 document.title = qsnoteTranslations.preview;
 window.qsnoteArticle = (() => {
     let graphId = 0;
-    let viz = new Viz();
-    mermaid.initialize({startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true,
-        theme: 'default', htmlLabels: false, flowchart: {htmlLabels: false}});
+    let viz;
+    let mermaidReady = false;
+    function loadScript(path) {
+        return new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = 'qrc:/web/' + path;
+            script.onload = resolve;
+            script.onerror = () => reject(new Error(path));
+            document.head.append(script);
+        });
+    }
     function codeLanguage(code) {
         const language = ([...code.classList].find(name => name.startsWith('language-'))?.slice(9) || '').toLowerCase();
         return language === 'puml' ? 'plantuml' : language;
@@ -205,6 +213,13 @@ window.qsnoteArticle = (() => {
                         await qsnoteMarkmap.snapshot(graph, source);
                     }
                 } else if (language === 'mermaid') {
+                    if (!mermaidReady) {
+                        await loadScript('vendor/mermaid/mermaid.min.js');
+                        mermaid.initialize({startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true,
+                            theme: 'default', htmlLabels: false, flowchart: {htmlLabels: false}});
+                        mermaidReady = true;
+                    }
+                    if (options.cancelled?.()) return;
                     const result = await mermaid.render(`mermaid-${graphId}`, source);
                     if (options.cancelled?.()) return;
                     graph.innerHTML = result.svg;
@@ -221,6 +236,12 @@ window.qsnoteArticle = (() => {
                     });
                     graph.appendChild(image);
                 } else if (['dot', 'graphviz', 'neato', 'twopi', 'circo', 'fdp', 'sfdp', 'osage', 'patchwork'].includes(language)) {
+                    if (!viz) {
+                        await loadScript('vendor/viz.js/viz.js');
+                        await loadScript('vendor/viz.js/full.render.js');
+                        viz = new Viz();
+                    }
+                    if (options.cancelled?.()) return;
                     try {
                         graph.appendChild(await viz.renderSVGElement(source, {engine: language === 'graphviz' ? 'dot' : language}));
                     } catch (error) {

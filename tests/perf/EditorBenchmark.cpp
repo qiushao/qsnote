@@ -422,6 +422,7 @@ static void prepareSession() {
 
 int benchmarkPreview();
 int previewCycles();
+int benchmarkExport(const QString &format);
 
 int main(int argc, char **argv) {
     QElapsedTimer timer;
@@ -434,6 +435,7 @@ int main(int argc, char **argv) {
     QApplication app(argc, argv);
     QSettings().setValue("General/checkUpdatesOnStartup", false);
     const auto mode = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString();
+    if (mode == "site" || mode == "html" || mode == "epub") return benchmarkExport(mode);
     if (mode == "preview") return benchmarkPreview();
     if (mode == "cycles") return previewCycles();
     if (mode == "prepare") {

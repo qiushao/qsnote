@@ -154,11 +154,6 @@ int benchmarkPreview() {
             if (window.stats && data.includes('sample.png')) stats.imageStart = performance.now();
             send(data);
         };
-        const draw = mermaid.render.bind(mermaid);
-        mermaid.render = (...args) => {
-            ++stats.draws;
-            return draw(...args);
-        };
         const {markdown, graphs} = qsnoteArticle;
         qsnoteArticle.markdown = text => {
             const start = performance.now();
@@ -179,9 +174,14 @@ int benchmarkPreview() {
             replaceNode.apply(this, nodes);
             stats.replaceMs = (stats.replaceMs || 0) + performance.now() - start;
         };
-        qsnoteArticle.graphs = async (...args) => {
+        qsnoteArticle.graphs = async (article, options) => {
             const start = performance.now();
-            await graphs(...args);
+            const rendered = options.diagramRendered;
+            options.diagramRendered = (...args) => {
+                ++stats.draws;
+                rendered(...args);
+            };
+            await graphs(article, options);
             stats.graphsMs = performance.now() - start;
         };
         return true;

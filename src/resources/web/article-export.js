@@ -1,5 +1,15 @@
 'use strict';
 window.qsnoteExport = {
+    serialize(root) {
+        root.querySelectorAll('.code-toolbar > .toolbar').forEach(toolbar => toolbar.remove());
+        root.querySelectorAll('input[type=checkbox]').forEach(input => input.disabled = true);
+        root.querySelectorAll('[data-source-line]').forEach(node => {
+            node.removeAttribute('data-source-line');
+            node.classList.remove('source-line');
+            if (!node.className) node.removeAttribute('class');
+        });
+        return new XMLSerializer().serializeToString(root);
+    },
     prepare(text) {
         // The standalone export page has no view; give width-dependent diagrams a layout width.
         document.body.style.width = '1024px';
@@ -7,7 +17,10 @@ window.qsnoteExport = {
         const root = qsnoteArticle.markdown(text, true);
         document.getElementById('content').replaceChildren(root);
         const codes = [...root.querySelectorAll('pre > code')];
+        const math = !!root.querySelector('eq, eqn');
+        if (!codes.length && !math && !root.querySelector('.diagram svg')) return {html: this.serialize(root)};
         return {
+            math,
             plantUml: codes.filter(code => qsnoteArticle.codeLanguage(code) === 'plantuml').map(code => code.textContent),
             pyplot: codes.filter(code => qsnoteArticle.codeLanguage(code) === 'pyplot')
                 .map((code, index) => ({source: code.textContent, line: code.dataset.sourceLine || 0, index: String(index)}))
@@ -95,14 +108,7 @@ window.qsnoteExport = {
                 node.replaceWith(output);
                 console.info("Export: rasterization completed " + alt);
             }
-            root.querySelectorAll('.code-toolbar > .toolbar').forEach(toolbar => toolbar.remove());
-            root.querySelectorAll('input[type=checkbox]').forEach(input => input.disabled = true);
-            root.querySelectorAll('[data-source-line]').forEach(node => {
-                node.removeAttribute('data-source-line');
-                node.classList.remove('source-line');
-                if (!node.className) node.removeAttribute('class');
-            });
-            window.exportResult = {html: new XMLSerializer().serializeToString(root)};
+            window.exportResult = {html: this.serialize(root)};
             console.info("Export: serialization completed");
         } catch (error) {
             console.error("Export failed at " + window.exportStage + ": " + (error.stack || error));

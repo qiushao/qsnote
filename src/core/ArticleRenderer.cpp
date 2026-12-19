@@ -236,8 +236,13 @@ bool ArticleRenderer::renderUncached(const QString &markdown, const QString &dir
         *error = prepared.value("error", QCoreApplication::translate("ArticleRenderer", "正文渲染超时。")).toString();
         return false;
     }
+    if (prepared.contains("html")) {
+        if (parseArticle(prepared.value("html").toString(), document)) return true;
+        *error = QCoreApplication::translate("ArticleRenderer", "无法读取正文渲染结果。");
+        return false;
+    }
     // HTML code elements may spell the language using character entities.
-    if (!prepared.value("pyplot").toList().isEmpty()) cacheable = false;
+    if (!prepared.value("pyplot").toList().isEmpty() || !prepared.value("plantUml").toList().isEmpty()) cacheable = false;
     QJsonObject plantUml;
     for (const auto &value: prepared.value("plantUml").toList()) {
         const auto source = value.toString();
@@ -285,9 +290,12 @@ bool ArticleRenderer::renderUncached(const QString &markdown, const QString &dir
         }
         pyplot[block.value("index").toString()] = QString::fromLatin1(png.toBase64());
     }
-    writeRenderLog(logFile_, "Loading math styles and fonts");
-    const auto mathCss = embeddedMathStylesheet(error);
-    if (mathCss.isEmpty()) { *error = QCoreApplication::translate("ArticleRenderer", "无法读取公式字体和样式。") + "\n" + *error; return false; }
+    QString mathCss;
+    if (prepared.value("math").toBool()) {
+        writeRenderLog(logFile_, "Loading math styles and fonts");
+        mathCss = embeddedMathStylesheet(error);
+        if (mathCss.isEmpty()) { *error = QCoreApplication::translate("ArticleRenderer", "无法读取公式字体和样式。") + "\n" + *error; return false; }
+    }
     QEventLoop loop;
     QTimer timeout;
     timeout.setSingleShot(true);
