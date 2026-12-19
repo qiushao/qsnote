@@ -104,9 +104,9 @@ def samples(binary, name):
             with tempfile.TemporaryDirectory(prefix="qsnote-perf-") as home:
                 yield from measure(binary, Path(home), format_name)
         return
-    if name == "find":
+    if name in ("find", "windowed"):
         with tempfile.TemporaryDirectory(prefix="qsnote-perf-") as home:
-            yield from measure(binary, Path(home), "find")
+            yield from measure(binary, Path(home), name)
         return
     if name in ("session", "directory", "search"):
         with tempfile.TemporaryDirectory(prefix="qsnote-perf-") as home:
@@ -162,7 +162,7 @@ def report(binary, name):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
-    parser.add_argument("cases", nargs="*", help="startup, session, directory, find, search, export, todo, readers, layout, prototype, replay, sources, preview, cycles, " + ", ".join(CASES))
+    parser.add_argument("cases", nargs="*", help="startup, session, directory, find, search, export, todo, readers, layout, prototype, windowed, replay, sources, preview, cycles, " + ", ".join(CASES))
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     revision = subprocess.check_output(["git", "describe", "--always", "--dirty"], cwd=root, text=True).strip()
@@ -173,6 +173,6 @@ if __name__ == "__main__":
         raise SystemExit
     print("case,operation,n,median_ms,p95_ms,max_ms,peak_rss_MiB")
     for case in args.cases or ["startup", *CASES]:
-        if case not in ("startup", "session", "directory", "find", "search", "export", "todo", "readers", "layout", "prototype", "replay", "sources") and case not in CASES:
+        if case not in ("startup", "session", "directory", "find", "search", "export", "todo", "readers", "layout", "prototype", "windowed", "replay", "sources") and case not in CASES:
             parser.error(f"unknown case {case}")
         report(args.build.resolve() / "src/qsnote_perf", case)

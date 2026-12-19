@@ -27,6 +27,11 @@
 #include <QSettings>
 #include <QSaveFile>
 #include "ui/PlainTextEditor.h"
+#include "ui/LargeTextEditor.h"
+#include <QClipboard>
+#include <QInputMethodEvent>
+#include <QScrollBar>
+#include <QWheelEvent>
 #include <QTextBlock>
 #include <QTextEdit>
 #include <QTimer>
@@ -57,6 +62,89 @@ static void settle(int milliseconds) {
     QEventLoop loop;
     QTimer::singleShot(milliseconds, &loop, &QEventLoop::quit);
     loop.exec();
+}
+
+static void checkWindow() {
+    auto model = std::make_shared<LargeTextBuffer>();
+    const auto line = QString("a string of sample text with enough words to display a test and foo bar abcdefghijklmnopqrstu0123456\n");
+    const auto chunk = line.repeated(1000);
+    for (int i = 0; i < 1000; ++i) {
+        if (!model->appendInitial(chunk)) qFatal("Snapshot failed");
+    }
+    LargeTextEditor editor(model, nullptr);
+    editor.resize(560, 680);
+    editor.show();
+    settle(50);
+    auto key = [&](int code, Qt::KeyboardModifiers modifiers = {}, const QString &text = {}) {
+        QKeyEvent event(QEvent::KeyPress, code, modifiers, text);
+        QCoreApplication::sendEvent(&editor, &event);
+    };
+    auto *scroll = editor.findChild<QScrollBar *>("documentScroll");
+    scroll->setValue(500000);
+    settle(30);
+    auto lineAtTop = [&] { return editor.firstLine() + editor.cursorForPosition({0, 0}).blockNumber(); };
+    if (lineAtTop() != 500000) qFatal("Wrong top line %lld", static_cast<long long>(lineAtTop()));
+    const int middle = 500000 * 101 + 9;
+    editor.selectRange(middle, middle);
+    settle(50);
+    if (editor.textCursor().block().layout()->lineCount() < 2) qFatal("Missing wrapping");
+    PaintWatch watch;
+    editor.viewport()->installEventFilter(&watch);
+    QElapsedTimer timer;
+    for (bool insert : {true, false}) {
+        for (int i = 0; i < 30; ++i) {
+            watch.painted = false;
+            timer.restart();
+            key(insert ? Qt::Key_Z : Qt::Key_Backspace, {}, insert ? "z" : "\b");
+            while (!watch.painted && timer.elapsed() < 5000) QCoreApplication::processEvents();
+            if (!watch.painted) qFatal("No paint after key");
+            sample(insert ? "insertPaint" : "backspacePaint", timer);
+        }
+    }
+    if (model->size() != 101000000 || model->text(middle - 9, 101) != line) qFatal("Key mismatch");
+    QInputMethodEvent preedit("shu", {});
+    QCoreApplication::sendEvent(&editor, &preedit);
+    if (model->size() != 101000000) qFatal("Unexpected preedit write");
+    QInputMethodEvent input;
+    input.setCommitString("输入🔍");
+    QCoreApplication::sendEvent(&editor, &input);
+    if (model->text(middle, 4) != "输入🔍") qFatal("IME commit failed");
+    key(Qt::Key_Z, Qt::ControlModifier);
+    if (model->size() != 101000000) qFatal("Undo failed");
+    key(Qt::Key_End, Qt::ControlModifier);
+    if (editor.position() != model->size()) qFatal("End failed");
+    key(Qt::Key_Home, Qt::ControlModifier);
+    if (editor.position()) qFatal("Home failed");
+    editor.selectRange(100, 100000);
+    key(Qt::Key_C, Qt::ControlModifier);
+    if (QApplication::clipboard()->text() != model->text(100, 99900)) qFatal("Cross-window copy failed");
+    key(Qt::Key_X, {}, "x");
+    settle(30);
+    if (model->size() != 101000000 - 99900 + 1 || model->text(100, 1) != "x")
+        qFatal("Selection replacement failed: %lld", static_cast<long long>(model->size()));
+    key(Qt::Key_Z, Qt::ControlModifier);
+    if (model->size() != 101000000) qFatal("Selection undo failed");
+    key(Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+    if (model->size() != 101000000 - 99900 + 1) qFatal("Selection redo failed");
+    key(Qt::Key_Z, Qt::ControlModifier);
+    editor.selectRange(middle, middle);
+    const auto start = editor.cursorRect().center();
+    QMouseEvent press(QEvent::MouseButtonPress, start, start, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(editor.viewport(), &press);
+    const auto end = start + QPoint(25, 35);
+    QMouseEvent move(QEvent::MouseMove, end, end, Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(editor.viewport(), &move);
+    QMouseEvent release(QEvent::MouseButtonRelease, end, end, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(editor.viewport(), &release);
+    if (editor.anchor() != middle || editor.position() <= middle) qFatal("Drag selection failed");
+    const auto prior = editor.fontInfo().pointSizeF();
+    QWheelEvent zoom(start, start, {}, {0, 120}, Qt::NoButton, Qt::ControlModifier, Qt::ScrollUpdate, false);
+    QCoreApplication::sendEvent(editor.viewport(), &zoom);
+    settle(40);
+    if (editor.fontInfo().pointSizeF() <= prior || editor.anchor() != middle) qFatal("Zoom lost cursor");
+    scroll->setValue(999900);
+    settle(30);
+    if (lineAtTop() != 999900) qFatal("Jump near EOF failed");
 }
 
 static void profileLayout(const QString &path) {
@@ -600,6 +688,10 @@ int main(int argc, char **argv) {
         return benchmarkWindow(mode, QString::fromLocal8Bit(argv[2]) == "prototype-paged");
     if (argc == 3 && QString::fromLocal8Bit(argv[2]) == "layout") {
         profileLayout(mode);
+        return 0;
+    }
+    if (mode == "windowed") {
+        checkWindow();
         return 0;
     }
     if (mode == "todo") {

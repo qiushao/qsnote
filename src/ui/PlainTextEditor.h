@@ -14,7 +14,13 @@ protected:
     void contextMenuEvent(QContextMenuEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
 
+    void setLineWindow(qsizetype first, qsizetype total, int rightMargin);
+    virtual void prepareMenu(QMenu *) {}
+
 private:
+    qsizetype firstLine_ = 0;
+    qsizetype totalLines_ = 0;
+    int rightMargin_ = 0;
     void highlightCurrentLine();
     void updateLineNumberArea();
 

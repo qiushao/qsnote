@@ -50,6 +50,7 @@ void PlainTextEditor::wheelEvent(QWheelEvent *event) {
 
 void PlainTextEditor::contextMenuEvent(QContextMenuEvent *event) {
     const QScopedPointer<QMenu> menu(createStandardContextMenu());
+    prepareMenu(menu.data());
     menu->addSeparator();
     auto *showLineNumbers = menu->addAction(QCoreApplication::translate("PlainTextEditor", "显示行号"));
     showLineNumbers->setCheckable(true);
@@ -72,7 +73,7 @@ bool PlainTextEditor::eventFilter(QObject *watched, QEvent *event) {
     while (block.isValid() && top < lineNumberArea_->height()) {
         const qreal height = blockBoundingRect(block).height();
         if (block.isVisible() && top + height >= 0) {
-            painter.drawText(0, qRound(top), lineNumberArea_->width() - 6, fontMetrics().height(), Qt::AlignRight, QString::number(block.blockNumber() + 1));
+            painter.drawText(0, qRound(top), lineNumberArea_->width() - 6, fontMetrics().height(), Qt::AlignRight, QString::number(firstLine_ + block.blockNumber() + 1));
         }
         top += height;
         block = block.next();
@@ -89,9 +90,17 @@ void PlainTextEditor::highlightCurrentLine() {
     setExtraSelections({selection});
 }
 
+void PlainTextEditor::setLineWindow(qsizetype first, qsizetype total, int rightMargin) {
+    if (firstLine_ == first && totalLines_ == total && rightMargin_ == rightMargin) return;
+    firstLine_ = first;
+    totalLines_ = total;
+    rightMargin_ = rightMargin;
+    updateLineNumberArea();
+}
+
 void PlainTextEditor::updateLineNumberArea() {
-    const int width = lineNumbersVisible_ ? 12 + fontMetrics().horizontalAdvance(QLatin1Char('9')) * static_cast<int>(QString::number(blockCount()).size()) : 0;
-    setViewportMargins(width, 0, 0, 0);
+    const int width = lineNumbersVisible_ ? 12 + fontMetrics().horizontalAdvance(QLatin1Char('9')) * static_cast<int>(QString::number(totalLines_ ? totalLines_ : blockCount()).size()) : 0;
+    setViewportMargins(width, 0, rightMargin_, 0);
     lineNumberArea_->setGeometry(contentsRect().left(), viewport()->geometry().top(), width, viewport()->height());
     lineNumberArea_->setVisible(lineNumbersVisible_);
     lineNumberArea_->update();

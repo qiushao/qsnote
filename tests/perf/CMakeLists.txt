@@ -43,3 +43,5 @@ add_executable(large_text_test LargeTextTest.cpp ../../src/core/LargeTextBuffer.
 target_include_directories(large_text_test PRIVATE ../../src)
 target_link_libraries(large_text_test PRIVATE Qt6::Core)
 add_test(NAME large_text_buffer COMMAND large_text_test)
+add_test(NAME large_text_window COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
+        --build "${CMAKE_BINARY_DIR}" windowed)

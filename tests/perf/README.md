@@ -75,3 +75,5 @@ launch 用 Linux 单调时钟从 Python 调用子进程前计至测试 main 入�
 `python3 tests/perf/run.py layout big` 的复现步骤、调用栈、窗口宽度和长行对照见[百万行纯文本性能分解](large-text-profile.md)。layout 会写回测试文件，请仅通过隔离脚本运行。
 
 `cmake --build build-perf --target large_text_test` 后运行 `ctest --test-dir build-perf -V -R large_text_buffer`。固定种子对照 QString 随机编辑和撤销链，另覆盖 UTF-16 代理对跨段、20 万字符长行、跨段替换、大粘贴、删除全部和末尾无换行。最后在约 1.01 亿个 UTF-16 单元中间连续插入 1,000 次，记录纯存储层耗时，不含界面。
+
+`python3 tests/perf/run.py windowed` 在百万行快照上测量按键到重绘，并验证折行、定位、输入法、缩放、拖选、跨窗口复制替换和撤销重做。Qt 文档只包含光标或滚动位置附近的 384 个逻辑行，单条超长行仍需完整布局。

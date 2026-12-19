@@ -28,6 +28,8 @@ add_executable(qsnote WIN32 MACOSX_BUNDLE
         ui/EditorWorkspace.h
         ui/PlainTextEditor.cpp
         ui/PlainTextEditor.h
+        ui/LargeTextEditor.cpp
+        ui/LargeTextEditor.h
         ui/SourceHighlighter.cpp
         ui/SourceHighlighter.h
         ui/MainWindow.cpp
