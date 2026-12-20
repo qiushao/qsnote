@@ -2608,41 +2608,6 @@ It will be removed from the list. Files on disk will be kept, and you can add it
             <translation>Type to filter, then press Enter or double-click to jump</translation>
         </message>
         <message>
-            <location line="+23" />
-            <source>阅读区查找</source>
-            <translation>Find in Preview</translation>
-        </message>
-        <message>
-            <location line="+4" />
-            <source>查找阅读内容（会展开折叠章节）</source>
-            <translation>Find in preview (expands folded sections)</translation>
-        </message>
-        <message>
-            <location line="+2" />
-            <source>区分大小写</source>
-            <translation>Case sensitive</translation>
-        </message>
-        <message>
-            <location line="+8" />
-            <source>上一个</source>
-            <translation>Previous</translation>
-        </message>
-        <message>
-            <location line="+0" />
-            <source>下一个</source>
-            <translation>Next</translation>
-        </message>
-        <message>
-            <location line="+37" />
-            <source>正在渲染…</source>
-            <translation>Rendering…</translation>
-        </message>
-        <message>
-            <location line="+15" />
-            <source>%1 / %2 个匹配</source>
-            <translation>%1 / %2 matches</translation>
-        </message>
-        <message>
             <location line="+13" />
             <source>查找阅读内容…</source>
             <translation>Find in Preview…</translation>

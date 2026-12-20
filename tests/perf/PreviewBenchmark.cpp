@@ -1,8 +1,14 @@
 #include "ui/MainWindow.h"
 #include "ui/EditorWorkspace.h"
+#include "ui/FindReplaceDialog.h"
+#include <QCheckBox>
+#include <QComboBox>
+#include <QLabel>
 #include <QProcess>
 #include <QPushButton>
+#include <QShortcut>
 #include <QTabBar>
+#include <QTreeWidget>
 #include "ui/MarkdownPreview.h"
 #include <QCoreApplication>
 #include <QDir>
@@ -247,6 +253,41 @@ static void waitForEvents(int ms) {
     loop.exec();
 }
 
+static void checkPreviewFind(MarkdownPreview &view) {
+    view.setHeadingFoldingEnabled(true);
+    evaluate(view, "qsnotePreview.expandAll(false); true");
+    for (auto *shortcut : view.window()->findChildren<QShortcut *>(QString(), Qt::FindDirectChildrenOnly)) {
+        if (shortcut->key() == QKeySequence::Replace) shortcut->activated();
+    }
+    evaluate(view, "true");
+    auto *dialog = view.findChild<FindReplaceDialog *>();
+    if (!dialog || !dialog->isVisible() || !view.isVisible()) qFatal("Missing preview search");
+    auto *tabs = dialog->findChild<QTabBar *>();
+    if (tabs->count() != 2 || tabs->currentIndex() != 0 || tabs->isTabEnabled(1)) qFatal("Preview allows replacement");
+    auto *query = dialog->findChild<QComboBox *>("findText");
+    auto action = [dialog](int index) { dialog->findChild<QPushButton *>(QString("findAction%1").arg(index))->click(); };
+    dialog->findChild<QComboBox *>("searchMode")->setCurrentIndex(2);
+    query->setEditText("Te.t word");
+    action(1);
+    if (evaluate(view, "getSelection().toString()") != "Test word") qFatal("Failed to select formatted preview text");
+    dialog->close();
+    view.showFind();
+    evaluate(view, "true");
+    if (query->currentText() != "Test word") qFatal("Missing preview selection");
+    auto *selection = dialog->findChild<QCheckBox *>("inSelection");
+    selection->setChecked(true);
+    action(2);
+    if (!dialog->findChild<QLabel *>("findResult")->text().startsWith("1 ")) qFatal("Invalid preview selection count");
+    selection->setChecked(false);
+    action(3);
+    auto *results = view.window()->findChild<QTreeWidget *>("findResults");
+    if (!results || results->topLevelItem(0)->childCount() != 100) qFatal("Invalid preview results");
+    results->itemActivated(results->topLevelItem(0)->child(99), 0);
+    if (!evaluate(view, "getSelection().anchorNode.parentElement === document.querySelectorAll('#content p')[99]").toBool())
+        qFatal("Preview result navigation failed");
+    view.setHeadingFoldingEnabled(false);
+}
+
 int previewCycles() {
     MainWindow window;
     window.resize(1200, 760);
@@ -259,7 +300,7 @@ int previewCycles() {
     for (int cycle = 1; cycle <= 40; ++cycle) {
         QFile file("cycle.md");
         if (!file.open(QIODevice::WriteOnly)) qFatal("Cannot create cycle fixture");
-        file.write("# Cycle " + QByteArray::number(cycle) + "\n\n" + QByteArray("## Heading\n\nTest\n\n").repeated(100));
+        file.write("# Cycle " + QByteArray::number(cycle) + "\n\n" + QByteArray("## Heading\n\nTest **word**\n\n").repeated(100));
         file.close();
         workspace->openExternalFile(QFileInfo(file).absoluteFilePath());
         auto mode = [&](const char *name) {
@@ -281,6 +322,7 @@ int previewCycles() {
         };
         if (cycle % 5) settle();
         mode("previewMode");
+        if (cycle == 1) checkPreviewFind(*view);
         workspace->setFullScreenPreview(true);
         waitForEvents(20);
         workspace->setFullScreenPreview(false);
@@ -288,6 +330,8 @@ int previewCycles() {
             qFatal("Wrong preview content");
         tabs->tabCloseRequested(tabs->currentIndex());
         settle();
+        if (cycle == 1 && !window.findChild<QTreeWidget *>("findResults")->topLevelItem(0)->isDisabled())
+            qFatal("Stale results after closing preview");
         if (tabs->count() || !view->matchesDocument({}, {}) || evaluate(*view, "document.querySelectorAll('#content h1').length").toInt())
             qFatal("Stale document after closing");
         if (cycle % 10 == 0) {

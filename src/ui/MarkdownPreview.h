@@ -3,15 +3,14 @@
 
 #include <QHash>
 #include <QPointer>
+#include <QTextCursor>
 #include <QWebEngineView>
 #include <functional>
 
+class FindReplaceDialog;
 class PlantUmlRenderer;
 class PyplotRenderer;
-class QCheckBox;
 class QDialog;
-class QLabel;
-class QLineEdit;
 
 class PreviewBridge : public QObject {
     Q_OBJECT
@@ -83,16 +82,14 @@ protected:
 
 private:
     enum class Capture { None, Clipboard, File };
-    void findInPreview(bool backward = false, bool restart = false);
+    void loadFindText();
     void showContextMenu(const QPoint &globalPos, const QString &diagramId);
     void saveDiagram(const QString &diagramId);
     void captureDiagram(const QString &diagramId, Capture mode, const QString &path = {});
     PreviewBridge *bridge_;
-    QDialog *findDialog_ = nullptr;
-    QLineEdit *findQuery_ = nullptr;
-    QCheckBox *findCase_ = nullptr;
-    QLabel *findResult_ = nullptr;
-    int findRequest_ = 0;
+    FindReplaceDialog *findDialog_ = nullptr;
+    QTextCursor findCursor_;
+    bool pendingFind_ = false;
     QPointer<QDialog> headingDialog_;
     QString markdown_;
     QString documentId_;

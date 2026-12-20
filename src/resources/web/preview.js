@@ -21,6 +21,7 @@
     let scrollIgnoreToken = 0;
     let userScrollDirty = false;
     let collapsedSections = new Set();
+    let findNodes = [];
     // Source positions are in document coordinates and survive ordinary scrolling.
     let sourcePoints = null;
     function invalidatePoints() {
@@ -77,6 +78,37 @@
     }
     window.qsnotePreview = {
         expandAll,
+        findText() {
+            expandAll();
+            // DOM and QTextCursor offsets both count UTF-16 code units.
+            findNodes = [];
+            const selection = getSelection();
+            const range = selection.rangeCount ? selection.getRangeAt(0) : null;
+            const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+            let text = '', start, end;
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                const parent = node.parentElement;
+                if (!node.length || parent.closest('button,style,script,.katex-mathml') || !parent.getClientRects().length) continue;
+                findNodes.push({node, offset: text.length});
+                if (range?.intersectsNode(node)) {
+                    start ??= text.length + (range.startContainer === node ? range.startOffset : 0);
+                    end = text.length + (range.endContainer === node ? range.endOffset : node.length);
+                }
+                text += node.data;
+            }
+            return {text, start: start ?? 0, end: end ?? 0};
+        },
+        selectMatch(generation, start, end) {
+            if (generation !== revision || generation !== requestedRevision || !findNodes.length) return;
+            const first = findNodes.find(item => item.offset + item.node.length > start) || findNodes.at(-1);
+            const last = start === end ? first : findNodes.find(item => item.offset + item.node.length >= end);
+            clearAnchor();
+            folding.expandHiddenAncestors(first.node.parentElement);
+            const selection = getSelection();
+            selection.setBaseAndExtent(first.node, start - first.offset, last.node, end - last.offset);
+            const rect = selection.getRangeAt(0).getBoundingClientRect();
+            if (rect.top < 0 || rect.bottom > innerHeight) scrollBy(0, rect.top - innerHeight / 2);
+        },
         setReaderStyle(options) {
             diagrams.clear();
             const line = revision >= 0 && revision === requestedRevision ? currentLine() : null;
@@ -310,6 +342,7 @@
                     if (!diagrams.has(key)) diagrams.set(key, []);
                     diagrams.get(key).push(graph);
                 }
+                findNodes = [];
                 const article = updateArticle(root, request.reset);
                 invalidatePoints();
                 lineCount = request.text.split('\n').length;

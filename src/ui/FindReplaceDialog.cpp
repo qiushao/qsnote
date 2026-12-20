@@ -17,6 +17,25 @@
 #include <QVBoxLayout>
 #include <algorithm>
 
+FindReplaceDialog::FindReplaceDialog(QWidget *preview, QTextCursor &cursor, std::function<void(int, int)> select)
+    : FindReplaceDialog(preview, cursor.document(), [&cursor] { return cursor; }, [&cursor, select = std::move(select)](const QTextCursor &match) {
+        cursor = match;
+        select(match.selectionStart(), match.selectionEnd());
+    }) {
+    tabs_->setTabEnabled(1, false);
+    connect(document_, &QTextDocument::contentsChanged, this, [this] {
+        selectionOnly_->setChecked(false);
+        selectionOnly_->setEnabled(false);
+    });
+    if (auto *results = preview->window()->findChild<SearchResultsDock *>()) {
+        connect(results, &SearchResultsDock::matchActivated, this, [this](QTextDocument *document, int start, int end) {
+            if (document != document_) return;
+            selectMatch(start, end);
+            editor_->setFocus();
+        });
+    }
+}
+
 FindReplaceDialog::FindReplaceDialog(QWidget *editor, QTextDocument *document, std::function<QTextCursor()> cursor, std::function<void(const QTextCursor &)> select)
     : QDialog(editor), large_(qobject_cast<LargeTextEditor *>(editor)), editor_(editor), document_(document), cursor_(std::move(cursor)), select_(std::move(select)) {
     setObjectName("findReplace");
@@ -154,7 +173,7 @@ void FindReplaceDialog::present(bool replace) {
         selectionOnly_->setEnabled(cursor.hasSelection());
         if (cursor.hasSelection() && !cursor.selectedText().contains(QChar::ParagraphSeparator)) query_->setEditText(cursor.selectedText());
     }
-    tabs_->setCurrentIndex(replace ? 1 : 0);
+    tabs_->setCurrentIndex(replace && tabs_->isTabEnabled(1) ? 1 : 0);
     show();
     raise();
     activateWindow();
@@ -232,15 +251,13 @@ bool FindReplaceDialog::collect() {
     return true;
 }
 
-void FindReplaceDialog::selectMatch(int index) {
-    if (index < 0 || index >= matches_.size()) return;
-    const auto &match = matches_[index];
+void FindReplaceDialog::selectMatch(int start, int end) {
+    lastStart_ = start;
+    lastEnd_ = end;
+    if (large_) return large_->selectRange(start, end);
     QTextCursor cursor(document_);
-    lastStart_ = match.start;
-    lastEnd_ = match.end;
-    if (large_) return large_->selectRange(lastStart_, lastEnd_);
-    cursor.setPosition(lastStart_);
-    cursor.setPosition(lastEnd_, QTextCursor::KeepAnchor);
+    cursor.setPosition(start);
+    cursor.setPosition(end, QTextCursor::KeepAnchor);
     select_(cursor);
 }
 
@@ -263,12 +280,12 @@ void FindReplaceDialog::find(bool backward) {
         status_->setText(matches_.isEmpty() ? tr("未找到匹配内容") : tr("已到达搜索范围边界"));
         return;
     }
-    selectMatch(chosen);
+    selectMatch(matches_.at(chosen).start, matches_.at(chosen).end);
     status_->setText(tr("第 %1 / %2 个匹配%3").arg(chosen + 1).arg(matches_.size()).arg(wrapped ? tr("（已循环）") : QString()));
 }
 
 void FindReplaceDialog::replace(bool all) {
-    if (!collect()) return;
+    if (!tabs_->isTabEnabled(1) || !collect()) return;
     remember(replacement_);
     auto matches = matches_;
     if (!all) {

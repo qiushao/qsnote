@@ -16,8 +16,10 @@ class QTabBar;
 class FindReplaceDialog : public QDialog {
     Q_OBJECT
 public:
+    FindReplaceDialog(QWidget *preview, QTextCursor &cursor, std::function<void(int, int)> select);
     static void openFor(QPlainTextEdit *editor, bool replace = false);
     static void openFor(QTextEdit *editor, bool replace = false);
+    void present(bool replace = false);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -25,13 +27,12 @@ protected:
 private:
     FindReplaceDialog(QWidget *editor, QTextDocument *document, std::function<QTextCursor()> cursor, std::function<void(const QTextCursor &)> select);
     template<typename Editor> static void openEditor(Editor *editor, bool replace);
-    void present(bool replace);
     TextSearch::Options options() const;
     bool collect();
     void find(bool backward);
     void replace(bool all);
     void showMatches();
-    void selectMatch(int index);
+    void selectMatch(int start, int end);
     static void remember(QComboBox *field);
     void saveHistory();
     void invalidate();

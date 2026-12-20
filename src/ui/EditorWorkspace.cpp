@@ -361,14 +361,13 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
         else
             outlineTimer_->start();
     });
-    auto *find = new QShortcut(QKeySequence::Find, window());
-    connect(find, &QShortcut::activated, this, [this] {
+    auto openSearch = [this](bool replace) {
         if (auto *reader = readers_.value(currentNoteId())) {
-            reader->showFind();
+            if (!replace) reader->showFind();
             return;
         }
         if (auto *editor = textEditors_.value(currentNoteId())) {
-            FindReplaceDialog::openFor(editor);
+            FindReplaceDialog::openFor(editor, replace);
             return;
         }
         if (const auto *note = documentNote(currentNoteId()); note && note->kind == Note::Kind::Markdown) {
@@ -377,21 +376,15 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
                 preview_->showFind();
                 return;
             }
-            markdownEditor_->showFindReplace();
+            FindReplaceDialog::openFor(editor_, replace);
             return;
         }
-        emit searchRequested();
-    });
+        if (!replace) emit searchRequested();
+    };
+    auto *find = new QShortcut(QKeySequence::Find, window());
+    connect(find, &QShortcut::activated, this, [openSearch] { openSearch(false); });
     auto *replace = new QShortcut(QKeySequence::Replace, window());
-    connect(replace, &QShortcut::activated, this, [this] {
-        if (auto *editor = textEditors_.value(currentNoteId())) {
-            FindReplaceDialog::openFor(editor, true);
-            return;
-        }
-        if (!markdownEditor_) return;
-        ensureEditable();
-        FindReplaceDialog::openFor(editor_, true);
-    });
+    connect(replace, &QShortcut::activated, this, [openSearch] { openSearch(true); });
     auto *mode = new QShortcut(QKeySequence("Ctrl+E"), window());
     connect(mode, &QShortcut::activated, this, [this] { setPreview(viewMode_ != ViewMode::Preview); });
     auto *toggleLive = new QShortcut(QKeySequence("Ctrl+/"), window());

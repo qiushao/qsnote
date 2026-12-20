@@ -1,4 +1,5 @@
 #include "MarkdownPreview.h"
+#include "FindReplaceDialog.h"
 #include "Theme.h"
 #include "UiStyle.h"
 #include "core/PlantUmlRenderer.h"
@@ -6,7 +7,6 @@
 #include "core/WebTranslations.h"
 #include <QDesktopServices>
 #include <QApplication>
-#include <QCheckBox>
 #include <QClipboard>
 #include <QContextMenuEvent>
 #include <QDialog>
@@ -24,16 +24,15 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QJsonObject>
-#include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
 #include <QPointer>
-#include <QPushButton>
 #include <QSettings>
 #include <QShortcut>
 #include <QSpinBox>
+#include <QTextDocument>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWebChannel>
@@ -41,7 +40,6 @@
 #include <QWebEnginePage>
 #include <QWebEngineProfile>
 #include <QWebEngineSettings>
-#include <QWebEngineFindTextResult>
 
 namespace {
 class PreviewPage : public QWebEnginePage {
@@ -182,7 +180,7 @@ MarkdownPreview::MarkdownPreview(QWidget *parent) : QWebEngineView(parent), brid
     connect(bridge_, &PreviewBridge::renderedReceived, this, [this](int revision) {
         renderedRevision_ = revision;
         if (!pendingAnchor_.isEmpty()) scrollToAnchor(pendingAnchor_);
-        if (findDialog_ && findDialog_->isVisible()) findInPreview(false, true);
+        if (pendingFind_ || (findDialog_ && findDialog_->isVisible())) loadFindText();
     });
     connect(bridge_, &PreviewBridge::sourceLineReceived, this, [this](int revision, int line) {
         if (revision == revision_ && line >= 0) emit sourceLineChanged(line);
@@ -353,80 +351,29 @@ void MarkdownPreview::showHeadingNavigation() {
 }
 
 void MarkdownPreview::showFind() {
-    if (!findDialog_) {
-        findDialog_ = new QDialog(this);
-        findDialog_->setObjectName("previewFind");
-        findDialog_->setWindowTitle(tr("阅读区查找"));
-        auto *layout = new QVBoxLayout(findDialog_);
-        layout->setContentsMargins(20, 20, 20, 20);
-        layout->setSpacing(12);
-        findQuery_ = new QLineEdit(findDialog_);
-        findQuery_->setObjectName("previewFindText");
-        findQuery_->setPlaceholderText(tr("查找阅读内容（会展开折叠章节）"));
-        layout->addWidget(findQuery_);
-        findCase_ = new QCheckBox(tr("区分大小写"), findDialog_);
-        layout->addWidget(findCase_);
-        findResult_ = new QLabel(findDialog_);
-        findResult_->setObjectName("previewFindResult");
-        findResult_->setProperty("dim", true);
-        layout->addWidget(findResult_);
-        auto *buttons = new QHBoxLayout;
-        layout->addLayout(buttons);
-        for (const bool backward: {true, false}) {
-            auto *button = new QPushButton(backward ? tr("上一个") : tr("下一个"), findDialog_);
-            button->setObjectName(backward ? "previewFindPrevious" : "previewFindNext");
-            button->setAutoDefault(false);
-            connect(button, &QPushButton::clicked, this, [this, backward] { findInPreview(backward); });
-            buttons->addWidget(button);
-        }
-        auto *close = new QDialogButtonBox(QDialogButtonBox::Close, findDialog_);
-        layout->addWidget(close);
-        connect(close, &QDialogButtonBox::rejected, findDialog_, &QDialog::reject);
-        connect(findQuery_, &QLineEdit::textChanged, this, [this] { findInPreview(false, true); });
-        connect(findQuery_, &QLineEdit::returnPressed, this, [this] { findInPreview(); });
-        connect(findCase_, &QCheckBox::toggled, this, [this] { findInPreview(false, true); });
-        for (const bool backward: {true, false}) {
-            auto *shortcut = new QShortcut(backward ? QKeySequence::FindPrevious : QKeySequence::FindNext, findDialog_);
-            connect(shortcut, &QShortcut::activated, this, [this, backward] { findInPreview(backward); });
-        }
-        connect(findDialog_, &QDialog::finished, this, [this] {
-            ++findRequest_;
-            page()->findText({});
-            if (isVisible()) setFocus();
-        });
-    }
-    const auto selected = page()->selectedText();
-    findDialog_->show();
-    findDialog_->raise();
-    findDialog_->activateWindow();
-    if (!selected.isEmpty()) findQuery_->setText(selected);
-    else findInPreview(false, true);
-    findQuery_->selectAll();
-    findQuery_->setFocus();
+    pendingFind_ = true;
+    if (renderedRevision_ == revision_) loadFindText();
 }
 
-void MarkdownPreview::findInPreview(bool backward, bool restart) {
-    const int request = ++findRequest_;
-    const int generation = revision_;
-    const auto query = findQuery_->text();
-    if (renderedRevision_ != revision_) {
-        findResult_->setText(tr("正在渲染…"));
-        return;
-    }
-    QWebEnginePage::FindFlags flags;
-    if (backward) flags |= QWebEnginePage::FindBackward;
-    if (findCase_->isChecked()) flags |= QWebEnginePage::FindCaseSensitively;
-    // A changed option or document must start a new Chromium find session.
-    if (restart) page()->findText({});
+void MarkdownPreview::loadFindText() {
     const QPointer<MarkdownPreview> guard(this);
-    // Chromium searches visible text. Reveal sections before invoking it.
-    page()->runJavaScript(query.isEmpty() ? QString() : QStringLiteral("window.qsnotePreview.expandAll()"),
-                         [guard, request, generation, query, flags](const QVariant &) {
-        if (!guard || request != guard->findRequest_ || generation != guard->revision_) return;
-        guard->page()->findText(query, flags, [guard, request, generation, query](const QWebEngineFindTextResult &result) {
-            if (!guard || request != guard->findRequest_ || generation != guard->revision_) return;
-            guard->findResult_->setText(query.isEmpty() ? QString() : tr("%1 / %2 个匹配").arg(result.activeMatch()).arg(result.numberOfMatches()));
-        });
+    page()->runJavaScript("window.qsnotePreview.findText()", [this, guard, generation = revision_](const QVariant &value) {
+        if (!guard || generation != revision_ || !value.isValid() || !isVisible()) return;
+        if (!findDialog_) {
+            findCursor_ = QTextCursor(new QTextDocument(this));
+            findDialog_ = new FindReplaceDialog(this, findCursor_, [this](int start, int end) {
+                page()->runJavaScript(QStringLiteral("window.qsnotePreview.selectMatch(%1, %2, %3)").arg(revision_).arg(start).arg(end));
+            });
+        }
+        const auto snapshot = value.toMap();
+        const auto text = snapshot.value("text").toString();
+        if (findCursor_.document()->toPlainText() != text) findCursor_.document()->setPlainText(text);
+        findCursor_.setPosition(snapshot.value("start").toInt());
+        findCursor_.setPosition(snapshot.value("end").toInt(), QTextCursor::KeepAnchor);
+        if (pendingFind_) {
+            pendingFind_ = false;
+            findDialog_->present();
+        }
     });
 }
 
@@ -499,7 +446,11 @@ void MarkdownPreview::captureDiagram(const QString &diagramId, Capture mode, con
 }
 
 void MarkdownPreview::hideEvent(QHideEvent *event) {
-    if (findDialog_) findDialog_->close();
+    pendingFind_ = false;
+    if (findDialog_) {
+        findDialog_->close();
+        findCursor_.document()->clear();
+    }
     if (headingDialog_) headingDialog_->close();
     QWebEngineView::hideEvent(event);
 }
@@ -521,7 +472,7 @@ void MarkdownPreview::setMarkdown(const QString &markdown, const QString &docume
     pyplotCancelled_ = false;
     ++revision_;
     bridge_->setPyplotContext(notebookRoot_, directory_, revision_);
-    ++findRequest_;
+    if (findDialog_) findCursor_.document()->clear();
     if (!loading_) {
         loading_ = true;
         load(QUrl("qrc:/web/preview.html"));
