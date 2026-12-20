@@ -11,62 +11,56 @@
 QSNote 采用「桌面交互层（`src/ui`）+ 无 UI 核心业务层（`src/core`）+ 内嵌前端渲染层（`src/resources/web` & `reader`）+ 静态集成第三方库（`third_party`）」的四层架构。所有核心存储、导出、站点生成、发布与源码大纲解析逻辑均解耦在 `src/core/`，便于独立演进与复用。
 
 ```mermaid
-flowchart TD
-    subgraph UI["UI 交互与工作区层 (src/ui)"]
-        MW["MainWindow / MacWindow / OverlayDialog"]
-        WS["EditorWorkspace / FindReplaceDialog / SearchResultsDock"]
-        MD["MarkdownEditor (VTextEdit) / MarkdownPreview / InplacePreview"]
-        CODE["PlainTextEditor / SourceHighlighter"]
-        READ["EbookReader (QQuickWidget PDF + QWebEngineView EPUB/CHM)"]
-        TODO["TodoWorkspace"]
-        SITEUI["SiteConfigDialog / SiteContentSettings / SitePreviewDialog / PostPropertiesDialog"]
-        EXPUI["EbookExportDialog / SettingsDialog / Theme"]
+flowchart TB
+    subgraph UI["UI 交互与工作区层 · src/ui"]
+        direction LR
+        UI1["<b>主窗口</b><br/>MainWindow<br/>MacWindow · OverlayDialog"]
+        UI2["<b>编辑工作区</b><br/>EditorWorkspace · MarkdownEditor<br/>MarkdownPreview · InplacePreview<br/>PlainTextEditor · SourceHighlighter<br/>FindReplaceDialog · SearchResultsDock"]
+        UI3["<b>阅读 / 待办 / 设置</b><br/>EbookReader · TodoWorkspace<br/>EbookExportDialog<br/>SettingsDialog · Theme"]
+        UI4["<b>站点管理</b><br/>SiteConfigDialog · SiteContentSettings<br/>SitePreviewDialog<br/>PostPropertiesDialog"]
+        UI1 ~~~ UI2 ~~~ UI3 ~~~ UI4
     end
 
-    subgraph CORE["核心能力与引擎层 (src/core)"]
-        STORE["NotebookStore / NotebookCategories / ChapterOperations / AtomicFile"]
-        RENDER["ArticleRenderer / MathStylesheet / DiagramRuntime / PlantUmlRenderer / PyplotRenderer"]
-        SRC["SourceLanguage / SourceOutline / TextEncoding / TextSearch"]
-        BOOK["EbookExporter / BookArchive (qsbook://)"]
-        SITE["StaticSite / SiteDocuments / SiteDocumentLinks / FrontMatter"]
-        GEN["SiteGenerator / SiteTemplateRenderer / SiteThemeRenderer / SiteNavigationIcons"]
-        PUB["SitePreviewServer / SitePublisher / UpdateChecker / ApplicationLanguage"]
+    subgraph CORE["核心能力与引擎层 · src/core"]
+        direction LR
+        C1["<b>存储与搜索</b><br/>NotebookStore · NotebookCategories<br/>ChapterOperations · AtomicFile<br/>TextSearch · TextEncoding"]
+        C2["<b>源码与通用服务</b><br/>SourceLanguage · SourceOutline<br/>ApplicationLanguage<br/>UpdateChecker"]
+        C3["<b>渲染与电子书</b><br/>ArticleRenderer · MathStylesheet<br/>DiagramRuntime · PlantUmlRenderer<br/>PyplotRenderer<br/>EbookExporter · BookArchive"]
+        C4["<b>静态站点</b><br/>StaticSite · SiteDocuments · FrontMatter<br/>SiteGenerator · SiteTemplateRenderer<br/>SiteThemeRenderer · SiteNavigationIcons<br/>SitePreviewServer · SitePublisher"]
+        C1 ~~~ C2 ~~~ C3 ~~~ C4
     end
 
-    subgraph WEB["内嵌前端与运行时资源 (src/resources)"]
-        WEBJS["preview.js / article.js / article-export.js / inplace-preview.js"]
-        DIAGJS["layer-arch.js / simple-plot.js / plot.js / pyplot.py"]
-        RDR["PdfReader.qml / find.js / site/* (5 内置主题) / syntax/*.scm"]
+    subgraph RES["内嵌前端与运行时资源 · src/resources"]
+        direction LR
+        R1["<b>预览与导出脚本</b><br/>preview.js · article.js<br/>article-export.js<br/>inplace-preview.js"]
+        R2["<b>图表运行时</b><br/>layer-arch.js · simple-plot.js<br/>plot.js · pyplot.py"]
+        R3["<b>阅读器</b><br/>PdfReader.qml<br/>find.js"]
+        R4["<b>主题与语法</b><br/>site/*（5 套内置主题）<br/>syntax/*.scm"]
+        R1 ~~~ R2 ~~~ R3 ~~~ R4
     end
 
-    subgraph TP["静态集成第三方库 (third_party)"]
-        LIBS["VTextEdit (cmark/katevi/hunspell/sonnet/syntax-highlighting) · Tree-sitter · CHMLib · SingleApplication · vnote-web"]
+    subgraph TP["静态集成第三方库 · third_party"]
+        direction LR
+        T1["<b>VTextEdit</b><br/>cmark · katevi · hunspell<br/>sonnet · syntax-highlighting"]
+        T2["<b>Tree-sitter</b>"]
+        T3["<b>CHMLib</b><br/>SingleApplication"]
+        T4["<b>vnote-web</b>"]
+        T1 ~~~ T2 ~~~ T3 ~~~ T4
     end
 
-    MW --> WS
-    MW --> TODO
-    MW --> SITEUI
-    MW --> EXPUI
-    MW --> STORE
-    WS --> MD
-    WS --> CODE
-    WS --> READ
-    MD --> RENDER
-    MD --> WEBJS
-    CODE --> SRC
-    READ --> BOOK
-    READ --> RDR
-    EXPUI --> BOOK
-    BOOK --> RENDER
-    SITEUI --> SITE
-    SITEUI --> PUB
-    SITE --> GEN
-    GEN --> RENDER
-    RENDER --> WEBJS
-    RENDER --> DIAGJS
-    CORE --> LIBS
-    UI --> LIBS
+    UI --> CORE --> RES --> TP
+
+    classDef ui fill:#E3F0FC,stroke:#5B8DEF,color:#1F2D3D
+    classDef core fill:#E6F6EE,stroke:#3FA672,color:#1F2D3D
+    classDef res fill:#FFF4DE,stroke:#E0A23B,color:#1F2D3D
+    classDef tp fill:#F1EFF8,stroke:#8C7BC9,color:#1F2D3D
+    class UI1,UI2,UI3,UI4 ui
+    class C1,C2,C3,C4 core
+    class R1,R2,R3,R4 res
+    class T1,T2,T3,T4 tp
 ```
+
+> 图中箭头表示自上而下的依赖方向：上层只依赖下层，UI 层也可直接使用资源层与第三方库（如 `MarkdownEditor` 基于 VTextEdit、`EbookReader` 加载 `PdfReader.qml`）。
 
 ---
 
