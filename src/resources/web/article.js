@@ -216,6 +216,7 @@ window.qsnoteArticle = (() => {
                 } else if (language === 'mermaid') {
                     if (!mermaidReady) {
                         await loadScript('vendor/mermaid/mermaid.min.js');
+                        await loadScript('mermaid-labels.js');
                         mermaid.initialize({startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true,
                             theme: 'default', htmlLabels: false, flowchart: {htmlLabels: false}});
                         mermaidReady = true;
@@ -224,6 +225,7 @@ window.qsnoteArticle = (() => {
                     const result = await mermaid.render(`mermaid-${graphId}`, source);
                     if (options.cancelled?.()) return;
                     graph.innerHTML = result.svg;
+                    qsnoteMermaidLabels(graph);
                 } else if (language === 'plantuml' || language === 'pyplot') {
                     const result = await (language === 'pyplot' ? options.pyplot : options.plantUml)(source, graphId);
                     if (options.cancelled?.()) return;

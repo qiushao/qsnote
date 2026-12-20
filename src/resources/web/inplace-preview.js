@@ -62,6 +62,7 @@
             // Render inside the sized host: the hidden page has no viewport width.
             const result = await mermaid.render(id, request.text, root);
             root.innerHTML = result.svg;
+            qsnoteMermaidLabels(root);
         } else if (['flow', 'flowchart'].includes(request.language)) {
             const host = document.createElement('div');
             host.id = id;
