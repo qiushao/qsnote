@@ -150,6 +150,7 @@ private:
     bool fullScreenPreview_ = false;
     bool syncingPreviewScroll_ = false;
     bool syncingOutline_ = false;
+    quint64 modeSwitchToken_ = 0;
     int outlineSyncLine_ = -1;
     QTreeWidget *outline_ = nullptr;
     QMap<int, QTreeWidgetItem *> outlineLines_;

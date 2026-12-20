@@ -15,19 +15,45 @@
     let rendering = false;
     let requestedLine = null;
     let requestedLineCentered = false;
+    let anchoredLine = null;
+    let anchoredCentered = false;
     let ignoreScroll = false;
+    let scrollIgnoreToken = 0;
+    let userScrollDirty = false;
     let collapsedSections = new Set();
     // Source positions are in document coordinates and survive ordinary scrolling.
     let sourcePoints = null;
     function invalidatePoints() {
         sourcePoints = null;
     }
-    const folding = new HeadingFolding(content, invalidatePoints);
-    new ResizeObserver(invalidatePoints).observe(content);
-    window.addEventListener('resize', invalidatePoints);
-    content.addEventListener('load', invalidatePoints, true);
-    content.addEventListener('toggle', invalidatePoints, true);
-    document.fonts.addEventListener('loadingdone', invalidatePoints);
+    function clearAnchor() {
+        anchoredLine = null;
+        anchoredCentered = false;
+    }
+    function onLayoutChanged() {
+        invalidatePoints();
+        if (!rendering && anchoredLine !== null && revision === requestedRevision) {
+            scrollToLine(anchoredLine, false, anchoredCentered);
+        }
+    }
+    const folding = new HeadingFolding(content, () => {
+        clearAnchor();
+        invalidatePoints();
+    });
+    new ResizeObserver(onLayoutChanged).observe(content);
+    window.addEventListener('resize', onLayoutChanged);
+    content.addEventListener('load', onLayoutChanged, true);
+    content.addEventListener('toggle', () => {
+        clearAnchor();
+        invalidatePoints();
+    }, true);
+    document.fonts.addEventListener('loadingdone', onLayoutChanged);
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') onLayoutChanged();
+    });
+    for (const type of ['wheel', 'pointerdown', 'touchstart', 'keydown']) {
+        window.addEventListener(type, clearAnchor, {passive: true});
+    }
     function foldedHeadings() {
         return new Set([...content.querySelectorAll('.vx-heading-fold-toggle[aria-expanded="false"]')]
             .map(button => button.parentElement.id));
@@ -43,6 +69,7 @@
         });
     }
     function expandAll(expanded = true) {
+        clearAnchor();
         invalidatePoints();
         content.querySelectorAll('.vx-heading-fold-toggle').forEach(button => {
             folding.setExpanded(button, document.getElementById(button.getAttribute('aria-controls')), expanded);
@@ -52,7 +79,8 @@
         expandAll,
         setReaderStyle(options) {
             diagrams.clear();
-            const line = currentLine();
+            const line = revision >= 0 && revision === requestedRevision ? currentLine() : null;
+            clearAnchor();
             invalidatePoints();
             const generation = revision;
             const root = document.documentElement;
@@ -66,7 +94,7 @@
             root.style.lineHeight = options.lineHeight;
             content.style.maxWidth = options.contentWidth ? `${options.contentWidth}px` : '';
             requestAnimationFrame(() => {
-                if (generation === revision && generation === requestedRevision) scrollToLine(line, false);
+                if (line !== null && generation === revision && generation === requestedRevision) scrollToLine(line, false);
             });
         },
         headings() {
@@ -78,6 +106,7 @@
             if (generation !== revision || generation !== requestedRevision) return;
             const target = content.querySelectorAll('h1,h2,h3,h4,h5,h6')[index];
             if (!target) return;
+            clearAnchor();
             folding.expandHiddenAncestors(target);
             target.scrollIntoView();
         },
@@ -85,10 +114,12 @@
             if (generation !== revision || generation !== requestedRevision) return;
             const target = document.getElementById(id);
             if (!target) return;
+            clearAnchor();
             folding.expandHiddenAncestors(target);
             target.scrollIntoView();
         },
         setHeadingFolding(enabled) {
+            clearAnchor();
             collapsedSections.clear();
             folding.setEnabled(enabled);
             decorateHeadings();
@@ -141,6 +172,7 @@
         if (sourcePoints) return sourcePoints;
         const result = [{line: 0, y: 0}];
         content.querySelectorAll('[data-source-line]').forEach(node => {
+            if (node.closest('.footnotes')) return;
             const line = Number(node.dataset.sourceLine);
             const y = node.getBoundingClientRect().top + scrollY;
             if (Number.isFinite(line) && node.getClientRects().length) result.push({line, y});
@@ -151,42 +183,50 @@
             if (!unique.length || point.line > unique[unique.length - 1].line) unique.push(point);
         }
         unique.push({line: lineCount, y: document.documentElement.scrollHeight});
-        // Footnotes can be displayed after paragraphs with higher source lines.
-        // Keep forward lookup in source order and reverse lookup in visual order.
         sourcePoints = {byLine: unique, byY: unique.slice().sort((a, b) => a.y - b.y)};
         return sourcePoints;
     }
     function currentLine() {
         const map = points().byY;
+        const y = scrollY;
         for (let i = 1; i < map.length; ++i) {
-            if (map[i].y > scrollY) {
+            if (map[i].y > y + 0.5) {
                 const a = map[i - 1], b = map[i];
-                return Math.floor(a.line + (b.line - a.line) * Math.max(0, scrollY - a.y) / Math.max(1, b.y - a.y));
+                return Math.round(a.line + (b.line - a.line) * Math.max(0, y - a.y) / Math.max(1, b.y - a.y));
             }
         }
         return lineCount - 1;
     }
     function scrollToPosition(y) {
+        const token = ++scrollIgnoreToken;
         ignoreScroll = true;
+        userScrollDirty = false;
+        clearTimeout(scrollTimer);
         window.scrollTo(0, y);
-        requestAnimationFrame(() => requestAnimationFrame(() => { ignoreScroll = false; }));
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            if (token === scrollIgnoreToken) ignoreScroll = false;
+        }));
     }
     function scrollToLine(line, reveal = true, center = false) {
+        const clamped = Math.max(0, Math.min(line, lineCount));
         if (reveal && folding.isEnabled()) {
             const nodes = [...content.querySelectorAll('[data-source-line]')]
+                .filter(node => !node.closest('.footnotes'))
                 .sort((a, b) => Number(a.dataset.sourceLine) - Number(b.dataset.sourceLine));
             let target = nodes[0];
             for (const node of nodes) {
-                if (Number(node.dataset.sourceLine) > line) break;
+                if (Number(node.dataset.sourceLine) > clamped) break;
                 target = node;
             }
             if (target) folding.expandHiddenAncestors(target);
         }
+        anchoredLine = clamped;
+        anchoredCentered = center;
         const map = points().byLine;
         for (let i = 1; i < map.length; ++i) {
-            if (map[i].line >= line) {
+            if (map[i].line >= clamped) {
                 const a = map[i - 1], b = map[i];
-                scrollToPosition(a.y + (b.y - a.y) * (line - a.line) / Math.max(1, b.line - a.line) - (center ? window.innerHeight / 2 : 0));
+                scrollToPosition(a.y + (b.y - a.y) * (clamped - a.line) / Math.max(1, b.line - a.line) - (center ? window.innerHeight / 2 : 0));
                 return;
             }
         }
@@ -254,7 +294,9 @@
                     }));
                 }
                 if (request.revision !== requestedRevision) continue;
+                ++scrollIgnoreToken;
                 ignoreScroll = true;
+                clearTimeout(scrollTimer);
                 resetPending = false;
                 images = nextImages;
                 const width = window.innerWidth;
@@ -309,8 +351,12 @@
                 decorateHeadings(collapsedSections);
                 revision = request.revision;
                 // Content edits must not round the viewport position to a source line.
-                if (requestedLine !== null) scrollToLine(requestedLine, true, requestedLineCentered);
-                else scrollToPosition(oldScrollY);
+                if (requestedLine !== null) {
+                    scrollToLine(requestedLine, true, requestedLineCentered);
+                } else {
+                    clearAnchor();
+                    scrollToPosition(oldScrollY);
+                }
                 requestedLine = null;
                 bridge.rendered(revision);
             }
@@ -321,8 +367,13 @@
     let scrollTimer;
     window.addEventListener('scroll', () => {
         if (ignoreScroll || rendering) return;
+        clearAnchor();
+        userScrollDirty = true;
         clearTimeout(scrollTimer);
-        scrollTimer = setTimeout(() => bridge.sourceLine(revision, currentLine()), 80);
+        scrollTimer = setTimeout(() => {
+            userScrollDirty = false;
+            bridge.sourceLine(revision, currentLine());
+        }, 80);
     }, {passive: true});
     content.addEventListener('change', event => {
         if (!event.target.matches('input.task-list-item-checkbox')) return;
@@ -336,6 +387,7 @@
             try { target = document.getElementById(decodeURIComponent(anchor.hash.slice(1))); } catch (_) { return; }
             if (target) {
                 event.preventDefault();
+                clearAnchor();
                 folding.expandHiddenAncestors(target);
                 target.scrollIntoView();
             }
@@ -376,6 +428,35 @@
                 requestedLine = line;
                 requestedLineCentered = center;
             } else scrollToLine(line, true, center);
+        });
+        bridge.syncLineRequested.connect((requestId, generation, onlyIfUserScrolled) => {
+            if (generation !== requestedRevision) {
+                bridge.syncLineResult(requestId, -1);
+                return;
+            }
+            if (rendering) {
+                const line = onlyIfUserScrolled ? -1
+                    : (requestedLine !== null ? requestedLine : (anchoredLine !== null ? anchoredLine : -1));
+                bridge.syncLineResult(requestId, line);
+                return;
+            }
+            if (onlyIfUserScrolled) {
+                if (!userScrollDirty) {
+                    bridge.syncLineResult(requestId, -1);
+                    return;
+                }
+                clearTimeout(scrollTimer);
+                userScrollDirty = false;
+                bridge.syncLineResult(requestId, currentLine());
+                return;
+            }
+            if (ignoreScroll && anchoredLine !== null) {
+                bridge.syncLineResult(requestId, anchoredLine);
+                return;
+            }
+            clearTimeout(scrollTimer);
+            userScrollDirty = false;
+            bridge.syncLineResult(requestId, currentLine());
         });
         bridge.ready();
     });

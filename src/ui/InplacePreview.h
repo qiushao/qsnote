@@ -20,6 +20,9 @@ public:
     explicit InplacePreview(MarkdownEditor *editor);
     void refresh();
     void setPyplotContext(const QString &root, const QString &directory);
+    [[nodiscard]] bool isBusy() const {
+        return busy_ || renderTimer_.isActive() || publishTimer_.isActive() || next_ < requests_.size();
+    }
 
 public slots:
     void ready(const QVariantMap &styles);

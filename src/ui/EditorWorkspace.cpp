@@ -54,7 +54,6 @@
 #include <cmath>
 #include <iterator>
 #include <vtextedit/previewmgr.h>
-#include <vtextedit/texteditutils.h>
 #include <vtextedit/vmarkdowneditor.h>
 #include <vtextedit/vtextedit.h>
 
@@ -420,8 +419,9 @@ void EditorWorkspace::createPreview() {
         editorSessions_[activeEditorId_].previewLine = line;
         syncOutlineToLine(line);
         if (viewMode_ != ViewMode::Split) return;
+        markdownEditor_->clearScrollAnchor();
         const QScopedValueRollback<bool> guard(syncingPreviewScroll_, true);
-        markdownEditor_->scrollToLine(line, false);
+        markdownEditor_->scrollToSourceLine(line);
     });
     connect(preview_, &MarkdownPreview::taskToggled, this, [this](int line, bool checked) {
         const auto *note = documentNote(currentNoteId());
@@ -912,8 +912,10 @@ void EditorWorkspace::closeTab(int index) {
 }
 
 void EditorWorkspace::deactivateEditor() {
+    ++modeSwitchToken_;
     if (editorSessions_.contains(activeEditorId_)) {
         auto &previous = editorSessions_[activeEditorId_];
+        markdownEditor_->clearScrollAnchor();
         previous.verticalScroll = editor_->verticalScrollBar()->value();
         previous.horizontalScroll = editor_->horizontalScrollBar()->value();
         markdownEditor_->setPyplotContext({}, {});
@@ -1073,15 +1075,17 @@ void EditorWorkspace::activateEditor(const QString &id) {
         documentEditor->setText(documentNote(id)->content);
         trackEdits(id, textEdit->document());
         connect(textEdit->verticalScrollBar(), &QScrollBar::valueChanged, this, [this, id, documentEditor] {
-            if (activeEditorId_ != id) return;
-            syncOutlineToLine(documentEditor->getTopLine());
-            if (viewMode_ == ViewMode::Split && !syncingPreviewScroll_) {
-                preview_->scrollToLine(documentEditor->getTopLine());
+            if (activeEditorId_ != id || documentEditor->isRestoringScrollAnchor()) return;
+            const int topLine = documentEditor->topSourceLine();
+            syncOutlineToLine(topLine);
+            if (viewMode_ == ViewMode::Split && !syncingPreviewScroll_ && !documentEditor->hasScrollAnchor()) {
+                preview_->scrollToLine(topLine);
             }
         });
     }
     auto &session = editorSessions_[id];
     activeEditorId_ = id;
+    ++modeSwitchToken_;
     markdownEditor_ = session.editor;
     markdownEditor_->setPyplotContext(pyplotRoot(id), noteDirectory(id));
     editor_ = markdownEditor_->getTextEdit();
@@ -1099,7 +1103,7 @@ void EditorWorkspace::activateEditor(const QString &id) {
         editor_->verticalScrollBar()->setValue(vertical);
         editor_->horizontalScrollBar()->setValue(horizontal);
         if (viewMode_ == ViewMode::Preview || viewMode_ == ViewMode::Split) {
-            preview_->scrollToLine(viewMode_ == ViewMode::Split ? markdownEditor_->getTopLine() : editorSessions_[id].previewLine);
+            preview_->scrollToLine(viewMode_ == ViewMode::Split ? markdownEditor_->topSourceLine() : editorSessions_[id].previewLine);
         }
         syncOutlineToLine(currentSourceLine());
     });
@@ -1166,8 +1170,30 @@ void EditorWorkspace::setViewMode(ViewMode mode) {
     if (!note || note->kind != Note::Kind::Markdown || !markdownEditor_) return;
     const auto oldMode = viewMode_;
     const auto sessionMode = editorSessions_[activeEditorId_].mode;
-    const int line = sessionMode == ViewMode::Preview ? editorSessions_[activeEditorId_].previewLine : markdownEditor_->getTopLine();
+    const int line = sessionMode == ViewMode::Preview ? editorSessions_[activeEditorId_].previewLine
+                                                      : markdownEditor_->topSourceLine();
+    const bool modeChanged = mode != sessionMode;
+    const quint64 switchToken = modeChanged ? ++modeSwitchToken_ : modeSwitchToken_;
     const QScopedValueRollback<bool> guard(syncingPreviewScroll_, true);
+    bool queryingPreview = false;
+    if (modeChanged && preview_ && (sessionMode == ViewMode::Preview || sessionMode == ViewMode::Split)
+        && preview_->matchesDocument(note->content, note->id)) {
+        queryingPreview = preview_->querySyncLine(sessionMode == ViewMode::Split,
+                [this, id = activeEditorId_, mode, switchToken, initialLine = line](int liveLine) {
+                    if (switchToken != modeSwitchToken_ || activeEditorId_ != id || viewMode_ != mode) return;
+                    const int resolved = liveLine >= 0 ? liveLine : initialLine;
+                    editorSessions_[id].previewLine = resolved;
+                    const QScopedValueRollback<bool> syncGuard(syncingPreviewScroll_, true);
+                    if (mode != ViewMode::Preview && resolved != initialLine
+                        && markdownEditor_->scrollAnchorLine() == initialLine) {
+                        markdownEditor_->anchorScrollToLine(resolved);
+                    }
+                    if (mode == ViewMode::Preview || mode == ViewMode::Split) {
+                        preview_->scrollToLine(resolved);
+                    }
+                    syncOutlineToLine(resolved);
+                });
+    }
     viewMode_ = mode;
     const bool editing = mode != ViewMode::Preview;
     const bool showsPreview = mode == ViewMode::Preview || mode == ViewMode::Split;
@@ -1175,8 +1201,11 @@ void EditorWorkspace::setViewMode(ViewMode mode) {
     for (auto *action: syntaxActions_) action->setEnabled(editing);
     undo_->setEnabled(editing && editor_->document()->isUndoAvailable());
     redo_->setEnabled(editing && editor_->document()->isRedoAvailable());
-    markdownEditor_->setSplitMode(mode == ViewMode::Split);
-    markdownEditor_->setLivePreviewMode(mode == ViewMode::LivePreview);
+    if (editing) {
+        markdownEditor_->setViewModes(mode == ViewMode::Split, mode == ViewMode::LivePreview);
+    } else {
+        markdownEditor_->clearScrollAnchor();
+    }
     editMode_->setChecked(mode == ViewMode::Edit);
     livePreviewMode_->setChecked(mode == ViewMode::LivePreview);
     previewMode_->setChecked(mode == ViewMode::Preview);
@@ -1192,19 +1221,11 @@ void EditorWorkspace::setViewMode(ViewMode mode) {
     if (mode == ViewMode::Split && oldMode != ViewMode::Split) {
         editorSplitter_->setSizes({editorSplitter_->width() / 2, editorSplitter_->width() / 2});
     }
-    if (mode != sessionMode) {
+    if (modeChanged) {
         editorSessions_[activeEditorId_].previewLine = line;
-        // Showing or resizing the editor may scroll to its caret. Restore the
-        // source line after layout without changing the retained selection.
-        QTimer::singleShot(0, markdownEditor_, [this, id = activeEditorId_, mode, line] {
-            if (activeEditorId_ != id || viewMode_ != mode) return;
-            const QScopedValueRollback<bool> guard(syncingPreviewScroll_, true);
-            if (mode != ViewMode::Preview) {
-                vte::TextEditUtils::scrollBlockInPage(editor_, line, vte::TextEditUtils::PagePosition::Top);
-            }
-            if (mode == ViewMode::Preview || mode == ViewMode::Split) preview_->scrollToLine(line);
-            syncOutlineToLine(currentSourceLine());
-        });
+        if (editing) markdownEditor_->anchorScrollToLine(line);
+        if (showsPreview && !queryingPreview) preview_->scrollToLine(line);
+        syncOutlineToLine(line);
     }
     updateStatus();
 }
@@ -1334,7 +1355,7 @@ int EditorWorkspace::currentSourceLine() const {
     if (auto *textEditor = textEditors_.value(currentNoteId())) return topVisibleLine(textEditor);
     if (!editor_) return -1;
     if (viewMode_ == ViewMode::Preview) return editorSessions_.value(activeEditorId_).previewLine;
-    return markdownEditor_->getTopLine();
+    return markdownEditor_->topSourceLine();
 }
 
 void EditorWorkspace::syncOutlineToLine(int line) {
@@ -1369,13 +1390,16 @@ void EditorWorkspace::revealOutlineItem(QTreeWidgetItem *item) {
         return;
     }
     if (!editor_) return;
+    ++modeSwitchToken_;
+    markdownEditor_->clearScrollAnchor();
+    editorSessions_[activeEditorId_].previewLine = line;
     const QScopedValueRollback<bool> scrollGuard(syncingPreviewScroll_, true);
     if (viewMode_ == ViewMode::Preview) {
         preview_->scrollToLine(line);
     } else {
         editor_->setTextCursor(QTextCursor(editor_->document()->findBlockByNumber(line)));
         editor_->setFocus();
-        vte::TextEditUtils::scrollBlockInPage(editor_, line, vte::TextEditUtils::PagePosition::Top);
+        markdownEditor_->scrollToSourceLine(line);
         if (viewMode_ == ViewMode::Split) preview_->scrollToLine(line);
     }
 }

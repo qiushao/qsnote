@@ -3,6 +3,7 @@
 #include "Theme.h"
 #include "UiStyle.h"
 #include "InplacePreview.h"
+#include <QAbstractTextDocumentLayout>
 #include <QActionGroup>
 #include <QBuffer>
 #include <QCheckBox>
@@ -25,17 +26,22 @@
 #include <QMimeData>
 #include <QPushButton>
 #include <QScopedValueRollback>
+#include <QScrollBar>
 #include <QSettings>
 #include <QShortcut>
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTextBlock>
+#include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QWheelEvent>
+#include <cmath>
 #include <functional>
 #include <vtextedit/markdowneditorconfig.h>
+#include <vtextedit/markdownhighlighter.h>
 #include <vtextedit/markdownutils.h>
+#include <vtextedit/texteditutils.h>
 #include <vtextedit/viconfig.h>
 #include <vtextedit/vtextedit.h>
 
@@ -208,6 +214,29 @@ MarkdownEditor::MarkdownEditor(const QSharedPointer<vte::MarkdownEditorConfig> &
         (*menu)->addMenu(options);
     });
     inplacePreview_ = new InplacePreview(this);
+    scrollAnchorTimer_ = new QTimer(this);
+    scrollAnchorTimer_->setSingleShot(true);
+    scrollAnchorTimer_->setInterval(300);
+    connect(scrollAnchorTimer_, &QTimer::timeout, this, [this] {
+        if (scrollAnchorLine_ < 0) return;
+        if (inplacePreview_ && inplacePreview_->isBusy() && scrollAnchorElapsed_.elapsed() < 30000) {
+            scrollAnchorTimer_->start();
+            return;
+        }
+        scrollAnchorLine_ = -1;
+    });
+    auto *textEdit = getTextEdit();
+    connect(textEdit, &vte::VTextEdit::resized, this, &MarkdownEditor::scheduleScrollAnchor);
+    connect(document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged, this,
+            [this](const QSizeF &) { scheduleScrollAnchor(); });
+    connect(getHighlighter(), &vte::MarkdownHighlighter::highlightCompleted, this, &MarkdownEditor::scheduleScrollAnchor);
+    if (auto *vbar = textEdit->verticalScrollBar()) {
+        connect(vbar, &QScrollBar::rangeChanged, this, [this](int, int) { scheduleScrollAnchor(); });
+        connect(vbar, &QScrollBar::actionTriggered, this, [this](int) { clearScrollAnchor(); });
+    }
+    connect(textEdit, &QTextEdit::cursorPositionChanged, this, [this] {
+        if (!applyingSettings_ && !restoringScrollAnchor_) clearScrollAnchor();
+    });
     reloadSettings();
     connect(this, &VMarkdownEditor::spellCheckStateChanged, this, [this] {
         if (applyingSettings_) return;
@@ -417,12 +446,142 @@ void MarkdownEditor::setLivePreviewMode(bool enabled) {
     reloadSettings();
 }
 
+void MarkdownEditor::setViewModes(bool split, bool livePreview) {
+    if (livePreviewMode_ != livePreview) {
+        splitMode_ = split;
+        livePreviewMode_ = livePreview;
+        reloadSettings();
+    } else if (splitMode_ != split) {
+        setSplitMode(split);
+    }
+}
+
+int MarkdownEditor::topSourceLine() const {
+    if (scrollAnchorLine_ >= 0) return scrollAnchorLine_;
+    auto *edit = getTextEdit();
+    auto *vbar = edit->verticalScrollBar();
+    if (!vbar || vbar->value() <= vbar->minimum()) return 0;
+    const int topY = vbar->value();
+    auto *doc = edit->document();
+    auto *layout = doc->documentLayout();
+    auto block = vte::TextEditUtils::firstVisibleBlock(edit);
+    if (!block.isValid()) return 0;
+    auto rect = layout->blockBoundingRect(block);
+    // Avoid drifting back a line when only a subpixel sliver of the previous block remains visible.
+    if (rect.bottom() - topY < 1.0) {
+        auto next = block.next();
+        while (next.isValid() && (!next.isVisible() || layout->blockBoundingRect(next).height() < 0.5)) {
+            next = next.next();
+        }
+        if (next.isValid()) {
+            block = next;
+            rect = layout->blockBoundingRect(block);
+        }
+    }
+    const int blockNumber = block.blockNumber();
+    if (livePreviewMode_) {
+        const auto &ranges = getHighlighter()->getLivePreviewData().m_blockRanges;
+        for (const auto &range: ranges) {
+            if (range.m_previewBlock != blockNumber || range.m_startBlock >= range.m_endBlock) continue;
+            const auto startBlock = doc->findBlockByNumber(range.m_startBlock);
+            if (!startBlock.isValid() || layout->blockBoundingRect(startBlock).height() >= 0.5) break;
+            const int span = range.m_endBlock - range.m_startBlock + 1;
+            const qreal frac = rect.height() > 1.0 ? qBound(0.0, (topY - rect.y()) / rect.height(), 1.0) : 0.0;
+            const int offset = qBound(0, qRound(frac * span), span - 1);
+            return range.m_startBlock + offset;
+        }
+    }
+    return blockNumber;
+}
+
+void MarkdownEditor::scrollToSourceLine(int line) {
+    auto *edit = getTextEdit();
+    auto *vbar = edit->verticalScrollBar();
+    auto *doc = edit->document();
+    if (!vbar || !doc || doc->blockCount() <= 0) return;
+    const int clamped = qBound(0, line, doc->blockCount() - 1);
+    if (clamped == 0) {
+        vbar->setValue(vbar->minimum());
+        return;
+    }
+    auto *layout = doc->documentLayout();
+    qreal targetY = 0.0;
+    bool resolved = false;
+    if (livePreviewMode_) {
+        const auto &ranges = getHighlighter()->getLivePreviewData().m_blockRanges;
+        for (const auto &range: ranges) {
+            if (clamped < range.m_startBlock || clamped > range.m_endBlock || range.m_startBlock >= range.m_endBlock) continue;
+            const auto startBlock = doc->findBlockByNumber(range.m_startBlock);
+            const auto previewBlock = doc->findBlockByNumber(range.m_previewBlock);
+            if (!startBlock.isValid() || !previewBlock.isValid()) break;
+            if (layout->blockBoundingRect(startBlock).height() >= 0.5) break;
+            const auto rect = layout->blockBoundingRect(previewBlock);
+            const int span = range.m_endBlock - range.m_startBlock + 1;
+            const qreal frac = static_cast<qreal>(clamped - range.m_startBlock) / static_cast<qreal>(span);
+            targetY = rect.y() + frac * rect.height();
+            resolved = true;
+            break;
+        }
+    }
+    if (!resolved) {
+        auto block = doc->findBlockByNumber(clamped);
+        if (!block.isVisible()) {
+            auto probe = block.previous();
+            while (probe.isValid() && !probe.isVisible()) probe = probe.previous();
+            if (!probe.isValid()) {
+                probe = block.next();
+                while (probe.isValid() && !probe.isVisible()) probe = probe.next();
+            }
+            if (probe.isValid()) block = probe;
+        }
+        if (!block.isValid()) return;
+        targetY = layout->blockBoundingRect(block).y();
+    }
+    const int target = qBound(vbar->minimum(), static_cast<int>(std::ceil(targetY - 1e-4)), vbar->maximum());
+    vbar->setValue(target);
+}
+
+void MarkdownEditor::anchorScrollToLine(int line) {
+    const int count = document() ? document()->blockCount() : 0;
+    scrollAnchorLine_ = count > 0 ? qBound(0, line, count - 1) : 0;
+    scrollAnchorElapsed_.restart();
+    scrollAnchorTimer_->start();
+    scheduleScrollAnchor();
+}
+
+void MarkdownEditor::clearScrollAnchor() {
+    scrollAnchorLine_ = -1;
+    scrollAnchorTimer_->stop();
+}
+
+void MarkdownEditor::scheduleScrollAnchor() {
+    if (scrollAnchorLine_ < 0 || scrollAnchorPending_) return;
+    scrollAnchorPending_ = true;
+    QTimer::singleShot(0, this, &MarkdownEditor::applyScrollAnchor);
+}
+
+void MarkdownEditor::applyScrollAnchor() {
+    scrollAnchorPending_ = false;
+    if (scrollAnchorLine_ < 0 || !isVisible()) return;
+    const QScopedValueRollback<bool> guard(restoringScrollAnchor_, true);
+    scrollToSourceLine(scrollAnchorLine_);
+    scrollAnchorTimer_->start();
+}
+
 void MarkdownEditor::zoom(int delta) {
     VMarkdownEditor::zoom(delta);
     if (inplacePreview_) inplacePreview_->refresh();
 }
 
 bool MarkdownEditor::eventFilter(QObject *watched, QEvent *event) {
+    if (watched == getTextEdit()->viewport() && event->type() == QEvent::Resize) {
+        scheduleScrollAnchor();
+    }
+    if (watched == getTextEdit() || watched == getTextEdit()->viewport()) {
+        if (event->type() == QEvent::KeyPress || event->type() == QEvent::MouseButtonPress) {
+            clearScrollAnchor();
+        }
+    }
     if (watched == getTextEdit() && event->type() == QEvent::KeyPress) {
         auto *key = dynamic_cast<QKeyEvent *>(event);
         if (key && key->modifiers() == Qt::AltModifier && (key->key() == Qt::Key_Up || key->key() == Qt::Key_Down)) {
@@ -468,6 +627,7 @@ bool MarkdownEditor::eventFilter(QObject *watched, QEvent *event) {
             wheel->accept();
             return true;
         }
+        clearScrollAnchor();
     }
     return VMarkdownEditor::eventFilter(watched, event);
 }

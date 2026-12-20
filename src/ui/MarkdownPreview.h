@@ -1,8 +1,10 @@
 #ifndef QSNOTE_MARKDOWNPREVIEW_H
 #define QSNOTE_MARKDOWNPREVIEW_H
 
-#include <QWebEngineView>
+#include <QHash>
 #include <QPointer>
+#include <QWebEngineView>
+#include <functional>
 
 class PlantUmlRenderer;
 class PyplotRenderer;
@@ -35,6 +37,7 @@ public slots:
     QVariantMap localImage(const QString &url, const QString &knownVersion);
     void openLocalLink(int revision, const QString &url) { emit localLinkRequested(revision, url); }
     void diagramPng(int requestId, const QString &data) { emit diagramPngReceived(requestId, data); }
+    void syncLineResult(int requestId, int line) { emit syncLineReceived(requestId, line); }
 signals:
     void readyReceived();
     void renderedReceived(int revision);
@@ -42,6 +45,8 @@ signals:
     void taskChangedReceived(int revision, int line, bool checked);
     void documentChanged(const QString &markdown, int revision, bool resetScroll, const QString &baseUrl);
     void scrollRequested(int revision, int line, bool center);
+    void syncLineRequested(int requestId, int revision, bool onlyIfUserScrolled);
+    void syncLineReceived(int requestId, int line);
     void pyplotRendered(int revision, int id, const QString &data, const QString &error);
     void plantUmlRendered(int revision, int id, const QString &data, const QString &error);
     void localLinkRequested(int revision, const QString &url);
@@ -56,6 +61,7 @@ public:
     void invalidatePyplot();
     void cancelPyplot();
     void scrollToLine(int line, bool center = false);
+    bool querySyncLine(bool onlyIfUserScrolled, const std::function<void(int)> &callback);
     void scrollToAnchor(const QString &anchor);
     void showFind();
     void showSettings();
@@ -104,6 +110,8 @@ private:
     Capture capture_ = Capture::None;
     QString capturePath_;
     int captureId_ = 0;
+    QHash<int, std::function<void(int)>> syncLineCallbacks_;
+    int syncLineRequestId_ = 0;
 };
 
 #endif

@@ -77,7 +77,8 @@ window.qsnoteArticle = (() => {
         md.renderer.rules.fence = (tokens, index, ...args) => {
             if (tokens[index].info.trim().split(/\s+/)[0].toLowerCase() !== 'mathjax') return fence(tokens, index, ...args);
             const source = tokens[index].content.trim().replace(/^\$\$([\s\S]*)\$\$$/, '$1').replace(/^\\\[([\s\S]*)\\\]$/, '$1');
-            return `<div><eqn class="tex-to-render">${texmath.render(source, true)}</eqn></div>`;
+            const lineAttr = tokens[index].map ? ` class="source-line" data-source-line="${tokens[index].map[0]}"` : '';
+            return `<div${lineAttr}><eqn class="tex-to-render">${texmath.render(source, true)}</eqn></div>`;
         };
         const root = document.createElement('article');
         root.className = 'qsnote-article';

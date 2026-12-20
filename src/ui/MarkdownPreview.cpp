@@ -175,7 +175,9 @@ MarkdownPreview::MarkdownPreview(QWidget *parent) : QWebEngineView(parent), brid
         applyReaderSettings();
         setHeadingFoldingEnabled(QSettings().value("reader/headingFolding", false).toBool());
         emit bridge_->documentChanged(markdown_, revision_, true, baseUrl_);
-        if (pendingLine_ >= 0) scrollToLine(pendingLine_, pendingLineCentered_);
+        const int line = pendingLine_;
+        pendingLine_ = -1;
+        if (line >= 0) scrollToLine(line, pendingLineCentered_);
     });
     connect(bridge_, &PreviewBridge::renderedReceived, this, [this](int revision) {
         renderedRevision_ = revision;
@@ -184,6 +186,9 @@ MarkdownPreview::MarkdownPreview(QWidget *parent) : QWebEngineView(parent), brid
     });
     connect(bridge_, &PreviewBridge::sourceLineReceived, this, [this](int revision, int line) {
         if (revision == revision_ && line >= 0) emit sourceLineChanged(line);
+    });
+    connect(bridge_, &PreviewBridge::syncLineReceived, this, [this](int requestId, int line) {
+        if (auto callback = syncLineCallbacks_.take(requestId)) callback(line);
     });
     connect(bridge_, &PreviewBridge::taskChangedReceived, this, [this](int revision, int line, bool checked) {
         if (revision == revision_ && line >= 0) emit taskToggled(line, checked);
@@ -539,6 +544,14 @@ void MarkdownPreview::scrollToLine(int line, bool center) {
         pendingLine_ = qMax(0, line);
         pendingLineCentered_ = center;
     }
+}
+
+bool MarkdownPreview::querySyncLine(bool onlyIfUserScrolled, const std::function<void(int)> &callback) {
+    if (!ready_) return false;
+    const int requestId = ++syncLineRequestId_;
+    syncLineCallbacks_.insert(requestId, callback);
+    emit bridge_->syncLineRequested(requestId, revision_, onlyIfUserScrolled);
+    return true;
 }
 
 void MarkdownPreview::invalidatePyplot() {

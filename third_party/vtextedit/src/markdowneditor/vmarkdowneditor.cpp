@@ -2067,10 +2067,12 @@ void VMarkdownEditor::setupDocumentLayout() {
   connect(m_textEdit, &VTextEdit::cursorPositionChanged, this, refreshConcealCursor);
   connect(docLayout, &TextDocumentLayout::concealmentChanged, this, [this]() {
     m_textEdit->updateCursorWidth();
-    if (!m_textEdit->isViewportWidgetFocused()) {
-      m_textEdit->ensureCursorVisible();
-      m_textEdit->checkCenterCursor();
+    if (m_textEdit->isViewportWidgetFocused() ||
+        !m_textEdit->viewport()->rect().intersects(m_textEdit->cursorRect())) {
+      return;
     }
+    m_textEdit->ensureCursorVisible();
+    m_textEdit->checkCenterCursor();
   });
   refreshConcealCursor();
 
@@ -2538,8 +2540,9 @@ void VMarkdownEditor::applyPreviewFolding() {
 
   // The same "user scrolled meanwhile" rule as
   // InteractivePreviewHost::applyRealizationScrollCompensation(): a newer
-  // scroll always wins over an older correction.
-  if (vbar->value() != originValue) {
+  // scroll always wins over an older correction. Shrinking the document clamps
+  // vbar->value() to its new maximum, which is not a user scroll.
+  if (vbar->value() != qMin(originValue, vbar->maximum())) {
     return;
   }
 
@@ -2576,7 +2579,7 @@ void VMarkdownEditor::applyPreviewFolding() {
 
   const qreal newDocY = layout->blockBoundingRect(anchorBlock).y();
   const int target = qBound(vbar->minimum(), qRound(newDocY - anchorViewportY), vbar->maximum());
-  if (target == originValue) {
+  if (target == vbar->value()) {
     return;
   }
 

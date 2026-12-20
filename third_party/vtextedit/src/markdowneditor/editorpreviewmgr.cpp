@@ -114,8 +114,9 @@ void EditorPreviewMgr::relayout(const OrderedIntSet &p_blocks) {
 
   // Mirrors applyRealizationScrollCompensation()'s guard: if the viewport moved
   // while we were laying out - a callback scrolled, or the user did - the
-  // correction is about a position nobody is looking at any more.
-  if (vbar->value() != originValue) {
+  // correction is about a position nobody is looking at any more. Shrinking the
+  // document clamps vbar->value() to its new maximum, which is not a user scroll.
+  if (vbar->value() != qMin(originValue, vbar->maximum())) {
     return;
   }
 
@@ -126,7 +127,7 @@ void EditorPreviewMgr::relayout(const OrderedIntSet &p_blocks) {
 
   const qreal newDocY = m_editor->document()->documentLayout()->blockBoundingRect(anchorBlock).y();
   const int target = qBound(vbar->minimum(), qRound(newDocY - anchorViewportY), vbar->maximum());
-  if (target == originValue) {
+  if (target == vbar->value()) {
     return;
   }
 
