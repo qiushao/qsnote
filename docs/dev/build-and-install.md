@@ -85,8 +85,8 @@ export Qt6_DIR="$(brew --prefix qt)"
 ./scripts/macos-build.sh 1.2.3
 ```
 
-- 脚本在独立目录 `build-macos/` 中构建，生成 `qsnote.icns` 图标，通过 `macdeployqt` 收集 Qt、WebEngine、QML PDF 与 VTextEdit 动态库，并附带第三方许可证文件。
-- 签名前，用 `lipo` 将包内的通用二进制文件裁剪到目标架构，包括 Qt 框架、插件和 WebEngine 辅助进程。检查架构与动态库依赖并完成本地签名后，用 ULMO（LZMA）压缩生成 `build-macos/qsnote-macos-x86_64.dmg`（Intel）或 `build-macos/qsnote-macos-arm64.dmg`（Apple Silicon）。macOS 包目前未进行 Apple 签名或公证。
+- 脚本在独立目录 `build-macos/` 中构建（启用 `-DQSNOTE_UNCOMPRESSED_RESOURCES=ON` 以提升外层 LZMA 压缩率），生成 `qsnote.icns` 图标，通过 `macdeployqt` 收集 Qt、WebEngine、QML PDF 与 VTextEdit 动态库，并附带第三方许可证文件。
+- 签名前，移除未使用的 QML 模块和无引用 Framework，用 `lipo` 将包内的通用二进制文件裁剪到目标架构，对自编二进制执行 `strip -x`，检查架构与动态库依赖并完成本地签名后，以 HFS+ + ULMO（LZMA）压缩生成 `build-macos/qsnote-macos-x86_64.dmg`（Intel）或 `build-macos/qsnote-macos-arm64.dmg`（Apple Silicon）。macOS 包目前未进行 Apple 签名或公证。
 
 ### 3.3 Homebrew Cask 分发
 
@@ -115,21 +115,20 @@ brew upgrade --cask --greedy qiushao/qsnote/qsnote
 - `Qt Positioning`
 - `Qt 5 Compatibility Module`
 
-### 4.2 准备离线图表运行时并编译
+### 4.2 编译与运行
 
 在 PowerShell 中执行（将 `Qt6_DIR` 替换为实际 Qt 安装路径）：
 
 ```powershell
 $env:Qt6_DIR = "C:/Qt/6.8.3/msvc2022_64"
-./scripts/prepare-windows-runtime.ps1
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release --parallel
-& "$env:Qt6_DIR/bin/windeployqt.exe" --qmldir src/resources/reader build/src/Release/qsnote.exe
+& "$env:Qt6_DIR/bin/windeployqt.exe" --no-opengl-sw --qmldir src/resources/reader build/src/Release/qsnote.exe
 ./build/src/Release/qsnote.exe
 ```
 
-- `prepare-windows-runtime.ps1` 根据 `scripts/windows-runtime.json` 下载固定版本的 PlantUML JAR 与 Graphviz 并校验 SHA-256，缓存展开至 `build-runtime/`（不提交到 Git）。CLion 首次配置前同样需先运行一次该脚本；也可通过 `-DQSNOTE_DIAGRAM_RUNTIME_DIR=...` 指定已准备好的离线目录。
-- 构建与安装会自动将 PlantUML、Graphviz 复制到可执行文件旁的 `runtime/`；Java 不随包分发，运行时由应用从 `PATH` 或 `JAVA_HOME/bin` 查找。
+- Windows 安装包不再内置 PlantUML 与 Graphviz：首次渲染 PlantUML 或 Graphviz (`sfdp`) 图表时，应用会弹窗提示按需下载并进行 SHA-256 校验，缓存到本地应用数据目录后永久离线可用（也可使用系统 `PATH` 或 `Program Files\Graphviz` 已安装的版本；Java 仍由应用从 `PATH` 或 `JAVA_HOME/bin` 查找）。
+- `scripts/prepare-windows-runtime.ps1` 仍保留用于打包构建期渲染离线用户文档中的 PlantUML 示例图（通过环境变量 `QSNOTE_DIAGRAM_RUNTIME_DIR` 指定，不打入最终安装包）。
 - 若使用 Ninja，请在 MSVC Developer PowerShell 中配置构建，或在 CLion 中选择 Visual Studio 工具链。
 
 ### 4.3 一键打包 Windows x64
@@ -141,7 +140,7 @@ $env:Qt6_DIR = "C:/Qt/6.8.3/msvc2022_64"
 
 脚本在 `build-windows/` 生成 `qsnote-1.2.3-windows-x64.zip`。安装 7-Zip 并将 `7z.exe` 加入 PATH 或使用默认安装位置，可同时生成更小的 `.7z`。ZIP 使用标准 Deflate，7z 使用固实压缩，脚本会用 7-Zip 校验两个文件。没有 7-Zip 时仍可用 PowerShell 构建 ZIP。
 
-两个包共用同一个发布目录，包含主程序、VTextEdit、Qt/WebEngine/PDF、图表引擎、离线文档和第三方许可证。CMake 从 Visual Studio 的可再发行目录安装 x64 CRT DLL 到主程序旁，无需另行运行 `vc_redist.x64.exe`。本地部署的 DLL 随应用更新，制作发布包前应更新 Visual Studio 工具链。Graphviz 保留 dot、布局插件和运行库，省去开发文件、示例、Tcl 绑定及独立命令行工具。
+两个包共用同一个发布目录，包含主程序、VTextEdit、Qt/WebEngine/PDF、离线文档和第三方许可证。CMake 从 Visual Studio 的可再发行目录安装 x64 CRT DLL 到主程序旁，无需另行运行 `vc_redist.x64.exe`。打包脚本会剔除 `opengl32sw.dll` 及未使用的 QML 模块、插件和无引用 DLL，保留全部 Chromium 语言包与 `d3dcompiler_47.dll`。本地部署的 DLL 随应用更新，制作发布包前应更新 Visual Studio 工具链。
 
 ---
 
@@ -154,7 +153,7 @@ $env:Qt6_DIR = "C:/Qt/6.8.3/msvc2022_64"
 | `APP_VERSION` | 自动读取 Git 标签 | 覆盖 `qsnote --version` 与安装包版本号（如 `-DAPP_VERSION=1.2.3`） |
 | `QSNOTE_CLANG_TIDY_ENABLE` | `ON`（仅 Linux） | 传入 `-DQSNOTE_CLANG_TIDY_ENABLE=OFF` 可临时关闭静态检查 |
 | `CMAKE_PREFIX_PATH` | 空 | 指定非系统安装的 Qt 6 安装前缀 |
-| `QSNOTE_DIAGRAM_RUNTIME_DIR` | `build-runtime/` | Windows 指定离线 PlantUML/Graphviz 运行时目录 |
+| `QSNOTE_UNCOMPRESSED_RESOURCES` | `OFF` | 开启后关闭 Qt RCC 内置逐文件压缩，提升外层 LZMA/Deflate 打包压缩率 |
 
 CLion 可直接打开仓库根目录 `CMakeLists.txt` 并选择对应 Qt 6 工具链。
 
@@ -180,7 +179,7 @@ lupdate src/ui src/core -no-obsolete -locations relative -ts src/translations/qs
 
 `.github/workflows/` 提供三套独立工作流（`linux.yml`、`macos.yml`、`windows-msvc2022.yml`），复用上述本地打包脚本：
 
-- **构建矩阵**：Linux 使用 Ubuntu 24.04 系统 Qt 包；macOS 使用 `macos-15-intel` + `macos-15`（ARM64）并安装 Qt 6.4.2 附加组件（含 SerialPort 以满足 Positioning NMEA 插件打包依赖）；Windows 使用 `windows-2022` 与 Qt 6.4.2 MSVC。
+- **构建矩阵**：Linux 使用 Ubuntu 24.04 系统 Qt 包；macOS 使用 `macos-15-intel` + `macos-15`（ARM64）并安装 Qt 6.4.2 附加组件；Windows 使用 `windows-2022` 与 Qt 6.4.2 MSVC。
 - **触发策略**：推送或 PR 到 `master` / `main` 时自动构建、校验产物并上传 Actions Artifact；仅修改 `docs/**` 或根目录 Markdown 文件时跳过构建。
 - **发布版本**：提交并推送代码后，推送 `V*` / `v*` 标签触发 Release 发布：
   ```bash
@@ -189,4 +188,4 @@ lupdate src/ui src/core -no-obsolete -locations relative -ts src/translations/qs
   ```
   三端工作流全部校验通过后，对应 GitHub Release 将自动附带 `.deb`、Intel/ARM64 `.dmg` 与 Windows x64 `.7z` 和 `.zip`。
 
-Windows 与 macOS 发布包保留 Chromium 语言包、高分屏资源和 PDF 阅读器的 QML 组件，省去 QML 类型描述及 WebEngine 远程调试前端。调试时使用开发环境中的完整 Qt。两个工作流均调用 `scripts/check-package.py`，用发布目录内的程序渲染离线图表并检查 PNG 输出。Windows 还验证随包 Graphviz 的 dot 和 sfdp 布局。
+Windows 与 macOS 发布包保留全部 Chromium 语言包、高分屏资源、Windows `d3dcompiler_47.dll` 和 PDF 阅读器所需的 QML 组件，省去 QML 类型描述、未使用样式/插件及 WebEngine 远程调试前端。离线用户文档中的图片在构建期无损转换为 WebP。调试时使用开发环境中的完整 Qt。两个工作流均调用 `scripts/check-package.py`，用发布目录内的程序渲染离线图表并检查 PNG 输出。

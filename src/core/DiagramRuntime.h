@@ -3,6 +3,9 @@
 
 #include <QProcessEnvironment>
 #include <QStringList>
+#include <functional>
+
+class QObject;
 
 namespace DiagramRuntime {
 struct Command {
@@ -14,6 +17,7 @@ struct Command {
 Command plantUml();
 QString graphviz();
 QProcessEnvironment environment();
+void ensureAvailable(bool requirePlantUml, bool requireGraphviz, QObject *context, const std::function<void(const QString &error)> &callback);
 }
 
 #endif

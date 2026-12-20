@@ -424,32 +424,44 @@ void InplacePreview::renderNext() {
     }
     if (request.language == "sfdp") {
         busy_ = true;
-        const auto executable = DiagramRuntime::graphviz();
-        if (executable.isEmpty()) {
-            rendered(generation_, next_, {}, 0, 0, QCoreApplication::translate("InplacePreview", "未找到 Graphviz，请重新安装完整应用包，或安装 Graphviz。"));
-            return;
-        }
-        auto *process = new QProcess(this);
-        const auto complete = [this, process, generation = generation_, index = next_](const QByteArray &png, const QString &error) {
-            const auto image = QImage::fromData(png);
-            rendered(generation, index, QString::fromLatin1(png.toBase64()), image.width(), image.height(), error);
-            process->deleteLater();
+        const auto startGraphviz = [this, generation = generation_, index = next_, text = request.text](const QString &downloadError) {
+            if (generation != generation_) return;
+            if (!downloadError.isEmpty()) {
+                rendered(generation, index, {}, 0, 0, downloadError);
+                return;
+            }
+            const auto executable = DiagramRuntime::graphviz();
+            if (executable.isEmpty()) {
+                rendered(generation, index, {}, 0, 0, QCoreApplication::translate("InplacePreview", "未找到 Graphviz，请允许自动下载图表运行时，或手动安装 Graphviz。"));
+                return;
+            }
+            auto *process = new QProcess(this);
+            const auto complete = [this, process, generation, index](const QByteArray &png, const QString &error) {
+                const auto image = QImage::fromData(png);
+                rendered(generation, index, QString::fromLatin1(png.toBase64()), image.width(), image.height(), error);
+                process->deleteLater();
+            };
+            connect(process, &QProcess::errorOccurred, this, [process, complete](QProcess::ProcessError error) {
+                if (error == QProcess::FailedToStart) complete({}, QCoreApplication::translate("InplacePreview", "无法启动 Graphviz：") + process->errorString());
+            });
+            connect(process, &QProcess::finished, this, [process, complete](int exitCode, QProcess::ExitStatus status) {
+                if (status == QProcess::NormalExit && exitCode == 0) complete(process->readAllStandardOutput(), {});
+                else
+                    complete({}, QCoreApplication::translate("InplacePreview", "Graphviz 渲染失败：") + QString::fromUtf8(process->readAllStandardError()).right(2000));
+            });
+            connect(process, &QProcess::started, this, [process, text] {
+                process->write(text.toUtf8());
+                process->closeWriteChannel();
+            });
+            QTimer::singleShot(30000, process, [process] { process->kill(); });
+            process->setProcessEnvironment(DiagramRuntime::environment());
+            process->start(executable, {"-Ksfdp", "-Tpng"});
         };
-        connect(process, &QProcess::errorOccurred, this, [process, complete](QProcess::ProcessError error) {
-            if (error == QProcess::FailedToStart) complete({}, QCoreApplication::translate("InplacePreview", "无法启动 Graphviz：") + process->errorString());
-        });
-        connect(process, &QProcess::finished, this, [process, complete](int exitCode, QProcess::ExitStatus status) {
-            if (status == QProcess::NormalExit && exitCode == 0) complete(process->readAllStandardOutput(), {});
-            else
-                complete({}, QCoreApplication::translate("InplacePreview", "Graphviz 渲染失败：") + QString::fromUtf8(process->readAllStandardError()).right(2000));
-        });
-        connect(process, &QProcess::started, this, [process, text = request.text] {
-            process->write(text.toUtf8());
-            process->closeWriteChannel();
-        });
-        QTimer::singleShot(30000, process, [process] { process->kill(); });
-        process->setProcessEnvironment(DiagramRuntime::environment());
-        process->start(executable, {"-Ksfdp", "-Tpng"});
+        if (DiagramRuntime::graphviz().isEmpty()) {
+            DiagramRuntime::ensureAvailable(false, true, this, startGraphviz);
+        } else {
+            startGraphviz({});
+        }
         return;
     }
     if (request.language == "plantuml" || request.language == "puml") {

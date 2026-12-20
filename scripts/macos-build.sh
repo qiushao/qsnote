@@ -14,7 +14,8 @@ fi
 command -v macdeployqt >/dev/null
 
 cmake -S "$projectDir" -B "$buildDir" -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 -DCMAKE_OSX_ARCHITECTURES="$arch" -DAPP_VERSION="$version"
+    -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 -DCMAKE_OSX_ARCHITECTURES="$arch" \
+    -DQSNOTE_UNCOMPRESSED_RESOURCES=ON -DAPP_VERSION="$version"
 cmake --build "$buildDir" --parallel --target qsnote qsnote_user_docs
 
 # Always deploy into a fresh install tree; keep the build bundle reusable.
@@ -32,11 +33,14 @@ cp -a lib/libVTextEdit*.dylib qsnote.app/Contents/Frameworks/
 qtPluginDir="$(qtpaths6 --query QT_INSTALL_PLUGINS 2>/dev/null || qtpaths --query QT_INSTALL_PLUGINS)"
 echo "==> Staging Qt plugins from ${qtPluginDir}"
 mkdir -p qsnote.app/Contents/PlugIns
-for pluginGroup in platforms styles iconengines imageformats tls networkinformation position; do
+for pluginGroup in platforms styles iconengines imageformats tls networkinformation; do
     if [[ -d "${qtPluginDir}/${pluginGroup}" ]]; then
         cp -RL "${qtPluginDir}/${pluginGroup}" qsnote.app/Contents/PlugIns/
     fi
 done
+# macOS uses Secure Transport natively; drop OpenSSL/cert-only TLS backends.
+rm -f qsnote.app/Contents/PlugIns/tls/libqopensslbackend.dylib \
+      qsnote.app/Contents/PlugIns/tls/libqcertonlybackend.dylib
 test -f qsnote.app/Contents/PlugIns/platforms/libqcocoa.dylib
 pluginArgs=()
 while IFS= read -r -d '' plugin; do
@@ -49,10 +53,99 @@ echo "==> Deploying Qt frameworks with macdeployqt (silent for a couple of minut
 macdeployqt qsnote.app "-qmldir=${projectDir}/src/resources/reader" -no-plugins "${pluginArgs[@]}"
 echo "==> Preparing $arch runtime"
 du -sh qsnote.app
-# Remove only deployment copies of development resources. Keep Chromium locales,
-# high-DPI assets and the QML files and plugins used by the PDF viewer.
+# Remove development resources and unused QML modules. Keep all Chromium locales,
+# high-DPI assets, and the native macOS/Fusion/Basic QML controls used by the PDF viewer.
 find qsnote.app/Contents/Frameworks/QtWebEngineCore.framework -type f -name qtwebengine_devtools_resources.pak -delete
+find qsnote.app/Contents/Frameworks -type f -name '*.prl' -delete
 find qsnote.app/Contents/Resources/qml -type f -name '*.qmltypes' -delete
+for unusedQml in \
+    QtQuick/Controls/Material \
+    QtQuick/Controls/Imagine \
+    QtQuick/Controls/Universal \
+    QtQuick/Controls/Windows \
+    QtQuick/Controls/iOS \
+    QtQuick/Pdf/+Material \
+    QtQuick/Pdf/+Universal \
+    QtQuick/Dialogs \
+    QtQuick/Particles \
+    QtQuick/LocalStorage \
+    QtQml/XmlListModel; do
+    rm -rf "qsnote.app/Contents/Resources/qml/${unusedQml}"
+done
+
+echo "==> Pruning unreachable frameworks"
+python3 - <<'PY'
+import os, re, shutil, subprocess
+from pathlib import Path
+
+app = Path("qsnote.app/Contents")
+frameworks = app / "Frameworks"
+
+def is_macho(p: Path) -> bool:
+    if not p.is_file() or p.is_symlink():
+        return False
+    out = subprocess.run(["file", "-b", str(p)], capture_output=True, text=True, check=True).stdout
+    return "Mach-O" in out
+
+def otool_deps(p: Path):
+    out = subprocess.run(["otool", "-L", str(p)], capture_output=True, text=True, check=True).stdout
+    deps = []
+    for line in out.splitlines()[1:]:
+        dep = line.strip().split(" (", 1)[0]
+        if dep and not dep.startswith(("/System/Library/", "/usr/lib/")):
+            deps.append(dep)
+    return deps
+
+def resolve_bundled(dep: str):
+    m = re.search(r"([^/]+\.framework/.+)$", dep)
+    if m:
+        candidate = frameworks / m.group(1)
+        if candidate.exists():
+            return candidate.resolve(), m.group(1).split("/", 1)[0]
+    base = os.path.basename(dep)
+    candidate = frameworks / base
+    if candidate.exists():
+        return candidate.resolve(), base
+    return None, None
+
+roots = [
+    app / "MacOS/qsnote",
+    frameworks / "QtWebEngineCore.framework/Helpers/QtWebEngineProcess.app/Contents/MacOS/QtWebEngineProcess",
+]
+for directory in (app / "PlugIns", app / "Resources/qml"):
+    if directory.is_dir():
+        for p in directory.rglob("*"):
+            if is_macho(p):
+                roots.append(p.resolve())
+
+visited_files = set()
+keep_entries = set()
+stack = [p.resolve() for p in roots if p.exists()]
+while stack:
+    cur = stack.pop()
+    if cur in visited_files or not cur.is_file():
+        continue
+    visited_files.add(cur)
+    try:
+        rel = cur.relative_to(frameworks.resolve())
+        keep_entries.add(rel.parts[0])
+    except ValueError:
+        pass
+    for dep in otool_deps(cur):
+        target, top = resolve_bundled(dep)
+        if top:
+            keep_entries.add(top)
+        if target and target not in visited_files:
+            stack.append(target)
+
+for entry in sorted(frameworks.iterdir()):
+    if entry.name not in keep_entries:
+        print(f"Removing unused framework/library: {entry.name}")
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
+PY
 echo "==> Rewriting bundled dependencies"
 # macdeployqt only writes qt.conf when it deploys plugins itself.
 cat > qsnote.app/Contents/Resources/qt.conf <<'EOF'
@@ -91,6 +184,12 @@ while IFS= read -r -d '' binary; do
         install_name_tool -change "$dep" "@rpath/${target}" "$binary" 2>/dev/null
     done
 done < <(find qsnote.app -type f -print0)
+
+# Strip non-exported local symbols from project-built binaries before signing.
+strip -x qsnote.app/Contents/MacOS/qsnote
+while IFS= read -r -d '' lib; do
+    strip -x "$lib"
+done < <(find qsnote.app/Contents/Frameworks -maxdepth 1 -type f -name 'libVTextEdit*.dylib' -print0)
 
 test -f qsnote.app/Contents/Resources/licenses/vtextedit/COPYING.LESSER
 test -f qsnote.app/Contents/Resources/licenses/chmlib/COPYING
@@ -132,7 +231,7 @@ rm -rf "$dmgRoot" "$dmgPath"
 mkdir -p "$dmgRoot"
 cp -a qsnote.app "$dmgRoot/"
 ln -s /Applications "$dmgRoot/Applications"
-hdiutil create -volname "QSNote" -srcfolder "$dmgRoot" -ov -format ULMO "$dmgPath"
+hdiutil create -volname "QSNote" -srcfolder "$dmgRoot" -fs HFS+ -ov -format ULMO "$dmgPath"
 rm -rf "$dmgRoot"
 hdiutil verify "$dmgPath"
 echo "==> DMG: ${dmgPath}"

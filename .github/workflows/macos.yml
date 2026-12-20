@@ -37,7 +37,10 @@ jobs:
         with:
           version: '6.4.2'
           arch: clang_64
-          modules: 'qt5compat qtpdf qtwebengine qtwebchannel qtpositioning qtserialport'
+          modules: 'qt5compat qtpdf qtwebengine qtwebchannel qtpositioning'
+
+      - name: Install Pillow for offline docs
+        run: python3 -c "import PIL" 2>/dev/null || python3 -m pip install --user --break-system-packages pillow || python3 -m pip install --user pillow
 
       - name: Build
         run: |

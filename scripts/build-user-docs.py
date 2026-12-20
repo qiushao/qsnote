@@ -1217,6 +1217,51 @@ def build_site(
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(full_html, encoding="utf-8")
 
+    optimize_doc_images(out_dir)
+
+
+def optimize_doc_images(out_dir: pathlib.Path) -> None:
+    """Losslessly convert generated offline doc PNGs to WebP when Pillow WebP support is available."""
+    try:
+        from PIL import Image, features  # type: ignore
+    except ImportError:
+        return
+    if not features.check("webp"):
+        return
+
+    assets_dir = out_dir / "assets"
+    if not assets_dir.is_dir():
+        return
+
+    replacements: Dict[str, str] = {}
+    for png_path in sorted(assets_dir.rglob("*.png")):
+        webp_path = png_path.with_suffix(".webp")
+        try:
+            with Image.open(png_path) as image:
+                image.save(webp_path, format="WEBP", lossless=True, method=6)
+        except Exception:
+            if webp_path.exists():
+                webp_path.unlink()
+            continue
+        if webp_path.stat().st_size < png_path.stat().st_size:
+            png_path.unlink()
+            old_rel = png_path.relative_to(out_dir).as_posix()
+            new_rel = webp_path.relative_to(out_dir).as_posix()
+            replacements[old_rel] = new_rel
+        else:
+            webp_path.unlink()
+
+    if not replacements:
+        return
+
+    for html_path in sorted(out_dir.rglob("*.html")):
+        content = html_path.read_text(encoding="utf-8")
+        updated = content
+        for old_rel, new_rel in replacements.items():
+            updated = updated.replace(old_rel, new_rel)
+        if updated != content:
+            html_path.write_text(updated, encoding="utf-8")
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build QSNote static HTML user documentation.")

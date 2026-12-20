@@ -178,9 +178,116 @@
     <context>
         <name>DiagramRuntime</name>
         <message>
-            <location filename="../core/DiagramRuntime.cpp" line="+32" />
             <source>未找到 Java，请安装 Java，并将 java 加入 PATH 或设置 JAVA_HOME。</source>
             <translation>Java was not found. Install Java and add java to PATH or set JAVA_HOME.</translation>
+        </message>
+        <message>
+            <source>无法读取图表运行时配置。</source>
+            <translation>Unable to read the diagram runtime manifest.</translation>
+        </message>
+        <message>
+            <source>图表运行时配置格式无效。</source>
+            <translation>The diagram runtime manifest is invalid.</translation>
+        </message>
+        <message>
+            <source>缺少 PlantUML 下载配置。</source>
+            <translation>Missing PlantUML download configuration.</translation>
+        </message>
+        <message>
+            <source>缺少 Graphviz 下载配置。</source>
+            <translation>Missing Graphviz download configuration.</translation>
+        </message>
+        <message>
+            <source>下载图表运行时</source>
+            <translation>Download Diagram Runtime</translation>
+        </message>
+        <message>
+            <source>渲染当前图表需要 %1。是否立即下载并缓存到本地？下载完成后将永久离线可用。</source>
+            <translation>Rendering this diagram requires %1. Download and cache it locally now? Once downloaded, it will remain available offline.</translation>
+        </message>
+        <message>
+            <source>提示：PlantUML 运行需要系统已安装 Java。</source>
+            <translation>Note: PlantUML requires Java to be installed on your system.</translation>
+        </message>
+        <message>
+            <source>立即下载</source>
+            <translation>Download Now</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>无法创建本地运行时缓存目录。</source>
+            <translation>Unable to create the local runtime cache directory.</translation>
+        </message>
+        <message>
+            <source>无法创建临时下载目录。</source>
+            <translation>Unable to create the temporary download directory.</translation>
+        </message>
+        <message>
+            <source>已取消下载图表运行时。</source>
+            <translation>Diagram runtime download was canceled.</translation>
+        </message>
+        <message>
+            <source>正在下载 %1（%2/%3）...</source>
+            <translation>Downloading %1 (%2/%3)...</translation>
+        </message>
+        <message>
+            <source>无法写入临时文件：%1</source>
+            <translation>Unable to write temporary file: %1</translation>
+        </message>
+        <message>
+            <source>写入 %1 下载文件失败。</source>
+            <translation>Failed to write the downloaded %1 file.</translation>
+        </message>
+        <message>
+            <source>下载 %1 失败：%2</source>
+            <translation>Failed to download %1: %2</translation>
+        </message>
+        <message>
+            <source>%1 SHA-256 校验失败，已中止安装。</source>
+            <translation>SHA-256 verification failed for %1; installation aborted.</translation>
+        </message>
+        <message>
+            <source>无法创建 PlantUML 缓存目录。</source>
+            <translation>Unable to create the PlantUML cache directory.</translation>
+        </message>
+        <message>
+            <source>无法保存 plantuml.jar。</source>
+            <translation>Unable to save plantuml.jar.</translation>
+        </message>
+        <message>
+            <source>正在解压并配置 Graphviz...</source>
+            <translation>Extracting and configuring Graphviz...</translation>
+        </message>
+        <message>
+            <source>无法创建 Graphviz 解压目录。</source>
+            <translation>Unable to create the Graphviz extraction directory.</translation>
+        </message>
+        <message>
+            <source>无法解压 Graphviz 安装包。</source>
+            <translation>Unable to extract the Graphviz archive.</translation>
+        </message>
+        <message>
+            <source>解压 Graphviz 失败。</source>
+            <translation>Failed to extract Graphviz.</translation>
+        </message>
+        <message>
+            <source>Graphviz 压缩包中未找到 dot.exe。</source>
+            <translation>dot.exe was not found in the Graphviz archive.</translation>
+        </message>
+        <message>
+            <source>无法保存 Graphviz 到本地缓存目录。</source>
+            <translation>Unable to save Graphviz to the local cache directory.</translation>
+        </message>
+        <message>
+            <source>无法注册 Graphviz 插件。</source>
+            <translation>Unable to register Graphviz plugins.</translation>
+        </message>
+        <message>
+            <source>Graphviz 插件注册失败。</source>
+            <translation>Graphviz plugin registration failed.</translation>
         </message>
     </context>
     <context>
@@ -288,8 +395,8 @@
         <name>InplacePreview</name>
         <message>
             <location filename="../ui/InplacePreview.cpp" line="+182" />
-            <source>未找到 Graphviz，请重新安装完整应用包，或安装 Graphviz。</source>
-            <translation>Graphviz was not found. Reinstall the complete application package or install Graphviz.</translation>
+            <source>未找到 Graphviz，请允许自动下载图表运行时，或手动安装 Graphviz。</source>
+            <translation>Graphviz was not found. Allow automatic download of the diagram runtime or install Graphviz manually.</translation>
         </message>
         <message>
             <location line="+10" />
@@ -2717,8 +2824,8 @@ It will be removed from the list. Files on disk will be kept, and you can add it
         </message>
         <message>
             <location line="+11" />
-            <source>未找到 PlantUML，请重新安装完整应用包，或安装 PlantUML 和 Graphviz。</source>
-            <translation>PlantUML was not found. Reinstall the complete application package or install PlantUML and Graphviz.</translation>
+            <source>未找到 PlantUML，请允许自动下载图表运行时，或手动安装 PlantUML 和 Graphviz。</source>
+            <translation>PlantUML was not found. Allow automatic download of the diagram runtime or install PlantUML and Graphviz manually.</translation>
         </message>
     </context>
     <context>

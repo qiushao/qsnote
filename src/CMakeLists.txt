@@ -171,6 +171,8 @@ add_custom_command(
 add_custom_target(qsnote_user_docs ALL DEPENDS "${QSNOTE_USER_DOCS_OUTPUT_DIR}/index.html")
 
 if (WIN32)
+    configure_file(resources/windows-runtime.qrc.in windows-runtime.qrc @ONLY)
+    target_sources(qsnote PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/windows-runtime.qrc")
     if (MSVC)
         # App-local CRT for qsnote and QtWebEngineProcess in the portable package.
         set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION "${CMAKE_INSTALL_BINDIR}")
@@ -181,11 +183,6 @@ if (WIN32)
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                     $<TARGET_FILE:VTextEdit> $<TARGET_FILE_DIR:qsnote>
             VERBATIM)
-    include(${PROJECT_SOURCE_DIR}/cmake/WindowsDiagramRuntime.cmake)
-    qsnote_copy_diagram_runtime(qsnote)
-    install(DIRECTORY "${QSNOTE_DIAGRAM_RUNTIME_DIR}/plantuml" "${QSNOTE_DIAGRAM_RUNTIME_DIR}/graphviz"
-            DESTINATION "${CMAKE_INSTALL_BINDIR}/runtime")
-    install(FILES "${QSNOTE_DIAGRAM_RUNTIME_DIR}/manifest.json" DESTINATION "${CMAKE_INSTALL_BINDIR}/runtime")
     install(DIRECTORY "${QSNOTE_USER_DOCS_OUTPUT_DIR}/"
             DESTINATION "${CMAKE_INSTALL_BINDIR}/docs")
 endif ()

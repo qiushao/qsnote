@@ -4,7 +4,6 @@
     <file>site/pure/LICENSE</file>
     <file>site/pure/assets/css/style.css</file>
     <file>site/pure/assets/css/qsnote-pure.css</file>
-    <file>site/pure/assets/css/style.min.css</file>
     <file>site/pure/assets/favicon.png</file>
     <file>site/pure/assets/fonts/iconfont.eot</file>
     <file>site/pure/assets/fonts/iconfont.svg</file>
@@ -17,15 +16,11 @@
     <file>site/pure/assets/images/favatar/chuangzaoshi-logo.png</file>
     <file>site/pure/assets/images/favatar/idesign-logo.png</file>
     <file>site/pure/assets/images/thumb-default.png</file>
-    <file>site/pure/assets/images/xingqiu-qrcode.jpg</file>
     <file>site/pure/assets/js/application.js</file>
-    <file>site/pure/assets/js/application.min.js</file>
     <file>site/pure/assets/js/highlight.LICENSE</file>
     <file>site/pure/assets/js/highlight.js</file>
     <file>site/pure/assets/js/insight.js</file>
     <file>site/pure/assets/js/jquery.min.js</file>
-    <file>site/pure/assets/js/plugin.js</file>
-    <file>site/pure/assets/js/plugin.js.map</file>
     <file>site/pure/assets/js/plugin.min.js</file>
     <file>site/pure/templates/archiveWidget.html</file>
     <file>site/pure/templates/card.html</file>

@@ -9,19 +9,16 @@ import tempfile
 executable = Path(sys.argv[1]).resolve()
 env = os.environ.copy()
 for name in ("QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "QML_IMPORT_PATH",
-             "QTWEBENGINEPROCESS_PATH", "QTWEBENGINE_RESOURCES_PATH", "QTWEBENGINE_LOCALES_PATH"):
+             "QTWEBENGINEPROCESS_PATH", "QTWEBENGINE_RESOURCES_PATH", "QTWEBENGINE_LOCALES_PATH",
+             "QSNOTE_DIAGRAM_RUNTIME_DIR"):
     env.pop(name, None)
 if sys.platform == "darwin":
     env["QT_QPA_PLATFORM"] = "offscreen"
 elif sys.platform == "win32":
     # Do not accidentally load a missing DLL from the development kit.
     env["PATH"] = os.pathsep.join([os.environ["SystemRoot"], os.path.join(os.environ["SystemRoot"], "System32")])
-    dot = executable.parent / "runtime/graphviz/bin/dot.exe"
-    for engine in ("dot", "sfdp"):
-        output = subprocess.run([dot, "-K" + engine, "-Tpng"], input=b"digraph { a -> b }",
-                                env=env, stdout=subprocess.PIPE, check=True, timeout=30)
-        if not output.stdout.startswith(b"\x89PNG\r\n\x1a\n"):
-            raise SystemExit(f"Packaged Graphviz failed for {engine}")
+    if (executable.parent / "runtime").exists():
+        raise SystemExit("Unexpected bundled runtime directory in Windows package")
 
 with tempfile.TemporaryDirectory() as temp:
     root = Path(temp)

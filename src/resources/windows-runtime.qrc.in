@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/runtime">
+    <file alias="windows-runtime.json">@PROJECT_SOURCE_DIR@/scripts/windows-runtime.json</file>
+  </qresource>
+</RCC>

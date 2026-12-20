@@ -18,7 +18,7 @@
   brew install --cask qiushao/qsnote/qsnote
   ```
   也可直接下载对应架构的 `.dmg` 镜像，将 `qsnote.app` 拖入「应用程序」文件夹。
-- **Windows（x64）**：任选一个压缩包下载。支持 7z 的解压工具可选较小的 `.7z`，也可以用系统自带工具解压 `.zip`。两者内容相同。完整解压后运行 `qsnote.exe`，保留同目录的 DLL 和 `runtime/`（内置 PlantUML 与 Graphviz）。
+- **Windows（x64）**：任选一个压缩包下载。支持 7z 的解压工具可选较小的 `.7z`，也可以用系统自带工具解压 `.zip`。两者内容相同。完整解压后运行 `qsnote.exe`（保留同目录的 DLL 与资源文件）；首次渲染 PlantUML 或 Graphviz (`sfdp`) 图表时会提示按需下载运行时（校验后本地缓存，之后永久离线可用）。
 
 > 如需从源码编译或自行打包，请查看 [源码编译、翻译与打包安装](../dev/build-and-install.md)。
 

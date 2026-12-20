@@ -41,6 +41,9 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Install Pillow for offline docs
+        run: python -m pip install pillow
+
       - name: Build and package
         shell: pwsh
         run: |
@@ -51,7 +54,7 @@ jobs:
           ./scripts/windows-build.ps1 -Version $version
           if (!(Test-Path "build-windows/qsnote-$version-windows-x64.7z")) { throw 'Missing compact archive' }
 
-      - name: Test packaged WebEngine and Graphviz
+      - name: Test packaged WebEngine
         run: python scripts/check-package.py build-windows/package/bin/qsnote.exe
 
       - uses: actions/upload-artifact@v4

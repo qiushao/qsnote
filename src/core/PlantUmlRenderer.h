@@ -10,12 +10,15 @@ class PlantUmlRenderer : public QObject {
 public:
     explicit PlantUmlRenderer(QObject *parent = nullptr);
     void render(const QString &source);
-    void cancel() { process_.kill(); }
+    void cancel() { cancelled_ = true; process_.kill(); }
 signals:
     void finished(const QByteArray &png, const QString &error);
 private:
+    void startProcess(const QString &source);
+
     QProcess process_;
     QTimer timeout_;
+    bool cancelled_ = false;
 };
 
 #endif

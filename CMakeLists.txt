@@ -36,8 +36,16 @@ set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+option(QSNOTE_UNCOMPRESSED_RESOURCES "Store Qt resources uncompressed for smaller release archives" OFF)
+if (QSNOTE_UNCOMPRESSED_RESOURCES)
+    list(APPEND CMAKE_AUTORCC_OPTIONS "--no-compress")
+endif ()
+
 if (MSVC)
-    add_compile_options(/utf-8)
+    add_compile_options(/utf-8 $<$<CONFIG:Release>:/Gy> $<$<CONFIG:Release>:/Gw>)
+    add_link_options($<$<CONFIG:Release>:/OPT:REF> $<$<CONFIG:Release>:/OPT:ICF>)
+elseif (APPLE)
+    add_link_options($<$<CONFIG:Release>:-Wl,-dead_strip>)
 endif ()
 
 if (DEFINED ENV{Qt6_DIR})

@@ -28,10 +28,29 @@ PlantUmlRenderer::PlantUmlRenderer(QObject *parent) : QObject(parent) {
 }
 
 void PlantUmlRenderer::render(const QString &source) {
+    cancelled_ = false;
+#ifdef Q_OS_WIN
+    const auto command = DiagramRuntime::plantUml();
+    if ((command.executable.isEmpty() && command.error.isEmpty()) || DiagramRuntime::graphviz().isEmpty()) {
+        DiagramRuntime::ensureAvailable(true, true, this, [this, source](const QString &error) {
+            if (cancelled_) return;
+            if (!error.isEmpty()) {
+                emit finished({}, error);
+                return;
+            }
+            startProcess(source);
+        });
+        return;
+    }
+#endif
+    startProcess(source);
+}
+
+void PlantUmlRenderer::startProcess(const QString &source) {
     const auto command = DiagramRuntime::plantUml();
     auto executable = command.executable;
     if (executable.isEmpty()) {
-        emit finished({}, command.error.isEmpty() ? QCoreApplication::translate("PlantUmlRenderer", "未找到 PlantUML，请重新安装完整应用包，或安装 PlantUML 和 Graphviz。") : command.error);
+        emit finished({}, command.error.isEmpty() ? QCoreApplication::translate("PlantUmlRenderer", "未找到 PlantUML，请允许自动下载图表运行时，或手动安装 PlantUML 和 Graphviz。") : command.error);
         return;
     }
     auto text = source;
