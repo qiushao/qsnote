@@ -54,6 +54,7 @@ private:
         QPixmap pixmap;
         QSize size;
     };
+    Image metadataCard() const;
     void invalidate();
     void update(const QVector<QSharedPointer<const vte::Preview>> &previews);
     void renderNext();

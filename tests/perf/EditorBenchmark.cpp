@@ -16,6 +16,7 @@
 #include <vtextedit/markdownhighlighter.h>
 #include <vtextedit/vtextedit.h>
 #include <QApplication>
+#include <QAbstractTextDocumentLayout>
 #include <QElapsedTimer>
 #include <QDir>
 #include <QUrl>
@@ -70,6 +71,51 @@ static void settle(int milliseconds) {
     QEventLoop loop;
     QTimer::singleShot(milliseconds, &loop, &QEventLoop::quit);
     loop.exec();
+}
+
+static int checkMetadata() {
+    QApplication::setCursorFlashTime(0);
+    const QString source = "---\n{\"title\":\"示例\"}\n---\n# Heading\n\nBody";
+    for (const QString &mode : {"light", "dark", "warm"}) {
+        QSettings().setValue("Appearance/mode", mode);
+        MarkdownEditor editor;
+        editor.resize(720, 380);
+        editor.setLivePreviewMode(true);
+        editor.setRenderingActive(true);
+        editor.show();
+        editor.setText(source);
+        auto *edit = editor.getTextEdit();
+        auto *preview = editor.findChild<InplacePreview *>();
+        edit->moveCursor(QTextCursor::End);
+        settle(500);
+        for (int i = 0; i < 250 && preview->isBusy(); ++i) settle(20);
+        const auto block = editor.document()->findBlockByNumber(2);
+        const auto data = vte::BlockPreviewData::get(block);
+        if (!data || data->getPreviewData().size() != 1 || preview->isBusy()) qFatal("No metadata card");
+        const auto *image = data->getPreviewData().first()->getImageData();
+        const auto *pixmap = editor.findImageFromDocumentResourceMgr(image->m_imageName);
+        if (!pixmap || !pixmap->save(mode + "-card.png")) qFatal("Cannot capture metadata");
+        const auto firstHeight = [&] {
+            return editor.document()->documentLayout()->blockBoundingRect(editor.document()->begin()).height();
+        };
+        if (firstHeight() || !edit->grab().save(mode + "-collapsed.png")) qFatal("Metadata did not collapse");
+        const auto size = image->m_imageSize;
+        const QPoint point(45, size.height() / 2 + 10);
+        QMouseEvent press(QEvent::MouseButtonPress, point, point, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(edit->viewport(), &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, point, point, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(edit->viewport(), &release);
+        settle(150);
+        if (firstHeight() <= 0 || edit->textCursor().blockNumber() != 2 || edit->toPlainText() != source
+            || !edit->grab().save(mode + "-expanded.png")) qFatal("Click did not restore metadata source");
+        edit->moveCursor(QTextCursor::End);
+        settle(150);
+        if (firstHeight() || edit->toPlainText() != source) qFatal("Leaving metadata changed source or lost card");
+        if (editor.findChild<QWebEnginePage *>()) qFatal("Metadata created a web page");
+        printf("%s size %dx%d font %s pages %lld click/restore ok\n", qPrintable(mode), size.width(), size.height(),
+               qPrintable(edit->font().toString()), static_cast<qint64>(editor.findChildren<QWebEnginePage *>().size()));
+    }
+    return 0;
 }
 
 static int checkHighlightTransition(bool native) {
@@ -962,6 +1008,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (mode == "snapshots" && argc == 3) return captureSnapshots(QString::fromLocal8Bit(argv[2]));
+    if (mode == "metadata") return checkMetadata();
     if (mode == "highlight-transition" && argc == 3) return checkHighlightTransition(QString::fromLocal8Bit(argv[2]) == "native");
     if (mode == "highlight" && argc == 4) return benchmarkHighlight(QString::fromLocal8Bit(argv[2]) == "native", QString::fromLocal8Bit(argv[3]));
     if (mode == "risk") return riskProbe();

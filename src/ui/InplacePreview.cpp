@@ -12,10 +12,12 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPainter>
 #include <QRegularExpression>
 #include <QScrollBar>
 #include <QSettings>
 #include <QTextBlock>
+#include <QTextLayout>
 #include <QWebChannel>
 #include <QWebEnginePage>
 #include <QWebEngineSettings>
@@ -148,6 +150,52 @@ void InplacePreview::refresh() {
     QTimer::singleShot(0, editor_->getHighlighter(), &vte::MarkdownHighlighter::updateHighlight);
 }
 
+InplacePreview::Image InplacePreview::metadataCard() const {
+    const qreal scale = editor_->devicePixelRatioF() * 2;
+    const qreal pixels = editor_->editorFontPointSize() * editor_->logicalDpiY() / 72.0 * 0.88;
+    const int width = graphWidth();
+    QFont font(editor_->getTextEdit()->font().family());
+    auto layout = [&](QTextLayout &text, qreal size) {
+        font.setPixelSize(qRound(size * scale));
+        font.setLetterSpacing(QFont::PercentageSpacing, 100 * size * scale / font.pixelSize());
+        text.setFont(font);
+        text.beginLayout();
+        auto line = text.createLine();
+        line.setLineWidth(width * scale);
+        text.endLayout();
+        return line;
+    };
+    QTextLayout label(QCoreApplication::translate("Web", "文档元数据"));
+    QTextLayout arrow(QStringLiteral("▸"));
+    const auto title = layout(label, pixels);
+    const auto marker = layout(arrow, pixels * 0.8);
+    // Match the inline-flex badge: 10px horizontal padding, 6px gap and a 1px border.
+    const int badgeWidth = qRound((title.naturalTextWidth() + marker.naturalTextWidth()) / scale) + 28;
+    if (badgeWidth + 4 > width || title.textLength() != label.text().size()) return {};
+    const int badgeHeight = qRound(pixels * 1.75) + 10;
+    const QSize size(width, badgeHeight + 10);
+    QPixmap pixmap(size * scale);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const bool dark = Theme::isDark();
+    painter.setPen(QPen(QColor(dark ? "#485463" : "#cfd1c7"), scale));
+    painter.setBrush(QColor(dark ? "#262b36" : "#f1f3f6"));
+    painter.drawRoundedRect(QRectF(2.5 * scale, 4.5 * scale, (badgeWidth - 1) * scale, (badgeHeight - 1) * scale),
+                            5.5 * scale, 5.5 * scale);
+    painter.setPen(QColor(dark ? "#aab6c4" : "#4d524c"));
+    auto top = [&](const QTextLine &line, qreal height) {
+        const int ascent = qRound(line.ascent() / scale);
+        const int descent = qRound(line.descent() / scale);
+        const int baseline = 4 + qFloor((badgeHeight - height) / 2) + qFloor((height - ascent - descent) / 2) + ascent;
+        return baseline * scale - line.ascent();
+    };
+    marker.draw(&painter, QPointF(13 * scale, top(marker, pixels * 0.8 * 1.75)));
+    title.draw(&painter, QPointF(19 * scale + marker.naturalTextWidth(), top(title, pixels * 1.75)));
+    painter.end();
+    return {pixmap, size};
+}
+
 void InplacePreview::update(const QVector<QSharedPointer<const vte::Preview>> &previews) {
     const auto revision = revision_;
     invalidate();
@@ -180,6 +228,11 @@ void InplacePreview::update(const QVector<QSharedPointer<const vte::Preview>> &p
         requests_.append(request);
         const auto previous = previousImages.constFind(request.key);
         const auto *image = previous != previousImages.cend() ? &previous.value() : cache_.object(request.key);
+        Image card;
+        if (!image && request.language == "frontmatter") {
+            card = metadataCard();
+            if (!card.pixmap.isNull()) image = &card;
+        }
         if (image) {
             activeImages_.insert(request.key, *image);
             attach(static_cast<int>(requests_.size()) - 1, *image);
