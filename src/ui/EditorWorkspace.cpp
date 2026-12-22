@@ -911,6 +911,7 @@ void EditorWorkspace::deactivateEditor() {
         markdownEditor_->clearScrollAnchor();
         previous.verticalScroll = editor_->verticalScrollBar()->value();
         previous.horizontalScroll = editor_->horizontalScrollBar()->value();
+        markdownEditor_->setRenderingActive(false);
         markdownEditor_->setPyplotContext({}, {});
         markdownEditor_->setObjectName("inactiveMarkdownEditor");
         editor_->setObjectName("inactiveEditor");
@@ -1199,6 +1200,7 @@ void EditorWorkspace::setViewMode(ViewMode mode) {
     } else {
         markdownEditor_->clearScrollAnchor();
     }
+    markdownEditor_->setRenderingActive(editing);
     editMode_->setChecked(mode == ViewMode::Edit);
     livePreviewMode_->setChecked(mode == ViewMode::LivePreview);
     previewMode_->setChecked(mode == ViewMode::Preview);
@@ -1726,6 +1728,7 @@ void EditorWorkspace::refresh(bool suspended) {
     if (fullScreenPreview_ && (suspended || !current || current->kind != Note::Kind::Markdown || currentNoteId() != activeEditorId_)) setFullScreenPreview(false);
     suspended_ = suspended;
     if (suspended_) {
+        if (markdownEditor_) markdownEditor_->setRenderingActive(false);
         previewTimer_->stop();
         outlineTimer_->stop();
         return;

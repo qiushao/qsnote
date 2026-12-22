@@ -22,6 +22,7 @@ public:
     void setSplitMode(bool enabled);
     void setLivePreviewMode(bool enabled);
     void setViewModes(bool split, bool livePreview);
+    void setRenderingActive(bool active);
     bool isLivePreviewMode() const { return livePreviewMode_; }
     [[nodiscard]] int topSourceLine() const;
     void scrollToSourceLine(int line);

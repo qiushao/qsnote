@@ -446,6 +446,10 @@ void MarkdownEditor::setLivePreviewMode(bool enabled) {
     reloadSettings();
 }
 
+void MarkdownEditor::setRenderingActive(bool active) {
+    inplacePreview_->setRenderingActive(active, splitMode_);
+}
+
 void MarkdownEditor::setViewModes(bool split, bool livePreview) {
     if (livePreviewMode_ != livePreview) {
         splitMode_ = split;

@@ -1,0 +1,10 @@
+Internal ctest changing into directory: /home/qiushao/sources/clion-projects/qsnote/build-perf
+Test project /home/qiushao/sources/clion-projects/qsnote/build-perf
+    Start 11: tabs-cpp-3
+    Start 12: tabs-math-3
+1/2 Test #11: tabs-cpp-3 .......................   Passed    7.99 sec
+2/2 Test #12: tabs-math-3 ......................   Passed    8.00 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Total Test time (real) =   8.00 sec

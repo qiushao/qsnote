@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　无。B01 已复现，六个新增断言仍在失败，待 B02 修复。
-- **下一项**　B02，暂停不可见编辑器的渲染。
-- **最近通过**　2026-12-23，B01 已达到复现和定位目标。最近全绿的多标签基准为 A03。
+- **当前任务**　B03，释放不再使用的页面并处理过期请求。
+- **下一项**　B04，实测原生代码高亮。
+- **最近通过**　2026-12-23，B02 通过。B01 的六项失败均已修复，阅读时隐藏编辑页为 0。
 - **阻塞项**　M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。B 阶段可继续。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -110,7 +110,10 @@
 - [x] **B01 复现并定位触发点**　跟踪 `activateEditor → setText → setViewMode` 和 `externalCodeBlockHighlightRequested / renderNext → ensurePage`。给 A02 加回归断言，验证阅读模式下隐藏编辑器不应创建网页。记录改前失败的位置和哪类请求触发。
   - 2026-12-23 | `48e80ec` 加一条断言，应用未改。Linux Release Qt 6.4.2，按下方 B01 运行。编辑组 4/4、预览组 3/3、空窗口和普通正文 4/4 通过。C++ 和公式的 1、3、8 标签在首次进入编辑前分别创建 1、3、8 个隐藏网页，预期均为 0。6 项按预期失败，CTest 退出 8。X11 单篇 C++ 同样失败。[断言、GDB 调用栈及完整日志](tests/perf/results/B01-48e80ec-linux/)。
   - EditorWorkspace::activateEditor 在 EditorWorkspace.cpp:1068 设置正文，1090 才恢复默认阅读模式。阅读分支仅清除滚动锚点，后台切换也未停用编辑渲染。GDB 在 `InplacePreview::ensurePage` 首次断下。C++ 从解析结果走 updateCodeBlocks、WebCodeBlockHighlighter、externalCodeBlockHighlightRequested 到 InplacePreview.cpp:64。公式从 previewElementsUpdated 生成请求，150 ms 定时器调用 renderNext 到 479。仅停其中一路仍会建页。B02 保留断言并修复两条路径。
-- [ ] **B02 暂停不可见编辑器的渲染**　依赖 B01。在首次设置正文前确定渲染需求。阅读和后台标签保留大纲与编辑状态，分屏保留源码高亮。切回编辑或即写即看只补最新版本。验收 B01 通过，切换后高亮、卡片、选区、撤销和位置正确。
+- [x] **B02 暂停不可见编辑器的渲染**　依赖 B01。在首次设置正文前确定渲染需求。阅读和后台标签保留大纲与编辑状态，分屏保留源码高亮。切回编辑或即写即看只补最新版本。验收 B01 通过，切换后高亮、卡片、选区、撤销和位置正确。
+  - 2026-12-23 | `7f681f0` 工作树，Linux Release、Qt 6.4.2，保留 Prism、KaTeX 与阅读页。就地预览从构造起暂停，工作区按模式、前后台和挂起状态分别启用源码高亮与卡片。原有正文解析、标题和选区保留。普通构建（含 clang-tidy）与离线帮助通过，A04/A05 对照 78 项无差异。[原始输入、视图、进程采样和日志](tests/perf/results/B02-7f681f0-linux/)。
+  - B01 回归首轮 16/17，`tabs-math-8` 读取子进程 PSS 失败，见 logs.tar.gz 内 first.log。采样改为仅排除已经消失或为僵尸状态的进程，存活进程读不到数据仍报错。原三个 Qt 测试通过，修改测试程序后重跑其余 14 项全通过。阅读时 C++ 和公式 1、3、8 个标签隐藏页从 1、3、8 降至 0、0、0。独立回放离屏 3 次、X11 1 次均保持分屏源码高亮、选区与顶部源行 52，后台两次修改只请求最后的 x^4，撤销恢复 x^3。
+  - X11 三篇公式转编辑后切换 40 轮，500 ms 时就地页 1，pending 1，关闭后均为 0。B03 继续检查首次异步渲染、旧结果和已创建页面的释放。
 - [ ] **B03 释放不再使用的页面**　依赖 B02。处理旧请求、定时器、页面就绪状态、缓存和过期回调。回到前台可重新初始化。快速切换、主题改变、挂起时关闭标签、注入旧版本通知后均无错误发布、永久等待或遗漏渲染。
 - [ ] **B04 实测原生代码高亮**　依赖 B03。在测试中切换 `m_webCodeBlockHighlighterEnabled`，对照 [KSyntaxCodeBlockHighlighter](third_party/vtextedit/src/markdowneditor/ksyntaxcodeblockhighlighter.cpp) 与 Prism。逐项核对 C++、Python、Bash、JS、未知语言、pyplot 别名、缩进、跨行状态、颜色和长围栏输入延迟。记录差异及实际开关粒度。
 - [ ] **B05 接入已验证的高亮**　依赖 B04。按现有编辑器级开关选择，防止旧 JS 回调进入原生高亮器。不能等价的情况保留 Prism 并登记。原生支持的纯代码编辑会话不建隐藏页。
@@ -309,6 +312,8 @@ python3 -B tests/perf/risk.py "build-perf/results/risk-$(date +%Y%m%d-%H%M%S)"
 ```bash
 QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf -j2 --no-tests=error --output-on-failure -R '^(test_markdownparser|test_markdowneditor|test_previewscrollstability|editor_replay|web_preview|preview_cycles|startup_session|tabs-.*)$'
 ```
+
+B02 起，单独跑 `python3 -B tests/perf/run.py replay` 可复测编辑器恢复。用第二个标签遮住首篇，连续修改公式并切回，检查分屏源码着色、最新公式、选区、顶部源行和撤销。界面对照按 A04、A05 采集到新目录再比较。
 
 ### 回归组
 

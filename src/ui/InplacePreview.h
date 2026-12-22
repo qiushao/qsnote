@@ -18,6 +18,7 @@ class InplacePreview : public QObject {
     Q_OBJECT
 public:
     explicit InplacePreview(MarkdownEditor *editor);
+    void setRenderingActive(bool active, bool split);
     void refresh();
     void setPyplotContext(const QString &root, const QString &directory);
     [[nodiscard]] bool isBusy() const {
@@ -75,6 +76,8 @@ private:
     int generation_ = 0;
     int next_ = 0;
     int graphWidth_ = 0;
+    bool highlightActive_ = false;
+    bool cardsActive_ = false;
     bool ready_ = false;
     QString mathError_;
     bool busy_ = false;

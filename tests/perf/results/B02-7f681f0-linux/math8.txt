@@ -1,0 +1,9 @@
+# 7f681f0-dirty Linux-6.17.0-22-generic-x86_64-with-glibc2.39 x86_64 offscreen GPU=off OS-cache=uncontrolled
+pid 69440 kind math tabs 8
+startup ms 2001 mainKiB 104242 treeKiB 226820 children 4 web 4 visible 1 reading 1/0 inplace 0/0 pending 0
+readyMs 693
+idle ms 5696 mainKiB 104242 treeKiB 226377 children 4 web 4 visible 1 reading 1/0 inplace 0/0 pending 0
+firstEditMs 8.154
+switched ms 7518 mainKiB 103343 treeKiB 292829 children 5 web 5 visible 0 reading 1/0 inplace 1/0 pending 1
+closed ms 8108 mainKiB 106214 treeKiB 232329 children 4 web 4 visible 0 reading 1/0 inplace 1/1 pending 0
+read 8 edit 8 restored 7 closed 8

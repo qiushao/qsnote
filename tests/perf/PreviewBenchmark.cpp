@@ -264,6 +264,12 @@ static qint64 pssKiB(qint64 pid) {
             if (line.startsWith("Pss:")) return line.simplified().split(' ').at(1).toLongLong();
         }
     }
+    // A renderer may exit between enumerating the process tree and reading its memory.
+    QFile status(QString("/proc/%1/status").arg(pid));
+    if (!status.exists() || (status.open(QIODevice::ReadOnly) && status.readAll().contains("\nState:\tZ"))) {
+        qInfo("PID %lld exited during PSS sampling", pid);
+        return -1;
+    }
     qFatal("Cannot read PSS for PID %lld", pid);
 }
 
@@ -561,15 +567,19 @@ int previewTabs(const QString &kind, int count, const QElapsedTimer &startup) {
         QSet<qint64> children;
         descendants(pid, children);
         int web = 0;
+        int sampled = 0;
         for (auto id : children) {
-            total += pssKiB(id);
+            const auto memory = pssKiB(id);
+            if (memory < 0) continue;
+            total += memory;
+            ++sampled;
             if (QFileInfo(QString("/proc/%1/exe").arg(id)).symLinkTarget().endsWith("/QtWebEngineProcess")) ++web;
         }
         const auto live = workspace->findChildren<QWebEnginePage *>();
         if (QSet<QWebEnginePage *>(live.begin(), live.end()) != pages.live) qFatal("Page accounting mismatch");
         const int pending = pendingTasks(workspace) + (view && last != view->revision());
-        printf("%s ms %lld mainKiB %lld treeKiB %lld children %lld web %d visible %d reading %d/%d inplace %d/%d pending %d\n",
-               phase, elapsed, main, total, static_cast<qint64>(children.size()), web, view && view->isVisible(), pages.reading,
+        printf("%s ms %lld mainKiB %lld treeKiB %lld children %d web %d visible %d reading %d/%d inplace %d/%d pending %d\n",
+               phase, elapsed, main, total, sampled, web, view && view->isVisible(), pages.reading,
                pages.readingDestroyed, pages.inplace, pages.inplaceDestroyed, pending);
         fflush(stdout);
     };

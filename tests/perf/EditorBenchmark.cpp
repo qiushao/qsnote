@@ -9,6 +9,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include "ui/FindReplaceDialog.h"
+#include "ui/InplacePreview.h"
 #include "ui/SearchResultsDock.h"
 #include "ui/MarkdownEditor.h"
 #include <vtextedit/markdownhighlighter.h>
@@ -231,6 +232,58 @@ static void profileLayout(const QString &path) {
     if (bytes.size() != 101000000 + 4096) qFatal("Lost text");
 }
 
+static void checkResume(EditorWorkspace *workspace, const QString &other) {
+    auto *editor = workspace->activeEditor();
+    auto *edit = editor->getTextEdit();
+    auto *inplace = editor->findChild<InplacePreview *>();
+    const auto id = workspace->currentNoteId();
+    QObject observer;
+    QStringList requests;
+    bool published = false;
+    QObject::connect(inplace, &InplacePreview::renderRequested, &observer, [&](const QString &request) {
+        requests.append(request);
+    });
+    QObject::connect(editor->getPreviewMgr(), &vte::PreviewMgr::previewDataUpdated, &observer,
+                     [&](vte::PreviewData::Source source, const QVector<QTextBlock> &blocks) {
+        if (source == vte::PreviewData::MathBlock && !blocks.isEmpty()) published = true;
+    });
+    auto mode = [&](const char *name) { workspace->findChild<QPushButton *>(name)->click(); };
+    mode("previewMode");
+    editor->setText(QString("paragraph\n\n").repeated(50) + "```cpp\nint value = 42;\n```\n\n$$\nx^2\n$$\n");
+    settle(400);
+    mode("splitMode");
+    const auto selection = editor->document()->find("value");
+    edit->setTextCursor(selection);
+    edit->verticalScrollBar()->setValue(edit->verticalScrollBar()->maximum());
+    auto colored = [&] { return selection.block().layout()->formats().size() >= 3; };
+    for (int i = 0; i < 250 && !colored(); ++i) settle(20);
+    if (!colored() || !requests.isEmpty()) qFatal("Expected code highlighting only in split mode");
+    mode("editMode");
+    settle(600);
+    for (int i = 0; i < 250 && inplace->isBusy(); ++i) settle(20);
+    if (!published || requests.isEmpty()) qFatal("Missing formula after split");
+    edit->verticalScrollBar()->setValue(edit->verticalScrollBar()->maximum() / 2);
+    settle(100);
+    const auto line = editor->topSourceLine();
+    workspace->openExternalFile(other);
+    requests.clear();
+    published = false;
+    editor->document()->find("x^2").insertText("x^3");
+    settle(350);
+    editor->document()->find("x^3").insertText("x^4");
+    settle(350);
+    if (inplace->isBusy() || !requests.isEmpty() || published) qFatal("Rendered background formula");
+    workspace->openNote(id);
+    for (int i = 0; i < 250 && (!published || inplace->isBusy()); ++i) settle(20);
+    if (!published || inplace->isBusy() || requests.size() != 1 || !requests.first().contains("x^4"))
+        qFatal("Expected only latest formula after resume");
+    if (edit->textCursor().selectedText() != "value" || line <= 0 || editor->topSourceLine() != line)
+        qFatal("Lost selection or top line on resume (%d -> %d)", line, editor->topSourceLine());
+    edit->undo();
+    if (!editor->getText().contains("x^3")) qFatal("Lost undo history on resume");
+    qInfo("Resumed split highlighting, latest formula, selection, line %d and undo", line);
+}
+
 static void replay(EditorWorkspace *workspace, QTextDocument *document, const QString &path) {
     QTextCursor cursor(document);
     if (path.endsWith(".txt")) {
@@ -326,6 +379,7 @@ static void replay(EditorWorkspace *workspace, QTextDocument *document, const QS
     qInfo("Preview publications %d", publications);
     edit->undo();
     if (editor->getText() != sampleText) qFatal("Undo after preview switch failed");
+    checkResume(workspace, other);
 }
 
 static void checkSource(EditorWorkspace *workspace, QTextDocument *document, const QString &path) {

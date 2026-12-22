@@ -52,7 +52,7 @@ InplacePreview::InplacePreview(MarkdownEditor *editor) : QObject(editor), editor
     });
     connect(editor_->getHighlighter(), &vte::MarkdownHighlighter::previewElementsUpdated, this,
             [this](quint64 revision, const QVector<QSharedPointer<const vte::Preview>> &previews) {
-                if (revision_ == revision) return;
+                if (!cardsActive_ || revision_ == revision) return;
                 revision_ = revision;
                 update(previews);
             });
@@ -61,6 +61,7 @@ InplacePreview::InplacePreview(MarkdownEditor *editor) : QObject(editor), editor
     connect(manager, &vte::PreviewMgr::requestUpdateMathBlocks, this, &InplacePreview::refresh);
     connect(editor_, &MarkdownEditor::externalCodeBlockHighlightRequested, this,
             [this](int index, quint64 timeStamp, const QString &text) {
+                if (!highlightActive_) return;
                 ensurePage();
                 if (ready_) emit highlightRequested(index, timeStamp, text);
             });
@@ -112,16 +113,25 @@ void InplacePreview::invalidate() {
     publishTimer_.stop();
 }
 
+void InplacePreview::setRenderingActive(bool active, bool split) {
+    const bool cards = active && !split;
+    if (highlightActive_ == active && cardsActive_ == cards) return;
+    highlightActive_ = active;
+    cardsActive_ = cards;
+    refresh();
+}
+
 void InplacePreview::refresh() {
     invalidate();
     QSettings settings;
     const bool live = editor_->isLivePreviewMode();
     QVector<vte::PreviewElementType> types;
-    if (live || settings.value("editor/inplacePreview", true).toBool()) {
+    if (cardsActive_ && (live || settings.value("editor/inplacePreview", true).toBool())) {
         if (live || settings.value("editor/previewMath", true).toBool()) types.append(vte::PreviewElementType::Math);
         if (live || settings.value("editor/previewGraphs", true).toBool() || settings.value("editor/previewMath", true).toBool()) types.append(vte::PreviewElementType::Code);
     }
     editor_->getHighlighter()->setPreviewSnapshotTypes(types);
+    if (!highlightActive_) return;
     // Defer out of config and layout callbacks.
     QTimer::singleShot(0, editor_->getHighlighter(), &vte::MarkdownHighlighter::updateHighlight);
 }
@@ -389,7 +399,7 @@ void InplacePreview::ready(const QVariantMap &styles) {
     mathError_.clear();
     const auto css = embeddedMathStylesheet(&mathError_);
     if (!css.isEmpty()) emit stylesheetReady(css);
-    editor_->getHighlighter()->updateHighlight();
+    if (highlightActive_) editor_->getHighlighter()->updateHighlight();
     renderNext();
 }
 
@@ -398,7 +408,7 @@ void InplacePreview::highlighted(int index, quint64 timeStamp, const QString &ht
 }
 
 void InplacePreview::renderNext() {
-    if (busy_ || renderTimer_.isActive()) return;
+    if (!cardsActive_ || busy_ || renderTimer_.isActive()) return;
     while (next_ < requests_.size() && requests_[next_].item) ++next_;
     if (next_ >= requests_.size()) {
         publish();
