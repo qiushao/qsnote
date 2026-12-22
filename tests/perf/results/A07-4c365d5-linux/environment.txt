@@ -1,0 +1,24 @@
+2026-12-23T00:07:25+08:00
+Linux 6.17.0-22-generic x86_64
+APP_VERSION:STRING=
+CMAKE_BUILD_TYPE:STRING=Release
+QSNOTE_BUILD_PERF:BOOL=ON
+QSNOTE_CLANG_TIDY_ENABLE:BOOL=OFF
+QSNOTE_UNCOMPRESSED_RESOURCES:BOOL=OFF
+c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+pdftotext version 24.02.0
+libqt6gui6t64	6.4.2+dfsg-21.1build5	10220
+libqt6svg6	6.4.2-4ubuntu3	520
+libqt6widgets6t64	6.4.2+dfsg-21.1build5	7974
+/usr/share/doc/libqt6gui6t64/copyright
+Files: *
+Copyright: 2016-2022 The Qt Company Ltd.
+License: LGPL-3 or GPL-2
+/usr/share/doc/libqt6widgets6t64/copyright
+Files: *
+Copyright: 2016-2022 The Qt Company Ltd.
+License: LGPL-3 or GPL-2
+/usr/share/doc/libqt6svg6/copyright
+Files: *
+Copyright: 2016-2021 The Qt Company Ltd.
+License: LGPL-3 or GPL-2

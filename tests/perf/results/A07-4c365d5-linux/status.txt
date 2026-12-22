@@ -1,0 +1,8 @@
+ M tasks.md
+ M tests/perf/CMakeLists.txt
+ M tests/perf/EditorBenchmark.cpp
+ M tests/perf/PreviewBenchmark.cpp
+?? tests/perf/RiskBenchmark.cpp
+?? tests/perf/results/A07-4c365d5-linux/
+?? tests/perf/risk.py
+?? tests/perf/risk/

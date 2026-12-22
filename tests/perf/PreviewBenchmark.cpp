@@ -40,7 +40,7 @@ static int rssKiB(qint64 pid) {
     qFatal("Cannot get process RSS");
 }
 
-static QVariant evaluate(QWebEngineView &view, const QString &code) {
+QVariant evaluate(QWebEngineView &view, const QString &code) {
     QEventLoop loop;
     QVariant result;
     view.page()->runJavaScript(code, [&](const QVariant &v) {
@@ -52,7 +52,7 @@ static QVariant evaluate(QWebEngineView &view, const QString &code) {
     return result;
 }
 
-static double render(MarkdownPreview &view, const QString &text, const QString &id) {
+double render(MarkdownPreview &view, const QString &text, const QString &id) {
     QEventLoop loop;
     int completed = -1;
     QObject::connect(view.findChild<PreviewBridge *>(), &PreviewBridge::renderedReceived, &loop, [&](int revision) {
@@ -303,7 +303,7 @@ public:
     }
 };
 
-static void waitForEvents(int ms) {
+void waitForEvents(int ms) {
     QEventLoop loop;
     QTimer::singleShot(ms, Qt::PreciseTimer, &loop, &QEventLoop::quit);
     loop.exec();
@@ -349,13 +349,13 @@ static void waitForPreview(MarkdownPreview &view, const int &last, int step) {
     if (last != view.revision()) qFatal("Pending preview at step %d", step);
 }
 
-static QString readFixture(const QString &fileName) {
+QString readFixture(const QString &fileName) {
     QFile file(fileName);
     if (!file.open(QIODevice::ReadOnly)) qFatal("Cannot read %s", qPrintable(fileName));
     return QString::fromUtf8(file.readAll());
 }
 
-static void saveFixture(const QString &fileName, const QString &text) {
+void saveFixture(const QString &fileName, const QString &text) {
     QFile file(fileName);
     const auto bytes = text.toUtf8();
     if (!file.open(QIODevice::NewOnly | QIODevice::WriteOnly) || file.write(bytes) != bytes.size())

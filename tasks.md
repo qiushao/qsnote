@@ -2,10 +2,10 @@
 
 ## 接手时先读这里
 
-- **当前任务**　无。A06 已验收，非 Linux 发行包大小待测。
-- **下一项**　A07，提前验证高风险项。
-- **最近通过**　2026-12-23，A06。Linux 旧版 DEB 打包及离线 DOT 通过，跨平台依赖已盘点。
-- **阻塞项**　无。
+- **当前任务**　无。A 阶段对照已完成。
+- **下一项**　B01，定位后台标签创建隐藏页的触发点。
+- **最近通过**　2026-12-23，A07。六项可行性试验完成，未切换任何业务后端。
+- **阻塞项**　M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。B 阶段可继续。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
 ### 每次执行
@@ -99,7 +99,9 @@
 
   Windows 和 macOS 均跑 [check-package.py](scripts/check-package.py)。后续保留离线图表检查，单独更新对旧助手的要求。
 
-- [ ] **A07 提前验证高风险项**　依赖 A05。分别试验中英混排、跨页表格、数学矩阵、带粗斜体标签的 Mermaid、带 CSS 的 EPUB、带自定义脚本的站点。每项给出最小样本、差异和候选方案的离线依赖、体积与许可。将结果写到 F、G 对应项。此项只验证可行性，不能据此删除旧实现。
+- [x] **A07 提前验证高风险项**　依赖 A05。分别试验中英混排、跨页表格、数学矩阵、带粗斜体标签的 Mermaid、带 CSS 的 EPUB、带自定义脚本的站点。每项给出最小样本、差异和候选方案的离线依赖、体积与许可。将结果写到 F、G 对应项。此项只验证可行性，不能据此删除旧实现。
+  - 2026-12-23 | `4c365d5` 加 [试验入口](tests/perf/RiskBenchmark.cpp)，沿用 A01 环境。[最小样本](tests/perf/risk/) 和脚本生成的 80 行表格及 EPUB 均离线运行。[对照截图、PDF、SVG 和依赖记录](tests/perf/results/A07-4c365d5-linux/)，两次试验原始文件在 `runs.tar.gz`。复跑 A05 全部 78 项一致。仅完成风险识别，六项均有差异，继续使用旧后端。
+  - 六项候选均复用 QtGui 的 QTextDocument，表格另用 QtGui 的 QPdfWriter，SVG 试验另用 QtSvg 的 QSvgRenderer。发行包已依赖这些库，候选新增运行库 0 B，未估算新实现的代码大小。本机 QtGui / Widgets / Svg 安装大小分别 10,220 / 7,974 / 520 KiB，发行版 copyright 的通用条目为 LGPL-3 或 GPL-2，各文件例外以包清单为准。原脚本和许可仍保留。pdftotext 只用于试验提取文字。
 
 ## B · 先消除每个后台标签的隐藏网页
 
@@ -140,6 +142,7 @@
 
 - [ ] **E01 隔离视图**　用普通 `QWidget` 承载旧视图，保留工作区接口、信号、菜单与焦点。先仅跑旧版确认无回归。把测试中直接访问页面的断言与公共行为断言分开。
 - [ ] **E02 画出可选择的正文**　依赖 E01。测试构建可强制选择实际后端。用 `QTextDocument` 和显式格式对齐文字、行距、块距、表格、代码、图片和阅读设置。比较浅、深、暖色，中英文，窄分屏与宽阅读区，1× 和 2×。核对换行、缺字、裁切、选区与复制。
+  - A07 的 [mixed.md](tests/perf/risk/mixed.md) 在 460 px 宽、左右 16 px 时两版均为 3 行。QTextDocument 的行距较紧，🌱 显示缺字符号，行内代码的背景和颜色丢失。需核对字体回退、行距和行内格式。
 - [ ] **E03 源行与导航**　依赖 E02。建立源行、布局矩形与可见文本偏移的双向映射。核对 40 次双向滚动、标题导航、锚点、折叠、字号和图片尺寸改变后的阅读位置。
 - [ ] **E04 查找与交互**　依赖 E03。沿用只读查找，验证跨样式匹配、展开折叠、排除按钮及重复公式文本。核对任务回写行、撤销、复制代码、图片放大、链接、图表另存、全屏与返回编辑。
 - [ ] **E05 增量更新**　依赖 E04。先与完整重排比较，再复用稳定块。标题编号、脚注、引用变更时重算关联内容。改动中段后未改图表重绘 0 次。快速输入、换文档、加入再删除不支持语法后，旧结果不覆盖新版本，选区和位置可恢复。
@@ -158,8 +161,10 @@
 - [ ] **F07 Flowchart**　对照 flow 和 flowchart 的节点、方向、条件分支、连线、主题与错误输入。
 - [ ] **F08 WaveDrom**　对照 wave 和 wavedrom 的时序、标签、样式和同页多图。
 - [ ] **F09 数学公式**　按 KaTeX 样本验证 C++ 候选库的语法、字体、行内基线、块级、矩阵、对齐环境、mathjax 围栏、颜色与错误处理。按语法记录可替换范围。
+  - A07 的 [matrix.md](tests/perf/risk/matrix.md) 为含负数的 2 × 2 bmatrix。KaTeX 显示方括号和两行两列，QTextDocument.setMarkdown 留下定界符和命令，矩阵未排版。保留 KaTeX 及字体，尚需验证专用数学排版库。
 - [ ] **F10 Markmap**　分别对照树形布局、静态快照、拖动、折叠与滚轮传递。
 - [ ] **F11 Mermaid**　按流程、时序、类、甘特、饼、脑图、坐标等图类建子项。核对节点和边、换行、字体及 [粗斜体标签处理](src/resources/web/mermaid-labels.js)。单个图类通过不能代表全部通过。
+  - A07 的 [labels.md](tests/perf/risk/labels.md) 使用 b、strong、i 和 em。旧版两节点换行、样式和箭头正确。Qt Markdown 仅显示源码。将同一份已处理的 SVG 按原始矩形交给 QSvgRenderer，isValid 为真，但标签挤在框顶、连线缺失。该试验仍依赖 Mermaid 生成 SVG，不能替代解析和布局。
 
 ## G · 处理其他入口
 
@@ -167,11 +172,14 @@
 
 - [ ] **G01 图标预览**　用 `QSvgRenderer` 对照 [SiteNavigationIconPicker](src/ui/SiteNavigationIconPicker.cpp)，保留 SVG 校验。核对 48 像素尺寸、currentColor、渐变、蒙版和动画，固定时刻逐帧比对。
 - [ ] **G02 PDF 排版**　另依赖 D06。在 [EbookExporter](src/core/EbookExporter.cpp) 试验 `QPdfWriter`。对照 A4、15 mm 边距、分页、表格、图表、字体、背景、可检索文本和链接。逐页比较，暂保留 `printToPdf`。
+  - A07 的 [80 行表格](tests/perf/results/A07-4c365d5-linux/table-pages.txt) 在 A4、15 mm 边距下，旧导出 5 页（目录及 22 / 25 / 25 / 8 行），同份 HTML 交给 QTextDocument 和 96 DPI QPdfWriter 得 3 页（30 / 34 / 16 行）。两版表头重复且行号完整。默认分辨率试验仅一页，不能直接复用 CSS 像素和分页规则。
 - [ ] **G03 PDF 书签**　依赖 G02。现有 `addPdfBookmarks` 假定 Skia 的特定交叉引用表。验证新格式和实际分页坐标，核对每级书签、跳转页与位置、链接、文件重新打开后再切换打印。
 - [ ] **G04 归档读取**　把 [BookArchive](src/core/BookArchive.h) 的 EPUB、CHM 数据访问与 Web 协议处理分开。验证目录、相对链接、编码、缺失资源和访问边界。保留禁止书内脚本及越界读取的行为。
 - [ ] **G05 书籍显示**　依赖 G04。分别验证 EPUB 和 CHM 的 CSS、图片、表格、跨章导航、缩放和重开位置。跑阅读组，复杂 CSS 未对齐前保留原内置视图。
+  - A07 用 [css.epub](tests/perf/results/A07-4c365d5-linux/css.epub) 在真实 EbookReader 读出并排两列。相同 XHTML 交给 QTextDocument 后仍有蓝底白字，但 flex 布局变成上下两行，间距和内边距丢失。继续保留内置阅读视图。
 - [ ] **G06 书籍搜索**　依赖 G05。替换 [find.js](src/resources/reader/find.js) 与扫描页。核对跨标签短语、重复命中、中文摘要、选择范围、跳转和取消，切章后无过期结果。
 - [ ] **G07 内置站点预览**　保留 [SitePreviewDialog](src/ui/SitePreviewDialog.cpp) 和 [SitePreviewServer](src/core/SitePreviewServer.cpp) 的本机预览行为。验证可嵌入的等价方案。对照 Pure、NexT、3-Jekyll、Shiro、Plume、自定义主题、子路径、中文 URL、搜索、脚本及关闭后资源释放。任意 CSS 或 JS 无法等价执行时，保留 WebEngine 并标记 M3 受阻。
+  - A07 通过真实 SitePreviewDialog 和本机服务器加载 [自定义首页](tests/perf/risk/index.html)，状态由 Initial 变为 Ready，点击后为 Clicked。QTextDocument.setHtml 仅显示 Initial 和 Run，未执行作者脚本。M3 受阻，保留 WebEngine。后续用下方 A07 命令复现，再对等价嵌入方案验证全部主题。
 - [ ] **G08 单独评估 PDF 阅读器**　[PdfReader.qml](src/resources/reader/PdfReader.qml) 使用 Qt PDF 和 Quick。复测连续滚动、适宽、搜索、书签与位置恢复。检查 `MainWindow` 的 Quick 动画依赖，记录改用 C++ 的净收益。此项只作评估，不阻塞 WebEngine 移除。
 
 ## H · 解除依赖和发布验收
@@ -282,6 +290,14 @@ readelf -d "$out/root/usr/bin/qsnote"
 ldd "$out/root/usr/bin/qsnote"
 dpkg-query -W -f='${Package}\t${Version}\t${Installed-Size}\n' libqt6webchannel6 libqt6webengine6-data libqt6webenginecore6 libqt6webenginecore6-bin libqt6webenginewidgets6
 QT_QPA_PLATFORM=offscreen QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu python3 scripts/check-package.py "$out/root/usr/bin/qsnote"
+```
+
+### 离线可行性 · A07
+
+按 A01 构建后，在 Linux 仓库根目录执行。需要 poppler-utils 中的 pdftotext。输出 `*-web` 为原路径，`*-qt` 为富文本候选，`labels-svg.png` 为同一 SVG 经 QtSvg 绘制的结果。运行成功仅表示完成对照。
+
+```bash
+python3 -B tests/perf/risk.py "build-perf/results/risk-$(date +%Y%m%d-%H%M%S)"
 ```
 
 ### 回归组
