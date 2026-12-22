@@ -1,0 +1,14 @@
+# 864e5f3-dirty Linux-6.17.0-22-generic-x86_64-with-glibc2.39 x86_64 offscreen GPU=off OS-cache=uncontrolled
+highlightMs 313 rendererKiB 68310 cssBytes 0 Viz undefined Mermaid undefined KaTeX undefined fonts 0 scripts 3
+math 408 ms 23x61 requests 1 cssBytes 367453
+math 345 ms 23x61 requests 1 cssBytes 367453
+mermaid 568 ms -1x-1 requests 1 cssBytes 367453
+mermaid 557 ms 360x64 requests 1 cssBytes 367453
+dot 546 ms -1x-1 requests 1 cssBytes 367453
+dot 601 ms 62x116 requests 1 cssBytes 367453
+flowchart 348 ms 59x137 requests 1 cssBytes 367453
+wave 327 ms 220x30 requests 1 cssBytes 367453
+markmap 408 ms 240x69 requests 1 cssBytes 367453
+layer-arch 347 ms 755x162 requests 1 cssBytes 367453
+plot 487 ms 755x372 requests 1 cssBytes 367453
+function-plot 245 ms 755x400 requests 1 cssBytes 367453

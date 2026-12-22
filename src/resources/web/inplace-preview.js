@@ -1,9 +1,32 @@
 (() => {
     'use strict';
     const root = document.getElementById('render');
-    let css = '', serial = 0, viz = new Viz();
-    mermaid.initialize({startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true,
-        theme: 'default', flowchart: {htmlLabels: false}});
+    let css = '', serial = 0, viz;
+    // The bridge submits one card at a time. Keep dependency order and retry failed loads.
+    const loaded = new Set();
+    async function load(...paths) {
+        for (const path of paths) {
+            if (loaded.has(path)) continue;
+            await new Promise((resolve, reject) => {
+                const style = path.endsWith('.css');
+                const element = document.createElement(style ? 'link' : 'script');
+                element.onload = resolve;
+                element.onerror = () => {
+                    element.remove();
+                    reject(new Error(path));
+                };
+                if (style) {
+                    element.rel = 'stylesheet';
+                    element.href = path;
+                    document.head.prepend(element);
+                } else {
+                    element.src = path;
+                    document.head.append(element);
+                }
+            });
+            loaded.add(path);
+        }
+    }
 
     async function raster(svg, width, height, scale) {
         svg.setAttribute('width', width);
@@ -23,6 +46,7 @@
     }
 
     async function math(request) {
+        await load('vendor/katex/katex.min.css', 'vendor/katex/katex.min.js');
         let text = request.text;
         if (request.language === 'mathjax') {
             // VNote's mathjax fences also accept explicit TeX delimiters.
@@ -53,27 +77,39 @@
         root.style.cssText = `display:block;width:${request.graphWidth}px;padding:0;background:white;color:black`;
         const id = `inplace-${++serial}`;
         if (request.language === 'function-plot' || request.language === 'plot') {
+            await load('vendor/function-plot/function-plot.js', 'vendor/json5/json5.min.js', 'simple-plot.js', 'plot.js');
             qsnotePlot(root, request.text, request.graphWidth, false, request.language);
         } else if (request.language === 'layer-arch') {
+            await load('layer-arch.js');
             qsnoteLayerArch(root, request.text, request.graphWidth);
         } else if (request.language === 'markmap') {
+            await load('vendor/markmap/markmap.min.js');
             await qsnoteMarkmap.snapshot(root, request.text);
         } else if (request.language === 'mermaid') {
+            if (!window.mermaid) {
+                await load('mermaid-labels.js', 'vendor/mermaid/mermaid.min.js');
+                mermaid.initialize({startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true,
+                    theme: 'default', flowchart: {htmlLabels: false}});
+            }
             // Render inside the sized host: the hidden page has no viewport width.
             const result = await mermaid.render(id, request.text, root);
             root.innerHTML = result.svg;
             qsnoteMermaidLabels(root);
         } else if (['flow', 'flowchart'].includes(request.language)) {
             const host = document.createElement('div');
+            await load('vendor/flowchart.js/raphael.min.js', 'vendor/flowchart.js/flowchart.min.js');
             host.id = id;
             root.append(host);
             flowchart.parse(request.text).drawSVG(id);
         } else if (['wave', 'wavedrom'].includes(request.language)) {
             const host = document.createElement('div');
+            await load('vendor/wavedrom/theme-default.js', 'vendor/wavedrom/wavedrom.min.js');
             host.id = 'wave-0';
             root.append(host);
             WaveDrom.RenderWaveForm(0, JSON.parse(request.text), 'wave-');
         } else {
+            await load('vendor/viz.js/viz.js', 'vendor/viz.js/full.render.js');
+            if (!viz) viz = new Viz();
             try {
                 root.append(await viz.renderSVGElement(request.text, {engine: request.language === 'graphviz' ? 'dot' : request.language}));
             } catch (error) {
@@ -199,6 +235,10 @@ pre.ic-pre {
     }
 
     async function articleBlock(request) {
+        await load('vendor/markdown-it/markdown-it.min.js', 'vendor/markdown-it/xss.min.js',
+            'vendor/markdown-it/markdown-it-container.min.js', 'vendor/markdown-it/markdown-it-mark.min.js',
+            'vendor/markdown-it/markdown-it-sub.min.js', 'vendor/markdown-it/markdown-it-sup.min.js',
+            'vendor/markdown-it/markdown-it-emoji.min.js');
         const md = markdownit({html: false, linkify: true, maxNesting: 500});
         md.use(markdownitContainer, 'steps')
             .use(markdownitContainer, 'alert', {

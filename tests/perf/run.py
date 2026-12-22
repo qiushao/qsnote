@@ -25,7 +25,7 @@ CASES = {
     "bigbook": (".txt", TEXT, 1000000),
     "gb": (".txt", TEXT, 10000000),
 }
-PREVIEW_CASES = {"preview": ("preview",), "cycles": ("cycles",), "tabs-empty": ("tabs", "empty", "0")}
+PREVIEW_CASES = {"inplace": ("inplace",), "preview": ("preview",), "cycles": ("cycles",), "tabs-empty": ("tabs", "empty", "0")}
 for kind in ("plain", "cpp", "math"):
     for count in ("1", "3", "8"):
         PREVIEW_CASES[f"tabs-{kind}-{count}"] = ("tabs", kind, count)

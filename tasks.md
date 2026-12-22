@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　B06，验证按需初始化剩余脚本的收益。
-- **下一项**　M1，复测进程树内存与切换延迟。
-- **最近通过**　2026-12-23，B05 空语法及回调保护通过。带语法色的语言仍保留 Prism。
+- **当前任务**　M1，复测进程树内存与切换延迟。
+- **下一项**　C01，迁移元数据卡片。
+- **最近通过**　2026-12-23，B06 通过。纯高亮不加载图表库、KaTeX 和数学字体。
 - **阻塞项**　M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。B 阶段可继续。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -125,7 +125,10 @@
   - 2026-12-23 | `f38a839` 工作树，Linux Release、Qt 6.4.2。先复现两项失败。四个纯文本围栏创建了网页，强制 KSyntax 后更改配置、渲染公式再注入旧高亮通知触发 SIGSEGV。现在按编辑器创建时的开关过滤 JS 回调。Prism 内置的四个空语法别名 plain、plaintext、text、txt 已在浅深两种主题对齐，直接用 C++ 完成空着色，保留编辑器基础格式。未标记围栏沿用 VTextEdit 的空结果。单个未知标签样本无法推断所有未知标签，仍走原路径。
   - **接入范围**　未发现可等价替代的带语法色语言。C++、Python、py、pyplot、Bash、JS 及其他未验证语言均保留 Prism。KSyntax 仅在测试中启用。现有开关在构造后不能热切换，用户可随时添加其他语言，不能按打开时的正文永久选定 KSyntax。后续需逐语言对齐 B04 差异并复测混合编辑，再扩大范围。
   - B04 脚本增加 `highlight-transition`，覆盖就地页数量、添加 C++、撤销及原生实例的旧通知。离屏和 X11 均通过，纯文本四个围栏 0 个网页，混入 C++ 后按需启用 Prism。修改前后 13 例 × 2 主题 × 2 后端，52 组逐行格式、PNG 文件一致，原有视图对照 78/78，Qt 3/3、应用 14/14、常规构建与离线帮助通过。[对照数据和日志](tests/perf/results/B05-f38a839-linux/)，输入在 inputs.tar.gz，修改前后分别为 before 和 highlight。
-- [ ] **B06 延迟剩余脚本初始化**　依赖 B03。检查 [inplace-preview.html](src/resources/web/inplace-preview.html)、[inplace-preview.js](src/resources/web/inplace-preview.js) 和数学字体加载。只在仍有旧页面且实测有收益时改。验证纯高亮不初始化 Viz、Mermaid 和数学字体，首次复杂渲染、错误重试和切换正常。若已无该路径，记录依据。
+- [x] **B06 延迟剩余脚本初始化**　依赖 B03。检查 [inplace-preview.html](src/resources/web/inplace-preview.html)、[inplace-preview.js](src/resources/web/inplace-preview.js) 和数学字体加载。只在仍有旧页面且实测有收益时改。验证纯高亮不初始化 Viz、Mermaid 和数学字体，首次复杂渲染、错误重试和切换正常。若已无该路径，记录依据。
+  - 2026-12-23 | `864e5f3` 工作树，Linux Release、Qt 6.4.2。就地页仍服务 Prism 和未迁移卡片。先在旧页面采样，再为每类卡片按依赖顺序加载本地资源，成功后复用，失败可以重试。数学样式和嵌入字体每个页面首次公式时才发送。纯 C++ 高亮时脚本 25 → 3，字体项 20 → 0，数学 CSS 367,453 → 0 字节，Viz、Mermaid、KaTeX 均未加载。只改就地页，阅读与导出不变。[原始用例输出、日志与截图](tests/perf/results/B06-864e5f3-linux/)。
+  - 各用新进程交替跑 3 轮，未控制系统缓存。首次高亮中位数 855 → 323 ms（−62.2%），仅编辑网页渲染进程 PSS 121,224 → 69,133 KiB（−43.0%）。库的加载成本移到对应卡片的首次请求。首公式 367 → 400 ms，第二条 336 → 345 ms。首次 Mermaid 和 DOT 故意输入错误，返回 338 → 569 和 386 → 578 ms，改正后 609 → 589 和 649 → 637 ms。Markmap 377 → 406 ms。其余详见 impact.txt。首轮拆分误删行距样式导致公式 23 × 29 → 23 × 61，见 missing-style.txt。恢复原样式后 12 项尺寸全部一致。X11 同样通过。
+  - 预览组新增 inplace_preview。Qt 3/3、应用 15/15、常规 clang-tidy 构建、离线帮助通过，78 项视图对照无差异。
 - [ ] **M1 验收**　依赖 B02、B03、B06。复跑 A03，比较 1、3、8 标签就绪后 PSS。后台标签新增隐藏页为 0，40 轮后遗留任务与过期发布为 0。分别报告三篇代码、三篇公式的内存变化和首次转编辑延迟。初始优化目标为各降 25%，未达时记录差距，不能通过推迟到第一次按键达标。B05 的未对齐语言另行跟踪。
 
 ## C · 逐类迁移就地卡片
@@ -318,7 +321,7 @@ python3 -B tests/perf/risk.py "build-perf/results/risk-$(date +%Y%m%d-%H%M%S)"
 `tabs-*` 在阅读就绪后、首次转编辑前断言累计创建的就地页为 0。先构建 `qsnote_perf` 和 A01 的三个 Qt 测试目标。下方是功能检查，性能采样仍按 A03 串行运行。
 
 ```bash
-QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf -j2 --no-tests=error --output-on-failure -R '^(test_markdownparser|test_markdowneditor|test_previewscrollstability|editor_replay|web_preview|preview_cycles|startup_session|tabs-.*)$'
+QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf -j2 --no-tests=error --output-on-failure -R '^(test_markdownparser|test_markdowneditor|test_previewscrollstability|editor_replay|web_preview|inplace_preview|preview_cycles|startup_session|tabs-.*)$'
 ```
 
 B02 起，单独跑 `python3 -B tests/perf/run.py replay` 可复测编辑器恢复。用第二个标签遮住首篇，连续修改公式并切回，检查分屏源码着色、最新公式、选区、顶部源行和撤销。界面对照按 A04、A05 采集到新目录再比较。
@@ -329,6 +332,10 @@ B03 起，`replay` 在新公式提交时注入上一页的返回值，并验证�
 
 构建 qsnote_perf 后运行 `python3 -B tests/perf/highlight.py build-perf/results/highlight-$(date +%Y%m%d-%H%M%S)`，需要 Pillow。每个主题和后端用独立配置，窗口 840 × 660，分屏源码模式，关闭光标闪烁。data.json 的 formats 逐行保存 UTF-16 起点、长度、前景、字重、斜体和下划线，timings 为插入至首次重绘、至重绘与高亮均完成的两列原始毫秒数。差异如实输出，判断是否接入另见 B05。
 
+### 就地网页初始化 · B06
+
+单独跑 `python3 -B tests/perf/run.py inplace`。从设置 C++ 正文计至 QTextLayout 出现分词格式，再等 200 ms 采集就地页渲染进程 PSS 与实际资源。随后沿用该编辑器切换 12 个公式和图表样本，检查每次请求数、完成状态、卡片图像尺寸及错误后的恢复。Mermaid 和 DOT 各一次语法错误是预期结果。
+
 ### 回归组
 
 代码有变化时先重新构建所需测试目标。下列各行可独立执行，检查实际测试数与退出状态。将测试日志保存到本次结果目录。
@@ -337,7 +344,7 @@ B03 起，`replay` 在新公式提交时注入上一页的返回值，并验证�
 # 编辑组
 QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --output-on-failure -R '^(test_markdownparser|test_markdowneditor|test_previewscrollstability|editor_replay)$'
 # 预览组
-QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --output-on-failure -R '^(web_preview|preview_cycles|startup_session)$'
+QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --output-on-failure -R '^(web_preview|inplace_preview|preview_cycles|startup_session)$'
 # 导出组
 QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --output-on-failure -R '^article_export$'
 # 阅读组

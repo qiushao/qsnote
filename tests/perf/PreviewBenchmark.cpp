@@ -6,6 +6,7 @@
 #include <QSettings>
 #include <QTextBlock>
 #include "ui/InplacePreview.h"
+#include "ui/MarkdownEditor.h"
 #include "ui/EditorWorkspace.h"
 #include "ui/FindReplaceDialog.h"
 #include <QCheckBox>
@@ -40,16 +41,20 @@ static int rssKiB(qint64 pid) {
     qFatal("Cannot get process RSS");
 }
 
-QVariant evaluate(QWebEngineView &view, const QString &code) {
+static QVariant evaluate(QWebEnginePage &page, const QString &code) {
     QEventLoop loop;
     QVariant result;
-    view.page()->runJavaScript(code, [&](const QVariant &v) {
+    page.runJavaScript(code, [&](const QVariant &v) {
         result = v;
         loop.quit();
     });
     loop.exec();
     if (!result.isValid()) qFatal("Preview script failed");
     return result;
+}
+
+QVariant evaluate(QWebEngineView &view, const QString &code) {
+    return evaluate(*view.page(), code);
 }
 
 double render(MarkdownPreview &view, const QString &text, const QString &id) {
@@ -313,6 +318,68 @@ void waitForEvents(int ms) {
     QEventLoop loop;
     QTimer::singleShot(ms, Qt::PreciseTimer, &loop, &QEventLoop::quit);
     loop.exec();
+}
+
+int benchmarkInplace() {
+    MarkdownEditor editor;
+    editor.resize(840, 660);
+    editor.setRenderingActive(true);
+    editor.show();
+    auto *inplace = editor.findChild<InplacePreview *>();
+    int cssBytes = 0;
+    int requests = 0;
+    QObject::connect(inplace, &InplacePreview::stylesheetReady, [&](const QString &css) { cssBytes += css.toUtf8().size(); });
+    QObject::connect(inplace, &InplacePreview::renderRequested, [&] { ++requests; });
+    QElapsedTimer clock;
+    clock.start();
+    editor.setText("```cpp\nint value = 42;\n```\n");
+    const auto code = editor.document()->findBlockByNumber(1);
+    while (code.layout()->formats().size() < 3 && clock.elapsed() < 5000) waitForEvents(5);
+    auto *page = inplace->findChild<QWebEnginePage *>();
+    if (!page || code.layout()->formats().size() < 3) qFatal("Missing initial Prism highlight");
+    const auto elapsed = clock.elapsed();
+    waitForEvents(200);
+    const auto libraries = evaluate(*page, R"JS([typeof Viz, typeof mermaid, typeof katex, document.fonts.size, document.scripts.length])JS").toList();
+    if (libraries.size() != 5) qFatal("Missing library state");
+    printf("highlightMs %lld rendererKiB %lld cssBytes %d Viz %s Mermaid %s KaTeX %s fonts %d scripts %d\n",
+           elapsed, pssKiB(page->renderProcessPid()), cssBytes, qPrintable(libraries[0].toString()),
+           qPrintable(libraries[1].toString()), qPrintable(libraries[2].toString()), libraries[3].toInt(), libraries[4].toInt());
+    fflush(stdout);
+    if (cssBytes || libraries[0] != "undefined" || libraries[1] != "undefined" || libraries[2] != "undefined"
+        || libraries[3].toInt()) qFatal("Unneeded resources loaded for source highlighting");
+    auto card = [&](const QString &lang, const QString &body, bool valid = true) {
+        const int previous = requests;
+        clock.restart();
+        editor.setText(lang == "math" ? "$$\n" + body + "\n$$\n" : "```" + lang + "\n" + body + "\n```\n");
+        while ((requests == previous || inplace->isBusy()) && clock.elapsed() < 10000) waitForEvents(10);
+        QSize size;
+        for (auto block = editor.document()->begin(); block.isValid(); block = block.next()) {
+            const auto previews = vte::BlockPreviewData::get(block);
+            if (!previews) continue;
+            for (const auto *item : previews->getPreviewData()) {
+                if (const auto *image = item->getImageData()) size = image->m_imageSize;
+            }
+        }
+        printf("%s %lld ms %dx%d requests %d cssBytes %d\n", qPrintable(lang), clock.elapsed(), size.width(),
+               size.height(), requests - previous, cssBytes);
+        fflush(stdout);
+        if (requests != previous + 1 || inplace->isBusy() || valid == size.isEmpty()) qFatal("Bad %s card", qPrintable(lang));
+    };
+    card("math", "x^2");
+    const int initialCss = cssBytes;
+    card("math", "x^3");
+    if (!initialCss || initialCss != cssBytes) qFatal("Math stylesheet missing or sent twice");
+    card("mermaid", "flowchart LR\nA -->", false);
+    card("mermaid", "flowchart LR\nA --> B");
+    card("dot", "digraph {", false);
+    card("dot", "digraph {a -> b}");
+    card("flowchart", "st=>start: Start\ne=>end: End\nst->e");
+    card("wave", R"({"signal":[{"name":"clk","wave":"p..."}]})");
+    card("markmap", "# Root\n- Branch");
+    card("layer-arch", "# Application\n- Desktop");
+    card("plot", "sin(x)");
+    card("function-plot", "{data:[{fn:'cos(x)'}]}");
+    return 0;
 }
 
 static void checkPreviewFind(MarkdownPreview &view) {

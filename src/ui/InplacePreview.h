@@ -79,7 +79,7 @@ private:
     bool highlightActive_ = false;
     bool cardsActive_ = false;
     bool ready_ = false;
-    QString mathError_;
+    bool mathStylesSent_ = false;
     bool runningLocal_ = false;
     int runningGeneration_ = -1;
     int runningIndex_ = -1;

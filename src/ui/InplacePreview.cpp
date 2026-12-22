@@ -129,7 +129,7 @@ void InplacePreview::setRenderingActive(bool active, bool split) {
         page_ = nullptr;
         ready_ = false;
         runningGeneration_ = -1;
-        mathError_.clear();
+        mathStylesSent_ = false;
     }
 }
 
@@ -409,9 +409,6 @@ void InplacePreview::ready(const QVariantMap &styles) {
     }
     MarkdownEditor::setExternalCodeBlockHighlihgtStyles(formats);
     ready_ = true;
-    mathError_.clear();
-    const auto css = embeddedMathStylesheet(&mathError_);
-    if (!css.isEmpty()) emit stylesheetReady(css);
     if (highlightActive_) editor_->getHighlighter()->updateHighlight();
     renderNext();
 }
@@ -517,9 +514,15 @@ void InplacePreview::renderNext() {
         renderer->render(request.text);
         return;
     }
-    if ((request.language == "math" || request.language == "mathjax") && !mathError_.isEmpty()) {
-        rendered(generation_, next_, {}, 0, 0, mathError_);
-        return;
+    if ((request.language == "math" || request.language == "mathjax") && !mathStylesSent_) {
+        QString error;
+        const auto css = embeddedMathStylesheet(&error);
+        if (css.isEmpty()) {
+            rendered(generation_, next_, {}, 0, 0, error);
+            return;
+        }
+        mathStylesSent_ = true;
+        emit stylesheetReady(css);
     }
     const QJsonObject data{{"generation", generation_}, {"index", next_}, {"directory", directory_}, {"interpreter", PyplotEnvironment::interpreter()}, {"language", request.language}, {"codeLanguage", request.codeLanguage}, {"text", request.text}, {"display", request.display}, {"fontSize", editor_->editorFontPointSize() * editor_->logicalDpiY() / 72.0}, {"zoom", static_cast<double>(editor_->editorFontPointSize()) / editor_->baseEditorFontPointSize()}, {"color", QColor(editor_->theme()->editorStyle(vte::Theme::Text).m_textColor).name()}, {"surface", QColor(editor_->theme()->editorStyle(vte::Theme::Text).m_backgroundColor).name()}, {"fontFamily", editor_->getTextEdit()->font().family()}, {"dark", Theme::isDark()}, {"scale", editor_->devicePixelRatioF()}, {"graphWidth", graphWidth()}};
     emit renderRequested(QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact)));

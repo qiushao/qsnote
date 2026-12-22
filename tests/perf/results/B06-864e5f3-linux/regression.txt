@@ -1,0 +1,36 @@
+Internal ctest changing into directory: /home/qiushao/sources/clion-projects/qsnote/build-perf
+Test project /home/qiushao/sources/clion-projects/qsnote/build-perf
+      Start  4: web_preview
+      Start  1: editor_replay
+ 1/15 Test  #1: editor_replay ....................   Passed    9.09 sec
+      Start  6: preview_cycles
+ 2/15 Test  #4: web_preview ......................   Passed   10.13 sec
+      Start 13: tabs-math-3
+ 3/15 Test  #6: preview_cycles ...................   Passed    8.73 sec
+      Start 14: tabs-plain-8
+ 4/15 Test #13: tabs-math-3 ......................   Passed    8.05 sec
+      Start 12: tabs-cpp-3
+ 5/15 Test #14: tabs-plain-8 .....................   Passed    8.13 sec
+      Start 15: tabs-cpp-8
+ 6/15 Test #12: tabs-cpp-3 .......................   Passed    7.89 sec
+      Start 11: tabs-plain-3
+ 7/15 Test #11: tabs-plain-3 .....................   Passed    7.85 sec
+      Start 16: tabs-math-8
+ 8/15 Test #15: tabs-cpp-8 .......................   Passed    8.17 sec
+      Start  8: tabs-plain-1
+ 9/15 Test  #8: tabs-plain-1 .....................   Passed    6.88 sec
+      Start 10: tabs-math-1
+10/15 Test #16: tabs-math-8 ......................   Passed    8.32 sec
+      Start  9: tabs-cpp-1
+11/15 Test #10: tabs-math-1 ......................   Passed    6.88 sec
+      Start  7: tabs-empty
+12/15 Test  #9: tabs-cpp-1 .......................   Passed    6.88 sec
+      Start 17: startup_session
+13/15 Test #17: startup_session ..................   Passed    1.96 sec
+      Start  5: inplace_preview
+14/15 Test  #7: tabs-empty .......................   Passed    5.22 sec
+15/15 Test  #5: inplace_preview ..................   Passed    5.88 sec
+
+100% tests passed, 0 tests failed out of 15
+
+Total Test time (real) =  56.97 sec

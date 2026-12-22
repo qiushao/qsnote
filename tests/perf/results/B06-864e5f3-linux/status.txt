@@ -1,0 +1,8 @@
+ M src/resources/web/inplace-preview.html
+ M src/resources/web/inplace-preview.js
+ M src/ui/InplacePreview.cpp
+ M src/ui/InplacePreview.h
+ M tasks.md
+ M tests/perf/EditorBenchmark.cpp
+ M tests/perf/PreviewBenchmark.cpp
+ M tests/perf/run.py
