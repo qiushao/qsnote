@@ -32,7 +32,8 @@ QString graphLanguage(const QString &info) {
 }
 }// namespace
 
-InplacePreview::InplacePreview(MarkdownEditor *editor) : QObject(editor), editor_(editor) {
+InplacePreview::InplacePreview(MarkdownEditor *editor, bool webHighlighter)
+    : QObject(editor), editor_(editor), webHighlighter_(webHighlighter) {
     connect(&PyplotEnvironment::instance(), &PyplotEnvironment::changed, this, [this] {
         cache_.clear();
         activeImages_.clear();
@@ -62,6 +63,12 @@ InplacePreview::InplacePreview(MarkdownEditor *editor) : QObject(editor), editor
     connect(editor_, &MarkdownEditor::externalCodeBlockHighlightRequested, this,
             [this](int index, quint64 timeStamp, const QString &text) {
                 if (!highlightActive_) return;
+                // These Prism aliases have an empty grammar. Preserve the editor's base style.
+                static const QStringList plain = {"plain", "plaintext", "text", "txt"};
+                if (plain.contains(editor_->getHighlighter()->getCodeBlocks().at(index).m_lang)) {
+                    editor_->handleExternalCodeBlockHighlightData(index, timeStamp, {});
+                    return;
+                }
                 ensurePage();
                 if (ready_) emit highlightRequested(index, timeStamp, text);
             });
@@ -410,7 +417,7 @@ void InplacePreview::ready(const QVariantMap &styles) {
 }
 
 void InplacePreview::highlighted(int index, quint64 timeStamp, const QString &html) {
-    if (!ready_ || !highlightActive_) return;
+    if (!webHighlighter_ || !ready_ || !highlightActive_) return;
     editor_->handleExternalCodeBlockHighlightData(index, timeStamp, html);
 }
 

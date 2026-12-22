@@ -16,7 +16,7 @@ class QWebEnginePage;
 class InplacePreview : public QObject {
     Q_OBJECT
 public:
-    explicit InplacePreview(MarkdownEditor *editor);
+    InplacePreview(MarkdownEditor *editor, bool webHighlighter);
     void setRenderingActive(bool active, bool split);
     void refresh();
     void setPyplotContext(const QString &root, const QString &directory);
@@ -65,6 +65,7 @@ private:
     QString directory_;
     std::function<void()> cancelRender_;
     MarkdownEditor *editor_;
+    const bool webHighlighter_;
     QWebEnginePage *page_ = nullptr;
     QTimer renderTimer_;
     QTimer publishTimer_;

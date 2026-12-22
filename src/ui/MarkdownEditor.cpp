@@ -216,7 +216,7 @@ MarkdownEditor::MarkdownEditor(const QSharedPointer<vte::MarkdownEditorConfig> &
         (*menu)->addSeparator();
         (*menu)->addMenu(options);
     });
-    inplacePreview_ = new InplacePreview(this);
+    inplacePreview_ = new InplacePreview(this, config->m_webCodeBlockHighlighterEnabled);
     scrollAnchorTimer_ = new QTimer(this);
     scrollAnchorTimer_->setSingleShot(true);
     scrollAnchorTimer_->setInterval(300);

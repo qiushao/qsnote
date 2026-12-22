@@ -1,0 +1,6 @@
+ M src/ui/InplacePreview.cpp
+ M src/ui/InplacePreview.h
+ M src/ui/MarkdownEditor.cpp
+ M tasks.md
+ M tests/perf/EditorBenchmark.cpp
+ M tests/perf/highlight.py

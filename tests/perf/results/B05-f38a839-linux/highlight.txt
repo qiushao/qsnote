@@ -1,0 +1,42 @@
+four plain fences: 0 pages, mixed C++: Prism, undo retained
+ignored web result after native editor reload
+light
+vte::WebCodeBlockHighlighter pages 1
+paint 30 median/P95/max ms 1.0864095 1.216433 1.411917
+paint+highlight 30 median/P95/max ms 247.860113 283.158954 286.923728
+vte::KSyntaxCodeBlockHighlighter pages 0
+paint 30 median/P95/max ms 0.844958 1.064789 1.203829
+paint+highlight 30 median/P95/max ms 193.01583849999997 197.183266 197.321527
+cpp changed lines (zero-based) [1, 2] pixel bounds (5, 22, 234, 55)
+python changed lines (zero-based) [1, 2, 3, 4] pixel bounds (4, 22, 158, 91)
+py changed lines (zero-based) [1, 2, 3, 4] pixel bounds (4, 22, 158, 91)
+pyplot changed lines (zero-based) [1, 2, 3, 4] pixel bounds (4, 22, 158, 91)
+bash changed lines (zero-based) [1, 2, 3] pixel bounds (3, 21, 118, 75)
+js changed lines (zero-based) [1, 2] pixel bounds (4, 22, 261, 57)
+unknown changed lines (zero-based) [] pixel bounds None
+indent changed lines (zero-based) [1, 2] pixel bounds (24, 22, 127, 55)
+unmarked changed lines (zero-based) [] pixel bounds None
+plain changed lines (zero-based) [] pixel bounds None
+plaintext changed lines (zero-based) [] pixel bounds None
+text changed lines (zero-based) [] pixel bounds None
+txt changed lines (zero-based) [] pixel bounds None
+dark
+vte::KSyntaxCodeBlockHighlighter pages 0
+paint 30 median/P95/max ms 0.8269139999999999 1.043889 1.045763
+paint+highlight 30 median/P95/max ms 194.060543 200.378628 201.519007
+vte::WebCodeBlockHighlighter pages 1
+paint 30 median/P95/max ms 1.147017 1.226902 1.525309
+paint+highlight 30 median/P95/max ms 264.567265 280.791846 286.12525
+cpp changed lines (zero-based) [1, 2] pixel bounds (5, 22, 234, 55)
+python changed lines (zero-based) [1, 2, 3, 4] pixel bounds (4, 22, 158, 91)
+py changed lines (zero-based) [1, 2, 3, 4] pixel bounds (4, 22, 158, 91)
+pyplot changed lines (zero-based) [1, 2, 3, 4] pixel bounds (4, 22, 158, 91)
+bash changed lines (zero-based) [1, 2, 3] pixel bounds (3, 21, 118, 75)
+js changed lines (zero-based) [1, 2] pixel bounds (4, 22, 261, 57)
+unknown changed lines (zero-based) [] pixel bounds None
+indent changed lines (zero-based) [1, 2] pixel bounds (24, 22, 127, 55)
+unmarked changed lines (zero-based) [] pixel bounds None
+plain changed lines (zero-based) [] pixel bounds None
+plaintext changed lines (zero-based) [] pixel bounds None
+text changed lines (zero-based) [] pixel bounds None
+txt changed lines (zero-based) [] pixel bounds None

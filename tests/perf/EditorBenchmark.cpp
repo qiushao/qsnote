@@ -72,6 +72,45 @@ static void settle(int milliseconds) {
     loop.exec();
 }
 
+static int checkHighlightTransition(bool native) {
+    qApp->setProperty("benchmarkKSyntax", native);
+    MarkdownEditor editor;
+    editor.resize(840, 660);
+    editor.setRenderingActive(true);
+    editor.show();
+    auto *inplace = editor.findChild<InplacePreview *>();
+    if (native) {
+        // Reload the other configuration, then let a math card initialize the WebChannel.
+        qApp->setProperty("benchmarkKSyntax", false);
+        editor.reloadSettings();
+        bool requested = false;
+        QObject::connect(inplace, &InplacePreview::renderRequested, [&] { requested = true; });
+        editor.setText("$$\nx^2\n$$\n");
+        for (int i = 0; i < 250 && (!requested || inplace->isBusy()); ++i) settle(20);
+        if (!requested || inplace->isBusy()) qFatal("Missing math card with KSyntax");
+        inplace->highlighted(0, 1, "obsolete");
+        printf("ignored web result after native editor reload\n");
+    } else {
+        QString source;
+        for (const auto *lang : {"plain", "plaintext", "text", "txt"})
+            source += QString("```%1\nint value = 42; // 文字 <&>\n```\n\n").arg(lang);
+        editor.setText(source);
+        settle(500);
+        if (editor.getHighlighter()->getCodeBlocks().size() != 4 || inplace->findChild<QWebEnginePage *>())
+            qFatal("Plain fences created a page or failed to parse");
+        auto *edit = editor.getTextEdit();
+        edit->moveCursor(QTextCursor::End);
+        edit->insertPlainText("```cpp\nint value = 43;\n```\n");
+        auto highlighted = [&] { return editor.document()->find("43").block().layout()->formats().size() >= 3; };
+        for (int i = 0; i < 250 && !highlighted(); ++i) settle(20);
+        if (!highlighted() || !inplace->findChild<QWebEnginePage *>()) qFatal("Missing Prism fallback");
+        edit->undo();
+        if (edit->toPlainText() != source) qFatal("Fallback lost undo");
+        printf("four plain fences: 0 pages, mixed C++: Prism, undo retained\n");
+    }
+    return 0;
+}
+
 static int benchmarkHighlight(bool native, const QString &theme) {
     QApplication::setCursorFlashTime(0);
     QSettings().setValue("Appearance/mode", theme);
@@ -922,6 +961,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (mode == "snapshots" && argc == 3) return captureSnapshots(QString::fromLocal8Bit(argv[2]));
+    if (mode == "highlight-transition" && argc == 3) return checkHighlightTransition(QString::fromLocal8Bit(argv[2]) == "native");
     if (mode == "highlight" && argc == 4) return benchmarkHighlight(QString::fromLocal8Bit(argv[2]) == "native", QString::fromLocal8Bit(argv[3]));
     if (mode == "risk") return riskProbe();
     if (mode == "preview") return benchmarkPreview();

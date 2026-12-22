@@ -23,7 +23,8 @@ def compare(output, theme):
         "js": "const n = 42;\nconsole.log(`value: ${n}`);",
         "unknown": "int value = 42;",
         "indent": "  int x = 1;\n  \treturn x;",
-        "plain": "int value = 42;",
+        "unmarked": "int value = 42;",
+        **{name: "int value = 42; // 文字 <&>" for name in ("plain", "plaintext", "text", "txt")},
     }
     results = {}
     for mode in (("prism", "native") if theme == "light" else ("native", "prism")):
@@ -32,7 +33,7 @@ def compare(output, theme):
         with tempfile.TemporaryDirectory(prefix="qsnote-perf-") as home:
             root = Path(home)
             for name, code in sources.items():
-                lang = {"plain": "", "unknown": "no-such-language", "indent": "cpp"}.get(name, name)
+                lang = {"unmarked": "", "unknown": "no-such-language", "indent": "cpp"}.get(name, name)
                 fence = ("  " if name == "indent" else "") + "```"
                 (root / f"{name}.md").write_text(f"{fence}{lang}\n{code}\n{fence}\n", encoding="utf-8")
             raw = launch(Path("build-perf/src/qsnote_perf").resolve(), root, "highlight", mode, theme)
@@ -58,5 +59,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     destination = parser.parse_args().output
+    for backend in ("prism", "native"):
+        with tempfile.TemporaryDirectory(prefix="qsnote-perf-") as home:
+            print(launch(Path("build-perf/src/qsnote_perf").resolve(), Path(home), "highlight-transition", backend), end="")
     for theme in ("light", "dark"):
         compare(destination / theme, theme)
