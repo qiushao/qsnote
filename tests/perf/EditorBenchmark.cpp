@@ -12,6 +12,7 @@
 #include "ui/InplacePreview.h"
 #include "ui/SearchResultsDock.h"
 #include "ui/MarkdownEditor.h"
+#include <vtextedit/codeblockhighlighter.h>
 #include <vtextedit/markdownhighlighter.h>
 #include <vtextedit/vtextedit.h>
 #include <QApplication>
@@ -31,6 +32,7 @@
 #include "ui/LargeTextEditor.h"
 #include <QClipboard>
 #include <QInputMethodEvent>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QWebEnginePage>
@@ -68,6 +70,83 @@ static void settle(int milliseconds) {
     QEventLoop loop;
     QTimer::singleShot(milliseconds, &loop, &QEventLoop::quit);
     loop.exec();
+}
+
+static int benchmarkHighlight(bool native, const QString &theme) {
+    QApplication::setCursorFlashTime(0);
+    QSettings().setValue("Appearance/mode", theme);
+    qApp->setProperty("benchmarkKSyntax", native);
+    MarkdownEditor editor;
+    editor.resize(840, 660);
+    editor.setSplitMode(true);
+    editor.setRenderingActive(true);
+    editor.show();
+    auto *edit = editor.getTextEdit();
+    auto *backend = editor.findChild<vte::CodeBlockHighlighter *>();
+    if (!backend || QByteArray(backend->metaObject()->className()).contains("KSyntax") != native)
+        qFatal("Unexpected code highlighter");
+    QJsonObject data{{"backend", backend->metaObject()->className()}};
+    quint64 stamp = 0;
+    QObject::connect(backend, &vte::CodeBlockHighlighter::codeBlockHighlightCompleted,
+                     [&](const auto &result) { stamp = result.m_timeStamp; });
+    auto load = [&](const QString &source) {
+        const auto previous = stamp;
+        editor.setText(source);
+        for (int i = 0; i < 500 && stamp == previous; ++i) settle(10);
+        if (stamp == previous) qFatal("Missing highlight result");
+        settle(200);
+    };
+    QJsonObject cases;
+    for (const auto &path : QDir().entryList({"*.md"}, QDir::Files)) {
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) qFatal("Missing fixture");
+        const auto source = QString::fromUtf8(file.readAll());
+        load(source);
+        if (edit->toPlainText() != source) qFatal("Changed source");
+        QJsonArray lines;
+        for (auto block = editor.document()->begin(); block.isValid(); block = block.next()) {
+            QJsonArray spans;
+            for (const auto &range : block.layout()->formats()) {
+                const auto &format = range.format;
+                spans.append(QJsonArray{range.start, range.length, format.foreground().color().name(),
+                                        format.fontWeight(), format.fontItalic(), format.fontUnderline()});
+            }
+            lines.append(spans);
+        }
+        cases.insert(path, lines);
+        if (!edit->grab().save(path + ".png")) qFatal("Cannot save editor screenshot");
+    }
+    data.insert("formats", cases);
+    load("```cpp\n" + QString("int value = 42; // comment\n").repeated(1000) + "```\n");
+    auto cursor = QTextCursor(editor.document()->findBlockByNumber(500));
+    cursor.movePosition(QTextCursor::EndOfBlock);
+    edit->setTextCursor(cursor);
+    edit->ensureCursorVisible();
+    settle(100);
+    PaintWatch watch;
+    edit->viewport()->installEventFilter(&watch);
+    QJsonArray timings;
+    for (int i = 0; i < 30; ++i) {
+        watch.painted = false;
+        const auto previous = stamp;
+        QElapsedTimer timer;
+        timer.start();
+        edit->insertPlainText("a");
+        while (!watch.painted && timer.elapsed() < 5000) QCoreApplication::processEvents();
+        const double paint = timer.nsecsElapsed() / 1e6;
+        while (stamp == previous && timer.elapsed() < 5000) settle(1);
+        if (!watch.painted || stamp == previous) qFatal("Lost long fence edit");
+        timings.append(QJsonArray{paint, timer.nsecsElapsed() / 1e6});
+    }
+    data.insert("timings", timings);
+    qApp->setProperty("benchmarkKSyntax", !native);
+    editor.reloadSettings();
+    if (backend != editor.findChild<vte::CodeBlockHighlighter *>()) qFatal("Highlighter changed on reload");
+    const auto pages = editor.findChildren<QWebEnginePage *>().size();
+    if (pages != (native ? 0 : 1)) qFatal("Unexpected page count");
+    data.insert("pages", pages);
+    printf("%s\n", QJsonDocument(data).toJson(QJsonDocument::Compact).constData());
+    return 0;
 }
 
 static void checkWindow() {
@@ -843,6 +922,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (mode == "snapshots" && argc == 3) return captureSnapshots(QString::fromLocal8Bit(argv[2]));
+    if (mode == "highlight" && argc == 4) return benchmarkHighlight(QString::fromLocal8Bit(argv[2]) == "native", QString::fromLocal8Bit(argv[3]));
     if (mode == "risk") return riskProbe();
     if (mode == "preview") return benchmarkPreview();
     if (mode == "cycles") return previewCycles();

@@ -1,0 +1,14 @@
+vte::WebCodeBlockHighlighter pages 1
+paint 30 median/P95/max ms 0.9682025 1.097933 1.200905
+paint+highlight 30 median/P95/max ms 256.0027775 280.995069 299.796181
+vte::KSyntaxCodeBlockHighlighter pages 0
+paint 30 median/P95/max ms 0.802308 0.845985 0.864579
+paint+highlight 30 median/P95/max ms 194.490242 197.346873 197.504114
+cpp changed lines (zero-based) [1, 2] pixel bounds (4, 0, 234, 55)
+python changed lines (zero-based) [1, 2, 3, 4] pixel bounds (4, 0, 158, 91)
+pyplot changed lines (zero-based) [1, 2, 3, 4] pixel bounds (4, 0, 158, 91)
+bash changed lines (zero-based) [1, 2, 3] pixel bounds (3, 21, 118, 75)
+js changed lines (zero-based) [1, 2] pixel bounds (4, 22, 261, 57)
+unknown changed lines (zero-based) [] pixel bounds (4, 0, 5, 19)
+indent changed lines (zero-based) [1, 2] pixel bounds (4, 0, 127, 55)
+plain changed lines (zero-based) [] pixel bounds None

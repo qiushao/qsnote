@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　B04，实测原生代码高亮。
-- **下一项**　B05，按验证结果接入高亮。
-- **最近通过**　2026-12-23，B03 通过。40 轮切换后后台就地页为 0，关闭时无遗留任务。
+- **当前任务**　B05，按验证结果接入高亮。
+- **下一项**　B06，验证按需初始化剩余脚本的收益。
+- **最近通过**　2026-12-23，B04 对照完成。带语法色的样本均有差异，不能直接启用 KSyntax。
 - **阻塞项**　M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。B 阶段可继续。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -117,7 +117,10 @@
 - [x] **B03 释放不再使用的页面**　依赖 B02。处理旧请求、定时器、页面就绪状态、缓存和过期回调。回到前台可重新初始化。快速切换、主题改变、挂起时关闭标签、注入旧版本通知后均无错误发布、永久等待或遗漏渲染。
   - 2026-12-23 | `c90f02f` 工作树，Linux Release、Qt 6.4.2。原版加断言后 `replay` 和 `tabs-cpp-3` 均复现后台持页，单独释放网页后注入旧结果仍使最新公式的单次请求断言失败。现停用即销毁页面和通道，重置就绪状态，取消本地渲染，按正在执行的版本和序号接收回调。页面仍在时串行使用同一 DOM，旧版本完成只释放自己的请求。[失败复现、复测、快照及完整日志](tests/perf/results/B03-c90f02f-linux/)。
   - Qt 测试 3/3、应用回归 14/14、常规 clang-tidy 构建、离线帮助和 78 项视图对照通过。离屏和 X11 回放确认过期结果不重复发起请求，同主题恢复复用 x^4，挂起时改深色不建页，恢复后 x^4 按深色重绘一次，挂起后关闭无迟到发布。X11 三篇公式阅读期间就地页 0，40 轮后只剩前台页，500 ms 时 pending 1，再等 425 ms 完成，关闭时页面累计创建 / 销毁 1/1，pending 0。保留固定时点的指标，前台首次加载延迟继续由 B06、M1 跟踪。
-- [ ] **B04 实测原生代码高亮**　依赖 B03。在测试中切换 `m_webCodeBlockHighlighterEnabled`，对照 [KSyntaxCodeBlockHighlighter](third_party/vtextedit/src/markdowneditor/ksyntaxcodeblockhighlighter.cpp) 与 Prism。逐项核对 C++、Python、Bash、JS、未知语言、pyplot 别名、缩进、跨行状态、颜色和长围栏输入延迟。记录差异及实际开关粒度。
+- [x] **B04 实测原生代码高亮**　依赖 B03。在测试中切换 `m_webCodeBlockHighlighterEnabled`，对照 [KSyntaxCodeBlockHighlighter](third_party/vtextedit/src/markdowneditor/ksyntaxcodeblockhighlighter.cpp) 与 Prism。逐项核对 C++、Python、Bash、JS、未知语言、pyplot 别名、缩进、跨行状态、颜色和长围栏输入延迟。记录差异及实际开关粒度。
+  - 2026-12-23 | `02a807a` 工作树，Linux Release、Qt 6.4.2。只在 qsnote_perf 中切换开关，实际对象为 WebCodeBlockHighlighter / KSyntaxCodeBlockHighlighter，分屏源码编辑器的就地页为 1 / 0。VMarkdownEditor::setupSyntaxHighlighter 在构造时按整个编辑器选择，切换配置并调用 reloadSettings 后仍是原实例。原生实例没有 WebCodeBlockHighlighter，不能转发旧 JS 回调。常规 clang-tidy 构建、离线帮助、Qt 3/3 与应用 14/14 通过。[逐行格式、原图、输入和计时](tests/perf/results/B04-02a807a-linux/)，原始 Markdown（含空格加制表符）在 inputs.tar.gz 中，preliminary 为未固定光标的首轮，正式结果见 highlight。
+  - 浅色与深色各 9 例。无语言和未知标签 `no-such-language` 两例只有基础色，格式与截图均一致。C++ 两行注释正确延续到第二行第 9 个字符，int 颜色 #0077aa → #0057ae，运算符和标点切分不同。两空格缩进 int 起点 2，含制表符的 return 起点 3，两边一致，字色不同。Bash 的 name 与等号分色不同，JS 模板插值颜色不同。KSyntax 按扩展名匹配，python、pyplot 整块无语法色，py 识别跨行字符串但颜色和字重不同。Prism 的 pyplot 与 python 一致。深色下 KSyntax 仍用 #1f1c1b 等浅色主题前景。未验证任一带语法色的语言等价。
+  - 1,000 行 C++ 围栏中段逐次插入，等本次高亮返回再继续。每组 30 次，单位 ms，依次为中位数 / P95 / 最大值。浅色 Prism → KSyntax 首次重绘 1.127/1.243/1.250 → 0.830/0.877/1.066，重绘和高亮结果均收到 260.31/279.51/286.62 → 194.06/195.11/197.32。深色反序执行，按 Prism → KSyntax 列出重绘 1.033/1.161/1.171 → 0.813/0.828/0.931，均收到 243.44/277.27/278.80 → 194.45/194.99/194.99。含解析防抖，不代表最终高亮像素已上屏。
 - [ ] **B05 接入已验证的高亮**　依赖 B04。按现有编辑器级开关选择，防止旧 JS 回调进入原生高亮器。不能等价的情况保留 Prism 并登记。原生支持的纯代码编辑会话不建隐藏页。
 - [ ] **B06 延迟剩余脚本初始化**　依赖 B03。检查 [inplace-preview.html](src/resources/web/inplace-preview.html)、[inplace-preview.js](src/resources/web/inplace-preview.js) 和数学字体加载。只在仍有旧页面且实测有收益时改。验证纯高亮不初始化 Viz、Mermaid 和数学字体，首次复杂渲染、错误重试和切换正常。若已无该路径，记录依据。
 - [ ] **M1 验收**　依赖 B02、B03、B06。复跑 A03，比较 1、3、8 标签就绪后 PSS。后台标签新增隐藏页为 0，40 轮后遗留任务与过期发布为 0。分别报告三篇代码、三篇公式的内存变化和首次转编辑延迟。初始优化目标为各降 25%，未达时记录差距，不能通过推迟到第一次按键达标。B05 的未对齐语言另行跟踪。
@@ -318,6 +321,10 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf -j2 --no-tests=error --out
 B02 起，单独跑 `python3 -B tests/perf/run.py replay` 可复测编辑器恢复。用第二个标签遮住首篇，连续修改公式并切回，检查分屏源码着色、最新公式、选区、顶部源行和撤销。界面对照按 A04、A05 采集到新目录再比较。
 
 B03 起，`replay` 在新公式提交时注入上一页的返回值，并验证同主题恢复、挂起期间改主题及关闭。多标签的 `switched` 仍在 500 ms 采样，检查就地页最多一个，`drainMs` 记录此后等待 pending 清零的额外时间（最多约 5 秒，未清零失败），关闭时要求就地页和 pending 均为 0。
+
+### 代码高亮对照 · B04
+
+构建 qsnote_perf 后运行 `python3 -B tests/perf/highlight.py build-perf/results/highlight-$(date +%Y%m%d-%H%M%S)`，需要 Pillow。每个主题和后端用独立配置，窗口 840 × 660，分屏源码模式，关闭光标闪烁。data.json 的 formats 逐行保存 UTF-16 起点、长度、前景、字重、斜体和下划线，timings 为插入至首次重绘、至重绘与高亮均完成的两列原始毫秒数。差异如实输出，判断是否接入另见 B05。
 
 ### 回归组
 

@@ -133,7 +133,7 @@ if (QSNOTE_BUILD_PERF)
     add_executable(qsnote_perf ../tests/perf/EditorBenchmark.cpp ../tests/perf/PreviewBenchmark.cpp ../tests/perf/ExportBenchmark.cpp ../tests/perf/ReaderBenchmark.cpp ../tests/perf/LargeTextPrototype.cpp ${perf_sources})
     target_include_directories(qsnote_perf PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(qsnote_perf PRIVATE ${perf_libs})
-    target_compile_definitions(qsnote_perf PRIVATE APP_VERSION="${APP_VERSION}")
+    target_compile_definitions(qsnote_perf PRIVATE QSNOTE_BUILD_PERF APP_VERSION="${APP_VERSION}")
 endif ()
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
