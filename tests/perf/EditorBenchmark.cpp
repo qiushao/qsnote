@@ -73,6 +73,75 @@ static void settle(int milliseconds) {
     loop.exec();
 }
 
+static int checkCodeCards(const QString &theme) {
+    QSettings().setValue("Appearance/mode", theme);
+    QApplication::setCursorFlashTime(0);
+    MarkdownEditor editor;
+    editor.resize(720, 600);
+    editor.setLivePreviewMode(true);
+    editor.setRenderingActive(true);
+    editor.show();
+    auto *edit = editor.getTextEdit();
+    auto *preview = editor.findChild<InplacePreview *>();
+    int requests = 0;
+    QObject::connect(preview, &InplacePreview::renderRequested, [&] { ++requests; });
+    auto wait = [&] {
+        settle(400);
+        for (int i = 0; i < 250 && preview->isBusy(); ++i) settle(20);
+        if (preview->isBusy()) qFatal("Code card did not finish");
+    };
+    auto check = [&](const QString &name, const QString &code) {
+        const auto source = "Top\n\n" + code + "\n\nEnd";
+        requests = 0;
+        editor.setText(source);
+        edit->moveCursor(QTextCursor::End);
+        wait();
+        const auto start = editor.document()->findBlockByNumber(2);
+        const auto &ranges = editor.getHighlighter()->getLivePreviewData().m_blockRanges;
+        if (ranges.size() != 1 || ranges.first().m_startBlock != 2) qFatal("Unexpected code range");
+        const int endLine = ranges.first().m_endBlock;
+        qInfo("%s range 2..%d", qPrintable(name), endLine);
+        const auto end = editor.document()->findBlockByNumber(endLine);
+        const auto data = vte::BlockPreviewData::get(end);
+        auto collapsed = [&] { return editor.document()->documentLayout()->blockBoundingRect(start).height() == 0; };
+        if (!data || data->getPreviewData().size() != 1 || !collapsed()) qFatal("%s missing card", qPrintable(name));
+        const auto *image = data->getPreviewData().first()->getImageData();
+        const auto *pixmap = editor.findImageFromDocumentResourceMgr(image->m_imageName);
+        const bool fallback = name == "long" || name == "cpp";
+        if (requests != int(fallback) || bool(editor.findChild<QWebEnginePage *>()) != fallback)
+            qFatal("Wrong code renderer: %s", qPrintable(name));
+        if (!pixmap || !pixmap->save(name + ".png") || !edit->grab().save(name + "-view.png")) qFatal("Cannot capture code");
+        printf("%s size %dx%d requests %d pages %lld\n", qPrintable(name), image->m_imageSize.width(), image->m_imageSize.height(),
+               requests, static_cast<qint64>(editor.findChildren<QWebEnginePage *>().size()));
+        fflush(stdout);
+        for (int i = editor.document()->blockCount() - 1; i > endLine; --i) {
+            QKeyEvent up(QEvent::KeyPress, Qt::Key_Up, Qt::NoModifier);
+            QCoreApplication::sendEvent(edit, &up);
+        }
+        settle(100);
+        const int line = edit->textCursor().blockNumber();
+        if (collapsed() || line < 2 || line > endLine) qFatal("%s Up did not enter code: %d", qPrintable(name), line);
+        auto cursor = QTextCursor(name.startsWith("indent") ? start : start.next());
+        cursor.movePosition(QTextCursor::EndOfBlock);
+        edit->setTextCursor(cursor);
+        edit->insertPlainText("x");
+        if (edit->toPlainText().size() != source.size() + 1) qFatal("Missing source edit");
+        edit->moveCursor(QTextCursor::End);
+        wait();
+        if (!collapsed()) qFatal("Leaving code failed");
+        edit->undo();
+        edit->moveCursor(QTextCursor::End);
+        wait();
+        if (edit->toPlainText() != source || !collapsed()) qFatal("Undo lost code or card");
+    };
+    check("indent", "    sample 123\n\n    next\tline");
+    check("fence", "```\nsample 123\n\nnext\tline\n```");
+    check("label", "```text\nblank\n\nlast\n```");
+    check("long", "```txt\n" + QString(250, 'x') + "\n```");
+    check("cpp", "```cpp\nint x = 1; /* start\n   end */ return x;\n```");
+    return 0;
+}
+
 static int checkMetadata() {
     QApplication::setCursorFlashTime(0);
     const QString source = "---\n{\"title\":\"示例\"}\n---\n# Heading\n\nBody";
@@ -1008,6 +1077,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (mode == "snapshots" && argc == 3) return captureSnapshots(QString::fromLocal8Bit(argv[2]));
+    if (mode == "code-cards" && argc == 3) return checkCodeCards(QString::fromLocal8Bit(argv[2]));
     if (mode == "metadata") return checkMetadata();
     if (mode == "highlight-transition" && argc == 3) return checkHighlightTransition(QString::fromLocal8Bit(argv[2]) == "native");
     if (mode == "highlight" && argc == 4) return benchmarkHighlight(QString::fromLocal8Bit(argv[2]) == "native", QString::fromLocal8Bit(argv[3]));

@@ -10,9 +10,13 @@
 #include <QCryptographicHash>
 #include <QEvent>
 #include <QFile>
+#include <QGraphicsDropShadowEffect>
+#include <QGraphicsPixmapItem>
+#include <QGraphicsScene>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPainter>
+#include <QPainterPath>
 #include <QRegularExpression>
 #include <QScrollBar>
 #include <QSettings>
@@ -26,6 +30,11 @@
 #include <vtextedit/vtextedit.h>
 
 namespace {
+
+bool plainLanguage(const QString &language) {
+    static const QStringList plain = {"plain", "plaintext", "text", "txt"};
+    return plain.contains(language);
+}
 
 QString graphLanguage(const QString &info) {
     const auto language = info.section(QRegularExpression("\\s+"), 0, 0).toLower();
@@ -66,8 +75,7 @@ InplacePreview::InplacePreview(MarkdownEditor *editor, bool webHighlighter)
             [this](int index, quint64 timeStamp, const QString &text) {
                 if (!highlightActive_) return;
                 // These Prism aliases have an empty grammar. Preserve the editor's base style.
-                static const QStringList plain = {"plain", "plaintext", "text", "txt"};
-                if (plain.contains(editor_->getHighlighter()->getCodeBlocks().at(index).m_lang)) {
+                if (plainLanguage(editor_->getHighlighter()->getCodeBlocks().at(index).m_lang)) {
                     editor_->handleExternalCodeBlockHighlightData(index, timeStamp, {});
                     return;
                 }
@@ -150,6 +158,92 @@ void InplacePreview::refresh() {
     QTimer::singleShot(0, editor_->getHighlighter(), &vte::MarkdownHighlighter::updateHighlight);
 }
 
+InplacePreview::Image InplacePreview::codeCard(const Request &request) const {
+    const bool fenced = request.language == "codeblock";
+    if (fenced && !request.codeLanguage.isEmpty() && !plainLanguage(request.codeLanguage)) return {};
+    const int width = graphWidth();
+    const int left = fenced ? 23 : 19;
+    if (width <= 2 * left) return {};
+    const int pixels = qMax(11, qRound(editor_->editorFontPointSize() * editor_->logicalDpiY() / 72.0 * 0.92));
+    QFont font(fenced ? "Liberation Mono" : "monospace");
+    font.setPixelSize(pixels);
+    const QFontMetricsF metrics(font);
+    const int columns = qFloor((width - 2 * left) / metrics.horizontalAdvance(QLatin1Char(' ')));
+    auto label = font;
+    label.setPixelSize(11);
+    label.setLetterSpacing(QFont::AbsoluteSpacing, 0.66);
+    const auto language = request.codeLanguage.toUpper();
+    if (fenced && (QFontInfo(font).family() != font.family()
+        || width < 2 * (21 + 52) + QFontMetricsF(label).horizontalAdvance(language))) return {};
+    // Keep browser shaping and wrapping for non-ASCII text or lines that do not fit.
+    auto text = request.text;
+    if (text.endsWith('\n')) text.chop(1);
+    QStringList lines{QString()};
+    for (const auto ch : text) {
+        if (ch == '\n') lines.append(QString());
+        else if (ch == '\t') lines.last().append(QString(8 - lines.last().size() % 8, ' '));
+        else if (ch >= ' ' && ch <= '~') lines.last().append(ch);
+        else return {};
+        if (lines.last().size() > columns) return {};
+    }
+    // Indented code has an extra inline monospace line box inside the preformatted block.
+    const int textHeight = qRound(pixels * 1.6);
+    const int lineHeight = textHeight + (fenced ? 0 : 2);
+    const auto scale = editor_->devicePixelRatioF() * 2;
+    const auto height = (fenced ? 80 : 36) + lines.size() * lineHeight;
+    if (height > qFloor(static_cast<qreal>(cache_.maxCost()) * 1024 / (width * scale * scale * 4))) return {};
+    const QSize size(width, static_cast<int>(height));
+    QPixmap pixmap(size * scale);
+    if (pixmap.isNull()) return {};
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.scale(scale, scale);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const bool dark = Theme::isDark();
+    const auto frame = QRectF(QPointF(), size).adjusted(fenced ? 6 : 2, fenced ? 4 : 2, fenced ? -6 : -2, fenced ? -12 : -4);
+    QPainterPath shape;
+    const int radius = fenced ? 8 : 6;
+    shape.addRoundedRect(frame, radius, radius);
+    painter.fillPath(shape, QColor(dark ? "#3b4048" : "#e2e5ea"));
+    QPainterPath inner;
+    inner.addRoundedRect(frame.adjusted(1, 1, -1, -1), radius - 1, radius - 1);
+    painter.fillPath(inner, QColor(dark ? "#282c34" : "#fafafa"));
+    if (fenced) {
+        painter.setClipPath(inner);
+        painter.fillRect(QRect(6, 5, width - 12, 34), QColor(dark ? "#21252b" : "#ececee"));
+        painter.setPen(Qt::NoPen);
+        int x = 21;
+        for (const auto color : {"#fc625d", "#fdbc40", "#35cd4b"}) {
+            painter.setBrush(QColor(color));
+            painter.drawEllipse(x, 16, 12, 12);
+            x += 20;
+        }
+        painter.setFont(label);
+        painter.setPen(QColor(dark ? "#9da4b1" : "#8b8f99"));
+        painter.drawText(QRect(0, 16, width, 12), Qt::AlignCenter, language);
+    }
+    painter.setPen(QColor(dark ? "#abb2bf" : "#383a42"));
+    painter.setFont(font);
+    int baseline = (fenced ? 53 : 17) + qFloor((textHeight + metrics.ascent() - metrics.descent()) / 2);
+    for (const auto &line : lines) {
+        painter.drawText(left, baseline, line);
+        baseline += lineHeight;
+    }
+    painter.end();
+    if (fenced) {
+        QGraphicsScene scene;
+        auto *shadow = new QGraphicsDropShadowEffect;
+        shadow->setOffset(0, 3 * scale);
+        shadow->setBlurRadius(18 * scale);
+        shadow->setColor(QColor(0, 0, 0, dark ? 82 : 20));
+        scene.addPixmap(pixmap)->setGraphicsEffect(shadow);
+        pixmap.fill(Qt::transparent);
+        QPainter composite(&pixmap);
+        scene.render(&composite, QRectF(), pixmap.rect());
+    }
+    return {pixmap, size};
+}
+
 InplacePreview::Image InplacePreview::metadataCard() const {
     const qreal scale = editor_->devicePixelRatioF() * 2;
     const qreal pixels = editor_->editorFontPointSize() * editor_->logicalDpiY() / 72.0 * 0.88;
@@ -229,8 +323,9 @@ void InplacePreview::update(const QVector<QSharedPointer<const vte::Preview>> &p
         const auto previous = previousImages.constFind(request.key);
         const auto *image = previous != previousImages.cend() ? &previous.value() : cache_.object(request.key);
         Image card;
-        if (!image && request.language == "frontmatter") {
-            card = metadataCard();
+        if (!image) {
+            if (request.language == "frontmatter") card = metadataCard();
+            else if (request.language == "indentedcode" || request.language == "codeblock") card = codeCard(request);
             if (!card.pixmap.isNull()) image = &card;
         }
         if (image) {

@@ -1,0 +1,10 @@
+light indent size 678x114 requests 1 pages 1
+fence size 678x152 requests 1 pages 1
+label size 678x152 requests 1 pages 1
+long size 678x176 requests 1 pages 1
+cpp size 678x128 requests 1 pages 1
+dark indent size 678x114 requests 1 pages 1
+fence size 678x152 requests 1 pages 1
+label size 678x152 requests 1 pages 1
+long size 678x176 requests 1 pages 1
+cpp size 678x128 requests 1 pages 1
