@@ -1,0 +1,19 @@
+pid 29817 kind empty tabs 0
+pid 29839 kind plain tabs 1
+read 1 edit 1 restored 0 closed 1
+pid 29904 kind cpp tabs 1
+read 1 edit 1 restored 0 closed 1
+pid 29986 kind math tabs 1
+read 1 edit 1 restored 0 closed 1
+pid 30065 kind plain tabs 3
+read 3 edit 3 restored 2 closed 3
+pid 30135 kind cpp tabs 3
+read 3 edit 3 restored 2 closed 3
+pid 30252 kind math tabs 3
+read 3 edit 3 restored 2 closed 3
+pid 30368 kind plain tabs 8
+read 8 edit 8 restored 7 closed 8
+pid 30453 kind cpp tabs 8
+read 8 edit 8 restored 7 closed 8
+pid 30743 kind math tabs 8
+read 8 edit 8 restored 7 closed 8

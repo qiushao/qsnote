@@ -718,6 +718,7 @@ static void prepareSession() {
 
 int benchmarkPreview();
 int previewCycles();
+int previewTabs(const QString &kind, int count);
 int benchmarkExport(const QString &format);
 int benchmarkReader(const QString &format);
 int benchmarkWindow(const QString &path, bool paged);
@@ -751,6 +752,7 @@ int main(int argc, char **argv) {
     }
     if (mode == "preview") return benchmarkPreview();
     if (mode == "cycles") return previewCycles();
+    if (mode == "tabs" && argc == 4) return previewTabs(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[3]).toInt());
     if (mode == "prepareBig") {
         NotebookStore store;
         auto &book = store.notebooks.emplaceBack();

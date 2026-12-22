@@ -21,6 +21,14 @@ add_test(NAME web_preview COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURC
         --build "${CMAKE_BINARY_DIR}" preview)
 add_test(NAME preview_cycles COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
         --build "${CMAKE_BINARY_DIR}" cycles)
+set(tab_cases tabs-empty)
+foreach(count IN ITEMS 1 3 8)
+    list(APPEND tab_cases tabs-plain-${count} tabs-cpp-${count} tabs-math-${count})
+endforeach()
+foreach(case IN LISTS tab_cases)
+    add_test(NAME ${case} COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
+            --build "${CMAKE_BINARY_DIR}" ${case})
+endforeach()
 add_test(NAME startup_session COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
         --build "${CMAKE_BINARY_DIR}" session)
 add_test(NAME directory_changes COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"

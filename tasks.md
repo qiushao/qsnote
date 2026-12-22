@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　无。旧版基线已保存，尚未改动应用或测试代码。
-- **下一项**　A02，补空窗口和 1、3、8 个标签的独立复现用例。
-- **最近通过**　2026-12-22，A01。Linux Release 旧版基准已完成，四组 CTest 共 9/9 通过，数据和路径见 A01。
+- **当前任务**　无。已建立旧版基线和多标签用例，尚未改动应用。
+- **下一项**　A03，量化隐藏页开销，按进程树采样 PSS 并统计页面和待处理任务。
+- **最近通过**　2026-12-22，A02。10 个独立用例和 3 个原有预览回归全部通过，数据和路径见 A02。
 - **阻塞项**　无。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -44,7 +44,10 @@
   - 100 章导出各 1 次，按冷缓存 / 热缓存 / 改首章 / 换图顺序，站点 1992.93 / 95.10 / 509.74 / 86.69（换图同时换主题），HTML 1833.71 / 22.51 / 413.12 / 21.60，EPUB 1836.54 / 13.75 / 411.65 / 28.56。
   - `registered.txt` 与实际执行的 9 项一致。编辑 4/4（含解析 104、编辑 178、滚动 14 个 Qt Test 用例，均无跳过）、预览 3/3、导出 1/1、阅读 1/1。阅读组 EPUB、CHM、PDF 各 1,000 章或页，30 次跳转、缩放和重开恢复均通过。各组退出码见 `exit-status.txt`，完整输出见 `editor-detail.log`、`preview-detail.log`、`export-detail.log`、`reader-detail.log`。
   - 首轮阅读组从构建目录加载临时解包的 Qt 模块。2026-12-22 已安装系统模块 `qml6-module-qtquick-pdf`、`qml6-module-qtquick-shapes` 和 `qt6-image-formats-plugin-pdf`，清除临时导入和插件路径后复跑阅读组 1/1 通过。版本见 `reader-system.txt`，复测日志见 `reader-system-detail.log`。
-- [ ] **A02 补多标签复现**　依赖 A01。扩展 [PreviewBenchmark.cpp](tests/perf/PreviewBenchmark.cpp) 的 `previewCycles` 相关逻辑，在 [EditorBenchmark.cpp](tests/perf/EditorBenchmark.cpp)、[run.py](tests/perf/run.py) 和 [CMakeLists.txt](tests/perf/CMakeLists.txt) 接入独立用例。每组新进程，一次打开 1、3、8 个不同路径，分别用普通正文、C++ 围栏、公式，另测空窗口。覆盖默认阅读、转编辑、恢复后台标签和关闭。验收时能单独复跑任一组，退出后临时配置和文件已清理。
+- [x] **A02 补多标签复现**　依赖 A01。扩展 [PreviewBenchmark.cpp](tests/perf/PreviewBenchmark.cpp) 的 `previewCycles` 相关逻辑，在 [EditorBenchmark.cpp](tests/perf/EditorBenchmark.cpp)、[run.py](tests/perf/run.py) 和 [CMakeLists.txt](tests/perf/CMakeLists.txt) 接入独立用例。每组新进程，一次打开 1、3、8 个不同路径，分别用普通正文、C++ 围栏、公式，另测空窗口。覆盖默认阅读、转编辑、恢复后台标签和关闭。验收时能单独复跑任一组，退出后临时配置和文件已清理。
+  - 2026-12-22 | `bb247ab` 加本项测试和清单改动，环境与 A01 一致。原 `cycles` 每轮只开同一路径，改前 `tabs-plain-3` 返回 unknown case。新增 `previewTabs` 在同一窗口连续打开不同路径，以不同标题识别文档。先验证最后打开的标签，再逐个切回后台标签，等待当前版本渲染，检查标题和对应正文、代码或公式节点。转编辑后比对完整源码，切回已转为编辑模式的标签检查模式和源码，全部关闭后检查编辑器和预览已清空。
+  - 离屏 CTest 13/13 通过（新增 10 组、原有预览 3 组）。另逐组单跑，10 个不同 PID，共 36 个标签完成阅读、转编辑和关闭，恢复 27 个后台阅读标签，每组退出后专用临时目录均为空。X11 桌面用 xcb 和独立配置补测普通正文、C++、公式各 3 标签，3/3 通过。尚未采样隐藏页开销。
+  - [原始数据](tests/perf/results/A02-bb247ab-linux/) 含改前 `before-tabs.txt`、测试清单和结果 `ctest.txt`、进程和操作记录 `tabs.txt`、独立复跑与清理检查 `single.txt`、窗口验证 `xcb.txt`。完整 CTest 输出、构建日志和标准错误见 `logs.tar.gz`。
 - [ ] **A03 量化隐藏页开销**　依赖 A02。复用 `descendants` 遍历，按 PID 去重汇总 Linux 进程树 PSS，单列主进程、WebEngine 后代数、可见和隐藏页创建与销毁、待处理任务。采样启动后 2 秒、最新版本渲染就绪再空闲 5 秒、切换 40 轮和关闭后。核对一次独立进程采样，记录同机重复结果，不能用进程数推断页面数。
 - [ ] **A04 固定一致性样本**　依赖 A01。从 [Markdown 语法](docs/user/reference/markdown-syntax.md)、[图表](docs/user/reference/diagrams-and-plotting.md)、[电子书](docs/user/reference/ebook-and-reader.md) 提取最小样本。补重复标题、中文与表情、嵌套列表、异步图片、错误语法和混合长文。分别保存旧版编辑、就地、阅读、导出结果。记录每个样本的预期文本、结构、源行、交互和截图。
 - [ ] **A05 实现差异检查**　依赖 A04。在测试中输出文本、块边界、选区、源行、图片及导出 DOM。固定平台、字体、主题、DPI、宽度和动画时刻，等字体和图表稳定。重复跑旧版测自然波动。验收时刻意改坏锚点、任务行号、公式符号各一次，确认能分别报错，保留差异图生成命令。
@@ -154,7 +157,27 @@ python3 tests/perf/run.py preview > "$out/preview.txt"
 python3 tests/perf/run.py cycles > "$out/cycles.txt"
 ```
 
-再跑下方各组。A02、A03、A05 是要新增的测试，当前没有对应命令。参考 [测试说明](tests/perf/README.md)。`ebook_readers` 只有在配置时找到 `chmcmd` 和 `gs` 才注册，缺失时记录未测，继续其余组。
+再跑下方各组。A03、A05 是要新增的测试，当前没有对应命令。参考 [测试说明](tests/perf/README.md)。`ebook_readers` 只有在配置时找到 `chmcmd` 和 `gs` 才注册，缺失时记录未测，继续其余组。
+
+### 多标签复现 · A02
+
+沿用 A01 的构建配置。单组名称为 `tabs-empty` 或 `tabs-类型-数量`，类型为 `plain`、`cpp`、`math`，数量为 1、3、8。每次调用脚本只跑一组。下方 Bash 循环用独立的临时目录检查清理结果。
+
+```bash
+cmake --build build-perf --parallel --target qsnote_perf
+QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --no-tests=error --output-on-failure -R '^tabs-'
+python3 tests/perf/run.py tabs-cpp-3
+(
+    set -e
+    TMPDIR="$(mktemp -d "$PWD/build-perf/a02-XXXXXX")"
+    export TMPDIR
+    for case in tabs-empty tabs-{plain,cpp,math}-{1,3,8}; do
+        python3 tests/perf/run.py "$case"
+        test -z "$(ls -A "$TMPDIR")"
+    done
+    rmdir "$TMPDIR"
+)
+```
 
 ### 回归组
 

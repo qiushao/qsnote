@@ -25,6 +25,10 @@ CASES = {
     "bigbook": (".txt", TEXT, 1000000),
     "gb": (".txt", TEXT, 10000000),
 }
+PREVIEW_CASES = {"preview": ("preview",), "cycles": ("cycles",), "tabs-empty": ("tabs", "empty", "0")}
+for kind in ("plain", "cpp", "math"):
+    for count in ("1", "3", "8"):
+        PREVIEW_CASES[f"tabs-{kind}-{count}"] = ("tabs", kind, count)
 
 
 def launch(binary, root, *paths):
@@ -168,14 +172,14 @@ def report(binary, name):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
-    parser.add_argument("cases", nargs="*", help="startup, session, directory, find, search, export, todo, readers, layout, prototype, windowed, replay, sources, preview, cycles, " + ", ".join(CASES))
+    parser.add_argument("cases", nargs="*", help="startup, session, directory, find, search, export, todo, readers, layout, prototype, windowed, replay, sources, " + ", ".join([*PREVIEW_CASES, *CASES]))
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     revision = subprocess.check_output(["git", "describe", "--always", "--dirty"], cwd=root, text=True).strip()
     print(f"# {revision} {platform.platform()} {platform.machine()} offscreen GPU=off OS-cache=uncontrolled")
-    if args.cases in (["preview"], ["cycles"]):
+    if len(args.cases) == 1 and args.cases[0] in PREVIEW_CASES:
         with tempfile.TemporaryDirectory(prefix="qsnote-perf-") as home:
-            print(launch(args.build.resolve() / "src/qsnote_perf", Path(home), args.cases[0]), end="")
+            print(launch(args.build.resolve() / "src/qsnote_perf", Path(home), *PREVIEW_CASES[args.cases[0]]), end="")
         raise SystemExit
     print("case,operation,n,median_ms,p95_ms,max_ms,peak_rss_MiB")
     for case in args.cases or ["startup", *(case for case in CASES if case != "gb")]:

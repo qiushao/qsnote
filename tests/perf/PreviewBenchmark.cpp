@@ -8,6 +8,7 @@
 #include <QPushButton>
 #include <QShortcut>
 #include <QTabBar>
+#include <QTextEdit>
 #include <QTreeWidget>
 #include "ui/MarkdownPreview.h"
 #include <QCoreApplication>
@@ -288,6 +289,84 @@ static void checkPreviewFind(MarkdownPreview &view) {
     view.setHeadingFoldingEnabled(false);
 }
 
+static void waitForPreview(MarkdownPreview &view, const int &last, int step) {
+    for (int i = 0; last != view.revision() && i < 250; ++i) waitForEvents(20);
+    if (last != view.revision()) qFatal("Pending preview at step %d", step);
+}
+
+int previewTabs(const QString &kind, int count) {
+    int last = -1;
+    MainWindow window;
+    window.resize(1200, 760);
+    window.show();
+    auto *workspace = window.findChild<EditorWorkspace *>();
+    auto *tabs = workspace->findChild<QTabBar *>("noteTabs");
+    auto *preview = workspace->findChild<QPushButton *>("previewMode");
+    auto *edit = workspace->findChild<QPushButton *>("editMode");
+    QCoreApplication::processEvents();
+    if (tabs->count() || workspace->activeEditor()) qFatal("Expected empty window");
+    printf("pid %lld kind %s tabs %d\n", QCoreApplication::applicationPid(), qPrintable(kind), count);
+    if (!count) return 0;
+
+    QString body = "Plain paragraph.\n";
+    QString selector = "p";
+    if (kind == "cpp") {
+        body = "```cpp\nint value = 42;\n```\n";
+        selector = "pre code.language-cpp";
+    } else if (kind == "math") {
+        body = "$$\nx^2 + y^2 = z^2\n$$\n";
+        selector = ".katex";
+    }
+    QStringList ids;
+    QStringList sources;
+    for (int i = 0; i < count; ++i) {
+        QFile file(QString("tab-%1.md").arg(i));
+        const auto source = QString("# Tab %1\n\n").arg(i) + body;
+        const auto bytes = source.toUtf8();
+        if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly) || file.write(bytes) != bytes.size())
+            qFatal("Cannot create tab %d", i);
+        file.close();
+        const auto path = QFileInfo(file).canonicalFilePath();
+        ids << QUrl::fromLocalFile(path).toString();
+        sources << source;
+        workspace->openExternalFile(path);
+        if (workspace->currentNoteId() != ids.last() || !preview->isChecked()) qFatal("Tab %d did not open in reading mode", i);
+    }
+    if (workspace->openDocuments() != ids) qFatal("Wrong open tabs");
+    auto *view = workspace->findChild<MarkdownPreview *>();
+    QObject::connect(view->findChild<PreviewBridge *>(), &PreviewBridge::renderedReceived, &window, [&](int revision) {
+        last = revision;
+    });
+    auto checkEditor = [&](int i) {
+        auto *editor = workspace->findChild<QTextEdit *>("editor");
+        if (!edit->isChecked() || view->isVisible() || !editor || !editor->isVisible()
+            || workspace->currentNoteId() != ids[i] || editor->toPlainText() != sources[i])
+            qFatal("Wrong editor for tab %d", i);
+    };
+    for (int i = count - 1; i >= 0; --i) {
+        tabs->setCurrentIndex(i);
+        waitForPreview(*view, last, i);
+        if (!preview->isChecked() || !view->isVisible() || !view->matchesDocument(sources[i], ids[i])
+            || evaluate(*view, "document.querySelector('#content h1').textContent") != QString("Tab %1").arg(i)
+            || !evaluate(*view, QString("!!document.querySelector('#content %1')").arg(selector)).toBool())
+            qFatal("Wrong preview for tab %d", i);
+        edit->click();
+        QCoreApplication::processEvents();
+        checkEditor(i);
+    }
+    tabs->setCurrentIndex(count - 1);
+    checkEditor(count - 1);
+    for (int i = count - 1; i >= 0; --i) {
+        tabs->tabCloseRequested(i);
+        if (tabs->count() != i) qFatal("Failed to close tab %d", i);
+    }
+    waitForPreview(*view, last, count);
+    if (workspace->activeEditor() || !view->matchesDocument({}, {}) || evaluate(*view, "document.querySelectorAll('#content h1').length").toInt())
+        qFatal("Stale document after closing tabs");
+    printf("read %d edit %d restored %d closed %d\n", count, count, count - 1, count);
+    return 0;
+}
+
 int previewCycles() {
     MainWindow window;
     window.resize(1200, 760);
@@ -316,11 +395,7 @@ int previewCycles() {
                 else last = revision;
             });
         }
-        auto settle = [&] {
-            for (int i = 0; last != view->revision() && i < 250; ++i) waitForEvents(20);
-            if (last != view->revision()) qFatal("Pending preview in cycle %d", cycle);
-        };
-        if (cycle % 5) settle();
+        if (cycle % 5) waitForPreview(*view, last, cycle);
         mode("previewMode");
         if (cycle == 1) checkPreviewFind(*view);
         workspace->setFullScreenPreview(true);
@@ -329,7 +404,7 @@ int previewCycles() {
         if (cycle % 5 && evaluate(*view, "document.querySelector('#content h1').textContent") != QString("Cycle %1").arg(cycle))
             qFatal("Wrong preview content");
         tabs->tabCloseRequested(tabs->currentIndex());
-        settle();
+        waitForPreview(*view, last, cycle);
         if (cycle == 1 && !window.findChild<QTreeWidget *>("findResults")->topLevelItem(0)->isDisabled())
             qFatal("Stale results after closing preview");
         if (tabs->count() || !view->matchesDocument({}, {}) || evaluate(*view, "document.querySelectorAll('#content h1').length").toInt())

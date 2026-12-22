@@ -1,0 +1,4 @@
+usage: run.py [-h] [--build BUILD] [cases ...]
+run.py: error: unknown case tabs-plain-3
+# bb247ab-dirty Linux-6.17.0-22-generic-x86_64-with-glibc2.39 x86_64 offscreen GPU=off OS-cache=uncontrolled
+case,operation,n,median_ms,p95_ms,max_ms,peak_rss_MiB
