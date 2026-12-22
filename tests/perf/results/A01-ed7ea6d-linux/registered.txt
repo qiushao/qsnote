@@ -1,0 +1,13 @@
+Internal ctest changing into directory: /home/qiushao/sources/clion-projects/qsnote/build-perf
+Test project /home/qiushao/sources/clion-projects/qsnote/build-perf
+  Test  #1: editor_replay
+  Test  #4: web_preview
+  Test  #5: preview_cycles
+  Test  #6: startup_session
+  Test  #9: article_export
+  Test #11: ebook_readers
+  Test #17: test_markdownparser
+  Test #18: test_markdowneditor
+  Test #19: test_previewscrollstability
+
+Total Tests: 9

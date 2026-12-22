@@ -1,0 +1,5 @@
+# ed7ea6d-dirty Linux-6.17.0-22-generic-x86_64-with-glibc2.39 x86_64 offscreen GPU=off OS-cache=uncontrolled
+cycle 10 main 220708 KiB renderer 152988 KiB processes 4 pending 0 stale 0
+cycle 20 main 221508 KiB renderer 152928 KiB processes 4 pending 0 stale 0
+cycle 30 main 221708 KiB renderer 151056 KiB processes 4 pending 0 stale 0
+cycle 40 main 223812 KiB renderer 151740 KiB processes 4 pending 0 stale 0
