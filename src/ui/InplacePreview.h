@@ -4,14 +4,13 @@
 #include <QCache>
 #include <QHash>
 #include <QObject>
-#include <QPointer>
 #include <QTimer>
 #include <QVariantMap>
+#include <functional>
 #include <vtextedit/preview.h>
 #include <vtextedit/previewmgr.h>
 
 class MarkdownEditor;
-class PyplotRenderer;
 class QWebEnginePage;
 
 class InplacePreview : public QObject {
@@ -22,7 +21,7 @@ public:
     void refresh();
     void setPyplotContext(const QString &root, const QString &directory);
     [[nodiscard]] bool isBusy() const {
-        return busy_ || renderTimer_.isActive() || publishTimer_.isActive() || next_ < requests_.size();
+        return runningGeneration_ >= 0 || (page_ && !ready_) || renderTimer_.isActive() || publishTimer_.isActive() || next_ < requests_.size();
     }
 
 public slots:
@@ -64,7 +63,7 @@ private:
 
     QString notebookRoot_;
     QString directory_;
-    QPointer<PyplotRenderer> pyplot_;
+    std::function<void()> cancelRender_;
     MarkdownEditor *editor_;
     QWebEnginePage *page_ = nullptr;
     QTimer renderTimer_;
@@ -80,7 +79,9 @@ private:
     bool cardsActive_ = false;
     bool ready_ = false;
     QString mathError_;
-    bool busy_ = false;
+    bool runningLocal_ = false;
+    int runningGeneration_ = -1;
+    int runningIndex_ = -1;
 };
 
 #endif

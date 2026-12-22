@@ -1,0 +1,5 @@
+ M src/ui/InplacePreview.cpp
+ M src/ui/InplacePreview.h
+ M tasks.md
+ M tests/perf/EditorBenchmark.cpp
+ M tests/perf/PreviewBenchmark.cpp

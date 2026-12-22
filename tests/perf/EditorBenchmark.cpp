@@ -31,6 +31,9 @@
 #include "ui/LargeTextEditor.h"
 #include <QClipboard>
 #include <QInputMethodEvent>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QWebEnginePage>
 #include <QScrollBar>
 #include <QWheelEvent>
 #include <QTextBlock>
@@ -265,6 +268,9 @@ static void checkResume(EditorWorkspace *workspace, const QString &other) {
     edit->verticalScrollBar()->setValue(edit->verticalScrollBar()->maximum() / 2);
     settle(100);
     const auto line = editor->topSourceLine();
+    QPointer<QWebEnginePage> oldPage = inplace->findChild<QWebEnginePage *>();
+    if (!oldPage) qFatal("Missing page for initial formula");
+    const auto old = QJsonDocument::fromJson(requests.last().toUtf8()).object();
     workspace->openExternalFile(other);
     requests.clear();
     published = false;
@@ -273,6 +279,10 @@ static void checkResume(EditorWorkspace *workspace, const QString &other) {
     editor->document()->find("x^3").insertText("x^4");
     settle(350);
     if (inplace->isBusy() || !requests.isEmpty() || published) qFatal("Rendered background formula");
+    if (oldPage) qFatal("Background tab retained its page");
+    QObject::connect(inplace, &InplacePreview::renderRequested, &observer, [&] {
+        if (requests.size() == 1) inplace->rendered(old["generation"].toInt(), old["index"].toInt(), {}, 0, 0, "obsolete");
+    });
     workspace->openNote(id);
     for (int i = 0; i < 250 && (!published || inplace->isBusy()); ++i) settle(20);
     if (!published || inplace->isBusy() || requests.size() != 1 || !requests.first().contains("x^4"))
@@ -282,6 +292,32 @@ static void checkResume(EditorWorkspace *workspace, const QString &other) {
     edit->undo();
     if (!editor->getText().contains("x^3")) qFatal("Lost undo history on resume");
     qInfo("Resumed split highlighting, latest formula, selection, line %d and undo", line);
+
+    edit->redo();
+    workspace->refresh(true);
+    workspace->refresh(false);
+    settle(500);
+    if (!editor->getText().contains("x^4") || requests.size() != 1 || inplace->isBusy())
+        qFatal("Did not reuse unchanged formula");
+    workspace->refresh(true);
+    QSettings().setValue("Appearance/mode", "dark");
+    workspace->reloadSettings();
+    settle(300);
+    if (inplace->isBusy() || inplace->findChild<QWebEnginePage *>()) qFatal("Suspended editor rendered after theme change");
+    published = false;
+    requests.clear();
+    workspace->refresh(false);
+    for (int i = 0; i < 250 && (!published || inplace->isBusy()); ++i) settle(20);
+    if (!published || inplace->isBusy() || requests.size() != 1 || !requests.first().contains("x^4")
+        || !QJsonDocument::fromJson(requests.first().toUtf8()).object()["dark"].toBool())
+        qFatal("Missing dark formula after resuming workspace");
+    editor->document()->find("x^4").insertText("x^5");
+    workspace->refresh(true);
+    QPointer<InplacePreview> guard = inplace;
+    workspace->removeDocuments({id});
+    settle(300);
+    if (guard || requests.size() != 1) qFatal("Suspended tab survived closing or rendered stale request");
+    qInfo("Released page, rejected stale callbacks, restored dark theme and closed suspended editor");
 }
 
 static void replay(EditorWorkspace *workspace, QTextDocument *document, const QString &path) {

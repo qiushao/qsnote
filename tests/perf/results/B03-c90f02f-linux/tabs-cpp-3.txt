@@ -1,0 +1,10 @@
+# c90f02f-dirty Linux-6.17.0-22-generic-x86_64-with-glibc2.39 x86_64 offscreen GPU=off OS-cache=uncontrolled
+pid 73752 kind cpp tabs 3
+startup ms 2002 mainKiB 102647 treeKiB 226161 children 4 web 4 visible 1 reading 1/0 inplace 0/0 pending 0
+readyMs 651
+idle ms 5651 mainKiB 102647 treeKiB 226055 children 4 web 4 visible 1 reading 1/0 inplace 0/0 pending 0
+firstEditMs 9.651
+switched ms 7228 mainKiB 102304 treeKiB 299171 children 5 web 5 visible 0 reading 1/0 inplace 4/3 pending 1
+drainMs 223
+closed ms 8024 mainKiB 108779 treeKiB 246580 children 4 web 4 visible 0 reading 1/0 inplace 4/4 pending 0
+read 3 edit 3 restored 2 closed 3

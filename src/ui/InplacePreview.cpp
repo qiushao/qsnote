@@ -98,13 +98,11 @@ void InplacePreview::setPyplotContext(const QString &root, const QString &direct
 }
 
 void InplacePreview::invalidate() {
-    if (pyplot_) {
-        pyplot_->disconnect(this);
-        pyplot_->cancel();
-        pyplot_->deleteLater();
-        pyplot_.clear();
-        busy_ = false;
+    if (cancelRender_) {
+        cancelRender_();
+        cancelRender_ = {};
     }
+    if (runningLocal_) runningGeneration_ = -1;
     ++generation_;
     revision_ = 0;
     requests_.clear();
@@ -119,6 +117,13 @@ void InplacePreview::setRenderingActive(bool active, bool split) {
     highlightActive_ = active;
     cardsActive_ = cards;
     refresh();
+    if (!active) {
+        delete page_;
+        page_ = nullptr;
+        ready_ = false;
+        runningGeneration_ = -1;
+        mathError_.clear();
+    }
 }
 
 void InplacePreview::refresh() {
@@ -385,6 +390,7 @@ void InplacePreview::ensurePage() {
 }
 
 void InplacePreview::ready(const QVariantMap &styles) {
+    if (!page_ || ready_) return;
     MarkdownEditor::ExternalCodeBlockHighlightStyles formats;
     for (auto it = styles.cbegin(); it != styles.cend(); ++it) {
         const auto properties = it.value().toMap();
@@ -404,11 +410,12 @@ void InplacePreview::ready(const QVariantMap &styles) {
 }
 
 void InplacePreview::highlighted(int index, quint64 timeStamp, const QString &html) {
+    if (!ready_ || !highlightActive_) return;
     editor_->handleExternalCodeBlockHighlightData(index, timeStamp, html);
 }
 
 void InplacePreview::renderNext() {
-    if (!cardsActive_ || busy_ || renderTimer_.isActive()) return;
+    if (!cardsActive_ || requests_.isEmpty() || runningGeneration_ >= 0 || renderTimer_.isActive()) return;
     while (next_ < requests_.size() && requests_[next_].item) ++next_;
     if (next_ >= requests_.size()) {
         publish();
@@ -417,13 +424,26 @@ void InplacePreview::renderNext() {
         return;
     }
     const auto &request = requests_[next_];
+    runningLocal_ = request.language == "pyplot" || request.language == "sfdp"
+        || request.language == "plantuml" || request.language == "puml";
+    if (!runningLocal_) {
+        ensurePage();
+        if (!ready_) return;
+    }
+    runningGeneration_ = generation_;
+    runningIndex_ = next_;
+    const auto trackRenderer = [this](auto *renderer) {
+        cancelRender_ = [this, renderer] {
+            renderer->disconnect(this);
+            renderer->cancel();
+            renderer->deleteLater();
+        };
+    };
     if (request.language == "pyplot") {
-        busy_ = true;
         auto *renderer = new PyplotRenderer(this);
-        pyplot_ = renderer;
+        trackRenderer(renderer);
         connect(renderer, &PyplotRenderer::finished, this,
                 [this, renderer, generation = generation_, index = next_](const QByteArray &png, const QString &error) {
-                    pyplot_.clear();
                     const auto image = QImage::fromData(png);
                     rendered(generation, index, QString::fromLatin1(png.toBase64()), image.width(), image.height(), error);
                     if (!error.isEmpty()) emit editor_->pyplotError(error);
@@ -433,7 +453,6 @@ void InplacePreview::renderNext() {
         return;
     }
     if (request.language == "sfdp") {
-        busy_ = true;
         const auto startGraphviz = [this, generation = generation_, index = next_, text = request.text](const QString &downloadError) {
             if (generation != generation_) return;
             if (!downloadError.isEmpty()) {
@@ -446,6 +465,11 @@ void InplacePreview::renderNext() {
                 return;
             }
             auto *process = new QProcess(this);
+            cancelRender_ = [this, process] {
+                process->disconnect(this);
+                process->kill();
+                process->deleteLater();
+            };
             const auto complete = [this, process, generation, index](const QByteArray &png, const QString &error) {
                 const auto image = QImage::fromData(png);
                 rendered(generation, index, QString::fromLatin1(png.toBase64()), image.width(), image.height(), error);
@@ -475,8 +499,8 @@ void InplacePreview::renderNext() {
         return;
     }
     if (request.language == "plantuml" || request.language == "puml") {
-        busy_ = true;
         auto *renderer = new PlantUmlRenderer(this);
+        trackRenderer(renderer);
         connect(renderer, &PlantUmlRenderer::finished, this,
                 [this, renderer, generation = generation_, index = next_](const QByteArray &png, const QString &error) {
                     const auto image = QImage::fromData(png);
@@ -486,19 +510,19 @@ void InplacePreview::renderNext() {
         renderer->render(request.text);
         return;
     }
-    ensurePage();
-    if (!ready_) return;
     if ((request.language == "math" || request.language == "mathjax") && !mathError_.isEmpty()) {
         rendered(generation_, next_, {}, 0, 0, mathError_);
         return;
     }
-    busy_ = true;
     const QJsonObject data{{"generation", generation_}, {"index", next_}, {"directory", directory_}, {"interpreter", PyplotEnvironment::interpreter()}, {"language", request.language}, {"codeLanguage", request.codeLanguage}, {"text", request.text}, {"display", request.display}, {"fontSize", editor_->editorFontPointSize() * editor_->logicalDpiY() / 72.0}, {"zoom", static_cast<double>(editor_->editorFontPointSize()) / editor_->baseEditorFontPointSize()}, {"color", QColor(editor_->theme()->editorStyle(vte::Theme::Text).m_textColor).name()}, {"surface", QColor(editor_->theme()->editorStyle(vte::Theme::Text).m_backgroundColor).name()}, {"fontFamily", editor_->getTextEdit()->font().family()}, {"dark", Theme::isDark()}, {"scale", editor_->devicePixelRatioF()}, {"graphWidth", graphWidth()}};
     emit renderRequested(QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact)));
 }
 
 void InplacePreview::rendered(int generation, int index, const QString &png, int width, int height, const QString &error) {
-    busy_ = false;
+    // A late or duplicate response must not unlock another render using the same page.
+    if (generation != runningGeneration_ || index != runningIndex_ || generation < 0) return;
+    runningGeneration_ = -1;
+    cancelRender_ = {};
     if (generation == generation_ && index < requests_.size()) {
         Image image{QPixmap(), QSize(width, height)};
         image.pixmap.loadFromData(QByteArray::fromBase64(png.toLatin1()), "PNG");

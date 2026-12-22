@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　B03，释放不再使用的页面并处理过期请求。
-- **下一项**　B04，实测原生代码高亮。
-- **最近通过**　2026-12-23，B02 通过。B01 的六项失败均已修复，阅读时隐藏编辑页为 0。
+- **当前任务**　B04，实测原生代码高亮。
+- **下一项**　B05，按验证结果接入高亮。
+- **最近通过**　2026-12-23，B03 通过。40 轮切换后后台就地页为 0，关闭时无遗留任务。
 - **阻塞项**　M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。B 阶段可继续。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -114,7 +114,9 @@
   - 2026-12-23 | `7f681f0` 工作树，Linux Release、Qt 6.4.2，保留 Prism、KaTeX 与阅读页。就地预览从构造起暂停，工作区按模式、前后台和挂起状态分别启用源码高亮与卡片。原有正文解析、标题和选区保留。普通构建（含 clang-tidy）与离线帮助通过，A04/A05 对照 78 项无差异。[原始输入、视图、进程采样和日志](tests/perf/results/B02-7f681f0-linux/)。
   - B01 回归首轮 16/17，`tabs-math-8` 读取子进程 PSS 失败，见 logs.tar.gz 内 first.log。采样改为仅排除已经消失或为僵尸状态的进程，存活进程读不到数据仍报错。原三个 Qt 测试通过，修改测试程序后重跑其余 14 项全通过。阅读时 C++ 和公式 1、3、8 个标签隐藏页从 1、3、8 降至 0、0、0。独立回放离屏 3 次、X11 1 次均保持分屏源码高亮、选区与顶部源行 52，后台两次修改只请求最后的 x^4，撤销恢复 x^3。
   - X11 三篇公式转编辑后切换 40 轮，500 ms 时就地页 1，pending 1，关闭后均为 0。B03 继续检查首次异步渲染、旧结果和已创建页面的释放。
-- [ ] **B03 释放不再使用的页面**　依赖 B02。处理旧请求、定时器、页面就绪状态、缓存和过期回调。回到前台可重新初始化。快速切换、主题改变、挂起时关闭标签、注入旧版本通知后均无错误发布、永久等待或遗漏渲染。
+- [x] **B03 释放不再使用的页面**　依赖 B02。处理旧请求、定时器、页面就绪状态、缓存和过期回调。回到前台可重新初始化。快速切换、主题改变、挂起时关闭标签、注入旧版本通知后均无错误发布、永久等待或遗漏渲染。
+  - 2026-12-23 | `c90f02f` 工作树，Linux Release、Qt 6.4.2。原版加断言后 `replay` 和 `tabs-cpp-3` 均复现后台持页，单独释放网页后注入旧结果仍使最新公式的单次请求断言失败。现停用即销毁页面和通道，重置就绪状态，取消本地渲染，按正在执行的版本和序号接收回调。页面仍在时串行使用同一 DOM，旧版本完成只释放自己的请求。[失败复现、复测、快照及完整日志](tests/perf/results/B03-c90f02f-linux/)。
+  - Qt 测试 3/3、应用回归 14/14、常规 clang-tidy 构建、离线帮助和 78 项视图对照通过。离屏和 X11 回放确认过期结果不重复发起请求，同主题恢复复用 x^4，挂起时改深色不建页，恢复后 x^4 按深色重绘一次，挂起后关闭无迟到发布。X11 三篇公式阅读期间就地页 0，40 轮后只剩前台页，500 ms 时 pending 1，再等 425 ms 完成，关闭时页面累计创建 / 销毁 1/1，pending 0。保留固定时点的指标，前台首次加载延迟继续由 B06、M1 跟踪。
 - [ ] **B04 实测原生代码高亮**　依赖 B03。在测试中切换 `m_webCodeBlockHighlighterEnabled`，对照 [KSyntaxCodeBlockHighlighter](third_party/vtextedit/src/markdowneditor/ksyntaxcodeblockhighlighter.cpp) 与 Prism。逐项核对 C++、Python、Bash、JS、未知语言、pyplot 别名、缩进、跨行状态、颜色和长围栏输入延迟。记录差异及实际开关粒度。
 - [ ] **B05 接入已验证的高亮**　依赖 B04。按现有编辑器级开关选择，防止旧 JS 回调进入原生高亮器。不能等价的情况保留 Prism 并登记。原生支持的纯代码编辑会话不建隐藏页。
 - [ ] **B06 延迟剩余脚本初始化**　依赖 B03。检查 [inplace-preview.html](src/resources/web/inplace-preview.html)、[inplace-preview.js](src/resources/web/inplace-preview.js) 和数学字体加载。只在仍有旧页面且实测有收益时改。验证纯高亮不初始化 Viz、Mermaid 和数学字体，首次复杂渲染、错误重试和切换正常。若已无该路径，记录依据。
@@ -250,7 +252,7 @@ mkdir -p "$out"
 for run in 1 2 3; do
     QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --no-tests=error --output-on-failure -R '^tabs-' > "$out/run$run.txt" 2>&1
     cp build-perf/Testing/Temporary/LastTest.log "$out/run$run.log"
-    grep -E '^(pid |startup ms|readyMs |idle ms|firstEditMs |switched ms|closed ms|read )' "$out/run$run.log" > "$out/samples$run.txt"
+    grep -E '^(pid |startup ms|readyMs |idle ms|firstEditMs |switched ms|drainMs |closed ms|read )' "$out/run$run.log" > "$out/samples$run.txt"
 done
 python3 tests/perf/results/A03-3d70bdf-linux/check.py > "$out/check.txt"
 ```
@@ -314,6 +316,8 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf -j2 --no-tests=error --out
 ```
 
 B02 起，单独跑 `python3 -B tests/perf/run.py replay` 可复测编辑器恢复。用第二个标签遮住首篇，连续修改公式并切回，检查分屏源码着色、最新公式、选区、顶部源行和撤销。界面对照按 A04、A05 采集到新目录再比较。
+
+B03 起，`replay` 在新公式提交时注入上一页的返回值，并验证同主题恢复、挂起期间改主题及关闭。多标签的 `switched` 仍在 500 ms 采样，检查就地页最多一个，`drainMs` 记录此后等待 pending 清零的额外时间（最多约 5 秒，未清零失败），关闭时要求就地页和 pending 均为 0。
 
 ### 回归组
 

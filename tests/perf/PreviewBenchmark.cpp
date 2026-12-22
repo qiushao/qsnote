@@ -628,6 +628,11 @@ int previewTabs(const QString &kind, int count, const QElapsedTimer &startup) {
     }
     waitForEvents(500);
     sample("switched");
+    if (pages.inplace - pages.inplaceDestroyed > 1) qFatal("Retained pages for background editors");
+    const auto begin = startup.elapsed();
+    for (int i = 0; i < 250 && pendingTasks(workspace); ++i) waitForEvents(20);
+    if (pendingTasks(workspace)) qFatal("Incomplete editor work after switching");
+    printf("drainMs %lld\n", startup.elapsed() - begin);
     for (int i = count - 1; i >= 0; --i) {
         tabs->tabCloseRequested(i);
         if (tabs->count() != i) qFatal("Failed to close tab %d", i);
@@ -637,6 +642,7 @@ int previewTabs(const QString &kind, int count, const QElapsedTimer &startup) {
         qFatal("Stale document after closing tabs");
     waitForEvents(500);
     sample("closed");
+    if (pages.inplace != pages.inplaceDestroyed || pendingTasks(workspace)) qFatal("Unreleased editor resources");
     printf("read %d edit %d restored %d closed %d\n", count, count, count - 1, count);
     return 0;
 }
