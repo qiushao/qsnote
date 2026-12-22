@@ -582,6 +582,7 @@ int previewTabs(const QString &kind, int count, const QElapsedTimer &startup) {
     if (view && (last != view->revision() || startup.elapsed() - readyMs < 5000)) qFatal("Preview changed during idle");
     printf("readyMs %lld\n", readyMs);
     sample("idle");
+    if (pages.inplace) qFatal("Reading %d %s tabs created %d hidden pages, expected 0", count, qPrintable(kind), pages.inplace);
     if (!count) return 0;
     auto checkEditor = [&](int i) {
         auto *editor = workspace->findChild<QTextEdit *>("editor");

@@ -1,0 +1,25 @@
+ 1/17 Test #27: test_markdownparser ..............   Passed    3.73 sec
+ 2/17 Test #29: test_previewscrollstability ......   Passed    2.67 sec
+ 3/17 Test  #4: web_preview ......................   Passed   10.13 sec
+ 4/17 Test  #1: editor_replay ....................   Passed    4.95 sec
+ 5/17 Test  #5: preview_cycles ...................   Passed    8.84 sec
+ 6/17 Test #14: tabs-cpp-8 .......................***Failed    7.05 sec
+Reading 8 cpp tabs created 8 hidden pages, expected 0
+ 7/17 Test #15: tabs-math-8 ......................***Failed    6.75 sec
+Reading 8 math tabs created 8 hidden pages, expected 0
+ 8/17 Test #11: tabs-cpp-3 .......................***Failed    6.79 sec
+Reading 3 cpp tabs created 3 hidden pages, expected 0
+ 9/17 Test #12: tabs-math-3 ......................***Failed    6.58 sec
+Reading 3 math tabs created 3 hidden pages, expected 0
+10/17 Test #13: tabs-plain-8 .....................   Passed    8.05 sec
+11/17 Test #10: tabs-plain-3 .....................   Passed    7.85 sec
+12/17 Test  #8: tabs-cpp-1 .......................***Failed    6.57 sec
+Reading 1 cpp tabs created 1 hidden pages, expected 0
+13/17 Test  #9: tabs-math-1 ......................***Failed    6.51 sec
+Reading 1 math tabs created 1 hidden pages, expected 0
+14/17 Test  #7: tabs-plain-1 .....................   Passed    6.85 sec
+15/17 Test  #6: tabs-empty .......................   Passed    5.24 sec
+16/17 Test #16: startup_session ..................   Passed    1.92 sec
+17/17 Test #28: test_markdowneditor ..............   Passed  257.61 sec
+65% tests passed, 6 tests failed out of 17
+Total Test time (real) = 257.63 sec

@@ -1,0 +1,10 @@
+#0  0x00005555557048f0 in InplacePreview::ensurePage() ()
+#1  0x0000555555704a93 in QtPrivate::QFunctorSlotObject<InplacePreview::InplacePreview(MarkdownEditor*)::{lambda(int, unsigned long long, QString const&)#1}, 3, QtPrivate::List<int, unsigned long long, QString const&>, void>::impl(int, QtPrivate::QSlotObjectBase*, QObject*, void**, bool*) ()
+#2  0x00007fffeb583d9b in ??? () at /lib/x86_64-linux-gnu/libQt6Core.so.6
+#3  0x00007ffff752da4f in vte::VMarkdownEditor::externalCodeBlockHighlightRequested(int, unsigned long long, QString const&) () at /home/qiushao/sources/clion-projects/qsnote/build-perf/third_party/vtextedit/src/libVTextEdit.so.8
+#4  0x00007fffeb583d9b in ??? () at /lib/x86_64-linux-gnu/libQt6Core.so.6
+#5  0x00007ffff752e9dc in vte::WebCodeBlockHighlighter::externalCodeBlockHighlightRequested(int, unsigned long long, QString const&) () at /home/qiushao/sources/clion-projects/qsnote/build-perf/third_party/vtextedit/src/libVTextEdit.so.8
+#6  0x00007ffff76b534d in vte::WebCodeBlockHighlighter::highlightInternal(int) () at /home/qiushao/sources/clion-projects/qsnote/build-perf/third_party/vtextedit/src/libVTextEdit.so.8
+#7  0x00007ffff754cc14 in vte::CodeBlockHighlighter::highlight(unsigned long long, QList<vte::md::FencedCodeBlock> const&) () at /home/qiushao/sources/clion-projects/qsnote/build-perf/third_party/vtextedit/src/libVTextEdit.so.8
+#8  0x00007ffff75852a6 in vte::MarkdownHighlighter::updateCodeBlocks(QSharedPointer<vte::MarkdownHighlighterResult> const&) () at /home/qiushao/sources/clion-projects/qsnote/build-perf/third_party/vtextedit/src/libVTextEdit.so.8
+#9  0x00007ffff758bcf5 in vte::MarkdownHighlighter::handleParseResult(QSharedPointer<vte::md::MarkdownParseResult> const&) () at /home/qiushao/sources/clion-projects/qsnote/build-perf/third_party/vtextedit/src/libVTextEdit.so.8
