@@ -1,0 +1,6 @@
+/home/qiushao/sources/clion-projects/qsnote/build-perf/results/A06-a6c76ab-linux/release/qsnote_1.0.10_amd64.deb 11210994
+build-perf/results/A06-a6c76ab-linux/root/usr/bin/qsnote 19015440
+6f90a031e1ff16bb35627e8a4dce25776ba260592bf3a575e51d109c86741a49  /home/qiushao/sources/clion-projects/qsnote/build-perf/results/A06-a6c76ab-linux/release/qsnote_1.0.10_amd64.deb
+836128f53f655288430386f2afed2b26f9158c215d3f28cad51688892acae2c7  build-perf/results/A06-a6c76ab-linux/root/usr/bin/qsnote
+regular files 78 bytes 27622402
+27951104	build-perf/results/A06-a6c76ab-linux/root

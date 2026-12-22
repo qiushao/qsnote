@@ -1,0 +1,16 @@
+src/core/ArticleRenderer.cpp
+src/core/ArticleRenderer.h
+src/core/BookArchive.cpp
+src/core/BookArchive.h
+src/core/EbookExporter.cpp
+src/core/WebTranslations.h
+src/ui/EbookReader.cpp
+src/ui/EbookReader.h
+src/ui/InplacePreview.cpp
+src/ui/InplacePreview.h
+src/ui/MarkdownPreview.cpp
+src/ui/MarkdownPreview.h
+src/ui/SiteNavigationIconPicker.cpp
+src/ui/SiteNavigationIconPicker.h
+src/ui/SitePreviewDialog.cpp
+src/ui/SitePreviewDialog.h

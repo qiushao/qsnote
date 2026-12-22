@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　无。A05 已验收，应用仍用原后端。
-- **下一项**　A06，盘点发布依赖。
-- **最近通过**　2026-12-23，A05。旧版两轮各 78 项无差异，锚点、任务行号、公式符号和像素负例均检出。
+- **当前任务**　无。A06 已验收，非 Linux 发行包大小待测。
+- **下一项**　A07，提前验证高风险项。
+- **最近通过**　2026-12-23，A06。Linux 旧版 DEB 打包及离线 DOT 通过，跨平台依赖已盘点。
 - **阻塞项**　无。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -85,7 +85,20 @@
   - 2026-12-22～23 | `94894c3` 加本项测试代码，同 A04 Linux Qt 6.4.2、原 WebEngine 和 VTextEdit。固定离屏 Fusion、浅色、96 DPI、1× 和 A04 各视图宽度。字体匹配见[环境记录](tests/perf/results/A05-94894c3-linux/environment.txt)，编辑器为 Noto Sans CJK SC 12，网页记录实际 CSS 字体栈。光标不闪烁，网页动画固定在 0，等待渲染通知、字体、两帧、图片解码和就地预览空闲。
   - [采样与核对结果](tests/perf/results/A05-94894c3-linux/) 的 `runs.tar.gz` 保存两轮原始输出。A04 的文本、DOM、图片和截图保持原样。补充 JSON 基线记录首块或标题选区、编辑器各块的源行和 UTF-16 起点及长度、网页块标签和锚点、源行、可见文本、图片尺寸和各块矩形。两轮各 78 项通过，23 张视口截图像素一致。原始差异限于临时文件路径、错误日志路径和导出属性顺序。比较时只规范化这几项，矩形及像素精确对照。
   - 在临时副本分别改坏 `notes-1`、任务源行 6 → 61 和公式 π → λ，均单独检出，详见 [a05-negative.txt](tests/perf/results/A05-94894c3-linux/a05-negative.txt)。改动像素 (7, 9) 也能定位并保存差异图。换机先复核环境和字体，不覆盖基准。
-- [ ] **A06 盘点发布依赖**　依赖 A01。查两级 CMake、qrc、翻译、构建脚本与 CI。按平台列 WebEngine 专有、共享、待核实依赖。记录旧包归档、解包和额外运行时大小。无实包的平台标待测，独立于 B～G 推进。
+- [x] **A06 盘点发布依赖**　依赖 A01。查两级 CMake、qrc、翻译、构建脚本与 CI。按平台列 WebEngine 专有、共享、待核实依赖。记录旧包归档、解包和额外运行时大小。无实包的平台标待测，独立于 B～G 推进。
+  - 2026-12-23 | `a6c76ab`，仅清单改动。Linux Mint 22.2 amd64、Qt 6.4.2、Release 1.0.10、clang-tidy 开、资源压缩开、PERF 关。原构建目录的清单属 root 导致 CPack 写入失败，改用新目录 `build-a06`，完整构建、离线帮助、打包、CI 文件检查及解包程序离线 DOT 均通过。[原始数据](tests/perf/results/A06-a6c76ab-linux/) 含包哈希、文件清单、ELF、依赖及资源明细和日志。未提交发行二进制。
+  - Linux 实测 DEB 11,210,994 B（10.69 MiB），解包 78 个普通文件 27,622,402 B（26.34 MiB），磁盘占用 26.66 MiB。控制字段 Installed-Size 为 39,780 KiB，另列。主程序直接需要 WebEngineWidgets、WebEngineCore、WebChannel，VTextEdit 从包内加载，ldd 无缺失。下列五个专用系统包 Installed-Size 合计 190,176 KiB（185.72 MiB）。本机已装，APT 模拟仅新增 qsnote。未测干净系统新增依赖，H04 复核。
+  - 共用构建入口见[顶层 CMake](CMakeLists.txt)、[应用 CMake](src/CMakeLists.txt)。必选 WebEngineWidgets 和 WebChannel，测试目标继承应用链接。离线帮助经 `qsnote_user_docs`、`--render-docs` 使用 ArticleRenderer。专用翻译为 [qtwebengine_zh_CN.qm](src/resources/translations.qrc.in) 和 [ApplicationLanguage](src/core/ApplicationLanguage.cpp) 的对应加载器。`WebTranslations.h` 注入应用词条，核对 `qsnote_en_US.ts` 的 Web、PreviewBridge、InplacePreview、ArticleRenderer 等上下文后再迁移。保留 qtbase 和通用应用翻译。
+  - `ui.qrc` 包含预览 HTML、JS、阅读器 find.js 和脚本库，两个预览入口都从 Qt 载入 qwebchannel.js。`third_party/vnote-web.qrc` 56 文件共 9,185,789 B。逐项核实 KaTeX 字体、图表库和许可的最后使用者。保留导出及站点共用的 article.css、highlight.css、电子书使用的 preview.css、site.qrc 主题脚本、离线帮助 docs.js、作者脚本和 JS 语法高亮。PDF 阅读使用 Qt Quick/Pdf，主窗口动画也使用 Quick，单独评估。
+
+  | 平台 | WebEngine 专用 | 共享或独立保留 | 待核实 |
+  |---|---|---|---|
+  | Linux | [CI](.github/workflows/linux.yml) 的 qt6-webengine-dev、qt6-webchannel-dev。CPack 通过 shlibdeps 引入 libqt6webenginewidgets6、libqt6webenginecore6、libqt6webenginecore6-bin、libqt6webchannel6，间接引入 libqt6webengine6-data | Qt Quick、QML、PDF、Network、SVG、PlantUML、Graphviz、JRE | Positioning 为 Core 的依赖。移除后核对 Positioning、PrintSupport、ICU 和图形栈的其他使用者 |
+  | Windows x64 | [CI](.github/workflows/windows-msvc2022.yml) 的 qtwebengine、qtwebchannel。[脚本](scripts/windows-build.ps1) 用 windeployqt，核验 Qt6WebEngineCore.dll、QtWebEngineProcess.exe、资源及缩放 pak、en-US/zh-CN locales，已删 DevTools pak | PDF、PdfQuick、QML、CRT、TLS、平台插件 | WebChannel/Widgets 实际 DLL、qtpositioning、icudtl.dat、d3dcompiler 和图形依赖。无 ZIP/7z 实包，归档、解包和额外运行时待测 |
+  | macOS x86_64 / arm64 | [CI](.github/workflows/macos.yml) 的 qtwebengine、qtwebchannel。[脚本](scripts/macos-build.sh) 用 macdeployqt，检查 QtWebEngineCore.framework、资源 pak 和 Helpers/QtWebEngineProcess.app，已删 DevTools pak | QtQuick/Pdf、QML、Cocoa、图像及 TLS 插件、VTextEdit | WebChannel/Widgets 和 Positioning Framework、资源与助手的签名和加载路径。无 DMG 实包，各架构归档、解包和额外运行时待测 |
+
+  Windows 和 macOS 均跑 [check-package.py](scripts/check-package.py)。后续保留离线图表检查，单独更新对旧助手的要求。
+
 - [ ] **A07 提前验证高风险项**　依赖 A05。分别试验中英混排、跨页表格、数学矩阵、带粗斜体标签的 Mermaid、带 CSS 的 EPUB、带自定义脚本的站点。每项给出最小样本、差异和候选方案的离线依赖、体积与许可。将结果写到 F、G 对应项。此项只验证可行性，不能据此删除旧实现。
 
 ## B · 先消除每个后台标签的隐藏网页
@@ -251,6 +264,24 @@ out="build-perf/results/views-$(date +%Y%m%d-%H%M%S)"
 python3 -B tests/perf/snapshots.py "$out"
 python3 -B tests/perf/compare_snapshots.py "$out" --diff "$out/diff"
 python3 -B tests/perf/test_compare_snapshots.py -v
+```
+
+### Linux 旧包 · A06
+
+```bash
+set -e
+cmake -S . -B build-a06 -DCMAKE_BUILD_TYPE=Release -DAPP_VERSION=1.0.10 > a06-configure.log 2>&1
+cmake --build build-a06 --parallel 16 --target qsnote qsnote_user_docs > build-a06/build.log 2>&1
+out="$(mktemp -d "$PWD/build-a06/package-XXXXXX")"
+cpack --config build-a06/CPackConfig.cmake -B "$out" > "$out/cpack.log" 2>&1
+stat -c '%n %s' "$out"/*.deb
+dpkg-deb -f "$out"/*.deb
+dpkg-deb -x "$out"/*.deb "$out/root"
+find "$out/root" -type f -printf '%s\n' | awk '{sum+=$1} END {print NR,sum}'
+readelf -d "$out/root/usr/bin/qsnote"
+ldd "$out/root/usr/bin/qsnote"
+dpkg-query -W -f='${Package}\t${Version}\t${Installed-Size}\n' libqt6webchannel6 libqt6webengine6-data libqt6webenginecore6 libqt6webenginecore6-bin libqt6webenginewidgets6
+QT_QPA_PLATFORM=offscreen QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu python3 scripts/check-package.py "$out/root/usr/bin/qsnote"
 ```
 
 ### 回归组
