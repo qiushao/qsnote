@@ -604,6 +604,7 @@ int previewTabs(const QString &kind, int count, const QElapsedTimer &startup) {
     }
     QStringList ids;
     QStringList sources;
+    int stale = 0;
     for (int i = 0; i < count; ++i) {
         QFile file(QString("tab-%1.md").arg(i));
         const auto source = QString("# Tab %1\n\n").arg(i) + body;
@@ -616,6 +617,12 @@ int previewTabs(const QString &kind, int count, const QElapsedTimer &startup) {
         sources << source;
         workspace->openExternalFile(path);
         if (workspace->currentNoteId() != ids.last() || !preview->isChecked()) qFatal("Tab %d did not open in reading mode", i);
+        auto *editor = workspace->activeEditor();
+        QObject::connect(editor->getPreviewMgr(), &vte::PreviewMgr::previewDataUpdated, editor,
+                         [&, editor](vte::PreviewData::Source source, const QVector<QTextBlock> &blocks) {
+            if (source == vte::PreviewData::MathBlock && !blocks.isEmpty()
+                && (workspace->activeEditor() != editor || !edit->isChecked())) ++stale;
+        });
     }
     if (workspace->openDocuments() != ids) qFatal("Wrong open tabs");
     auto *view = workspace->findChild<MarkdownPreview *>();
@@ -700,6 +707,15 @@ int previewTabs(const QString &kind, int count, const QElapsedTimer &startup) {
     for (int i = 0; i < 250 && pendingTasks(workspace); ++i) waitForEvents(20);
     if (pendingTasks(workspace)) qFatal("Incomplete editor work after switching");
     printf("drainMs %lld\n", startup.elapsed() - begin);
+    // No keystroke should be required to finish the active editor's work.
+    auto *document = workspace->activeEditor()->document();
+    if (kind == "cpp" && document->findBlockByNumber(3).layout()->formats().size() < 3)
+        qFatal("Missing source highlighting after switching");
+    if (kind == "math") {
+        const auto data = vte::BlockPreviewData::get(document->findBlockByNumber(4));
+        if (!data || data->getPreviewData().isEmpty() || data->getPreviewData().first()->source() != vte::PreviewData::MathBlock)
+            qFatal("Missing formula after switching");
+    }
     for (int i = count - 1; i >= 0; --i) {
         tabs->tabCloseRequested(i);
         if (tabs->count() != i) qFatal("Failed to close tab %d", i);
@@ -709,6 +725,8 @@ int previewTabs(const QString &kind, int count, const QElapsedTimer &startup) {
         qFatal("Stale document after closing tabs");
     waitForEvents(500);
     sample("closed");
+    printf("staleCards %d\n", stale);
+    if (stale) qFatal("Published formula for inactive editor");
     if (pages.inplace != pages.inplaceDestroyed || pendingTasks(workspace)) qFatal("Unreleased editor resources");
     printf("read %d edit %d restored %d closed %d\n", count, count, count - 1, count);
     return 0;

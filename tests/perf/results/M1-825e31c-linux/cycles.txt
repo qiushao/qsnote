@@ -1,0 +1,4 @@
+cycle 10 main 222456 KiB renderer 158200 KiB processes 4 pending 0 stale 0
+cycle 20 main 221064 KiB renderer 151472 KiB processes 4 pending 0 stale 0
+cycle 30 main 224480 KiB renderer 127352 KiB processes 4 pending 0 stale 0
+cycle 40 main 223788 KiB renderer 142596 KiB processes 4 pending 0 stale 0

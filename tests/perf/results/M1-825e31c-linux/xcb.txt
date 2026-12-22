@@ -1,0 +1,10 @@
+pid 105260 kind math tabs 3
+startup ms 2001 mainKiB 132939 treeKiB 255703 children 4 web 4 visible 1 reading 1/0 inplace 0/0 pending 0
+readyMs 756
+idle ms 5757 mainKiB 132939 treeKiB 254993 children 4 web 4 visible 1 reading 1/0 inplace 0/0 pending 0
+firstEditMs 12.962
+switched ms 8387 mainKiB 134082 treeKiB 299127 children 5 web 5 visible 0 reading 1/0 inplace 1/0 pending 0
+drainMs 0
+closed ms 8960 mainKiB 137671 treeKiB 272617 children 4 web 4 visible 0 reading 1/0 inplace 1/1 pending 0
+staleCards 0
+read 3 edit 3 restored 2 closed 3
