@@ -1,4 +1,6 @@
 #include "ui/MainWindow.h"
+#include "core/EbookExporter.h"
+#include <QApplication>
 #include "ui/InplacePreview.h"
 #include "ui/EditorWorkspace.h"
 #include "ui/FindReplaceDialog.h"
@@ -34,7 +36,7 @@ static int rssKiB(qint64 pid) {
     qFatal("Cannot get process RSS");
 }
 
-static QVariant evaluate(MarkdownPreview &view, const QString &code) {
+static QVariant evaluate(QWebEngineView &view, const QString &code) {
     QEventLoop loop;
     QVariant result;
     view.page()->runJavaScript(code, [&](const QVariant &v) {
@@ -342,6 +344,126 @@ static void waitForPreview(MarkdownPreview &view, const int &last, int step) {
     for (int i = 0; last != view.revision() && i < 250; ++i) waitForEvents(20);
     if (last != view.revision()) qFatal("Pending preview at step %d", step);
 }
+
+static QString readFixture(const QString &fileName) {
+    QFile file(fileName);
+    if (!file.open(QIODevice::ReadOnly)) qFatal("Cannot read %s", qPrintable(fileName));
+    return QString::fromUtf8(file.readAll());
+}
+
+static void saveFixture(const QString &fileName, const QString &text) {
+    QFile file(fileName);
+    const auto bytes = text.toUtf8();
+    if (!file.open(QIODevice::NewOnly | QIODevice::WriteOnly) || file.write(bytes) != bytes.size())
+        qFatal("Cannot save %s", qPrintable(fileName));
+}
+
+static void captureWeb(QWebEngineView &view, const QString &mode) {
+    evaluate(view, R"JS(
+        window.captureReady = false;
+        document.fonts.ready.then(() => requestAnimationFrame(() =>
+            requestAnimationFrame(() => window.captureReady = true)));
+        true
+    )JS");
+    const QString ready = "window.captureReady && [...document.images].every(img => img.complete && img.naturalWidth > 0)";
+    for (int i = 0; i < 250 && !evaluate(view, ready).toBool(); ++i) waitForEvents(20);
+    if (!evaluate(view, ready).toBool()) qFatal("Unfinished %s assets", qPrintable(mode));
+    waitForEvents(150);
+    if (!view.grab().save(mode + ".png")) qFatal("Cannot save web screenshot");
+}
+
+int captureSnapshots(const QString &name) {
+    QApplication::setCursorFlashTime(0);
+    const auto source = readFixture("source.md");
+    int last = -1;
+    MainWindow window;
+    window.resize(1200, 760);
+    window.show();
+    auto *workspace = window.findChild<EditorWorkspace *>();
+    workspace->openExternalFile(QDir::current().absoluteFilePath("source.md"));
+    auto *view = workspace->findChild<MarkdownPreview *>();
+    QObject::connect(view->findChild<PreviewBridge *>(), &PreviewBridge::renderedReceived, &window, [&](int revision) {
+        last = revision;
+    });
+    waitForPreview(*view, last, 0);
+    captureWeb(*view, "reading");
+    const auto readingSize = view->size();
+    saveFixture("reading.html", evaluate(*view, "document.querySelector('#content').innerHTML").toString());
+    auto *editor = workspace->findChild<QTextEdit *>("editor");
+    auto *inplace = workspace->findChild<InplacePreview *>();
+    for (const QString &mode : {"edit", "livePreview"}) {
+        workspace->findChild<QPushButton *>(mode + "Mode")->click();
+        waitForEvents(600);
+        for (int i = 0; i < 500 && inplace->isBusy(); ++i) waitForEvents(20);
+        if (inplace->isBusy() || !editor->isVisible() || editor->toPlainText() != source)
+            qFatal("Incorrect %s content", qPrintable(mode));
+        saveFixture(mode + ".txt", editor->toPlainText());
+        if (!editor->grab().save(mode + ".png")) qFatal("Cannot save editor screenshot");
+    }
+    const auto editorSize = editor->size();
+    workspace->findChild<QPushButton *>("previewMode")->click();
+    waitForPreview(*view, last, 1);
+    if (name == "outline") {
+        evaluate(*view, "document.querySelector('#content input').click(); true");
+        auto checked = source;
+        checked.replace("[ ]", "[x]");
+        if (editor->toPlainText() != checked) qFatal("Task changed wrong source line");
+        editor->undo();
+        if (editor->toPlainText() != source) qFatal("Task undo failed");
+    } else if (name == "cards") {
+        if (!evaluate(*view, "document.querySelector('#content img').click(); !!document.querySelector('dialog.image-viewer[open] img')").toBool())
+            qFatal("Image viewer did not open");
+        evaluate(*view, "document.querySelector('dialog.image-viewer').close(); true");
+    } else if (name == "long") {
+        view->scrollToLine(280);
+        waitForEvents(150);
+        if (evaluate(*view, "scrollY").toInt() <= 0) qFatal("Long article did not scroll");
+    } else if (name == "diagrams") {
+        if (!evaluate(*view, "!!document.querySelector('#content .diagram svg') && !!document.querySelector('#content pre code.language-cpp')").toBool())
+            qFatal("Missing rendered diagram or code");
+    } else if (name == "error" && !evaluate(*view, "!!document.querySelector('p.render-error')").toBool()) {
+        qFatal("Missing preview error");
+    }
+    window.hide();
+    Notebook book;
+    book.id = name;
+    book.type = "ebook";
+    book.name = "export";
+    book.path = QDir::currentPath();
+    book.config["autoNumberChapters"] = true;
+    book.notes.append(Note{"main", {}, "正文", source, false, {}, "source.md"});
+    if (name == "book") book.notes.append(Note{"child", "main", "子章", readFixture("child.md"), false, {}, "child.md"});
+    QString error;
+    const auto html = EbookExporter::exportBook(book, {}, EbookExporter::Format::Html, book.path, &error);
+    if (name == "error") {
+        if (!html.isEmpty() || !error.contains("Mermaid")) qFatal("Expected strict Mermaid error");
+        saveFixture("export-error.txt", error);
+    } else {
+        if (html.isEmpty()) qFatal("Export failed: %s", qPrintable(error));
+        QWebEngineView exported;
+        exported.resize(900, 760);
+        exported.show();
+        QEventLoop loop;
+        bool loaded = false;
+        QObject::connect(&exported, &QWebEngineView::loadFinished, &loop, [&](bool ok) {
+            loaded = ok;
+            loop.quit();
+        });
+        QTimer::singleShot(10000, &loop, &QEventLoop::quit);
+        exported.load(QUrl::fromLocalFile(html));
+        loop.exec();
+        if (!loaded) qFatal("Cannot open exported HTML");
+        captureWeb(exported, "export");
+        if (name == "book" && !evaluate(exported, R"JS(
+            document.querySelector('a[href="#chapter-2-target"]').click();
+            location.hash === '#chapter-2-target' && !!document.querySelector(':target')
+        )JS").toBool()) qFatal("Broken chapter link");
+    }
+    printf("%s blocks %d reading %dx%d editor %dx%d export %s\n", qPrintable(name), editor->document()->blockCount(),
+           readingSize.width(), readingSize.height(), editorSize.width(), editorSize.height(), html.isEmpty() ? "strict-error" : "html");
+    return 0;
+}
+
 
 int previewTabs(const QString &kind, int count, const QElapsedTimer &startup) {
     PageCounts pages;

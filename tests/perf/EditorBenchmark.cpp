@@ -717,6 +717,7 @@ static void prepareSession() {
 }
 
 int benchmarkPreview();
+int captureSnapshots(const QString &name);
 int previewCycles();
 int previewTabs(const QString &kind, int count, const QElapsedTimer &startup);
 int benchmarkExport(const QString &format);
@@ -750,6 +751,7 @@ int main(int argc, char **argv) {
         checkTodos();
         return 0;
     }
+    if (mode == "snapshots" && argc == 3) return captureSnapshots(QString::fromLocal8Bit(argv[2]));
     if (mode == "preview") return benchmarkPreview();
     if (mode == "cycles") return previewCycles();
     if (mode == "tabs" && argc == 4) return previewTabs(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[3]).toInt(), timer);

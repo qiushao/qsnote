@@ -1,0 +1,5 @@
+ M tasks.md
+ M tests/perf/EditorBenchmark.cpp
+ M tests/perf/PreviewBenchmark.cpp
+?? tests/perf/fixtures/
+?? tests/perf/snapshots.py
