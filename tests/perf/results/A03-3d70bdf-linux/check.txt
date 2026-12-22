@@ -1,0 +1,10 @@
+pid 33918 kind cpp tabs 3
+startup ms 2001 mainKiB 113971 treeKiB 446152 children 7 web 7 visible 1 reading 1/0 inplace 3/0 pending 0
+psutil 5.9.8 KiB {33918: 113971, 33933: 18816, 33934: 11174, 33936: 2201, 33955: 51552, 33973: 78202, 33974: 85598, 33980: 84638} total 446152
+readyMs 776
+idle ms 5778 mainKiB 113970 treeKiB 417829 children 7 web 7 visible 1 reading 1/0 inplace 3/0 pending 0
+psutil 5.9.8 KiB {33918: 113984, 33933: 18814, 33934: 11173, 33936: 2202, 33955: 52637, 33973: 68673, 33974: 76341, 33980: 75181} total 419005
+firstEditMs 7.291
+switched ms 7304 mainKiB 114387 treeKiB 432317 children 7 web 7 visible 0 reading 1/0 inplace 3/0 pending 0
+closed ms 7889 mainKiB 119856 treeKiB 257825 children 4 web 4 visible 0 reading 1/0 inplace 3/3 pending 0
+read 3 edit 3 restored 2 closed 3

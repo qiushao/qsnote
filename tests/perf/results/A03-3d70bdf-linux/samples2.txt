@@ -1,0 +1,76 @@
+pid 35715 kind empty tabs 0
+startup ms 2002 mainKiB 72662 treeKiB 72662 children 0 web 0 visible 0 reading 0/0 inplace 0/0 pending 0
+readyMs 115
+idle ms 5118 mainKiB 72690 treeKiB 72690 children 0 web 0 visible 0 reading 0/0 inplace 0/0 pending 0
+pid 35738 kind plain tabs 1
+startup ms 2002 mainKiB 105716 treeKiB 227625 children 4 web 4 visible 1 reading 1/0 inplace 0/0 pending 0
+readyMs 617
+idle ms 5619 mainKiB 105715 treeKiB 227579 children 4 web 4 visible 1 reading 1/0 inplace 0/0 pending 0
+firstEditMs 7.427
+switched ms 6163 mainKiB 105743 treeKiB 228007 children 4 web 4 visible 0 reading 1/0 inplace 0/0 pending 0
+closed ms 6711 mainKiB 105743 treeKiB 228039 children 4 web 4 visible 0 reading 1/0 inplace 0/0 pending 0
+read 1 edit 1 restored 0 closed 1
+pid 35826 kind cpp tabs 1
+startup ms 2001 mainKiB 110515 treeKiB 300787 children 5 web 5 visible 1 reading 1/0 inplace 1/0 pending 0
+readyMs 678
+idle ms 5680 mainKiB 110514 treeKiB 291681 children 5 web 5 visible 1 reading 1/0 inplace 1/0 pending 0
+firstEditMs 8.094
+switched ms 6230 mainKiB 110540 treeKiB 292339 children 5 web 5 visible 0 reading 1/0 inplace 1/0 pending 0
+closed ms 6785 mainKiB 113544 treeKiB 237601 children 4 web 4 visible 0 reading 1/0 inplace 1/1 pending 0
+read 1 edit 1 restored 0 closed 1
+pid 35933 kind math tabs 1
+startup ms 2001 mainKiB 108405 treeKiB 313379 children 5 web 5 visible 1 reading 1/0 inplace 1/0 pending 0
+readyMs 631
+idle ms 5633 mainKiB 108405 treeKiB 303178 children 5 web 5 visible 1 reading 1/0 inplace 1/0 pending 0
+firstEditMs 7.561
+switched ms 6182 mainKiB 108261 treeKiB 304098 children 5 web 5 visible 0 reading 1/0 inplace 1/0 pending 0
+closed ms 6737 mainKiB 111359 treeKiB 235879 children 4 web 4 visible 0 reading 1/0 inplace 1/1 pending 0
+read 1 edit 1 restored 0 closed 1
+pid 36042 kind plain tabs 3
+startup ms 2001 mainKiB 106199 treeKiB 228008 children 4 web 4 visible 1 reading 1/0 inplace 0/0 pending 0
+readyMs 636
+idle ms 5638 mainKiB 106199 treeKiB 227939 children 4 web 4 visible 1 reading 1/0 inplace 0/0 pending 0
+firstEditMs 7.377
+switched ms 7129 mainKiB 106383 treeKiB 244887 children 4 web 4 visible 0 reading 1/0 inplace 0/0 pending 0
+closed ms 7693 mainKiB 106355 treeKiB 224063 children 4 web 4 visible 0 reading 1/0 inplace 0/0 pending 0
+read 3 edit 3 restored 2 closed 3
+pid 36139 kind cpp tabs 3
+startup ms 2002 mainKiB 113921 treeKiB 431415 children 7 web 7 visible 1 reading 1/0 inplace 3/0 pending 0
+readyMs 785
+idle ms 5787 mainKiB 113921 treeKiB 403345 children 7 web 7 visible 1 reading 1/0 inplace 3/0 pending 0
+firstEditMs 4.219
+switched ms 7342 mainKiB 114311 treeKiB 417622 children 7 web 7 visible 0 reading 1/0 inplace 3/0 pending 0
+closed ms 7929 mainKiB 119779 treeKiB 257882 children 4 web 4 visible 0 reading 1/0 inplace 3/3 pending 0
+read 3 edit 3 restored 2 closed 3
+pid 36311 kind math tabs 3
+startup ms 2001 mainKiB 111334 treeKiB 448305 children 7 web 7 visible 1 reading 1/0 inplace 3/0 pending 0
+readyMs 660
+idle ms 5663 mainKiB 111334 treeKiB 419865 children 7 web 7 visible 1 reading 1/0 inplace 3/0 pending 0
+firstEditMs 7.163
+switched ms 7415 mainKiB 111222 treeKiB 434077 children 7 web 7 visible 0 reading 1/0 inplace 3/0 pending 0
+closed ms 8000 mainKiB 116884 treeKiB 254596 children 4 web 4 visible 0 reading 1/0 inplace 3/3 pending 0
+read 3 edit 3 restored 2 closed 3
+pid 36484 kind plain tabs 8
+startup ms 2001 mainKiB 107260 treeKiB 229706 children 4 web 4 visible 1 reading 1/0 inplace 0/0 pending 0
+readyMs 679
+idle ms 5681 mainKiB 107260 treeKiB 229776 children 4 web 4 visible 1 reading 1/0 inplace 0/0 pending 0
+firstEditMs 7.328
+switched ms 7315 mainKiB 107532 treeKiB 245152 children 4 web 4 visible 0 reading 1/0 inplace 0/0 pending 0
+closed ms 7898 mainKiB 107536 treeKiB 247396 children 4 web 4 visible 0 reading 1/0 inplace 0/0 pending 0
+read 8 edit 8 restored 7 closed 8
+pid 36577 kind cpp tabs 8
+startup ms 2001 mainKiB 128357 treeKiB 794444 children 12 web 12 visible 1 reading 1/0 inplace 8/0 pending 0
+readyMs 991
+idle ms 5994 mainKiB 128357 treeKiB 717215 children 12 web 12 visible 1 reading 1/0 inplace 8/0 pending 0
+firstEditMs 5.914
+switched ms 7751 mainKiB 128745 treeKiB 732835 children 12 web 12 visible 0 reading 1/0 inplace 8/0 pending 0
+closed ms 8374 mainKiB 136256 treeKiB 274520 children 4 web 4 visible 0 reading 1/0 inplace 8/8 pending 0
+read 8 edit 8 restored 7 closed 8
+pid 36909 kind math tabs 8
+startup ms 2000 mainKiB 118781 treeKiB 821648 children 12 web 12 visible 1 reading 1/0 inplace 8/0 pending 0
+readyMs 723
+idle ms 5724 mainKiB 118781 treeKiB 746023 children 12 web 12 visible 1 reading 1/0 inplace 8/0 pending 0
+firstEditMs 6.238
+switched ms 7583 mainKiB 118697 treeKiB 718594 children 12 web 12 visible 0 reading 1/0 inplace 8/0 pending 0
+closed ms 8212 mainKiB 126491 treeKiB 253751 children 4 web 4 visible 0 reading 1/0 inplace 8/8 pending 0
+read 8 edit 8 restored 7 closed 8

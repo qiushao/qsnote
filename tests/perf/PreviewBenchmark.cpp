@@ -1,4 +1,5 @@
 #include "ui/MainWindow.h"
+#include "ui/InplacePreview.h"
 #include "ui/EditorWorkspace.h"
 #include "ui/FindReplaceDialog.h"
 #include <QCheckBox>
@@ -19,6 +20,7 @@
 #include <QImage>
 #include <QJsonDocument>
 #include <QTimer>
+#include <QSet>
 #include <algorithm>
 #include <chrono>
 
@@ -235,22 +237,69 @@ int benchmarkPreview() {
     return 0;
 }
 
-static int descendants(qint64 pid) {
+static void descendants(qint64 pid, QSet<qint64> &pids) {
     const QDir threads(QString("/proc/%1/task").arg(pid));
-    int count = 0;
     for (const auto &tid : threads.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
         QFile file(threads.filePath(tid + "/children"));
         if (!file.open(QIODevice::ReadOnly)) continue;
         for (const auto &child : file.readAll().simplified().split(' ')) {
-            if (!child.isEmpty()) count += 1 + descendants(child.toLongLong());
+            const auto id = child.toLongLong();
+            if (!id || pids.contains(id)) continue;
+            pids.insert(id);
+            descendants(id, pids);
         }
     }
-    return count;
 }
+
+static qint64 pssKiB(qint64 pid) {
+    QFile file(QString("/proc/%1/smaps_rollup").arg(pid));
+    if (file.open(QIODevice::ReadOnly)) {
+        for (const auto &line : file.readAll().split('\n')) {
+            if (line.startsWith("Pss:")) return line.simplified().split(' ').at(1).toLongLong();
+        }
+    }
+    qFatal("Cannot read PSS for PID %lld", pid);
+}
+
+static int pendingTasks(EditorWorkspace *workspace) {
+    const auto processes = workspace->findChildren<QProcess *>();
+    const auto timers = workspace->findChildren<QTimer *>(QString(), Qt::FindDirectChildrenOnly);
+    const auto previews = workspace->findChildren<InplacePreview *>();
+    return std::count_if(processes.begin(), processes.end(), [](QProcess *p) { return p->state() != QProcess::NotRunning; })
+        + std::count_if(timers.begin(), timers.end(), [](QTimer *t) { return t->isActive() && t->isSingleShot(); })
+        + std::count_if(previews.begin(), previews.end(), [](InplacePreview *p) { return p->isBusy(); });
+}
+
+class PageCounts : public QObject {
+public:
+    int reading = 0;
+    int readingDestroyed = 0;
+    int inplace = 0;
+    int inplaceDestroyed = 0;
+    QSet<QWebEnginePage *> live;
+
+    bool eventFilter(QObject *object, QEvent *event) override {
+        // Both pages attach a WebChannel as a child after construction.
+        if (event->type() != QEvent::ChildAdded) return false;
+        auto *page = qobject_cast<QWebEnginePage *>(object);
+        if (!page || live.contains(page)) return false;
+        const bool hidden = qobject_cast<InplacePreview *>(page->parent());
+        if (!hidden && !qobject_cast<MarkdownPreview *>(page->parent())) return false;
+        live.insert(page);
+        if (hidden) ++inplace;
+        else ++reading;
+        connect(page, &QObject::destroyed, this, [this, page, hidden] {
+            live.remove(page);
+            if (hidden) ++inplaceDestroyed;
+            else ++readingDestroyed;
+        });
+        return false;
+    }
+};
 
 static void waitForEvents(int ms) {
     QEventLoop loop;
-    QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+    QTimer::singleShot(ms, Qt::PreciseTimer, &loop, &QEventLoop::quit);
     loop.exec();
 }
 
@@ -294,7 +343,9 @@ static void waitForPreview(MarkdownPreview &view, const int &last, int step) {
     if (last != view.revision()) qFatal("Pending preview at step %d", step);
 }
 
-int previewTabs(const QString &kind, int count) {
+int previewTabs(const QString &kind, int count, const QElapsedTimer &startup) {
+    PageCounts pages;
+    QCoreApplication::instance()->installEventFilter(&pages);
     int last = -1;
     MainWindow window;
     window.resize(1200, 760);
@@ -306,8 +357,6 @@ int previewTabs(const QString &kind, int count) {
     QCoreApplication::processEvents();
     if (tabs->count() || workspace->activeEditor()) qFatal("Expected empty window");
     printf("pid %lld kind %s tabs %d\n", QCoreApplication::applicationPid(), qPrintable(kind), count);
-    if (!count) return 0;
-
     QString body = "Plain paragraph.\n";
     QString selector = "p";
     if (kind == "cpp") {
@@ -334,9 +383,43 @@ int previewTabs(const QString &kind, int count) {
     }
     if (workspace->openDocuments() != ids) qFatal("Wrong open tabs");
     auto *view = workspace->findChild<MarkdownPreview *>();
-    QObject::connect(view->findChild<PreviewBridge *>(), &PreviewBridge::renderedReceived, &window, [&](int revision) {
-        last = revision;
-    });
+    qint64 readyMs = startup.elapsed();
+    if (count) {
+        QObject::connect(view->findChild<PreviewBridge *>(), &PreviewBridge::renderedReceived, &window, [&](int revision) {
+            last = revision;
+            readyMs = startup.elapsed();
+        });
+    }
+    auto sample = [&](const char *phase) {
+        const auto elapsed = startup.elapsed();
+        const auto pid = QCoreApplication::applicationPid();
+        const auto main = pssKiB(pid);
+        auto total = main;
+        QSet<qint64> children;
+        descendants(pid, children);
+        int web = 0;
+        for (auto id : children) {
+            total += pssKiB(id);
+            if (QFileInfo(QString("/proc/%1/exe").arg(id)).symLinkTarget().endsWith("/QtWebEngineProcess")) ++web;
+        }
+        const auto live = workspace->findChildren<QWebEnginePage *>();
+        if (QSet<QWebEnginePage *>(live.begin(), live.end()) != pages.live) qFatal("Page accounting mismatch");
+        const int pending = pendingTasks(workspace) + (view && last != view->revision());
+        printf("%s ms %lld mainKiB %lld treeKiB %lld children %lld web %d visible %d reading %d/%d inplace %d/%d pending %d\n",
+               phase, elapsed, main, total, static_cast<qint64>(children.size()), web, view && view->isVisible(), pages.reading,
+               pages.readingDestroyed, pages.inplace, pages.inplaceDestroyed, pending);
+        fflush(stdout);
+    };
+    const auto delay = 2000 - startup.elapsed();
+    if (delay > 0) waitForEvents(delay);
+    sample("startup");
+    if (view) waitForPreview(*view, last, 0);
+    const auto idleDelay = readyMs + 5000 - startup.elapsed();
+    if (idleDelay > 0) waitForEvents(idleDelay);
+    if (view && (last != view->revision() || startup.elapsed() - readyMs < 5000)) qFatal("Preview changed during idle");
+    printf("readyMs %lld\n", readyMs);
+    sample("idle");
+    if (!count) return 0;
     auto checkEditor = [&](int i) {
         auto *editor = workspace->findChild<QTextEdit *>("editor");
         if (!edit->isChecked() || view->isVisible() || !editor || !editor->isVisible()
@@ -350,12 +433,27 @@ int previewTabs(const QString &kind, int count) {
             || evaluate(*view, "document.querySelector('#content h1').textContent") != QString("Tab %1").arg(i)
             || !evaluate(*view, QString("!!document.querySelector('#content %1')").arg(selector)).toBool())
             qFatal("Wrong preview for tab %d", i);
+        QElapsedTimer editTime;
+        editTime.start();
         edit->click();
         QCoreApplication::processEvents();
+        if (i == count - 1) printf("firstEditMs %.3f\n", editTime.nsecsElapsed() / 1e6);
         checkEditor(i);
     }
     tabs->setCurrentIndex(count - 1);
     checkEditor(count - 1);
+    for (int cycle = 0; cycle < 40; ++cycle) {
+        const int i = cycle % count;
+        tabs->setCurrentIndex(i);
+        checkEditor(i);
+        preview->click();
+        waitForPreview(*view, last, cycle);
+        if (!view->matchesDocument(sources[i], ids[i])) qFatal("Wrong tab in cycle %d", cycle);
+        edit->click();
+        checkEditor(i);
+    }
+    waitForEvents(500);
+    sample("switched");
     for (int i = count - 1; i >= 0; --i) {
         tabs->tabCloseRequested(i);
         if (tabs->count() != i) qFatal("Failed to close tab %d", i);
@@ -363,6 +461,8 @@ int previewTabs(const QString &kind, int count) {
     waitForPreview(*view, last, count);
     if (workspace->activeEditor() || !view->matchesDocument({}, {}) || evaluate(*view, "document.querySelectorAll('#content h1').length").toInt())
         qFatal("Stale document after closing tabs");
+    waitForEvents(500);
+    sample("closed");
     printf("read %d edit %d restored %d closed %d\n", count, count, count - 1, count);
     return 0;
 }
@@ -413,12 +513,11 @@ int previewCycles() {
             view->findChild<PreviewBridge *>()->rendered(last - 1);
             waitForEvents(500);
             const auto pid = QCoreApplication::applicationPid();
-            const auto processes = view->findChildren<QProcess *>();
-            const auto timers = workspace->findChildren<QTimer *>(QString(), Qt::FindDirectChildrenOnly);
-            const auto pending = std::count_if(processes.begin(), processes.end(), [](QProcess *p) { return p->state() != QProcess::NotRunning; })
-                + std::count_if(timers.begin(), timers.end(), [](QTimer *t) { return t->isActive() && t->isSingleShot(); });
+            QSet<qint64> children;
+            descendants(pid, children);
+            const auto pending = pendingTasks(workspace);
             printf("cycle %d main %d KiB renderer %d KiB processes %d pending %d stale %d\n", cycle, rssKiB(pid),
-                   rssKiB(view->page()->renderProcessPid()), descendants(pid), static_cast<int>(pending), stale);
+                   rssKiB(view->page()->renderProcessPid()), static_cast<int>(children.size()), pending, stale);
             if (stale) qFatal("Obsolete preview callback");
             if (pending || last != view->revision()) qFatal("Unfinished preview tasks");
         }
