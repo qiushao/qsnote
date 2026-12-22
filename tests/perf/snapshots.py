@@ -1,5 +1,6 @@
 """Capture the current renderer in a new directory, keeping previous runs intact."""
 import argparse
+import os
 from pathlib import Path
 import shutil
 import tempfile
@@ -8,6 +9,7 @@ from run import launch
 
 
 def capture(build, output):
+    os.environ.update(QT_SCALE_FACTOR="1", QT_FONT_DPI="96", QT_STYLE_OVERRIDE="Fusion")
     output.mkdir(parents=True)
     fixtures = Path(__file__).resolve().parent / "fixtures"
     cases = {p.stem: p.read_text(encoding="utf-8") for p in sorted(fixtures.glob("*.md"))}

@@ -1,6 +1,10 @@
 #include "ui/MainWindow.h"
 #include "core/EbookExporter.h"
 #include <QApplication>
+#include <QAbstractTextDocumentLayout>
+#include <QJsonArray>
+#include <QSettings>
+#include <QTextBlock>
 #include "ui/InplacePreview.h"
 #include "ui/EditorWorkspace.h"
 #include "ui/FindReplaceDialog.h"
@@ -360,6 +364,7 @@ static void saveFixture(const QString &fileName, const QString &text) {
 
 static void captureWeb(QWebEngineView &view, const QString &mode) {
     evaluate(view, R"JS(
+        document.getAnimations().forEach(a => { a.pause(); a.currentTime = 0; });
         window.captureReady = false;
         document.fonts.ready.then(() => requestAnimationFrame(() =>
             requestAnimationFrame(() => window.captureReady = true)));
@@ -370,9 +375,46 @@ static void captureWeb(QWebEngineView &view, const QString &mode) {
     if (!evaluate(view, ready).toBool()) qFatal("Unfinished %s assets", qPrintable(mode));
     waitForEvents(150);
     if (!view.grab().save(mode + ".png")) qFatal("Cannot save web screenshot");
+    const auto metrics = evaluate(view, R"JS((() => {
+        const root = document.getElementById('content') || document.body;
+        const blocks = [...root.querySelectorAll('h1,h2,h3,p,li,pre,table,tr,figure,img,.diagram,eqn,blockquote,aside,details')];
+        const selection = getSelection();
+        selection.selectAllChildren(root.querySelector('article h1'));
+        const selected = selection.toString();
+        selection.removeAllRanges();
+        return JSON.stringify({
+            text: root.innerText,
+            selected,
+            font: getComputedStyle(root.querySelector('article')).fontFamily,
+            blocks: blocks.map(node => {
+                const r = node.getBoundingClientRect();
+                return [node.tagName, node.id, node.dataset.sourceLine, r.x, r.y, r.width, r.height];
+            }),
+            images: [...root.querySelectorAll('img')].map(img => [img.alt, img.naturalWidth, img.naturalHeight])
+        });
+    })())JS").toString();
+    saveFixture(mode + ".json", metrics);
+}
+
+static void captureEditor(QTextEdit *editor, const QString &mode) {
+    saveFixture(mode + ".txt", editor->toPlainText());
+    if (!editor->grab().save(mode + ".png")) qFatal("Cannot save editor screenshot");
+    QJsonArray blocks;
+    auto *document = editor->document();
+    for (auto block = document->begin(); block.isValid(); block = block.next()) {
+        const auto rect = document->documentLayout()->blockBoundingRect(block);
+        blocks.append(QJsonArray{block.blockNumber(), block.position(), block.length(), rect.x(), rect.y(), rect.width(), rect.height()});
+    }
+    QTextCursor cursor(document);
+    cursor.select(QTextCursor::BlockUnderCursor);
+    const QJsonObject metrics{{"blocks", blocks}, {"selected", cursor.selectedText()},
+                              {"selection", QJsonArray{cursor.selectionStart(), cursor.selectionEnd()}},
+                              {"font", editor->font().toString()}, {"dpi", editor->logicalDpiY()}};
+    saveFixture(mode + ".json", QString::fromUtf8(QJsonDocument(metrics).toJson(QJsonDocument::Compact)));
 }
 
 int captureSnapshots(const QString &name) {
+    QSettings().setValue("Appearance/mode", "light");
     QApplication::setCursorFlashTime(0);
     const auto source = readFixture("source.md");
     int last = -1;
@@ -397,8 +439,7 @@ int captureSnapshots(const QString &name) {
         for (int i = 0; i < 500 && inplace->isBusy(); ++i) waitForEvents(20);
         if (inplace->isBusy() || !editor->isVisible() || editor->toPlainText() != source)
             qFatal("Incorrect %s content", qPrintable(mode));
-        saveFixture(mode + ".txt", editor->toPlainText());
-        if (!editor->grab().save(mode + ".png")) qFatal("Cannot save editor screenshot");
+        captureEditor(editor, mode);
     }
     const auto editorSize = editor->size();
     workspace->findChild<QPushButton *>("previewMode")->click();

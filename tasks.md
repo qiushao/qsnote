@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　无。A04 已验收，应用仍用原后端。
-- **下一项**　A05，实现差异检查。
-- **最近通过**　2026-12-22，A04。六组旧版样本及 23 张截图已保存，交互检查和五项回归通过。
+- **当前任务**　无。A05 已验收，应用仍用原后端。
+- **下一项**　A06，盘点发布依赖。
+- **最近通过**　2026-12-23，A05。旧版两轮各 78 项无差异，锚点、任务行号、公式符号和像素负例均检出。
 - **阻塞项**　无。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -81,7 +81,10 @@
   | [error](tests/perf/results/A04-8dd84b5-linux/error/) | 图表语法错误 0，未完成的 Mermaid 围栏内容起始标记 2 | 阅读保留源码并显示错误，导出失败，消息含 Mermaid 和 Parse error on line 4 |
   | [long](tests/perf/results/A04-8dd84b5-linux/long/) | 80 节中文、表情、公式和嵌套列表，节标题从 2 起间隔 7 行，末段图表在 576 | 定位源行 280 后向下滚动，HTML 含 83 张图片 |
 
-- [ ] **A05 实现差异检查**　依赖 A04。在测试中输出文本、块边界、选区、源行、图片及导出 DOM。固定平台、字体、主题、DPI、宽度和动画时刻，等字体和图表稳定。重复跑旧版测自然波动。验收时刻意改坏锚点、任务行号、公式符号各一次，确认能分别报错，保留差异图生成命令。
+- [x] **A05 实现差异检查**　依赖 A04。在测试中输出文本、块边界、选区、源行、图片及导出 DOM。固定平台、字体、主题、DPI、宽度和动画时刻，等字体和图表稳定。重复跑旧版测自然波动。验收时刻意改坏锚点、任务行号、公式符号各一次，确认能分别报错，保留差异图生成命令。
+  - 2026-12-22～23 | `94894c3` 加本项测试代码，同 A04 Linux Qt 6.4.2、原 WebEngine 和 VTextEdit。固定离屏 Fusion、浅色、96 DPI、1× 和 A04 各视图宽度。字体匹配见[环境记录](tests/perf/results/A05-94894c3-linux/environment.txt)，编辑器为 Noto Sans CJK SC 12，网页记录实际 CSS 字体栈。光标不闪烁，网页动画固定在 0，等待渲染通知、字体、两帧、图片解码和就地预览空闲。
+  - [采样与核对结果](tests/perf/results/A05-94894c3-linux/) 的 `runs.tar.gz` 保存两轮原始输出。A04 的文本、DOM、图片和截图保持原样。补充 JSON 基线记录首块或标题选区、编辑器各块的源行和 UTF-16 起点及长度、网页块标签和锚点、源行、可见文本、图片尺寸和各块矩形。两轮各 78 项通过，23 张视口截图像素一致。原始差异限于临时文件路径、错误日志路径和导出属性顺序。比较时只规范化这几项，矩形及像素精确对照。
+  - 在临时副本分别改坏 `notes-1`、任务源行 6 → 61 和公式 π → λ，均单独检出，详见 [a05-negative.txt](tests/perf/results/A05-94894c3-linux/a05-negative.txt)。改动像素 (7, 9) 也能定位并保存差异图。换机先复核环境和字体，不覆盖基准。
 - [ ] **A06 盘点发布依赖**　依赖 A01。查两级 CMake、qrc、翻译、构建脚本与 CI。按平台列 WebEngine 专有、共享、待核实依赖。记录旧包归档、解包和额外运行时大小。无实包的平台标待测，独立于 B～G 推进。
 - [ ] **A07 提前验证高风险项**　依赖 A05。分别试验中英混排、跨页表格、数学矩阵、带粗斜体标签的 Mermaid、带 CSS 的 EPUB、带自定义脚本的站点。每项给出最小样本、差异和候选方案的离线依赖、体积与许可。将结果写到 F、G 对应项。此项只验证可行性，不能据此删除旧实现。
 
@@ -188,7 +191,7 @@ python3 tests/perf/run.py preview > "$out/preview.txt"
 python3 tests/perf/run.py cycles > "$out/cycles.txt"
 ```
 
-再跑下方各组。A05 是要新增的测试，当前没有对应命令。参考 [测试说明](tests/perf/README.md)。`ebook_readers` 只有在配置时找到 `chmcmd` 和 `gs` 才注册，缺失时记录未测，继续其余组。
+再跑下方各组。参考 [测试说明](tests/perf/README.md)。`ebook_readers` 只有在配置时找到 `chmcmd` 和 `gs` 才注册，缺失时记录未测，继续其余组。
 
 ### 多标签复现 · A02
 
@@ -236,6 +239,18 @@ python3 tests/perf/results/A03-3d70bdf-linux/check.py > "$out/check.txt"
 
 ```bash
 python3 -B tests/perf/snapshots.py "build-perf/results/views-$(date +%Y%m%d-%H%M%S)"
+```
+
+### 一致性检查 · A05
+
+按 A01 构建后，在相同环境运行（比图使用 Pillow 10.2）。比较失败返回非零，像素不同且尺寸相同时，差异图自动写入 `--diff` 目录下的同名文件。负例只改临时副本。
+
+```bash
+set -e
+out="build-perf/results/views-$(date +%Y%m%d-%H%M%S)"
+python3 -B tests/perf/snapshots.py "$out"
+python3 -B tests/perf/compare_snapshots.py "$out" --diff "$out/diff"
+python3 -B tests/perf/test_compare_snapshots.py -v
 ```
 
 ### 回归组

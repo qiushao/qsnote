@@ -1,0 +1,10 @@
+test_markup (__main__.SnapshotDifferences.test_markup) ... ok
+test_pixel (__main__.SnapshotDifferences.test_pixel) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.047s
+
+OK
+outline item 59: ('h2', [('class', 'source-line'), ('data-source-line', '10'), ('id', 'notes-1')]) -> ('h2', [('class', 'source-line'), ('data-source-line', '10'), ('id', 'wrong-anchor')])
+outline item 32: ('li', [('class', 'task-list-item enabled source-line'), ('data-source-line', '6')]) -> ('li', [('class', 'task-list-item enabled source-line'), ('data-source-line', '61')])
+diagrams item 20: ('text', 'π') -> ('text', 'λ')
