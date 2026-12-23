@@ -2,6 +2,7 @@
 #include "../../third_party/vtextedit/src/markdowneditor/cmarkadapter.h"
 
 #include <QHash>
+#include <QRegularExpression>
 #include <QSet>
 
 namespace {
@@ -31,6 +32,49 @@ void setRange(ArticleNode &item, cmark_node *node, const LineOffsetTable &offset
         }
     }
     item.end = qBound(item.start, item.end, int(source.size()));
+}
+
+void linkify(ParsedArticle &article, cmark_node *node, int parent, const QString &source) {
+    const auto &text = article.nodes.constLast();
+    if (!text.text.contains("://") && !text.text.contains('@')) return;
+    if (QStringView(source).mid(text.start, text.end - text.start) != text.text) return;
+    for (auto *p = cmark_node_parent(node); p; p = cmark_node_parent(p)) {
+        if (cmark_node_get_type(p) == CMARK_NODE_LINK || cmark_node_get_type(p) == CMARK_NODE_IMAGE) return;
+    }
+    static const QRegularExpression pattern(
+        R"((?:^|(?<=[\s(]))((?:https?|ftp)://[a-z0-9.-]+(?::[0-9]+)?(?:[/?#][a-z0-9._~%+&=?#/:-]*)?|[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,})(?=$|[\s),.!?]))",
+        QRegularExpression::CaseInsensitiveOption);
+    auto matches = pattern.globalMatch(text.text);
+    if (!matches.hasNext()) return;
+
+    const auto original = article.nodes.takeLast();
+    article.nodes[parent].children.removeLast();
+    auto append = [&](int owner, int start, int end, cmark_node_type type) {
+        const int index = int(article.nodes.size());
+        article.nodes[owner].children.append(index);
+        auto &part = article.nodes.emplaceBack();
+        part.type = type;
+        part.start = original.start + start;
+        part.end = original.start + end;
+        if (type == CMARK_NODE_TEXT) part.text = original.text.mid(start, end - start);
+        return index;
+    };
+    int cursor = 0;
+    while (matches.hasNext()) {
+        const auto match = matches.next();
+        const int start = int(match.capturedStart(1));
+        int end = int(match.capturedEnd(1));
+        while (original.text.at(end - 1) == '.') --end;
+        if (cursor < start) append(parent, cursor, start, CMARK_NODE_TEXT);
+        const int index = append(parent, start, end, CMARK_NODE_LINK);
+        auto url = original.text.mid(start, end - start);
+        if (!url.contains("://")) url.prepend("mailto:");
+        article.nodes[index].url = url;
+        article.resources.append(index);
+        append(index, start, end, CMARK_NODE_TEXT);
+        cursor = end;
+    }
+    if (cursor < original.text.size()) append(parent, cursor, int(original.text.size()), CMARK_NODE_TEXT);
 }
 
 void resolveFootnotes(ParsedArticle &article, const QHash<QString, int> &definitions, const QList<int> &references) {
@@ -67,7 +111,7 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
         auto *node = cmark_iter_get_node(it);
         const int index = int(article.nodes.size());
         if (auto *parent = cmark_node_parent(node)) article.nodes[indices.value(parent)].children.append(index);
-        indices.insert(node, index);
+        if (cmark_node_first_child(node)) indices.insert(node, index);
         auto &item = article.nodes.emplaceBack();
         item.type = cmark_node_get_type(node);
         item.text = QString::fromUtf8(cmark_node_get_literal(node));
@@ -120,6 +164,7 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
         default:
             break;
         }
+        if (item.type == CMARK_NODE_TEXT) linkify(article, node, indices.value(cmark_node_parent(node)), source);
     }
     cmark_iter_free(it);
     cmark_node_free(root);

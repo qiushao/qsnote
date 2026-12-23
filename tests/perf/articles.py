@@ -61,6 +61,11 @@ SAMPLES.update({"task":"- [ ] 未完成\n- [x] 完成\n- [X] **完成**\n",
          "task-mix":"1. [ ] [链接](a.md)\n   - [x] 中文😀\n   - 普通\n2. [X]\t制表\n3. [x]  多空格\n"})
 
 
+SAMPLES.update({"urls": "访问 https://example.org/a?q=1#x 和 http://qt.io, user@example.org ftp://example.org/a\n",
+                "urls-no": "www.example.org example.org `https://qt.io` [https://qt.io](a.md) xhttps://qt.io\n",
+                "urls-mix": "😀 (https://qt.io/abc). **https://example.org/** <https://qt.io> foo+bar@example.org\n"})
+
+
 def run(binary, samples):
     with tempfile.TemporaryDirectory(prefix="qsnote-articles-") as home:
         root = Path(home)
@@ -170,3 +175,13 @@ if __name__ == "__main__":
             paragraph = sample["parsed"]["nodes"][task["children"][0]]
             text = sample["parsed"]["nodes"][paragraph["children"][0]]
             assert text["text"] == box.tail
+    for name in ("automatic", "urls", "urls-no", "urls-mix"):
+        sample = results[name + ".md"]
+        article = sample["parsed"]
+        links = [article["nodes"][i] for i in article["resources"]]
+        assert [n["url"] for n in links] == [a.get("href") for a in dom(sample).iter("a")], name
+        source = SAMPLES[name].encode("utf-16-le")
+        for n in links:
+            start, end = n["range"]
+            label = article["nodes"][n["children"][0]]["text"]
+            assert label in source[start * 2:end * 2].decode("utf-16-le")
