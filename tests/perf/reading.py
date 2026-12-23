@@ -71,6 +71,38 @@ def table_bounds(image, scale, theme, inset):
     return cells
 
 
+def code_panels(image, scale, theme, inset):
+    header = (33, 37, 43) if theme == "dark" else (236, 236, 238)
+    body = (40, 44, 52) if theme == "dark" else (250, 250, 250)
+    rows = [image.getpixel((inset + 10 * scale, y)) for y in range(image.height)]
+    panels = []
+    y = 0
+    for count in (3, 2):
+        top = rows.index(header, y)
+        start = rows.index(body, top)
+        y = start
+        while rows[y] == body:
+            y += 1
+        right = image.width - inset
+        for dx, color in zip((20, 40, 60), ((252, 98, 93), (253, 188, 64), (53, 205, 75))):
+            assert image.getpixel((inset + dx * scale, top + 22 * scale)) == color
+        assert image.getpixel((inset, top)) != header and image.getpixel((right - 1, y - 1)) != body
+        assert image.getpixel((inset, start + scale)) == image.getpixel((right - 1, start + scale)) == body
+        middle = image.crop((inset + 80 * scale, top + scale, right - 80 * scale, start - scale))
+        assert bool(ink_bounds(middle, scale)) == (count == 3)
+        button = image.crop((right - 44 * scale, top + 13 * scale, right - 13 * scale, top + 29 * scale))
+        assert ink_bounds(button, scale), "Missing copy label"
+        code = image.crop((inset + scale, start + scale, right - scale, y - 8 * scale))
+        assert len(ink_bounds(code, scale)) == count
+        panels.append([v / scale for v in (top, start, y)])
+        image.paste(body, (0, top - scale, image.width, start + scale))
+        image.paste(body, (0, y - 8 * scale, image.width, y + 8 * scale))
+    # All sample text fits within 200 px. Subtract the horizontal shadow behind each line.
+    text = image.crop((inset, 0, inset + 200 * scale, image.height))
+    strip = image.crop((inset + 200 * scale, 0, inset + 200 * scale + 1, image.height))
+    return panels, ImageChops.difference(text, strip.resize(text.size))
+
+
 def capture(binary, output, backend, theme, width, scale, sample):
     os.environ.update(QT_SCALE_FACTOR=str(scale), QT_FONT_DPI="96", QT_STYLE_OVERRIDE="Fusion")
     with tempfile.TemporaryDirectory(prefix="qsnote-reading-") as home:
@@ -119,6 +151,9 @@ def capture(binary, output, backend, theme, width, scale, sample):
                 rgb = rgb.crop((0, 0, rgb.width - 8 * scale, rgb.height))
                 with Image.open(bottom) as last:
                     result["bottom"] = ink_bounds(last.convert("RGB").crop((0, 0, rgb.width, rgb.height)), scale)[-1]
+            if sample == "reading-code":
+                inset = (16 if width == 460 else 20) * scale
+                result["panels"], rgb = code_panels(rgb, scale, theme, inset)
             if sample == "images":
                 figures = []
                 for left, top, right, bottom in ink_bounds(rgb, scale):
@@ -142,7 +177,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
-    parser.add_argument("--sample", choices=("mixed", "paragraphs", "lists", "images", "reading-table"), default="mixed")
+    parser.add_argument("--sample", choices=("mixed", "paragraphs", "lists", "images", "reading-table", "reading-code"), default="mixed")
     args = parser.parse_args()
     args.output.mkdir(parents=True)
     binary = args.build.resolve() / "src/qsnote_perf"
@@ -164,6 +199,13 @@ if __name__ == "__main__":
                     assert [right - left for left, _, right, _ in web["figures"]] == expected
                     assert len(web["figures"]) == len(native["figures"]) == 4
                     for a, b in zip(web["figures"], native["figures"]):
+                        assert max(abs(x - y) for x, y in zip(a, b)) <= 1, (a, b)
+                if args.sample == "reading-code":
+                    assert "    缩进 text 42\nend\nCopy\n" in web["clipboard"]
+                    assert "  plain\n\n  last" in web["clipboard"]
+                    assert web["codeSelection"] == native["codeSelection"] == "one < two & three\n    缩进 text 42\nend"
+                    assert "Liberation Mono" in native["fonts"]
+                    for a, b in zip(web["panels"], native["panels"]):
                         assert max(abs(x - y) for x, y in zip(a, b)) <= 1, (a, b)
                 if args.sample == "reading-table":
                     assert web["clipboard"].count("\t") == 8

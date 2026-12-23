@@ -34,7 +34,61 @@ static void padAfter(QTextCursor cursor) {
     cursor.mergeCharFormat(padding);
 }
 
-enum BlockProperty { ListNumber = QTextFormat::UserProperty, QuoteBorder, FigureImage, FigureRect, TableGrid, TableHeader };
+enum BlockProperty { ListNumber = QTextFormat::UserProperty, QuoteBorder, FigureImage, FigureRect, TableGrid, TableHeader, CodeLanguage, CodeHeight, CodeControl, CodeLine };
+
+static void paintCodePanel(QPainter &painter, const QRectF &rect, qreal header, const QString &language, QFont font) {
+    const bool dark = Theme::isDark();
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    // Approximate the two CSS shadow layers with translucent rounded contours.
+    for (int i = -15; i <= 15; ++i) {
+        const auto spread = i * 2;
+        painter.setBrush(QColor(0, 0, 0, qRound(3.2 * qExp(-i * i / 128.))));
+        painter.drawRoundedRect(rect.translated(0, 14).adjusted(-spread, -spread, spread, spread), qMax(0, 8 + spread), qMax(0, 8 + spread));
+        painter.setBrush(QColor(0, 0, 0, qRound(2.2 * qExp(-i * i / 50.))));
+        painter.drawRoundedRect(rect.translated(0, 4).adjusted(-i, -i, i, i), qMax(0, 8 + i), qMax(0, 8 + i));
+    }
+    QPainterPath path;
+    path.addRoundedRect(rect, 8, 8);
+    painter.setClipPath(path);
+    painter.fillRect(rect, QColor(dark ? "#282c34" : "#fafafa"));
+    painter.fillRect(QRectF(rect.topLeft(), QSizeF(rect.width(), header)), QColor(dark ? "#21252b" : "#ececee"));
+    const int size = font.pixelSize();
+    int x = 14;
+    for (const auto *color : {"#fc625d", "#fdbc40", "#35cd4b"}) {
+        painter.setBrush(QColor(color));
+        painter.drawEllipse(QRectF(rect.x() + x, rect.y() + size, 12, 12));
+        x += 20;
+    }
+    font.setPixelSize(qRound(size * .75));
+    if (!language.isEmpty()) {
+        auto label = font;
+        label.setFamily("Liberation Mono");
+        label.setLetterSpacing(QFont::AbsoluteSpacing, label.pixelSize() * .05);
+        painter.setFont(label);
+        painter.setPen(QColor(dark ? "#9da4b1" : "#8b8f99"));
+        painter.drawText(QRectF(rect.x(), rect.y() + label.pixelSize() * 1.05, rect.width(), label.pixelSize()), Qt::AlignCenter, language.toUpper());
+    }
+    for (bool toolbar : {false, true}) {
+        if (toolbar && language.isEmpty()) break;
+        const auto copy = toolbar ? QStringLiteral("Copy") : QCoreApplication::translate("Web", "复制");
+        if (toolbar) {
+            font.setFamily("Arial");
+            font.setPixelSize(13);
+        }
+        painter.setFont(font);
+        const auto width = QFontMetricsF(font).horizontalAdvance(copy) + (toolbar ? 18 : font.pixelSize() * 1.1 + 2);
+        const QRectF button(rect.right() - width - (toolbar ? 8 : 10), rect.y() + (toolbar ? 10 : .75 * font.pixelSize()),
+                            width, toolbar ? 21 : font.pixelSize() * 1.8 + 2);
+        painter.setPen(QColor(dark ? (toolbar ? "#485463" : "#3b4048") : "#d8dce2"));
+        painter.setBrush(QColor(dark ? (toolbar ? "#242c36" : "#21252b") : "#ffffff"));
+        painter.drawRoundedRect(button.adjusted(.5, .5, -.5, -.5), 4, 4);
+        painter.setPen(QColor(toolbar ? (dark ? "#e6edf3" : "#000000") : (dark ? "#9da4b1" : "#656d76")));
+        painter.drawText(button, Qt::AlignCenter, copy);
+    }
+    painter.restore();
+}
 
 class ReadingView : public QTextEdit {
 public:
@@ -93,6 +147,10 @@ protected:
             const auto style = block.blockFormat();
             const auto rect = document()->documentLayout()->blockBoundingRect(block);
             const auto height = block.layout()->lineCount() * style.lineHeight();
+            if (style.hasProperty(CodeHeight)) {
+                paintCodePanel(painter, QRectF(rect.topLeft(), QSizeF(rect.width(), style.doubleProperty(CodeHeight))),
+                               style.lineHeight(), style.stringProperty(CodeLanguage), font());
+            }
             if (style.hasProperty(TableGrid)) {
                 const auto grid = style.property(TableGrid).toList();
                 const auto width = grid.last().toDouble() + 1;
@@ -184,6 +242,46 @@ static void layoutTable(QTextBlock first, const ParsedArticle &article, const Ar
     }
 }
 
+static void insertCode(QTextCursor &cursor, const ArticleNode &node, int size, qreal scale) {
+    if (!node.language.isEmpty() && node.language != "text") qFatal("Unverified code language");
+    const auto header = 2.4 * size;
+    // At 16 px Chromium combines the monospace pre and Liberation Mono baselines.
+    const auto lineHeight = 1.6 * size + 2 / scale;
+    auto code = node.text;
+    if (code.endsWith('\n')) code.chop(1);
+    auto block = cursor.blockFormat();
+    block.setLineHeight(header, QTextBlockFormat::FixedHeight);
+    block.setProperty(CodeLanguage, node.language);
+    block.setProperty(CodeHeight, header + 32 + (1 + code.count('\n')) * lineHeight);
+    block.setProperty(CodeControl, true);
+    cursor.setBlockFormat(block);
+    // The Web selection contains both controls, even when Prism covers the first button.
+    QTextCharFormat control;
+    control.setForeground(Qt::transparent);
+    cursor.insertText(QCoreApplication::translate("Web", "复制"), control);
+    QTextCharFormat format;
+    format.setFontFamilies({"Liberation Mono", "Noto Sans CJK SC", "monospace"});
+    format.setForeground(QColor(Theme::isDark() ? "#abb2bf" : "#383a42"));
+    QTextBlockFormat line;
+    line.setProperty(CodeLine, true);
+    line.setTopMargin(16);
+    line.setLeftMargin(16);
+    line.setRightMargin(16);
+    line.setLineHeight(lineHeight, QTextBlockFormat::FixedHeight);
+    for (const auto &text : code.split('\n')) {
+        cursor.insertBlock(line, format);
+        cursor.insertText(text, format);
+        line.setTopMargin(0);
+    }
+    if (!node.language.isEmpty()) {
+        QTextBlockFormat footer;
+        footer.setProperty(CodeControl, true);
+        footer.setLineHeight(16, QTextBlockFormat::FixedHeight);
+        cursor.insertBlock(footer, control);
+        cursor.insertText("Copy", control);
+    }
+}
+
 static void setArticle(ReadingView &view, const QString &source, int viewportWidth) {
     view.clear();
     view.decorations.clear();
@@ -253,6 +351,7 @@ static void setArticle(ReadingView &view, const QString &source, int viewportWid
         case CMARK_NODE_TABLE_CELL:
             if (article.nodes.at(parents[i]).children.first() != i) cursor.insertText("\t", format);
             break;
+        case CMARK_NODE_CODE_BLOCK:
         case CMARK_NODE_TABLE:
         case CMARK_NODE_HEADING:
         case CMARK_NODE_PARAGRAPH: {
@@ -314,6 +413,10 @@ static void setArticle(ReadingView &view, const QString &source, int viewportWid
                 cursor.setBlockFormat(block);
                 tables.insert(i, cursor.block());
                 previousMargin += 1;
+            } else if (node.type == CMARK_NODE_CODE_BLOCK) {
+                insertCode(cursor, node, font.pixelSize(), view.devicePixelRatioF());
+                singleBreak = true;
+                if (node.language.isEmpty()) previousMargin += 16;
             }
             previousList = list;
             break;
@@ -397,6 +500,13 @@ static void setArticle(ReadingView &view, const QString &source, int viewportWid
 static void positionLines(const QTextBlock &block) {
     auto *layout = block.layout();
     const auto height = block.blockFormat().lineHeight();
+    if (block.blockFormat().boolProperty(CodeLine)) {
+        // Inline fallback glyphs share the primary monospace baseline.
+        const QFontMetricsF metrics(block.charFormat().font());
+        auto line = layout->lineAt(0);
+        line.setPosition({line.x(), (height + metrics.ascent() - metrics.descent()) / 2 - line.ascent()});
+        return;
+    }
     // Collapsed table borders are centered on the cell edges.
     qreal y = block.blockFormat().hasProperty(TableGrid) ? .5 : 0;
     for (int i = 0; i < layout->lineCount(); ++i) {
@@ -439,17 +549,28 @@ static QJsonObject nativeParagraph(const QString &source, int width) {
         if (block.text().isEmpty()) continue;
         for (int i = 0; i < block.layout()->lineCount(); ++i) {
             const auto line = block.layout()->lineAt(i);
-            lines.append(block.text().mid(line.textStart(), line.textLength()).trimmed());
+            if (!block.blockFormat().boolProperty(CodeControl)) lines.append(block.text().mid(line.textStart(), line.textLength()).trimmed());
             for (const auto &run : line.glyphRuns()) {
                 fonts.append(run.rawFont().familyName());
                 missing += run.glyphIndexes().count(0);
             }
         }
     }
+    QString codeSelection;
+    for (auto block = view.document()->begin(); block.isValid(); block = block.next()) {
+        if (!block.blockFormat().boolProperty(CodeLine)) continue;
+        QTextCursor selection(block);
+        while (block.next().blockFormat().boolProperty(CodeLine)) block = block.next();
+        selection.setPosition(block.position() + block.text().size(), QTextCursor::KeepAnchor);
+        view.setTextCursor(selection);
+        view.copy();
+        codeSelection = QApplication::clipboard()->text();
+        break;
+    }
     fonts.removeDuplicates();
     view.selectAll();
     view.copy();
-    return {{"scroll", scroll}, {"lines", lines}, {"fonts", QJsonArray::fromStringList(fonts)}, {"missing", missing}, {"selected", view.textCursor().selection().toPlainText()}};
+    return {{"codeSelection", codeSelection}, {"scroll", scroll}, {"lines", lines}, {"fonts", QJsonArray::fromStringList(fonts)}, {"missing", missing}, {"selected", view.textCursor().selection().toPlainText()}};
 }
 
 static QJsonObject webParagraph(const QString &source, int width) {
@@ -460,6 +581,19 @@ static QJsonObject webParagraph(const QString &source, int width) {
     auto &web = webView(view);
     waitForEvents(200);
     if (!view.grab().save("reading.png")) qFatal("Cannot save WebEngine reading");
+    const auto code = evaluate(web, R"JS((() => {
+        const code = document.querySelector('#content article pre code');
+        if (!code) return false;
+        getSelection().setBaseAndExtent(code.firstChild, 0, code.lastChild, code.lastChild.length - 1);
+        return true;
+    })())JS").toBool();
+    QString codeSelection;
+    if (code) {
+        web.page()->triggerAction(QWebEnginePage::Copy);
+        for (int i = 0; i < 100 && QApplication::clipboard()->text().isEmpty(); ++i) waitForEvents(10);
+        codeSelection = QApplication::clipboard()->text();
+        QApplication::clipboard()->clear();
+    }
     const auto result = evaluate(web, R"JS((() => {
         const p = document.querySelector('#content article');
         const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
@@ -469,11 +603,12 @@ static QJsonObject webParagraph(const QString &source, int width) {
         let top, previousCell;
         while (walker.nextNode()) {
             const node = walker.currentNode;
-            if (node.parentNode === p || node.parentElement.matches('table,thead,tbody,tr')) continue;
+            if (node.parentNode === p || node.parentElement.matches('table,thead,tbody,tr') || node.parentElement.closest('button')) continue;
             const cell = node.parentElement.closest('th,td');
             if (cell && cell.cellIndex && cell !== previousCell) lines[lines.length - 1] += '\t';
             previousCell = cell;
             for (let i = 0; i < node.length; ++i) {
+                if (node.data[i] === '\n' && node.parentElement.closest('pre')) continue;
                 range.setStart(node, i);
                 range.setEnd(node, i + 1);
                 const rect = range.getBoundingClientRect();
@@ -485,7 +620,7 @@ static QJsonObject webParagraph(const QString &source, int width) {
             }
         }
         getSelection().selectAllChildren(p);
-        return {blocks:[...p.querySelectorAll("p,figure,img,figcaption,th,td")].map(el => {
+        return {blocks:[...p.querySelectorAll("p,figure,img,figcaption,th,td,button,pre")].map(el => {
             const r = el.getBoundingClientRect();
             return [el.tagName, r.x, r.y, r.width, r.height];
         }), lines: lines.map(line => line.trim()), selected: getSelection().toString()};
@@ -494,6 +629,7 @@ static QJsonObject webParagraph(const QString &source, int width) {
     for (int i = 0; i < 100 && QApplication::clipboard()->text().isEmpty(); ++i) waitForEvents(10);
     auto data = QJsonObject::fromVariantMap(result.toMap());
     const auto scroll = evaluate(web, "getSelection().removeAllRanges(); window.scrollTo(0,document.documentElement.scrollHeight); window.scrollY").toDouble();
+    data["codeSelection"] = codeSelection;
     data["scroll"] = scroll;
     if (scroll > 0) {
         waitForEvents(150);
