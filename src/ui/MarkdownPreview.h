@@ -84,6 +84,7 @@ protected:
 
 private:
     enum class Capture { None, Clipboard, File };
+    void createWebView();
     void loadFindText();
     void requestContextMenu(const QPoint &pos);
     void showContextMenu(const QPoint &globalPos, const QString &diagramId);

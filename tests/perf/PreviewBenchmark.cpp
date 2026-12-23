@@ -32,6 +32,7 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QFileDialog>
 #include <QImage>
 #include <QJsonDocument>
 #include <QTimer>
@@ -742,6 +743,73 @@ int probeReadingModes(const QString &backend) {
     editor->undo();
     if (editor->toPlainText() != source) qFatal("Undo failed after full screen");
     printf("Editor line %d, selection, source and undo OK\n", markdown->topSourceLine());
+    return 0;
+}
+
+int probeReadingGraphics(const QString &backend) {
+    if (backend != "native" && backend != "web") qFatal("Unknown reading backend");
+    qApp->setProperty("nativeReading", backend == "native");
+    const QString source = "公式 $12345$。\n\n```mermaid\nflowchart LR\n A[Start] --> B[End]\n```\n";
+    saveFixture("graphics.md", source);
+    MarkdownPreview preview;
+    preview.resize(900, 520);
+    preview.show();
+    render(preview, source, "graphics");
+    if (preview.findChild<ReadingView *>()) qFatal("Unexpected native graphics");
+    auto &web = webView(preview);
+    waitForEvents(180);
+    const auto data = evaluate(web, R"JS((() => {
+        const svg = document.querySelector('.diagram svg');
+        const box = svg.viewBox.baseVal;
+        const r = svg.getBoundingClientRect();
+        return [document.querySelector('.katex-mathml').textContent, qsnotePreview.findText().text,
+                r.x+r.width/2, r.y+r.height/2, Math.ceil(box.width)*2, Math.ceil(box.height)*2];
+    })())JS").toList();
+    if (data.size() != 6 || !data[0].toString().contains("12345") || data[1].toString().count("12345") != 1)
+        qFatal("Formula search duplication: %s", qPrintable(data.value(1).toString()));
+    preview.showFind();
+    evaluate(web, "true");
+    auto *dialog = preview.findChild<FindReplaceDialog *>();
+    dialog->findChild<QComboBox *>("findText")->setEditText("12345");
+    dialog->findChild<QPushButton *>("findAction2")->click();
+    if (!dialog->findChild<QLabel *>("findResult")->text().startsWith("1 ")) qFatal("Wrong formula match count");
+    dialog->close();
+    if (!preview.grab().save("reading.png")) qFatal("Cannot capture graphics");
+    const auto path = QDir::current().absoluteFilePath("saved.png");
+    QTimer timer;
+    bool requested = false;
+    QObject::connect(&timer, &QTimer::timeout, [&] {
+        if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+            for (auto *action : menu->actions()) {
+                if (action->text() == "保存图片…") {
+                    action->trigger();
+                    menu->close();
+                    return;
+                }
+            }
+            qFatal("Missing save action");
+        }
+        if (auto *file = qobject_cast<QFileDialog *>(QApplication::activeModalWidget())) {
+            file->findChild<QLineEdit *>("fileNameEdit")->setText(path);
+            static_cast<QDialog *>(file)->accept();
+            requested = true;
+            timer.stop();
+        }
+    });
+    timer.start(30);
+    preview.setFocus();
+    auto *surface = web.focusProxy();
+    const QPoint pos(data[2].toInt(), data[3].toInt());
+    for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+        QMouseEvent click(type, pos, surface->mapToGlobal(pos), Qt::RightButton,
+                          type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(surface, &click);
+    }
+    for (int i = 0; i < 250 && !QFileInfo::exists(path); ++i) waitForEvents(20);
+    const QImage saved(path);
+    if (!requested || saved.isNull() || saved.size() != QSize(data[4].toInt(), data[5].toInt()))
+        qFatal("Invalid saved diagram %dx%d", saved.width(), saved.height());
+    printf("requested %s actual WebEngine formula 1 saved %dx%d\n", qPrintable(backend), saved.width(), saved.height());
     return 0;
 }
 

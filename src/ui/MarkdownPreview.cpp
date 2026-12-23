@@ -1,6 +1,7 @@
 #include "MarkdownPreview.h"
 #ifdef QSNOTE_BUILD_PERF
 #include "ReadingView.h"
+#include "core/ArticleParser.h"
 #endif
 #include "FindReplaceDialog.h"
 #include "Theme.h"
@@ -163,8 +164,12 @@ MarkdownPreview::MarkdownPreview(QWidget *parent) : QWidget(parent), bridge_(new
         return;
     }
 #endif
+    createWebView();
+}
+
+void MarkdownPreview::createWebView() {
     webView_ = new QWebEngineView(this);
-    layout->addWidget(webView_);
+    layout()->addWidget(webView_);
     setFocusProxy(webView_);
     setFocusPolicy(webView_->focusPolicy());
     webView_->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -535,6 +540,15 @@ void MarkdownPreview::setMarkdown(const QString &markdown, const QString &docume
     bridge_->setPyplotContext(notebookRoot_, directory_, revision_);
     if (findDialog_) findCursor_.document()->clear();
 #ifdef QSNOTE_BUILD_PERF
+    // Do not send formulas or diagram fences through the text-only test renderer.
+    if (reader_ && !canRenderArticle(markdown_, parseArticleMarkdown(markdown_))) {
+        const bool focused = reader_->hasFocus();
+        delete reader_;
+        reader_ = nullptr;
+        loading_ = false;
+        createWebView();
+        if (focused) webView_->setFocus();
+    }
     if (reader_) {
         loading_ = true;
         reader_->setSource(markdown_, directory_, reset);

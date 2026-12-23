@@ -1161,6 +1161,7 @@ int probeArticleCache();
 int probeReadingTasks(const QString &backend);
 int probeReadingActions(const QString &backend);
 int probeReadingModes(const QString &backend);
+int probeReadingGraphics(const QString &backend);
 int probeReadingFind(const QString &backend);
 int probeReadingPosition(const QString &backend);
 int probeHeadings(const QString &backend);
@@ -1180,6 +1181,7 @@ int main(int argc, char **argv) {
     QCoreApplication::setApplicationName("qsnote-perf");
     QCoreApplication::setOrganizationName("qsnote-test");
     BookArchive::registerScheme();
+    if (argc > 1 && QString::fromLocal8Bit(argv[1]) == "reading-graphics") QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc, argv);
     QSettings().setValue("General/checkUpdatesOnStartup", false);
     const auto mode = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString();
@@ -1187,6 +1189,7 @@ int main(int argc, char **argv) {
     if (mode == "reading-tasks" && argc == 3) return probeReadingTasks(argv[2]);
     if (mode == "reading-actions" && argc == 3) return probeReadingActions(argv[2]);
     if (mode == "reading-modes" && argc == 3) return probeReadingModes(argv[2]);
+    if (mode == "reading-graphics" && argc == 3) return probeReadingGraphics(argv[2]);
     if (mode == "reading-find" && argc == 3) return probeReadingFind(argv[2]);
     if (mode == "reading-position" && argc == 3) return probeReadingPosition(argv[2]);
     if (mode == "reading-headings" && argc == 3) return probeHeadings(argv[2]);
