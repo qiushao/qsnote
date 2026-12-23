@@ -37,6 +37,9 @@ struct ArticleNode {
     [[nodiscard]] bool isLayerArch() const {
         return type == CMARK_NODE_CODE_BLOCK && language == "layer-arch";
     }
+    [[nodiscard]] bool isSimplePlot() const {
+        return type == CMARK_NODE_CODE_BLOCK && language == "plot";
+    }
 };
 
 struct ArticleImage {
@@ -70,4 +73,4 @@ struct ParsedArticle {
 };
 
 ParsedArticle parseArticleMarkdown(const QString &source);
-bool canRenderArticle(const QString &source, const ParsedArticle &article, bool allowPlantUml = false, bool allowPyplot = false, bool allowGraphviz = false, bool allowLayerArch = false);
+bool canRenderArticle(const QString &source, const ParsedArticle &article, bool allowPlantUml = false, bool allowPyplot = false, bool allowGraphviz = false, bool allowLayerArch = false, bool allowSimplePlot = false);

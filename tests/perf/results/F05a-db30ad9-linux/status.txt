@@ -1,0 +1,11 @@
+ M src/CMakeLists.txt
+ M src/core/ArticleDom.cpp
+ M src/core/ArticleParser.cpp
+ M src/core/ArticleParser.h
+ M src/core/ArticleRenderer.cpp
+ M src/core/ArticleRenderer.h
+ M tasks.md
+?? src/core/PlotRenderer.cpp
+?? src/core/PlotRenderer.h
+?? tests/perf/plot_export.py
+?? tests/perf/results/F05a-db30ad9-linux/

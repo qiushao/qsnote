@@ -3,6 +3,7 @@
 #include "DiagramRuntime.h"
 #include "GraphvizRenderer.h"
 #include "LayerArchRenderer.h"
+#include "PlotRenderer.h"
 #include "MathStylesheet.h"
 #include "PlantUmlRenderer.h"
 #include "PyplotRenderer.h"
@@ -197,7 +198,7 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
     bool cacheable = !markdown.contains("plantuml", Qt::CaseInsensitive) && !markdown.contains("puml", Qt::CaseInsensitive) && !markdown.contains("pyplot", Qt::CaseInsensitive);
     const auto path = cachePath(documentId);
     const auto article = parseArticleMarkdown(markdown);
-    bool native = canRenderArticle(markdown, article, true, true, !DiagramRuntime::graphviz().isEmpty(), true);
+    bool native = canRenderArticle(markdown, article, true, true, !DiagramRuntime::graphviz().isEmpty(), true, true);
 #ifdef QSNOTE_BUILD_PERF
     if (forceWeb_) native = false;
 #endif
@@ -205,6 +206,7 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
     QVariantList pyplotBlocks;
     QVariantList graphvizBlocks;
     QVariantList layerArchBlocks;
+    QVariantList simplePlotBlocks;
     if (native) {
         int pyplotIndex = 0;
         for (const auto &node : article.nodes) {
@@ -217,6 +219,8 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
                 graphvizBlocks.append(QVariantMap{{"language", node.language}, {"source", node.text}});
             } else if (node.isLayerArch()) {
                 layerArchBlocks.append(node.text);
+            } else if (node.isSimplePlot()) {
+                simplePlotBlocks.append(node.text);
             }
         }
         if (!sources.isEmpty() || !pyplotBlocks.isEmpty()) cacheable = false;
@@ -245,7 +249,8 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
         rendered = renderPlantUml(sources, plantUml, error)
             && renderPyplot(pyplotBlocks, directory, pyplot, error, &pyplotError)
             && renderGraphviz(graphvizBlocks, graphviz, error)
-            && renderLayerArch(layerArchBlocks, graphviz, error);
+            && renderLayerArch(layerArchBlocks, graphviz, error)
+            && renderSimplePlot(simplePlotBlocks, graphviz, error);
         if (rendered) {
             if (pyplotError) {
                 // Reuse already-computed graphics so fallback does not re-execute Python or PlantUML.
@@ -388,6 +393,30 @@ bool ArticleRenderer::renderLayerArch(const QVariantList &blocks, QJsonObject &d
             continue;
         }
         writeRenderLog(logFile_, "LayerArch completed: bytes=" + QString::number(result.png.size()));
+        diagrams[key] = QJsonObject{{"png", QString::fromLatin1(result.png.toBase64())},
+                                    {"width", result.logicalSize.width()},
+                                    {"height", result.logicalSize.height()}};
+    }
+    return true;
+}
+
+bool ArticleRenderer::renderSimplePlot(const QVariantList &blocks, QJsonObject &diagrams, QString *error) {
+    for (const auto &value : blocks) {
+        const auto source = value.toString();
+        const auto key = QStringLiteral("plot\n") + source;
+        if (diagrams.contains(key)) continue;
+        writeRenderLog(logFile_, "SimplePlot begin");
+        const auto result = PlotRenderer::renderSimplePlot(source, 992.0, 2.0, 1.0);
+        if (!result.error.isEmpty()) {
+            if (strict_) {
+                *error = QStringLiteral("plot ") + QCoreApplication::translate("Web", "图表渲染失败：") + result.error;
+                return false;
+            }
+            writeRenderLog(logFile_, "SimplePlot fallback: " + result.error);
+            diagrams[key] = QJsonObject{{"error", result.error}};
+            continue;
+        }
+        writeRenderLog(logFile_, "SimplePlot completed: bytes=" + QString::number(result.png.size()));
         diagrams[key] = QJsonObject{{"png", QString::fromLatin1(result.png.toBase64())},
                                     {"width", result.logicalSize.width()},
                                     {"height", result.logicalSize.height()}};

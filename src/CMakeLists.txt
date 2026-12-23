@@ -96,6 +96,8 @@ add_executable(qsnote WIN32 MACOSX_BUNDLE
         core/GraphvizRenderer.h
         core/LayerArchRenderer.cpp
         core/LayerArchRenderer.h
+        core/PlotRenderer.cpp
+        core/PlotRenderer.h
         core/DiagramRuntime.cpp
         core/DiagramRuntime.h
         core/StaticSite.cpp

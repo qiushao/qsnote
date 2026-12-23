@@ -156,8 +156,9 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
                 image.setAttribute("src", "data:image/png;base64," + pyplot.value(QString::number(pyplotIndex++)).toString());
                 break;
             }
-            if (node.isGraphviz() || node.isLayerArch()) {
-                const auto prefix = node.isLayerArch() ? QStringLiteral("layer-arch") : GraphvizRenderer::engineForLanguage(node.language);
+            if (node.isGraphviz() || node.isLayerArch() || node.isSimplePlot()) {
+                const auto prefix = node.isLayerArch() ? QStringLiteral("layer-arch")
+                    : (node.isSimplePlot() ? QStringLiteral("plot") : GraphvizRenderer::engineForLanguage(node.language));
                 const auto result = graphviz.value(prefix + '\n' + node.text).toObject();
                 if (result.contains("error")) {
                     text(add(add(parent, "pre"), "code", "language-" + node.language), node.text);
