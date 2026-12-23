@@ -8,10 +8,13 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPainter>
 #include <QRegularExpression>
+#include <QScrollBar>
 #include <QSettings>
 #include <QTextBlock>
 #include <QTextEdit>
+#include <QTextDocumentFragment>
 #include <QTextFrame>
 #include <QWebEngineView>
 
@@ -30,28 +33,47 @@ static void padAfter(QTextCursor cursor) {
     cursor.mergeCharFormat(padding);
 }
 
-static void setParagraph(QTextEdit &view, const QString &source) {
+class ReadingView : public QTextEdit {
+protected:
+    void paintEvent(QPaintEvent *event) override {
+        QTextEdit::paintEvent(event);
+        QPainter painter(viewport());
+        painter.translate(0, -verticalScrollBar()->value());
+        const QColor border(Theme::isDark() ? "#485463" : "#e3e5e8");
+        for (auto block = document()->begin(); block.isValid(); block = block.next()) {
+            const int level = block.blockFormat().headingLevel();
+            if (level != 1 && level != 2) continue;
+            const auto rect = document()->documentLayout()->blockBoundingRect(block);
+            const auto bottom = rect.top() + block.lineCount() * block.blockFormat().lineHeight();
+            painter.fillRect(QRectF(rect.x(), bottom + .25 * font().pixelSize() * 1.5, rect.width(), 1), border);
+        }
+    }
+};
+
+static void setArticle(QTextEdit &view, const QString &source) {
     view.setFrameShape(QFrame::NoFrame);
     view.setReadOnly(true);
     auto palette = view.palette();
     palette.setColor(QPalette::Base, Theme::color("window"));
     palette.setColor(QPalette::Text, Theme::color("text"));
     view.setPalette(palette);
+    QSettings settings;
+    settings.beginGroup("reader");
     QFont font;
-    font.setFamilies({defaultUiFontFamily(), "Noto Color Emoji"});
-    font.setPixelSize(16);
+    font.setFamilies({settings.value("fontFamily", defaultUiFontFamily()).toString(), "Noto Color Emoji"});
+    font.setPixelSize(settings.value("fontSize", 16).toInt());
+    const auto spacing = settings.value("lineHeight", 1.75).toDouble();
+    const int maxWidth = settings.value("contentWidth", 0).toInt();
     view.setFont(font);
-    const int padding = view.width() <= 500 ? 16 : 20;
+    int padding = view.width() <= 500 ? 16 : 20;
+    if (maxWidth > 0) padding = qMax(padding, (view.width() - maxWidth) / 2);
     view.document()->setDocumentMargin(0);
     auto cursor = view.textCursor();
     QTextFrameFormat frame;
     frame.setLeftMargin(padding);
     frame.setRightMargin(padding);
-    frame.setTopMargin(16 + font.pixelSize());
-    view.document()->rootFrame()->setFrameFormat(frame);
-    QTextBlockFormat paragraph;
-    paragraph.setLineHeight(1.75 * font.pixelSize(), QTextBlockFormat::FixedHeight);
-    cursor.setBlockFormat(paragraph);
+    qreal previousMargin = 0;
+    bool previousHeading = false;
     const auto article = parseArticleMarkdown(source);
     // The Linux WebEngine sample advances Noto Color Emoji by 20 px at 16 px body size.
     static const QRegularExpression pictograph(R"((?=\p{Extended_Pictographic})\X)");
@@ -60,8 +82,39 @@ static void setParagraph(QTextEdit &view, const QString &source) {
         const auto &node = article.nodes.at(i);
         auto format = formats.at(i);
         switch (node.type) {
-        case CMARK_NODE_DOCUMENT:
-        case CMARK_NODE_PARAGRAPH: break;
+        case CMARK_NODE_DOCUMENT: break;
+        case CMARK_NODE_HEADING:
+        case CMARK_NODE_PARAGRAPH: {
+            const bool heading = node.type == CMARK_NODE_HEADING;
+            if (heading && node.level > 2) qFatal("Unsupported heading level");
+            const auto size = font.pixelSize() * (heading ? 1.5 : 1.);
+            const auto gap = qMax(previousMargin, size * (heading ? 1.2 : 1.));
+            QTextBlockFormat block;
+            block.setLineHeight(size * (heading ? 1.35 : spacing), QTextBlockFormat::FixedHeight);
+            if (heading) {
+                block.setHeadingLevel(node.level);
+                format.setProperty(QTextFormat::FontPixelSize, size);
+                format.setFontWeight(QFont::Bold);
+            }
+            if (cursor.atStart()) {
+                frame.setTopMargin(16 + gap);
+                view.document()->rootFrame()->setFrameFormat(frame);
+                cursor.setBlockFormat(block);
+            } else {
+                if (previousHeading) {
+                    block.setTopMargin(gap + .25 * font.pixelSize() * 1.5 + 1);
+                } else {
+                    // Paragraphs contribute a blank line to WebEngine plain-text selections.
+                    QTextBlockFormat separator;
+                    separator.setLineHeight(gap, QTextBlockFormat::FixedHeight);
+                    cursor.insertBlock(separator);
+                }
+                cursor.insertBlock(block, format);
+            }
+            previousMargin = size * (heading ? .6 : 1.);
+            previousHeading = heading;
+            break;
+        }
         case CMARK_NODE_STRONG: format.setFontWeight(QFont::Bold); break;
         case CMARK_NODE_CODE:
             padAfter(cursor);
@@ -92,9 +145,7 @@ static void setParagraph(QTextEdit &view, const QString &source) {
 }
 
 // CSS centers the extra line spacing separately for each font on a shared baseline.
-static void positionLines(QTextDocument *document) {
-    document->documentLayout()->documentSize();
-    const auto block = document->firstBlock();
+static void positionLines(const QTextBlock &block) {
     auto *layout = block.layout();
     const auto height = block.blockFormat().lineHeight();
     qreal y = 0;
@@ -114,40 +165,45 @@ static void positionLines(QTextDocument *document) {
 }
 
 static QJsonObject nativeParagraph(const QString &source, int width) {
-    QTextEdit view;
-    view.resize(width, 200);
-    setParagraph(view, source);
+    ReadingView view;
+    view.resize(width, 500);
+    setArticle(view, source);
     view.show();
-    positionLines(view.document());
+    view.document()->documentLayout()->documentSize();
+    for (auto block = view.document()->begin(); block.isValid(); block = block.next()) {
+        if (!block.text().isEmpty()) positionLines(block);
+    }
     if (!view.grab().save("reading.png")) qFatal("Cannot save native reading");
-    const auto block = view.document()->firstBlock();
     QJsonArray lines;
     QStringList fonts;
     int missing = 0;
-    for (int i = 0; i < block.layout()->lineCount(); ++i) {
-        const auto line = block.layout()->lineAt(i);
-        lines.append(block.text().mid(line.textStart(), line.textLength()).trimmed());
-        for (const auto &run : line.glyphRuns()) {
-            fonts.append(run.rawFont().familyName());
-            missing += run.glyphIndexes().count(0);
+    for (auto block = view.document()->begin(); block.isValid(); block = block.next()) {
+        if (block.text().isEmpty()) continue;
+        for (int i = 0; i < block.layout()->lineCount(); ++i) {
+            const auto line = block.layout()->lineAt(i);
+            lines.append(block.text().mid(line.textStart(), line.textLength()).trimmed());
+            for (const auto &run : line.glyphRuns()) {
+                fonts.append(run.rawFont().familyName());
+                missing += run.glyphIndexes().count(0);
+            }
         }
     }
     fonts.removeDuplicates();
     view.selectAll();
     view.copy();
-    return {{"lines", lines}, {"fonts", QJsonArray::fromStringList(fonts)}, {"missing", missing}, {"selected", view.textCursor().selectedText()}};
+    return {{"lines", lines}, {"fonts", QJsonArray::fromStringList(fonts)}, {"missing", missing}, {"selected", view.textCursor().selection().toPlainText()}};
 }
 
 static QJsonObject webParagraph(const QString &source, int width) {
     MarkdownPreview view;
-    view.resize(width, 200);
+    view.resize(width, 500);
     view.show();
     render(view, source, "paragraph");
     auto &web = webView(view);
     waitForEvents(200);
     if (!view.grab().save("reading.png")) qFatal("Cannot save WebEngine reading");
     const auto result = evaluate(web, R"JS((() => {
-        const p = document.querySelector('#content p');
+        const p = document.querySelector('#content article');
         const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
         const range = new Range();
         const lines = [];
@@ -155,6 +211,7 @@ static QJsonObject webParagraph(const QString &source, int width) {
         let top;
         while (walker.nextNode()) {
             const node = walker.currentNode;
+            if (node.parentNode === p) continue;
             for (let i = 0; i < node.length; ++i) {
                 range.setStart(node, i);
                 range.setEnd(node, i + 1);
@@ -174,9 +231,16 @@ static QJsonObject webParagraph(const QString &source, int width) {
     return QJsonObject::fromVariantMap(result.toMap());
 }
 
-int probeReading(const QString &backend, const QString &theme, int width) {
+int probeReading(const QString &backend, const QString &theme, int width, const QString &sample) {
     const auto source = readFixture("source.md");
-    QSettings().setValue("Appearance/mode", theme);
+    QSettings settings;
+    settings.setValue("Appearance/mode", theme);
+    if (sample == "paragraphs") {
+        settings.setValue("reader/fontFamily", "Noto Serif CJK SC");
+        settings.setValue("reader/fontSize", 18);
+        settings.setValue("reader/lineHeight", 1.6);
+        settings.setValue("reader/contentWidth", 540);
+    }
     if (backend != "web" && backend != "native") qFatal("Unknown reading backend");
     auto result = backend == "web" ? webParagraph(source, width) : nativeParagraph(source, width);
     result["clipboard"] = QApplication::clipboard()->text();

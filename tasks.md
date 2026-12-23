@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　E02b，核对标题、多段间距与阅读设置。
-- **下一项**　E02c，核对结构块和图片。
-- **最近通过**　2026-12-23，E02a 混排段落测试 12/12，预览回归 5/5。正式版阅读仍为 WebEngine。
+- **当前任务**　E02c，核对结构块和图片。
+- **下一项**　E03，源行与导航。
+- **最近通过**　2026-12-23，E02b 标题与多段正文 12/12，混排复测 12/12，预览回归 5/5。正式版阅读仍为 WebEngine。
 - **阻塞项**　M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。B 阶段可继续。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -219,7 +219,9 @@
   - [x] **E02a**　按后端独立采集混排段落，核对换行、行距、字体回退、行内代码与复制。
     - 2026-12-23 | `286cab1` + PERF 独立候选 | Linux Qt 6.4.2 Release。先用 QTextDocument::setMarkdown 重现 A07，复制正确但 🌱 缺失 1 个字形。改用 ArticleParser、显式字符格式与 Noto Color Emoji 回退。按实际字体的升降部计算行内基线，行内代码用字距留白，复制无附加空格。
     - 460 / 900 像素、1× / 2×、浅深暖三色共 12 对独立进程，逐行断点（3 / 2 行）、选区和系统剪贴板一致，缺字 0，每行文字四边偏差 ≤ 1 逻辑像素，预览组 5/5。仅验证固定窗口单段，行内代码底色一致但边缘和圆角仍有差异，需在 E02c 一并复核。尚未接入工作区。[失败原图、调整过程、最终截图与逐行数据](tests/perf/results/E02a-286cab1-linux/)。
-  - [ ] **E02b**　标题、多段间距与阅读设置。
+  - [x] **E02b**　标题、多段间距与阅读设置。
+    - 2026-12-23 | `c0e1a3c` + PERF 独立候选 | Linux Qt 6.4.2 Release。改前遇标题停止。补一、二级标题、分隔线、相邻块间距和阅读设置。Noto Serif CJK SC、18 px、1.6 倍行距、最大正文宽 540 px。标题后一个换行、段落后两个换行，按 Web 选区和实际复制文本核对。
+    - 首轮统计将深色分隔线计为额外文字，已单独验证两条分隔线的颜色、跨度和位置。浅深暖、460 / 900 px、1× / 2× 十二对，换行、选区、剪贴板一致，字形缺失 0，逐行边界与分隔线位置偏差 ≤ 1 逻辑像素。E02a 复测 12/12，预览组 5/5。仅固定窗口与初始设置，未验运行中重排及其他标题级别。[复现、对照与原图](tests/perf/results/E02b-c0e1a3c-linux/)。
   - [ ] **E02c**　列表、引用、表格、代码块与本地图片。整体验收后再接入工作区。
   - A07 的 [mixed.md](tests/perf/risk/mixed.md) 在 460 px 宽、左右 16 px 时两版均为 3 行。QTextDocument 的行距较紧，🌱 显示缺字符号，行内代码的背景和颜色丢失。需核对字体回退、行距和行内格式。
 - [ ] **E03 源行与导航**　依赖 E02。建立源行、布局矩形与可见文本偏移的双向映射。核对 40 次双向滚动、标题导航、锚点、折叠、字号和图片尺寸改变后的阅读位置。
@@ -446,7 +448,7 @@ rm -rf -- "$profile"
 
 ### 可选正文 · E02a 起
 
-先构建 `qsnote_perf`，运行 `python3 -B tests/perf/reading.py build-perf/results/reading-$(date +%Y%m%d-%H%M%S)`，标准输出为逐组 JSON。脚本在独立配置中用 `reading web` 和 `reading native` 指定实际视图。使用 A07 的 mixed.md、Pillow 10.2 和本机 Noto Sans CJK SC、Noto Color Emoji、Liberation Mono。以截图和底色的亮度差大于 28 的像素统计逐行文字范围，另查代码底色。
+先构建 `qsnote_perf`，运行 `python3 -B tests/perf/reading.py build-perf/results/reading-$(date +%Y%m%d-%H%M%S)`，标准输出为逐组 JSON。脚本在独立配置中用 `reading web` 和 `reading native` 指定实际视图。使用 A07 的 mixed.md、Pillow 10.2 和本机 Noto Sans CJK SC、Noto Color Emoji、Liberation Mono。以截图和底色的亮度差大于 28 的像素统计逐行文字范围，另查代码底色。E02b 另用 `python3 -B tests/perf/reading.py --sample paragraphs build-perf/results/paragraphs-$(date +%Y%m%d-%H%M%S)`，需 Noto Serif CJK SC。
 
 ### 回归组
 
