@@ -17,6 +17,7 @@
 #include <QDir>
 #include <QContextMenuEvent>
 #include <QMouseEvent>
+#include <QWheelEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QRegularExpression>
@@ -27,6 +28,7 @@
 #include <QTextFrame>
 #include <QUrl>
 #include <algorithm>
+#include <cmath>
 
 // Keep padding out of the selected text. Letter spacing adds space after the grapheme.
 static void padAfter(QTextCursor cursor) {
@@ -194,7 +196,12 @@ void ReadingView::setSource(const QString &source, const QString &directory, boo
     anchoredLine_ = -1;
     copiedLine_ = -1;
     pressedLink_.clear();
-    if (reset) collapsed_.clear();
+    dragPlotId_.clear();
+    hoverPlotId_.clear();
+    if (reset) {
+        collapsed_.clear();
+        interactivePlots_.clear();
+    }
     source_ = source;
     directory_ = directory;
     notebookRoot_ = notebookRoot;
@@ -450,7 +457,10 @@ void ReadingView::paintEvent(QPaintEvent *event) {
         }
         if (style.hasProperty(FigureImage)) {
             const auto box = style.property(FigureRect).toRectF().translated(rect.topLeft());
-            const auto image = style.property(FigureImage).value<QImage>();
+            const auto diagId = style.stringProperty(DiagramId);
+            const auto interactiveIt = interactivePlots_.constFind(diagId);
+            const auto image = interactiveIt != interactivePlots_.cend()
+                ? interactiveIt->image : style.property(FigureImage).value<QImage>();
             const bool scaled = box.size() != QSizeF(image.size());
             if (scaled) painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
             painter.drawImage(box, image);
@@ -604,7 +614,10 @@ static void insertCode(QTextCursor &cursor, const ArticleNode &node, int size, q
 static void setArticle(ReadingView &view, const QString &source, const QDir &directory, int viewportWidth, bool folding,
                        const QHash<QString, QPair<QByteArray, QPair<QImage, QString>>> &plantUml,
                        const QHash<QString, ReadingView::GraphicResult> &graphviz,
-                       const QList<QPair<QByteArray, QPair<QImage, QString>>> &pyplot, QHash<QString, QByteArray> &diagrams) {
+                       const QList<QPair<QByteArray, QPair<QImage, QString>>> &pyplot, QHash<QString, QByteArray> &diagrams,
+                       QHash<QString, ReadingView::InteractivePlot> &interactivePlots) {
+    const auto prevInteractive = interactivePlots;
+    interactivePlots.clear();
     view.clear();
     view.decorations.clear();
     diagrams.clear();
@@ -724,6 +737,7 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
             const bool graphvizBlock = node.isGraphviz();
             const bool layerArchBlock = node.isLayerArch();
             const bool simplePlotBlock = node.isSimplePlot();
+            const bool functionPlotBlock = node.isFunctionPlot();
             const bool pyplotBlock = node.isPyplot();
             if (node.type == CMARK_NODE_CODE_BLOCK) ++diagramIndex;
             const qreal baseLeft = block.leftMargin();
@@ -742,13 +756,24 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
             } else if (simplePlotBlock) {
                 const auto plot = PlotRenderer::renderSimplePlot(node.text, available, 2.0, 1.0);
                 diagramEntry = {plot.png, plot.image, plot.error, plot.naturalSize};
+            } else if (functionPlotBlock) {
+                const auto diagId = QStringLiteral("diagram-%1").arg(diagramIndex);
+                const auto prevIt = prevInteractive.constFind(diagId);
+                const FunctionPlotRenderer::InteractiveState *prevState =
+                    (prevIt != prevInteractive.cend() && prevIt->source == node.text) ? &prevIt->state : nullptr;
+                const auto plot = FunctionPlotRenderer::render(node.text, available, true, 2.0, 1.0, prevState);
+                diagramEntry = {plot.png, plot.image, plot.error, plot.naturalSize};
+                if (plot.error.isEmpty() && !plot.image.isNull() && plot.interactive) {
+                    interactivePlots.insert(diagId, {node.text, available, plot.plotArea, plot.naturalSize,
+                                                     plot.xLog, plot.yLog, plot.xInvert, plot.yInvert, plot.state, plot.image});
+                }
             } else if (pyplotBlock) {
                 const auto entry = pyplot.value(pyplotIndex++);
                 diagramEntry = {entry.first, entry.second.first, entry.second.second, QSizeF(entry.second.first.size())};
             }
-            const bool diagramSuccess = (plantUmlBlock || graphvizBlock || layerArchBlock || simplePlotBlock || pyplotBlock)
+            const bool diagramSuccess = (plantUmlBlock || graphvizBlock || layerArchBlock || simplePlotBlock || functionPlotBlock || pyplotBlock)
                 && diagramEntry.error.isEmpty() && !diagramEntry.image.isNull();
-            const bool rawError = (plantUmlBlock || graphvizBlock || layerArchBlock || simplePlotBlock) && !diagramSuccess;
+            const bool rawError = (plantUmlBlock || graphvizBlock || layerArchBlock || simplePlotBlock || functionPlotBlock) && !diagramSuccess;
             const auto gap = list >= 0 && list == previousList ? 0 : qMax(previousMargin, diagramSuccess ? 16. : size * (heading ? 1.2 : 1.));
             block.setLineHeight(size * (heading ? 1.35 : spacing), QTextBlockFormat::FixedHeight);
             if (heading) {
@@ -988,7 +1013,7 @@ void ReadingView::reflow() {
     // A vertical scrollbar can change the available width after the first layout.
     for (int pass = 0; pass < 2; ++pass) {
         layoutWidth_ = viewport()->width();
-        setArticle(*this, source_, directory_, layoutWidth_, folding_, plantUml, graphviz_, pyplot, diagrams_);
+        setArticle(*this, source_, directory_, layoutWidth_, folding_, plantUml, graphviz_, pyplot, diagrams_, interactivePlots_);
         headings_.clear();
         int hiddenLevel = 0;
         for (auto block = document()->begin(); block.isValid(); block = block.next()) {
@@ -1045,6 +1070,7 @@ void ReadingView::reflow() {
     cursor.setPosition(qMin(position, end), QTextCursor::KeepAnchor);
     setTextCursor(cursor);
     verticalScrollBar()->setValue(scroll);
+    viewport()->setMouseTracking(!interactivePlots_.isEmpty());
 }
 
 int ReadingView::positionForLine(int line) const {
@@ -1154,8 +1180,119 @@ QRectF ReadingView::taskRect(const QTextBlock &block) const {
             rect.y() + line.y() + line.ascent() - 13, 13, 13};
 }
 
+QString ReadingView::interactivePlotHit(const QPointF &viewportPos, QRectF *boxOut) const {
+    if (interactivePlots_.isEmpty()) return {};
+    const QPointF docPos = viewportPos + QPointF(0, verticalScrollBar()->value());
+    for (auto block = document()->begin(); block.isValid(); block = block.next()) {
+        if (!block.isVisible()) continue;
+        const auto style = block.blockFormat();
+        if (!style.hasProperty(FigureImage) || !style.hasProperty(DiagramId)) continue;
+        const auto id = style.stringProperty(DiagramId);
+        const auto it = interactivePlots_.constFind(id);
+        if (it == interactivePlots_.cend()) continue;
+        const auto rect = document()->documentLayout()->blockBoundingRect(block);
+        const auto box = style.property(FigureRect).toRectF().translated(rect.topLeft());
+        if (!box.isValid() || it->naturalSize.width() <= 0.0 || it->naturalSize.height() <= 0.0) continue;
+        const qreal sx = box.width() / it->naturalSize.width();
+        const qreal sy = box.height() / it->naturalSize.height();
+        const QRectF plotRect(box.left() + it->plotArea.left() * sx, box.top() + it->plotArea.top() * sy,
+                              it->plotArea.width() * sx, it->plotArea.height() * sy);
+        if (plotRect.contains(docPos)) {
+            if (boxOut) *boxOut = box;
+            return id;
+        }
+    }
+    return {};
+}
+
+bool ReadingView::mapPlotPoint(const InteractivePlot &plot, const QRectF &box, const QPointF &docPos, double &mx, double &my) {
+    if (plot.naturalSize.width() <= 0.0 || plot.naturalSize.height() <= 0.0
+        || plot.plotArea.width() <= 0.0 || plot.plotArea.height() <= 0.0) return false;
+    const qreal sx = box.width() / plot.naturalSize.width();
+    const qreal sy = box.height() / plot.naturalSize.height();
+    const qreal left = box.left() + plot.plotArea.left() * sx;
+    const qreal top = box.top() + plot.plotArea.top() * sy;
+    const qreal pw = plot.plotArea.width() * sx;
+    const qreal ph = plot.plotArea.height() * sy;
+    double tx = (docPos.x() - left) / pw;
+    double ty = (docPos.y() - top) / ph;
+    if (plot.xInvert) tx = 1.0 - tx;
+    if (!plot.yInvert) ty = 1.0 - ty;
+    if (plot.xLog && plot.state.xMin > 0.0 && plot.state.xMax > 0.0) {
+        mx = std::pow(10.0, std::log10(plot.state.xMin) + tx * (std::log10(plot.state.xMax) - std::log10(plot.state.xMin)));
+    } else {
+        mx = plot.state.xMin + tx * (plot.state.xMax - plot.state.xMin);
+    }
+    if (plot.yLog && plot.state.yMin > 0.0 && plot.state.yMax > 0.0) {
+        my = std::pow(10.0, std::log10(plot.state.yMin) + ty * (std::log10(plot.state.yMax) - std::log10(plot.state.yMin)));
+    } else {
+        my = plot.state.yMin + ty * (plot.state.yMax - plot.state.yMin);
+    }
+    return std::isfinite(mx) && std::isfinite(my);
+}
+
+void ReadingView::updateInteractivePlot(const QString &id) {
+    auto it = interactivePlots_.find(id);
+    if (it == interactivePlots_.end()) return;
+    const auto res = FunctionPlotRenderer::render(it->source, it->availableWidth, true, 2.0, 1.0, &it->state);
+    if (!res.error.isEmpty() || res.image.isNull()) return;
+    it->image = res.image;
+    diagrams_.insert(id, res.png);
+    viewport()->update();
+}
+
+void ReadingView::wheelEvent(QWheelEvent *event) {
+    QRectF box;
+    const auto id = interactivePlotHit(event->position(), &box);
+    if (!id.isEmpty()) {
+        auto &plot = interactivePlots_[id];
+        const QPointF docPos = event->position() + QPointF(0, verticalScrollBar()->value());
+        double mx = 0.0;
+        double my = 0.0;
+        if (mapPlotPoint(plot, box, docPos, mx, my)) {
+            const double delta = event->angleDelta().y() != 0 ? event->angleDelta().y() : event->pixelDelta().y();
+            if (delta != 0.0) {
+                const double k = std::pow(2.0, -delta / 500.0);
+                if (plot.xLog && plot.state.xMin > 0.0 && plot.state.xMax > 0.0 && mx > 0.0) {
+                    const double lx = std::log10(mx);
+                    plot.state.xMin = std::pow(10.0, lx + (std::log10(plot.state.xMin) - lx) * k);
+                    plot.state.xMax = std::pow(10.0, lx + (std::log10(plot.state.xMax) - lx) * k);
+                } else {
+                    plot.state.xMin = mx + (plot.state.xMin - mx) * k;
+                    plot.state.xMax = mx + (plot.state.xMax - mx) * k;
+                }
+                if (plot.yLog && plot.state.yMin > 0.0 && plot.state.yMax > 0.0 && my > 0.0) {
+                    const double ly = std::log10(my);
+                    plot.state.yMin = std::pow(10.0, ly + (std::log10(plot.state.yMin) - ly) * k);
+                    plot.state.yMax = std::pow(10.0, ly + (std::log10(plot.state.yMax) - ly) * k);
+                } else {
+                    plot.state.yMin = my + (plot.state.yMin - my) * k;
+                    plot.state.yMax = my + (plot.state.yMax - my) * k;
+                }
+                plot.state.hasHover = true;
+                plot.state.hoverX = mx;
+                plot.state.hoverY = my;
+                hoverPlotId_ = id;
+                updateInteractivePlot(id);
+            }
+        }
+        event->accept();
+        return;
+    }
+    QTextEdit::wheelEvent(event);
+}
+
 void ReadingView::mousePressEvent(QMouseEvent *event) {
     if (event->button() == Qt::LeftButton) {
+        QRectF plotBox;
+        const auto plotId = interactivePlotHit(event->position(), &plotBox);
+        if (!plotId.isEmpty()) {
+            dragPlotId_ = plotId;
+            dragStartPos_ = event->position();
+            dragStartState_ = interactivePlots_.value(plotId).state;
+            event->accept();
+            return;
+        }
         const auto point = event->position() + QPointF(0, verticalScrollBar()->value());
         pressedLink_ = anchorAt(event->pos());
         const auto block = cursorForPosition(event->pos()).block();
@@ -1236,7 +1373,99 @@ void ReadingView::selectMatch(int start, int end) {
     ensureCursorVisible();
 }
 
+void ReadingView::mouseMoveEvent(QMouseEvent *event) {
+    if (!dragPlotId_.isEmpty() && interactivePlots_.contains(dragPlotId_)) {
+        QRectF box;
+        for (auto block = document()->begin(); block.isValid(); block = block.next()) {
+            if (!block.isVisible()) continue;
+            const auto style = block.blockFormat();
+            if (style.stringProperty(DiagramId) == dragPlotId_) {
+                const auto rect = document()->documentLayout()->blockBoundingRect(block);
+                box = style.property(FigureRect).toRectF().translated(rect.topLeft());
+                break;
+            }
+        }
+        auto &plot = interactivePlots_[dragPlotId_];
+        if (box.isValid() && plot.naturalSize.width() > 0.0 && plot.naturalSize.height() > 0.0
+            && plot.plotArea.width() > 0.0 && plot.plotArea.height() > 0.0) {
+            const qreal pw = plot.plotArea.width() * (box.width() / plot.naturalSize.width());
+            const qreal ph = plot.plotArea.height() * (box.height() / plot.naturalSize.height());
+            const double dx = event->position().x() - dragStartPos_.x();
+            const double dy = event->position().y() - dragStartPos_.y();
+            const double fx = -(plot.xInvert ? -dx : dx) / pw;
+            const double fy = (plot.yInvert ? -dy : dy) / ph;
+            if (plot.xLog && dragStartState_.xMin > 0.0 && dragStartState_.xMax > 0.0) {
+                const double span = std::log10(dragStartState_.xMax) - std::log10(dragStartState_.xMin);
+                plot.state.xMin = std::pow(10.0, std::log10(dragStartState_.xMin) + fx * span);
+                plot.state.xMax = std::pow(10.0, std::log10(dragStartState_.xMax) + fx * span);
+            } else {
+                const double span = dragStartState_.xMax - dragStartState_.xMin;
+                plot.state.xMin = dragStartState_.xMin + fx * span;
+                plot.state.xMax = dragStartState_.xMax + fx * span;
+            }
+            if (plot.yLog && dragStartState_.yMin > 0.0 && dragStartState_.yMax > 0.0) {
+                const double span = std::log10(dragStartState_.yMax) - std::log10(dragStartState_.yMin);
+                plot.state.yMin = std::pow(10.0, std::log10(dragStartState_.yMin) + fy * span);
+                plot.state.yMax = std::pow(10.0, std::log10(dragStartState_.yMax) + fy * span);
+            } else {
+                const double span = dragStartState_.yMax - dragStartState_.yMin;
+                plot.state.yMin = dragStartState_.yMin + fy * span;
+                plot.state.yMax = dragStartState_.yMax + fy * span;
+            }
+            double mx = 0.0;
+            double my = 0.0;
+            if (mapPlotPoint(plot, box, event->position() + QPointF(0, verticalScrollBar()->value()), mx, my)) {
+                plot.state.hasHover = true;
+                plot.state.hoverX = mx;
+                plot.state.hoverY = my;
+            }
+            updateInteractivePlot(dragPlotId_);
+        }
+        event->accept();
+        return;
+    }
+    if (!interactivePlots_.isEmpty()) {
+        QRectF box;
+        const auto id = interactivePlotHit(event->position(), &box);
+        if (!id.isEmpty()) {
+            if (!hoverPlotId_.isEmpty() && hoverPlotId_ != id && interactivePlots_.contains(hoverPlotId_)) {
+                interactivePlots_[hoverPlotId_].state.hasHover = false;
+                updateInteractivePlot(hoverPlotId_);
+            }
+            auto &plot = interactivePlots_[id];
+            double mx = 0.0;
+            double my = 0.0;
+            if (mapPlotPoint(plot, box, event->position() + QPointF(0, verticalScrollBar()->value()), mx, my)) {
+                plot.state.hasHover = true;
+                plot.state.hoverX = mx;
+                plot.state.hoverY = my;
+                hoverPlotId_ = id;
+                updateInteractivePlot(id);
+            }
+        } else if (!hoverPlotId_.isEmpty() && interactivePlots_.contains(hoverPlotId_)) {
+            interactivePlots_[hoverPlotId_].state.hasHover = false;
+            updateInteractivePlot(hoverPlotId_);
+            hoverPlotId_.clear();
+        }
+    }
+    QTextEdit::mouseMoveEvent(event);
+}
+
+void ReadingView::leaveEvent(QEvent *event) {
+    if (!hoverPlotId_.isEmpty() && interactivePlots_.contains(hoverPlotId_)) {
+        interactivePlots_[hoverPlotId_].state.hasHover = false;
+        updateInteractivePlot(hoverPlotId_);
+        hoverPlotId_.clear();
+    }
+    QTextEdit::leaveEvent(event);
+}
+
 void ReadingView::mouseReleaseEvent(QMouseEvent *event) {
+    if (!dragPlotId_.isEmpty() && event->button() == Qt::LeftButton) {
+        dragPlotId_.clear();
+        event->accept();
+        return;
+    }
     QTextEdit::mouseReleaseEvent(event);
     if (event->button() != Qt::LeftButton || textCursor().hasSelection()) return;
     const auto href = anchorAt(event->pos());

@@ -1,0 +1,23 @@
+=== web ===
+basic 20.00 100.20 652.00 300.00
+copied 1304x600
+saved-basic 1304x600
+interactive 20.00 32.00 652.00 320.00
+saved-interactive 1304x640
+err-dark PRE 20.00 32.00 660.00 111.78
+err-dark P 20.00 159.78 660.00 28.00
+err-light PRE 20.00 32.00 660.00 111.78
+err-light P 20.00 159.78 660.00 28.00
+=== native ===
+basic 20.00 100.39 652.00 300.00
+copied 1304x600
+saved-basic 1304x600
+static-wheel-scrolled OK
+interactive 20.00 32.00 652.00 320.00
+saved-interactive 1304x640
+interactive-controls OK
+err-dark PRE 20.00 32.00 660.00 111.80
+err-dark P 20.00 159.78 660.00 28.00
+err-light PRE 20.00 32.00 660.00 111.80
+err-light P 20.00 159.78 660.00 28.00
+mixed fallback OK

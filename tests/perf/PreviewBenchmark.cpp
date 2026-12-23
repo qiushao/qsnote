@@ -2320,6 +2320,324 @@ int probeReadingPlot(const QString &backend) {
     return 0;
 }
 
+int probeReadingFunctionPlot(const QString &backend) {
+    if (backend != "native" && backend != "web") qFatal("Unknown reading backend");
+    const bool native = backend == "native";
+    QSettings().setValue("Appearance/mode", "light");
+    qApp->setProperty("nativeReading", native);
+
+    MarkdownPreview preview;
+    preview.resize(700, 520);
+    preview.show();
+    preview.setFocus();
+
+    const QString basicDoc =
+        "# FunctionPlot\n\n"
+        "```function-plot\n"
+        "{\n"
+        "  // JSON5 + stripped controlled fields; disableZoom defaults to true\n"
+        "  target: '#stripped',\n"
+        "  height: 300,\n"
+        "  grid: true,\n"
+        "  xAxis: { label: 'x', domain: [-6, 6] },\n"
+        "  yAxis: { label: 'y', domain: [-2, 2] },\n"
+        "  data: [{ fn: 'sin(x)' }, { fn: 'cos(x)' }],\n"
+        "},\n"
+        "```\n\n"
+        + QString("Paragraph filler line.\n\n").repeated(12);
+    render(preview, basicDoc, "basic");
+    auto *reader = preview.findChild<ReadingView *>();
+    if (bool(reader) != native || bool(preview.findChild<QWebEngineView *>()) == native)
+        qFatal("Wrong backend after FunctionPlot (native=%d, reader=%d)", int(native), int(bool(reader)));
+    auto *web = native ? nullptr : &webView(preview);
+    waitForEvents(180);
+    if (!preview.grab().save("light.png")) qFatal("Cannot capture light");
+
+    auto diagramRects = [&] {
+        QList<QRectF> rects;
+        if (native) {
+            const int scroll = reader->verticalScrollBar()->value();
+            for (auto block = reader->document()->begin(); block.isValid(); block = block.next()) {
+                const auto style = block.blockFormat();
+                if (!style.hasProperty(FigureImage)) continue;
+                const auto rect = reader->document()->documentLayout()->blockBoundingRect(block);
+                rects.append(style.property(FigureRect).toRectF().translated(rect.topLeft() - QPointF(0, scroll)));
+            }
+        } else {
+            const auto list = evaluate(*web, R"JS([...document.querySelectorAll('.diagram svg')].map(svg => {
+                const r = svg.getBoundingClientRect();
+                return [r.x, r.y, r.width, r.height];
+            }))JS").toList();
+            for (const auto &entry : list) {
+                const auto values = entry.toList();
+                rects.append({values[0].toDouble(), values[1].toDouble(), values[2].toDouble(), values[3].toDouble()});
+            }
+        }
+        return rects;
+    };
+
+    const auto rects = diagramRects();
+    if (rects.size() != 1) qFatal("Expected 1 FunctionPlot diagram, got %lld", qlonglong(rects.size()));
+    printf("basic %.2f %.2f %.2f %.2f\n", rects[0].x(), rects[0].y(), rects[0].width(), rects[0].height());
+    fflush(stdout);
+
+    // Search finds heading and does not match JSON5 source text.
+    preview.showFind();
+    if (web) evaluate(*web, "true");
+    auto *dialog = preview.findChild<FindReplaceDialog *>();
+    auto *query = dialog->findChild<QComboBox *>("findText");
+    auto *resultLabel = dialog->findChild<QLabel *>("findResult");
+    auto countMatches = [&](const QString &term) {
+        query->setEditText(term);
+        dialog->findChild<QPushButton *>("findAction2")->click();
+        return resultLabel->text();
+    };
+    if (!countMatches("#stripped").startsWith("0 ")) qFatal("Search matched FunctionPlot source: %s", qPrintable(resultLabel->text()));
+    if (!countMatches("FunctionPlot").startsWith("1 ")) qFatal("Search missed heading: %s", qPrintable(resultLabel->text()));
+    dialog->close();
+
+    auto triggerMenu = [&](const QPoint &pos, const QString &actionText, const QString &savePath = {}) {
+        QTimer timer;
+        bool triggered = false;
+        bool saved = savePath.isEmpty();
+        QObject::connect(&timer, &QTimer::timeout, [&] {
+            if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+                for (auto *action : menu->actions()) {
+                    if (action->text() == actionText) {
+                        action->trigger();
+                        triggered = true;
+                        menu->close();
+                        if (saved) timer.stop();
+                        return;
+                    }
+                }
+                qFatal("Missing context menu action: %s", qPrintable(actionText));
+            }
+            if (!savePath.isEmpty()) {
+                if (auto *file = qobject_cast<QFileDialog *>(QApplication::activeModalWidget())) {
+                    file->findChild<QLineEdit *>("fileNameEdit")->setText(savePath);
+                    static_cast<QDialog *>(file)->accept();
+                    saved = true;
+                    timer.stop();
+                }
+            }
+        });
+        timer.start(25);
+        preview.setFocus();
+        if (native) {
+            QContextMenuEvent event(QContextMenuEvent::Mouse, pos, reader->viewport()->mapToGlobal(pos));
+            QApplication::sendEvent(reader->viewport(), &event);
+        } else {
+            auto *surface = web->focusProxy();
+            for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent click(type, pos, surface->mapToGlobal(pos), Qt::RightButton,
+                                  type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
+                QApplication::sendEvent(surface, &click);
+            }
+        }
+        for (int i = 0; i < 250 && (!triggered || !saved); ++i) waitForEvents(20);
+        timer.stop();
+        if (!triggered || !saved) qFatal("Context menu action timed out: %s", qPrintable(actionText));
+    };
+
+    QApplication::clipboard()->clear();
+    triggerMenu(rects[0].center().toPoint(), "复制图片");
+    for (int i = 0; i < 200 && QApplication::clipboard()->image().isNull(); ++i) waitForEvents(15);
+    const auto copied = QApplication::clipboard()->image();
+    if (copied.isNull() || !copied.save("copied.png")) qFatal("Missing copied FunctionPlot image");
+    printf("copied %dx%d\n", copied.width(), copied.height());
+
+    const auto savedPath = QDir::current().absoluteFilePath("saved-basic.png");
+    triggerMenu(rects[0].center().toPoint(), "保存图片…", savedPath);
+    for (int i = 0; i < 200 && !QFileInfo::exists(savedPath); ++i) waitForEvents(15);
+    const QImage savedImg(savedPath);
+    if (savedImg.isNull()) qFatal("Missing saved FunctionPlot image");
+    printf("saved-basic %dx%d\n", savedImg.width(), savedImg.height());
+
+    // Default disableZoom=true must let wheel scroll the article rather than zooming the plot.
+    if (native) {
+        const QPoint center = rects[0].center().toPoint();
+        QWheelEvent wheel(center, reader->viewport()->mapToGlobal(center), QPoint(), QPoint(0, -120),
+                          Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(reader->viewport(), &wheel);
+        waitForEvents(120);
+        if (reader->verticalScrollBar()->value() <= 0) qFatal("Default disableZoom=true blocked document wheel scroll");
+        reader->verticalScrollBar()->setValue(0);
+        waitForEvents(80);
+        printf("static-wheel-scrolled OK\n");
+
+        auto clickLeft = [&](const QPoint &pos) {
+            auto *surface = reader->viewport()->childAt(pos);
+            if (!surface) surface = reader->viewport();
+            const auto point = surface->mapFrom(&preview, pos);
+            for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type, point, surface->mapToGlobal(point), Qt::LeftButton,
+                                  type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+                QApplication::sendEvent(surface, &event);
+            }
+            waitForEvents(180);
+        };
+        clickLeft(rects[0].center().toPoint());
+        auto *viewer = reader->viewport()->findChild<QAbstractButton *>();
+        if (!viewer || !viewer->isVisible()) qFatal("FunctionPlot zoom viewer did not open");
+        if (!preview.grab().save("zoom.png")) qFatal("Cannot capture zoom");
+        clickLeft(preview.rect().center());
+        viewer = reader->viewport()->findChild<QAbstractButton *>();
+        if (viewer && viewer->isVisible()) qFatal("FunctionPlot zoom viewer did not close");
+    }
+
+    // Interactive mode (disableZoom: false) in dark theme: wheel zooms without scrolling, drag pans, hover shows tip + live derivative.
+    QSettings().setValue("Appearance/mode", "dark");
+    preview.applyReaderSettings();
+    const QString interactiveDoc =
+        "```function-plot\n"
+        "{\n"
+        "  title: 'Interactive',\n"
+        "  height: 320,\n"
+        "  grid: true,\n"
+        "  disableZoom: false,\n"
+        "  tip: { xLine: true, yLine: true },\n"
+        "  xAxis: { domain: [-4, 4] },\n"
+        "  yAxis: { domain: [-2, 6] },\n"
+        "  data: [\n"
+        "    { fn: 'x^2', title: 'parabola', derivative: { fn: '2*x', x0: 1, updateOnMouseMove: true } },\n"
+        "    { fn: 'sin(x)', title: 'sine' },\n"
+        "  ],\n"
+        "}\n"
+        "```\n\n"
+        + QString("Below interactive plot.\n\n").repeated(12);
+    render(preview, interactiveDoc, "interactive");
+    waitForEvents(180);
+    const auto iRects = diagramRects();
+    if (iRects.size() != 1) qFatal("Missing interactive FunctionPlot diagram");
+    if (!preview.grab().save("interactive-initial.png")) qFatal("Cannot capture interactive-initial");
+    printf("interactive %.2f %.2f %.2f %.2f\n", iRects[0].x(), iRects[0].y(), iRects[0].width(), iRects[0].height());
+
+    const auto beforePath = QDir::current().absoluteFilePath("saved-interactive.png");
+    triggerMenu(iRects[0].center().toPoint(), "保存图片…", beforePath);
+    for (int i = 0; i < 200 && !QFileInfo::exists(beforePath); ++i) waitForEvents(15);
+    const QImage beforeImg(beforePath);
+    if (beforeImg.isNull()) qFatal("Missing saved interactive FunctionPlot image");
+    printf("saved-interactive %dx%d\n", beforeImg.width(), beforeImg.height());
+
+    if (native) {
+        const QPoint center = iRects[0].center().toPoint();
+        // 1. Hover shows tip & live derivative.
+        QMouseEvent hoverEv(QEvent::MouseMove, center + QPoint(40, -10), reader->viewport()->mapToGlobal(center + QPoint(40, -10)),
+                            Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(reader->viewport(), &hoverEv);
+        waitForEvents(120);
+        if (!preview.grab().save("interactive-hover.png")) qFatal("Cannot capture interactive-hover");
+
+        // 2. Wheel zooms plot in without scrolling document.
+        QWheelEvent zoomWheel(center, reader->viewport()->mapToGlobal(center), QPoint(), QPoint(0, 240),
+                              Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(reader->viewport(), &zoomWheel);
+        waitForEvents(120);
+        if (reader->verticalScrollBar()->value() != 0) qFatal("Interactive disableZoom=false scrolled document on wheel");
+        const auto zoomedPath = QDir::current().absoluteFilePath("saved-zoomed.png");
+        triggerMenu(center, "保存图片…", zoomedPath);
+        for (int i = 0; i < 200 && !QFileInfo::exists(zoomedPath); ++i) waitForEvents(15);
+        const QImage zoomedImg(zoomedPath);
+        if (zoomedImg.isNull() || zoomedImg.size() != beforeImg.size() || zoomedImg == beforeImg)
+            qFatal("Interactive wheel zoom did not update plot image");
+        if (!preview.grab().save("interactive-zoomed.png")) qFatal("Cannot capture interactive-zoomed");
+
+        // 3. Left drag pans plot without opening ImageViewer.
+        QMouseEvent press(QEvent::MouseButtonPress, center, reader->viewport()->mapToGlobal(center),
+                          Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(reader->viewport(), &press);
+        QMouseEvent drag(QEvent::MouseMove, center + QPoint(80, 30), reader->viewport()->mapToGlobal(center + QPoint(80, 30)),
+                         Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(reader->viewport(), &drag);
+        QMouseEvent release(QEvent::MouseButtonRelease, center + QPoint(80, 30), reader->viewport()->mapToGlobal(center + QPoint(80, 30)),
+                            Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(reader->viewport(), &release);
+        waitForEvents(120);
+        auto *viewer = reader->viewport()->findChild<QAbstractButton *>();
+        if (viewer && viewer->isVisible()) qFatal("Drag on interactive plot unexpectedly opened ImageViewer");
+        const auto pannedPath = QDir::current().absoluteFilePath("saved-panned.png");
+        triggerMenu(center, "保存图片…", pannedPath);
+        for (int i = 0; i < 200 && !QFileInfo::exists(pannedPath); ++i) waitForEvents(15);
+        const QImage pannedImg(pannedPath);
+        if (pannedImg.isNull() || pannedImg == zoomedImg) qFatal("Interactive drag pan did not update plot image");
+        if (!preview.grab().save("interactive-panned.png")) qFatal("Cannot capture interactive-panned");
+        printf("interactive-controls OK\n");
+    }
+
+    // Error layout in dark & light themes + JS callback rejection + search + recovery.
+    const QString badDoc = "```function-plot\n{\n  data: []\n}\n```\n";
+    render(preview, badDoc, "bad");
+    waitForEvents(180);
+    if (!diagramRects().isEmpty()) qFatal("Unexpected diagram on FunctionPlot error");
+    if (!preview.grab().save("error-dark.png")) qFatal("Cannot capture error-dark");
+
+    auto printErrorLayout = [&](const char *phase) {
+        if (native) {
+            QRectF errorRect;
+            for (auto block = reader->document()->begin(); block.isValid(); block = block.next()) {
+                const auto style = block.blockFormat();
+                const auto r = reader->document()->documentLayout()->blockBoundingRect(block);
+                if (style.hasProperty(RawCodeHeight)) {
+                    const QRectF panel(r.x() + style.leftMargin() - 16, r.y() - 16, r.width() + 32, style.doubleProperty(RawCodeHeight));
+                    printf("%s PRE %.2f %.2f %.2f %.2f\n", phase, panel.x(), panel.y(), panel.width(), panel.height());
+                } else if (!style.boolProperty(CodeLine) && !block.text().isEmpty()) {
+                    const QRectF line(r.x(), r.y(), r.width(), block.layout()->lineCount() * style.lineHeight());
+                    errorRect = errorRect.isNull() ? line : errorRect.united(line);
+                }
+            }
+            if (!errorRect.isNull())
+                printf("%s P %.2f %.2f %.2f %.2f\n", phase, errorRect.x(), errorRect.y(), errorRect.width(), errorRect.height());
+        } else {
+            const auto items = evaluate(*web, R"JS([...document.querySelectorAll('#content article pre, #content article p.render-error')].map(el => {
+                const r = el.getBoundingClientRect();
+                return [el.tagName, r.x, r.y, r.width, r.height];
+            }))JS").toList();
+            for (const auto &entry : items) {
+                const auto v = entry.toList();
+                printf("%s %s %.2f %.2f %.2f %.2f\n", phase, qPrintable(v[0].toString()), v[1].toDouble(), v[2].toDouble(),
+                       v[3].toDouble(), v[4].toDouble());
+            }
+        }
+        fflush(stdout);
+    };
+    printErrorLayout("err-dark");
+
+    preview.showFind();
+    if (web) evaluate(*web, "true");
+    if (!countMatches("data: []").startsWith("1 ")) qFatal("Search missed FunctionPlot error source");
+    if (!countMatches("function-plot: expected an object with a non-empty data array").startsWith("1 "))
+        qFatal("Search missed FunctionPlot error message");
+    dialog->close();
+
+    QSettings().setValue("Appearance/mode", "light");
+    preview.applyReaderSettings();
+    waitForEvents(180);
+    if (!preview.grab().save("error-light.png")) qFatal("Cannot capture error-light");
+    printErrorLayout("err-light");
+
+    // JS callback must be rejected cleanly with no diagram and no execution.
+    render(preview, "```function-plot\n{ data: [{ fn: (s) => s.x }] }\n```\n", "bad-js");
+    waitForEvents(180);
+    if (!diagramRects().isEmpty()) qFatal("Unexpected diagram on JS callback");
+
+    render(preview, basicDoc, "recovered");
+    waitForEvents(180);
+    if (diagramRects().size() != 1) qFatal("Did not recover from FunctionPlot error");
+
+    // Mixed $x$ + function-plot falls back cleanly to WebEngine.
+    if (native) {
+        MarkdownPreview mixed;
+        mixed.resize(700, 520);
+        mixed.show();
+        render(mixed, "$x$\n\n```function-plot\n{ data: [{ fn: 'sin(x)' }] }\n```\n", "mixed");
+        if (mixed.findChild<ReadingView *>() || !mixed.findChild<QWebEngineView *>()) qFatal("Mixed FunctionPlot did not fall back");
+        if (evaluate(webView(mixed), "document.querySelectorAll('.diagram svg').length").toInt() != 1) qFatal("Missing mixed FunctionPlot svg");
+        printf("mixed fallback OK\n");
+    }
+    return 0;
+}
+
 int probeReadingFind(const QString &backend) {
     if (backend != "native" && backend != "web") qFatal("Unknown reading backend");
     const bool native = backend == "native";

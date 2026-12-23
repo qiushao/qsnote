@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/FunctionPlotRenderer.h"
 #include <QHash>
 #include <QImage>
 #include <QPointer>
@@ -27,6 +28,18 @@ public:
         QImage image;
         QString error;
         QSizeF displaySize;
+    };
+    struct InteractivePlot {
+        QString source;
+        qreal availableWidth = 660.0;
+        QRectF plotArea;
+        QSizeF naturalSize;
+        bool xLog = false;
+        bool yLog = false;
+        bool xInvert = false;
+        bool yInvert = false;
+        FunctionPlotRenderer::InteractiveState state;
+        QImage image;
     };
     QList<Decoration> decorations;
     explicit ReadingView(QWidget *parent = nullptr);
@@ -62,7 +75,10 @@ protected:
     void contextMenuEvent(QContextMenuEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
+    void wheelEvent(QWheelEvent *event) override;
+    void leaveEvent(QEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
 
 private:
@@ -79,6 +95,14 @@ private:
     QHash<QString, GraphicResult> graphviz_;
     QList<GraphicResult> pyplotResults_;
     QHash<QString, QByteArray> diagrams_;
+    QHash<QString, InteractivePlot> interactivePlots_;
+    QString dragPlotId_;
+    QString hoverPlotId_;
+    QPointF dragStartPos_;
+    FunctionPlotRenderer::InteractiveState dragStartState_;
+    [[nodiscard]] QString interactivePlotHit(const QPointF &viewportPos, QRectF *boxOut = nullptr) const;
+    static bool mapPlotPoint(const InteractivePlot &plot, const QRectF &box, const QPointF &docPos, double &mx, double &my);
+    void updateInteractivePlot(const QString &id);
     QStringList plantUmlPending_;
     QList<QPair<QString, QString>> graphvizPending_;
     QStringList pyplotPending_;

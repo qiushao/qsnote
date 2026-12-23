@@ -1,0 +1,16 @@
+Internal ctest changing into directory: /home/qiushao/sources/clion-projects/qsnote/build-perf
+Test project /home/qiushao/sources/clion-projects/qsnote/build-perf
+    Start  4: web_preview
+1/5 Test  #4: web_preview ......................   Passed   10.16 sec
+    Start  5: card_cache
+2/5 Test  #5: card_cache .......................   Passed    4.40 sec
+    Start  6: inplace_preview
+3/5 Test  #6: inplace_preview ..................   Passed    5.84 sec
+    Start  7: preview_cycles
+4/5 Test  #7: preview_cycles ...................   Passed    8.85 sec
+    Start 18: startup_session
+5/5 Test #18: startup_session ..................   Passed    1.94 sec
+
+100% tests passed, 0 tests failed out of 5
+
+Total Test time (real) =  31.19 sec

@@ -632,7 +632,7 @@ void MarkdownPreview::setMarkdown(const QString &markdown, const QString &docume
         const bool hasPyplot = std::any_of(article.nodes.cbegin(), article.nodes.cend(),
                                            [](const ArticleNode &node) { return node.isPyplot(); });
         const bool allowGraphviz = !DiagramRuntime::graphviz().isEmpty();
-        const bool nativeOk = canRenderArticle(markdown_, article, true, true, allowGraphviz, true, true)
+        const bool nativeOk = canRenderArticle(markdown_, article, true, true, allowGraphviz, true, true, true)
             && (!hasPyplot || PyplotEnvironment::executionError(notebookRoot_, directory_).isEmpty());
         if (!nativeOk) fallbackToWebView();
     }
