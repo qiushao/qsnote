@@ -44,13 +44,13 @@ def code_bounds(image, color, scale):
     return bounds
 
 
-def table_bounds(image, scale, theme, inset):
+def table_bounds(image, scale, theme, inset, columns=3, rows=4):
     border = (72, 84, 99) if theme == "dark" else (216, 220, 226)
     header = (36, 44, 54) if theme == "dark" else (246, 247, 249)
     top = next(y for y in range(image.height) if image.getpixel((inset, y)) == border)
     xs = [x for x in range(image.width) if image.getpixel((x, top + 3 * scale)) == border]
     ys = [y for y in range(image.height) if image.getpixel((inset + 3 * scale, y)) == border]
-    assert len(xs) == 4 * scale and len(ys) == 5 * scale, (xs, ys)
+    assert len(xs) == (columns + 1) * scale and len(ys) == (rows + 1) * scale, (xs, ys)
     for x in xs:
         assert image.crop((x, top, x + 1, ys[-1] + 1)).getcolors(1) == [(ys[-1] + 1 - top, border)]
     for y in ys:
@@ -103,6 +103,24 @@ def code_panels(image, scale, theme, inset):
     return panels, ImageChops.difference(text, strip.resize(text.size))
 
 
+def article_top(image, scale, theme):
+    width = image.width // scale
+    inset = (16 if width == 460 else 20) * scale
+    rgb = image.crop((0, 0, image.width - 8 * scale, image.height)).convert("RGB")
+    border = (72, 84, 99) if theme == "dark" else (227, 229, 232)
+    for y in range(100 * scale):
+        if rgb.getpixel((inset, y)) == border:
+            rgb.paste(rgb.getpixel((0, 0)), (inset, y, rgb.width - inset, y + 1))
+    grid = (72, 84, 99) if theme == "dark" else (216, 220, 226)
+    table = next(y for y in range(300 * scale, rgb.height) if rgb.getpixel((inset + 10 * scale, y)) == grid)
+    bounds = ink_bounds(rgb.crop((0, 0, rgb.width, table)), scale)
+    assert len(bounds) == (8 if width == 460 else 7), bounds
+    left, top, right, _ = bounds[-2]
+    assert rgb.getpixel((round(left * scale), round((top + 5) * scale))) == (38, 135, 84)
+    assert right - left == (210 if width == 460 else 426)
+    return bounds
+
+
 def capture(binary, output, backend, theme, width, scale, sample):
     os.environ.update(QT_SCALE_FACTOR=str(scale), QT_FONT_DPI="96", QT_STYLE_OVERRIDE="Fusion")
     with tempfile.TemporaryDirectory(prefix="qsnote-reading-") as home:
@@ -111,6 +129,12 @@ def capture(binary, output, backend, theme, width, scale, sample):
         result = json.loads(launch(binary, root, "reading", backend, theme, str(width), sample))
         target = output / f"{theme}-{width}-{scale}-{backend}.png"
         shutil.copyfile(root / "reading.png", target)
+        if sample == "reading-article":
+            for size in (460, 900):
+                resized = target.with_name(f"{target.stem}-to-{size}.png")
+                shutil.copyfile(root / f"resize-{size}.png", resized)
+                with Image.open(resized) as image:
+                    result[f"to{size}"] = article_top(image, scale, theme)
         with Image.open(target) as image:
             assert image.size == (width * scale, 500 * scale)
             rgb = image.convert("RGB")
@@ -151,6 +175,29 @@ def capture(binary, output, backend, theme, width, scale, sample):
                 rgb = rgb.crop((0, 0, rgb.width - 8 * scale, rgb.height))
                 with Image.open(bottom) as last:
                     result["bottom"] = ink_bounds(last.convert("RGB").crop((0, 0, rgb.width, rgb.height)), scale)[-1]
+            if sample == "reading-article":
+                result["top"] = article_top(image, scale, theme)
+                assert result["top"] == result[f"to{width}"]
+                inset = (16 if width == 460 else 20) * scale
+                with Image.open(bottom) as last:
+                    lower = last.convert("RGB").crop((0, 0, rgb.width, rgb.height))
+                # At 500 px high the last table row may be clipped. Measure all rows after scrolling.
+                border = (72, 84, 99) if theme == "dark" else (216, 220, 226)
+                top = next(y for y in range(lower.height) if lower.getpixel((inset + 10 * scale, y)) == border)
+                lower = lower.crop((0, top, lower.width, lower.height))
+                table = lower.crop((0, 0, lower.width, 124 * scale))
+                # The code panel casts a faint shadow onto the preceding bottom rule.
+                strip = (0, table.height - 3 * scale, table.width, table.height)
+                pixels = table.crop(strip)
+                pixels.putdata([border if all(0 <= a - b <= 1 for a, b in zip(border, color)) else color
+                                for color in pixels.getdata()])
+                table.paste(pixels, strip)
+                result["table"] = table_bounds(table, scale, theme, inset, 2, 3)
+                body = (40, 44, 52) if theme == "dark" else (250, 250, 250)
+                start = next(y for y in range(lower.height) if lower.getpixel((inset + 10 * scale, y)) == body and y > 150 * scale)
+                code = lower.crop((inset + scale, start + scale, lower.width - inset - scale, start + 80 * scale))
+                rows = ink_bounds(table, scale)
+                result["ink"] = result["top"][:-2] + [result["top"][-1]] + rows + ink_bounds(code, scale) + [result["bottom"]]
             if sample == "reading-code":
                 inset = (16 if width == 460 else 20) * scale
                 result["panels"], rgb = code_panels(rgb, scale, theme, inset)
@@ -164,7 +211,8 @@ def capture(binary, output, backend, theme, width, scale, sample):
                     figures.append([left, top, right, bottom])
                     rgb.paste(result["surface"], tuple(round(v * scale) for v in figures[-1]))
                 result["figures"] = figures
-            result["ink"] = ink_bounds(rgb, scale)
+            if sample != "reading-article":
+                result["ink"] = ink_bounds(rgb, scale)
             if sample == "mixed":
                 colors = {color for count, color in rgb.getcolors(rgb.width * rgb.height) if count > 100}
                 code = (40, 44, 52) if theme == "dark" else (252, 250, 242)
@@ -177,7 +225,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
-    parser.add_argument("--sample", choices=("mixed", "paragraphs", "lists", "images", "reading-table", "reading-code"), default="mixed")
+    parser.add_argument("--sample", choices=("mixed", "paragraphs", "lists", "images", "reading-table", "reading-code", "reading-article"), default="mixed")
     args = parser.parse_args()
     args.output.mkdir(parents=True)
     binary = args.build.resolve() / "src/qsnote_perf"
@@ -200,6 +248,12 @@ if __name__ == "__main__":
                     assert len(web["figures"]) == len(native["figures"]) == 4
                     for a, b in zip(web["figures"], native["figures"]):
                         assert max(abs(x - y) for x, y in zip(a, b)) <= 1, (a, b)
+                if args.sample == "reading-article":
+                    assert web["resized"] == native["resized"] == ["中文与 English"] * 2
+                    assert web["codeSelection"] == native["codeSelection"] == "a < b\n  two"
+                    for key in ("table", "to460", "to900"):
+                        for a, b in zip(web[key], native[key]):
+                            assert max(abs(x - y) for x, y in zip(a, b)) <= 1, (key, a, b)
                 if args.sample == "reading-code":
                     assert "    缩进 text 42\nend\nCopy\n" in web["clipboard"]
                     assert "  plain\n\n  last" in web["clipboard"]

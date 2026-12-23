@@ -11,6 +11,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QRegularExpression>
+#include <QScopedValueRollback>
 #include <QScrollBar>
 #include <QSettings>
 #include <QTextBlock>
@@ -98,8 +99,17 @@ public:
         QColor underline;
     };
     QList<Decoration> decorations;
+    void setSource(const QString &source) {
+        source_ = source;
+        reflow();
+    }
 
 protected:
+    void resizeEvent(QResizeEvent *event) override {
+        QTextEdit::resizeEvent(event);
+        if (!source_.isEmpty() && !layingOut_ && viewport()->width() != layoutWidth_) reflow();
+    }
+
     void paintEvent(QPaintEvent *event) override {
         QPainter painter(viewport());
         painter.translate(0, -verticalScrollBar()->value());
@@ -195,6 +205,12 @@ protected:
         painter.end();
         QTextEdit::paintEvent(event);
     }
+
+private:
+    void reflow();
+    QString source_;
+    int layoutWidth_ = 0;
+    bool layingOut_ = false;
 };
 
 // One selectable block per row preserves WebEngine's plain-text column and row separators.
@@ -497,7 +513,7 @@ static void setArticle(ReadingView &view, const QString &source, int viewportWid
 }
 
 // CSS centers the extra line spacing separately for each font on a shared baseline.
-static void positionLines(const QTextBlock &block) {
+static qreal positionLines(const QTextBlock &block) {
     auto *layout = block.layout();
     const auto height = block.blockFormat().lineHeight();
     if (block.blockFormat().boolProperty(CodeLine)) {
@@ -505,10 +521,11 @@ static void positionLines(const QTextBlock &block) {
         const QFontMetricsF metrics(block.charFormat().font());
         auto line = layout->lineAt(0);
         line.setPosition({line.x(), (height + metrics.ascent() - metrics.descent()) / 2 - line.ascent()});
-        return;
+        return 0;
     }
     // Collapsed table borders are centered on the cell edges.
-    qreal y = block.blockFormat().hasProperty(TableGrid) ? .5 : 0;
+    const qreal offset = block.blockFormat().hasProperty(TableGrid) ? .5 : 0;
+    qreal y = offset;
     for (int i = 0; i < layout->lineCount(); ++i) {
         auto line = layout->lineAt(i);
         qreal above = 0;
@@ -522,20 +539,60 @@ static void positionLines(const QTextBlock &block) {
         line.setPosition({line.x(), y + above - line.ascent()});
         y += above + below;
     }
+    return y - offset - layout->lineCount() * height;
 }
 
-static QJsonObject nativeParagraph(const QString &source, int width) {
+void ReadingView::reflow() {
+    QScopedValueRollback guard(layingOut_, true);
+    const int anchor = textCursor().anchor();
+    const int position = textCursor().position();
+    const auto scale = devicePixelRatioF();
+    // A vertical scrollbar can change the available width after the first layout.
+    for (int pass = 0; pass < 2; ++pass) {
+        layoutWidth_ = viewport()->width();
+        setArticle(*this, source_, layoutWidth_);
+        document()->documentLayout()->documentSize();
+        for (auto block = document()->begin(); block.isValid(); block = block.next()) {
+            if (block.text().isEmpty()) continue;
+            const auto extra = qRound(positionLines(block) * scale) / scale;
+            if (extra > 0 && block.next().isValid()) {
+                auto next = block.next().blockFormat();
+                next.setTopMargin(next.topMargin() + extra);
+                QTextCursor(block.next()).setBlockFormat(next);
+            }
+        }
+        if (viewport()->width() == layoutWidth_) break;
+    }
+    auto cursor = textCursor();
+    cursor.setPosition(anchor);
+    cursor.setPosition(position, QTextCursor::KeepAnchor);
+    setTextCursor(cursor);
+}
+
+static QJsonObject nativeParagraph(const QString &source, int width, bool reflow) {
     ReadingView view;
     view.resize(width, 500);
     view.verticalScrollBar()->setStyleSheet("QScrollBar:vertical { width: 8px; }");
-    setArticle(view, source, width);
     view.show();
-    if (view.viewport()->width() != width) setArticle(view, source, view.viewport()->width());
-    view.document()->documentLayout()->documentSize();
-    for (auto block = view.document()->begin(); block.isValid(); block = block.next()) {
-        if (!block.text().isEmpty()) positionLines(block);
-    }
+    view.setSource(source);
     if (!view.grab().save("reading.png")) qFatal("Cannot save native reading");
+    QJsonArray resized;
+    if (reflow) {
+        for (int target : {width == 460 ? 900 : 460, width}) {
+            auto selection = view.document()->find("English");
+            const int end = selection.position();
+            selection.setPosition(selection.block().position());
+            selection.setPosition(end, QTextCursor::KeepAnchor);
+            view.setTextCursor(selection);
+            view.resize(target, view.height());
+            waitForEvents(50);
+            view.copy();
+            resized.append(QApplication::clipboard()->text());
+            QApplication::clipboard()->clear();
+            view.moveCursor(QTextCursor::Start);
+            if (!view.grab().save(QString("resize-%1.png").arg(target))) qFatal("Cannot save native resize");
+        }
+    }
     auto *bar = view.verticalScrollBar();
     const auto scroll = bar->maximum();
     if (scroll) {
@@ -570,10 +627,10 @@ static QJsonObject nativeParagraph(const QString &source, int width) {
     fonts.removeDuplicates();
     view.selectAll();
     view.copy();
-    return {{"codeSelection", codeSelection}, {"scroll", scroll}, {"lines", lines}, {"fonts", QJsonArray::fromStringList(fonts)}, {"missing", missing}, {"selected", view.textCursor().selection().toPlainText()}};
+    return {{"resized", resized}, {"codeSelection", codeSelection}, {"scroll", scroll}, {"lines", lines}, {"fonts", QJsonArray::fromStringList(fonts)}, {"missing", missing}, {"selected", view.textCursor().selection().toPlainText()}};
 }
 
-static QJsonObject webParagraph(const QString &source, int width) {
+static QJsonObject webParagraph(const QString &source, int width, bool reflow) {
     MarkdownPreview view;
     view.resize(width, 500);
     view.show();
@@ -581,6 +638,25 @@ static QJsonObject webParagraph(const QString &source, int width) {
     auto &web = webView(view);
     waitForEvents(200);
     if (!view.grab().save("reading.png")) qFatal("Cannot save WebEngine reading");
+    QJsonArray resized;
+    if (reflow) {
+        for (int target : {width == 460 ? 900 : 460, width}) {
+            evaluate(web, R"JS((() => {
+                const p = document.querySelector('#content article p');
+                getSelection().setBaseAndExtent(p.firstChild, 0, p.querySelector('strong').firstChild, 7);
+                return true;
+            })())JS");
+            view.resize(target, view.height());
+            waitForEvents(200);
+            web.page()->triggerAction(QWebEnginePage::Copy);
+            for (int i = 0; i < 100 && QApplication::clipboard()->text().isEmpty(); ++i) waitForEvents(10);
+            resized.append(QApplication::clipboard()->text());
+            QApplication::clipboard()->clear();
+            evaluate(web, "getSelection().removeAllRanges(); true");
+            waitForEvents(100);
+            if (!view.grab().save(QString("resize-%1.png").arg(target))) qFatal("Cannot save WebEngine resize");
+        }
+    }
     const auto code = evaluate(web, R"JS((() => {
         const code = document.querySelector('#content article pre code');
         if (!code) return false;
@@ -629,6 +705,7 @@ static QJsonObject webParagraph(const QString &source, int width) {
     for (int i = 0; i < 100 && QApplication::clipboard()->text().isEmpty(); ++i) waitForEvents(10);
     auto data = QJsonObject::fromVariantMap(result.toMap());
     const auto scroll = evaluate(web, "getSelection().removeAllRanges(); window.scrollTo(0,document.documentElement.scrollHeight); window.scrollY").toDouble();
+    data["resized"] = resized;
     data["codeSelection"] = codeSelection;
     data["scroll"] = scroll;
     if (scroll > 0) {
@@ -648,7 +725,7 @@ int probeReading(const QString &backend, const QString &theme, int width, const 
         settings.setValue("reader/lineHeight", 1.6);
         settings.setValue("reader/contentWidth", 540);
     }
-    if (sample == "images") {
+    if (sample == "images" || sample == "reading-article") {
         QImage image(640, 96, QImage::Format_RGB32);
         image.fill(QColor("#268754"));
         QPainter painter(&image);
@@ -657,7 +734,8 @@ int probeReading(const QString &backend, const QString &theme, int width, const 
         if (!image.save("sample.png")) qFatal("Cannot save local image sample");
     }
     if (backend != "web" && backend != "native") qFatal("Unknown reading backend");
-    auto result = backend == "web" ? webParagraph(source, width) : nativeParagraph(source, width);
+    const bool reflow = sample == "reading-article";
+    auto result = backend == "web" ? webParagraph(source, width, reflow) : nativeParagraph(source, width, reflow);
     result["clipboard"] = QApplication::clipboard()->text();
     result["backend"] = backend;
     printf("%s\n", QJsonDocument(result).toJson(QJsonDocument::Compact).constData());
