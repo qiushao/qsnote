@@ -1,4 +1,5 @@
 #include "core/BookArchive.h"
+#include "core/PyplotRenderer.h"
 #include "ui/EditorWorkspace.h"
 #include "ui/MainWindow.h"
 #include "ui/SourceHighlighter.h"
@@ -158,6 +159,199 @@ static int checkPlantCards() {
     qputenv("PATH", path);
     editor.setText("```puml\n" + body + "\n```\n");
     if (capture("final") != original) qFatal("Stale result after timeout");
+    return 0;
+}
+
+static int checkPyplotCards() {
+    const auto notebook = QDir::current().absoluteFilePath("notebook");
+    const auto subdir = QDir::current().absoluteFilePath("notebook/sub");
+    const auto outside = QDir::current().absoluteFilePath("outside");
+    const auto interpA = QDir::current().absoluteFilePath("bin/python-a");
+    const auto interpB = QDir::current().absoluteFilePath("bin/python-b");
+    const auto slowPy = QDir::current().absoluteFilePath("slow/python");
+    const auto logA = QDir::current().absoluteFilePath("py-a.log");
+    const auto logB = QDir::current().absoluteFilePath("py-b.log");
+    auto countCalls = [](const QString &path) {
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly)) return 0;
+        return int(f.readAll().split('\n').size()) - 1;
+    };
+    auto resetLogs = [&] {
+        QFile::remove(logA);
+        QFile::remove(logB);
+    };
+    auto writeData = [&](const QByteArray &text) {
+        QFile f(subdir + "/data.txt");
+        if (!f.open(QIODevice::WriteOnly) || f.write(text) != text.size()) qFatal("Cannot write data.txt");
+    };
+    writeData("1.0\n");
+
+    PyplotEnvironment::instance().setEnabled(false);
+    PyplotEnvironment::instance().setInterpreter(interpA);
+
+    MarkdownEditor editor;
+    editor.resize(840, 620);
+    editor.setLivePreviewMode(true);
+    editor.setPyplotContext(notebook, subdir);
+    editor.setRenderingActive(true);
+    editor.show();
+    auto *preview = editor.findChild<InplacePreview *>();
+    QStringList webRequests;
+    QStringList errors;
+    QObject::connect(preview, &InplacePreview::renderRequested, &editor, [&](const QString &req) { webRequests.append(req); });
+    QObject::connect(&editor, &MarkdownEditor::pyplotError, &editor, [&](const QString &err) { errors.append(err); });
+
+    auto settleCard = [&](const QString &name, bool expectImage, bool expectCodeCard = false) {
+        settle(500);
+        for (int i = 0; i < 500 && preview->isBusy(); ++i) settle(20);
+        if (preview->isBusy()) qFatal("Pyplot card stayed busy on %s", qPrintable(name));
+        QImage card;
+        QSize size;
+        for (auto block = editor.document()->begin(); block.isValid(); block = block.next()) {
+            const auto data = vte::BlockPreviewData::get(block);
+            if (!data) continue;
+            for (const auto *item : data->getPreviewData()) {
+                const auto *image = item->getImageData();
+                if (!image) continue;
+                const auto *pixmap = editor.findImageFromDocumentResourceMgr(image->m_imageName);
+                if (!pixmap || !card.isNull()) qFatal("Missing or duplicate card on %s", qPrintable(name));
+                card = pixmap->toImage();
+                size = image->m_imageSize;
+            }
+        }
+        if (card.isNull() == (expectImage || expectCodeCard)) qFatal("Wrong card presence on %s", qPrintable(name));
+        if (expectImage) {
+            if (size != card.size() * (double(editor.editorFontPointSize()) / editor.baseEditorFontPointSize()))
+                qFatal("Wrong zoom size on %s", qPrintable(name));
+            if (!card.save(name + ".png")) qFatal("Cannot save %s.png", qPrintable(name));
+        }
+        if (!editor.grab().save(name + "-view.png")) qFatal("Cannot save %s-view.png", qPrintable(name));
+        printf("%s %dx%d logical %dx%d webReq %lld pyA %d pyB %d pages %lld\n", qPrintable(name),
+               card.width(), card.height(), size.width(), size.height(), qlonglong(webRequests.size()),
+               countCalls(logA), countCalls(logB), qlonglong(preview->findChildren<QWebEnginePage *>().size()));
+        fflush(stdout);
+        return card;
+    };
+
+    const QString plotCode =
+        "import matplotlib.pyplot as plt\n"
+        "with open('data.txt', encoding='utf-8') as f:\n"
+        "    v = float(f.read().strip())\n"
+        "plt.figure(figsize=(2, 1.5))\n"
+        "plt.plot([0, 1], [0, v])\n";
+    const QString plotDoc = "```pyplot\n" + plotCode + "```\n";
+
+    // 1. Disabled in LivePreview: shows Python code card via WebEngine, 0 Python calls.
+    resetLogs();
+    webRequests.clear();
+    editor.setText(plotDoc);
+    settleCard("disabled-live", false, true);
+    if (countCalls(logA) != 0 || webRequests.size() != 1 || !webRequests.first().contains("\"codeLanguage\":\"python\""))
+        qFatal("Disabled pyplot live card mismatch");
+
+    // 2. Disabled in Edit mode: no card and 0 Python calls.
+    resetLogs();
+    webRequests.clear();
+    editor.setLivePreviewMode(false);
+    settleCard("disabled-edit", false, false);
+    if (countCalls(logA) != 0 || !webRequests.isEmpty()) qFatal("Disabled pyplot edit card mismatch");
+
+    // 3. Enabled inside notebook: runs PyplotRenderer natively, 0 Web card requests.
+    resetLogs();
+    webRequests.clear();
+    editor.setLivePreviewMode(true);
+    PyplotEnvironment::instance().setEnabled(true);
+    const auto plot1 = settleCard("enabled", true);
+    if (countCalls(logA) != 1 || !webRequests.isEmpty()) qFatal("Enabled pyplot unexpected calls or web requests");
+
+    // 4. Prose edit keeps unchanged pyplot cached: 0 Python calls, 0 Web card requests.
+    resetLogs();
+    webRequests.clear();
+    editor.setText(plotDoc + "\nNote paragraph.\n");
+    if (settleCard("cached-edit", true) != plot1 || countCalls(logA) != 0 || !webRequests.isEmpty())
+        qFatal("Pyplot cache missed on unrelated edit");
+
+    // 5. Zoom reuses PyplotEnvironment cache: 0 Python calls, logical size scales.
+    resetLogs();
+    webRequests.clear();
+    editor.zoom(1);
+    if (settleCard("zoom", true) != plot1 || countCalls(logA) != 0 || !webRequests.isEmpty())
+        qFatal("Pyplot zoom did not reuse cache");
+    editor.zoom(0);
+    settleCard("unzoom", true);
+
+    // 6. Explicit PyplotEnvironment::refresh() after external file edit re-runs Python and updates PNG.
+    resetLogs();
+    webRequests.clear();
+    writeData("5.0\n");
+    PyplotEnvironment::instance().refresh();
+    const auto plot2 = settleCard("refreshed", true);
+    if (plot2 == plot1 || countCalls(logA) != 1 || !webRequests.isEmpty()) qFatal("Stale pyplot after refresh");
+
+    // 7. Interpreter switch runs new interpreter (pyB=1, pyA=0) and updates cache.
+    resetLogs();
+    webRequests.clear();
+    PyplotEnvironment::instance().setInterpreter(interpB);
+    const auto plotB = settleCard("interp-b", true);
+    if (plotB != plot2 || countCalls(logA) != 0 || countCalls(logB) != 1 || !webRequests.isEmpty())
+        qFatal("Interpreter switch failed");
+
+    // 8. Outside notebook directory: rejected with 0 Python calls, shows Python code card in live mode.
+    resetLogs();
+    webRequests.clear();
+    editor.setPyplotContext(notebook, outside);
+    settleCard("outside", false, true);
+    if (countCalls(logA) != 0 || countCalls(logB) != 0 || webRequests.size() != 1)
+        qFatal("Outside notebook pyplot was not blocked");
+
+    // 9. Runtime Python error inside notebook: emits pyplotError once, recovers cleanly.
+    resetLogs();
+    webRequests.clear();
+    errors.clear();
+    editor.setPyplotContext(notebook, subdir);
+    PyplotEnvironment::instance().setInterpreter(interpA);
+    editor.setText("```pyplot\nraise ValueError('boom')\n```\n");
+    settleCard("runtime-error", false, false);
+    if (countCalls(logA) != 1 || errors.size() != 1 || !errors.first().contains("ValueError: boom") || !webRequests.isEmpty())
+        qFatal("Unexpected runtime error state");
+    resetLogs();
+    editor.setText(plotDoc);
+    if (settleCard("recovered", true) != plot2 || countCalls(logA) != 1) qFatal("Recovery failed");
+
+    // 10. Cancel and real 30 s timeout using slow/python.
+    PyplotEnvironment::instance().setInterpreter(slowPy);
+    QFile::remove("process.pid");
+    editor.setText("```pyplot\n# cancel\n```\n");
+    QFile pidFile("process.pid");
+    for (int i = 0; !pidFile.exists() && i < 300; ++i) settle(10);
+    if (!pidFile.open(QIODevice::ReadOnly)) qFatal("No pyplot process to cancel");
+    const auto procDir = "/proc/" + QString::fromLocal8Bit(pidFile.readAll().trimmed());
+    pidFile.close();
+    if (!QFileInfo::exists(procDir)) qFatal("Missing active pyplot process");
+    editor.setRenderingActive(false);
+    settle(300);
+    if (QFileInfo::exists(procDir) || preview->isBusy()) qFatal("Pyplot cancel failed");
+    printf("cancelled, pending 0\n");
+    fflush(stdout);
+
+    QFile::remove("process.pid");
+    errors.clear();
+    editor.setText("```pyplot\n# timeout\n```\n");
+    QElapsedTimer clock;
+    clock.start();
+    editor.setRenderingActive(true);
+    settle(600);
+    while (preview->isBusy() && clock.elapsed() < 36000) settle(100);
+    if (clock.elapsed() < 28000 || preview->isBusy() || errors.isEmpty() || !errors.last().contains("超时"))
+        qFatal("Unexpected pyplot timeout duration %lld", clock.elapsed());
+    printf("timeout %lld ms\n", clock.elapsed());
+    fflush(stdout);
+    settleCard("timeout", false, false);
+
+    PyplotEnvironment::instance().setInterpreter(interpA);
+    resetLogs();
+    editor.setText(plotDoc);
+    if (settleCard("final", true) != plot2 || countCalls(logA) != 1) qFatal("Stale pyplot after timeout");
     return 0;
 }
 
@@ -1310,6 +1504,7 @@ int main(int argc, char **argv) {
     }
     if (mode == "snapshots" && argc == 3) return captureSnapshots(QString::fromLocal8Bit(argv[2]));
     if (mode == "plant-cards") return checkPlantCards();
+    if (mode == "pyplot-cards") return checkPyplotCards();
     if (mode == "card-cache") return checkCardCache();
     if (mode == "article-cards" && argc == 4) return checkArticleCards(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[3]) == "web");
     if (mode == "code-cards" && argc == 3) return checkCodeCards(QString::fromLocal8Bit(argv[2]));

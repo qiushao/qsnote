@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　F02b，Pyplot 就地卡片。
-- **下一项**　F02c，Pyplot 交互阅读。
-- **最近通过**　2026-12-23，F02a Pyplot 静态导出，13/13 与 WebEngine 一致且无重复执行，导出组 3/3。正式版阅读仍为 WebEngine。
+- **当前任务**　F02c，Pyplot 交互阅读。
+- **下一项**　F03，Graphviz。
+- **最近通过**　2026-12-23，F02b Pyplot 就地卡片（离屏与 X11 全部 10 组用例通过，预览 5/5）。正式版阅读仍为 WebEngine。
 - **阻塞项**　E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -282,7 +282,8 @@
   - [x] **F02a**　静态导出。
     - 2026-12-23 | `6962dc5` + ArticleRenderer | Linux Qt 6.4.2 Release，Python 3.12.3、matplotlib 3.6.3、PlantUML 1.2020.02。改前纯 `pyplot` 文章全部创建网页。现抽出 `ArticleRenderer::renderPyplot`，整篇可原生渲染时复用 `PyplotRenderer`（`useCache = false`）并直接生成 `div.diagram > img[alt="Python / matplotlib"]`；严格模式禁用、越界目录、缺解释器或脚本异常直接按“pyplot 代码块（行 N）：…”报错且不建网页；宽松模式禁用/越界直接走 WebEngine（0 次 Python 执行）保留 Prism Python 着色源码，运行期报错回退 WebEngine 时复用已计算结果，不重复执行 Python 或 PlantUML。
     - 13 组对照全部与强制 Web 规范化 XML、PNG 字节及错误正文一致：有效严/宽导出、修改外部 `data.txt` 刷新（300 × 225，7,901 → 7,567 B，无缓存串用）、切换解释器与缺失解释器、禁用严/宽、笔记本外目录严/宽、第 3 行脚本异常严/宽、混有 `$x$` 及混有 PlantUML+异常 pyplot。8 组无需 Prism/数学的用例网页数 1 → 0，其余 5 组回退且调用次数均为预期 0/1 次（`mixed-plant-err` 的 Python 和 PlantUML 各仅执行 1 次）。过滤、缓存、PlantUML 导出、离线帮助、导出组 3/3 与常规 clang-tidy 构建均通过。[改前、实测数据和日志](tests/perf/results/F02a-6962dc5-linux/)。
-  - [ ] **F02b**　就地卡片。
+  - [x] **F02b**　就地卡片。
+    - 2026-12-23 | `636d1a6` + 测试用例 | Linux Qt 6.4.2 Release，Python 3.12.3、matplotlib 3.6.3。既有 `InplacePreview` 与 `PyplotRenderer` 无需修改业务代码即满足全部要求：禁用时即写即看走 Prism 渲染 Python 代码卡（0 次 Python 执行），编辑模式保留原文；启用且位于笔记本目录内时直接调用 `PyplotRenderer`（0 次图表网页请求，PNG 300 × 225 与直接运行 matplotlib 逐像素一致）；正文编辑与缩放（300 × 225 → 325 × 244）均命中缓存（0 次 Python 执行）；修改外部 `data.txt` 后 `PyplotEnvironment::refresh()` 重新执行并更新图像；切换解释器清缓存并切至新解释器（pyA 0 / pyB 1）；切至笔记本外目录拦截并回退为代码卡（0 次执行）；脚本异常发 `pyplotError` 信号并可恢复；测试慢进程取消后 PID 消失、pending 0 且无 `QProcess` 销毁警告；真实 30 秒超时（29.94 / 30.48 s）后恢复正常。离屏、X11 实窗与预览组 5/5 通过。Prism 源码高亮及禁用/越界时的 Python 代码卡仍使用网页路径。[实测数据和日志](tests/perf/results/F02b-636d1a6-linux/)。
   - [ ] **F02c**　交互阅读。
 - [ ] **F03 Graphviz**　由就地 sfdp 的本地路径逐个扩展 dot、graphviz、neato、twopi、circo、fdp、osage、patchwork。对照 Viz.js 字体、节点、箭头和透明背景。无本地工具时保留离线输出能力。
 - [ ] **F04 LayerArch**　按 [语法规范](docs/user/reference/layer-arch-syntax-spec.md) 和 `layer-arch.js` 移植解析、布局与绘制。验证跨列、继承、E001～E009 和行号。
@@ -540,6 +541,8 @@ F01c 用 `python3 -B tests/perf/plantuml_reading.py build-perf/results/plant-rea
 ### Pyplot · F02
 
 F02a 需 Python 3、matplotlib、PlantUML 与 Pillow，运行 `python3 -B tests/perf/pyplot_export.py build-perf/results/pyplot-export-$(date +%Y%m%d-%H%M%S)`。用独立笔记本、子目录与外部目录分别核对强制 Web 与原生导出的 13 组用例。
+
+F02b 需 Linux /proc、Python 3、matplotlib 与 Pillow，运行 `python3 -B tests/perf/pyplot_cards.py build-perf/results/pyplot-cards-$(date +%Y%m%d-%H%M%S)`，实窗另加 `--platform xcb`。只在隔离进程中使用测试解释器包装脚本与慢进程脚本。
 
 ### 回归组
 
