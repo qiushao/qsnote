@@ -34,7 +34,7 @@ static void padAfter(QTextCursor cursor) {
     cursor.mergeCharFormat(padding);
 }
 
-enum BlockProperty { ListNumber = QTextFormat::UserProperty, QuoteBorder };
+enum BlockProperty { ListNumber = QTextFormat::UserProperty, QuoteBorder, FigureImage, FigureRect };
 
 class ReadingView : public QTextEdit {
 public:
@@ -93,6 +93,10 @@ protected:
             const auto style = block.blockFormat();
             const auto rect = document()->documentLayout()->blockBoundingRect(block);
             const auto height = block.layout()->lineCount() * style.lineHeight();
+            if (style.hasProperty(FigureImage)) {
+                const auto box = style.property(FigureRect).toRectF().translated(rect.topLeft());
+                painter.drawImage(box, style.property(FigureImage).value<QImage>());
+            }
             if (style.hasProperty(QuoteBorder)) {
                 painter.fillRect(QRectF(rect.x() + style.leftMargin() - 20, rect.y(), 4, height), QColor(Theme::isDark() ? "#485463" : "#d8dce2"));
             }
@@ -124,7 +128,9 @@ protected:
     }
 };
 
-static void setArticle(ReadingView &view, const QString &source) {
+static void setArticle(ReadingView &view, const QString &source, int viewportWidth) {
+    view.clear();
+    view.decorations.clear();
     view.setFrameShape(QFrame::NoFrame);
     view.setReadOnly(true);
     auto palette = view.palette();
@@ -140,14 +146,16 @@ static void setArticle(ReadingView &view, const QString &source) {
     const int maxWidth = settings.value("contentWidth", 0).toInt();
     view.setFont(font);
     int padding = view.width() <= 500 ? 16 : 20;
-    if (maxWidth > 0) padding = qMax(padding, (view.width() - maxWidth) / 2);
+    if (maxWidth > 0) padding = qMax(padding, (viewportWidth - maxWidth) / 2);
     view.document()->setDocumentMargin(0);
     auto cursor = view.textCursor();
     QTextFrameFormat frame;
     frame.setLeftMargin(padding);
     frame.setRightMargin(padding);
+    frame.setBottomMargin(font.pixelSize() + (view.width() <= 500 ? 16 : 60));
     qreal previousMargin = 0;
     bool previousHeading = false;
+    bool previousFigure = false;
     int previousList = -1;
     const auto article = parseArticleMarkdown(source);
     // The Linux WebEngine sample advances Noto Color Emoji by 20 px at 16 px body size.
@@ -209,7 +217,7 @@ static void setArticle(ReadingView &view, const QString &source) {
             } else {
                 if (previousHeading) {
                     block.setTopMargin(gap + .25 * font.pixelSize() * 1.5 + 1);
-                } else if (previousList >= 0) {
+                } else if (previousList >= 0 || previousFigure) {
                     block.setTopMargin(gap);
                 } else {
                     // Paragraphs contribute a blank line to WebEngine plain-text selections.
@@ -221,7 +229,43 @@ static void setArticle(ReadingView &view, const QString &source) {
             }
             previousMargin = size * (heading ? .6 : 1.);
             previousHeading = heading;
+            previousFigure = false;
             previousList = list;
+            break;
+        }
+        case CMARK_NODE_IMAGE: {
+            const auto &info = article.images.value(i);
+            const QImage image(QUrl::fromPercentEncoding(node.url.toUtf8()));
+            if (!info.figure || image.isNull()) qFatal("Expected a local figure");
+            const qreal available = viewportWidth - 2 * padding;
+            const qreal ratio = qreal(image.width()) / image.height();
+            qreal width = info.width.toDouble();
+            if (info.width.endsWith('%')) width = info.width.chopped(1).toDouble() * available / 100;
+            if (info.width.isEmpty()) width = info.height.isEmpty() ? image.width() : info.height.toDouble() * ratio;
+            width = qMin(width, available);
+            const auto height = info.height.isEmpty() ? width / ratio : info.height.toDouble();
+            // The Web selection includes the caption and a line break, without an object replacement character.
+            auto block = cursor.blockFormat();
+            block.setProperty(FigureImage, image);
+            const auto lineHeight = font.pixelSize() * spacing;
+            const QFontMetricsF metrics(font);
+            // Inline images sit on the baseline. Reserve the descent in device pixels.
+            const auto scale = view.devicePixelRatioF();
+            const auto baseline = qFloor((lineHeight * scale + qRound(metrics.ascent() * scale)
+                                          - qCeil(metrics.descent() * scale)) / 2) / scale;
+            const auto offset = qMax(0., baseline - height);
+            block.setProperty(FigureRect, QRectF(0, offset, width, height));
+            block.setLineHeight(offset + height + lineHeight - baseline, QTextBlockFormat::FixedHeight);
+            cursor.setBlockFormat(block);
+            if (!info.label.isEmpty()) {
+                QTextBlockFormat caption;
+                caption.setLineHeight(font.pixelSize() * spacing, QTextBlockFormat::FixedHeight);
+                caption.setAlignment(Qt::AlignHCenter);
+                format.setForeground(QColor(Theme::isDark() ? "#aab6c4" : "#656d76"));
+                cursor.insertBlock(caption, format);
+                if (node.children.isEmpty()) cursor.insertText(info.label, format);
+            }
+            previousFigure = true;
             break;
         }
         case CMARK_NODE_STRONG: format.setFontWeight(QFont::Bold); break;
@@ -286,13 +330,21 @@ static void positionLines(const QTextBlock &block) {
 static QJsonObject nativeParagraph(const QString &source, int width) {
     ReadingView view;
     view.resize(width, 500);
-    setArticle(view, source);
+    view.verticalScrollBar()->setStyleSheet("QScrollBar:vertical { width: 8px; }");
+    setArticle(view, source, width);
     view.show();
+    if (view.viewport()->width() != width) setArticle(view, source, view.viewport()->width());
     view.document()->documentLayout()->documentSize();
     for (auto block = view.document()->begin(); block.isValid(); block = block.next()) {
         if (!block.text().isEmpty()) positionLines(block);
     }
     if (!view.grab().save("reading.png")) qFatal("Cannot save native reading");
+    auto *bar = view.verticalScrollBar();
+    const auto scroll = bar->maximum();
+    if (scroll) {
+        bar->setValue(scroll);
+        if (!view.grab().save("bottom.png")) qFatal("Cannot capture native scroll");
+    }
     QJsonArray lines;
     QStringList fonts;
     int missing = 0;
@@ -310,7 +362,7 @@ static QJsonObject nativeParagraph(const QString &source, int width) {
     fonts.removeDuplicates();
     view.selectAll();
     view.copy();
-    return {{"lines", lines}, {"fonts", QJsonArray::fromStringList(fonts)}, {"missing", missing}, {"selected", view.textCursor().selection().toPlainText()}};
+    return {{"scroll", scroll}, {"lines", lines}, {"fonts", QJsonArray::fromStringList(fonts)}, {"missing", missing}, {"selected", view.textCursor().selection().toPlainText()}};
 }
 
 static QJsonObject webParagraph(const QString &source, int width) {
@@ -343,11 +395,21 @@ static QJsonObject webParagraph(const QString &source, int width) {
             }
         }
         getSelection().selectAllChildren(p);
-        return {lines: lines.map(line => line.trim()), selected: getSelection().toString()};
+        return {blocks:[...p.querySelectorAll("p,figure,img,figcaption")].map(el => {
+            const r = el.getBoundingClientRect();
+            return [el.tagName, r.x, r.y, r.width, r.height];
+        }), lines: lines.map(line => line.trim()), selected: getSelection().toString()};
     })())JS");
     web.page()->triggerAction(QWebEnginePage::Copy);
     for (int i = 0; i < 100 && QApplication::clipboard()->text().isEmpty(); ++i) waitForEvents(10);
-    return QJsonObject::fromVariantMap(result.toMap());
+    auto data = QJsonObject::fromVariantMap(result.toMap());
+    const auto scroll = evaluate(web, "getSelection().removeAllRanges(); window.scrollTo(0,document.documentElement.scrollHeight); window.scrollY").toDouble();
+    data["scroll"] = scroll;
+    if (scroll > 0) {
+        waitForEvents(150);
+        if (!view.grab().save("bottom.png")) qFatal("Cannot capture WebEngine scroll");
+    }
+    return data;
 }
 
 int probeReading(const QString &backend, const QString &theme, int width, const QString &sample) {
@@ -359,6 +421,14 @@ int probeReading(const QString &backend, const QString &theme, int width, const 
         settings.setValue("reader/fontSize", 18);
         settings.setValue("reader/lineHeight", 1.6);
         settings.setValue("reader/contentWidth", 540);
+    }
+    if (sample == "images") {
+        QImage image(640, 96, QImage::Format_RGB32);
+        image.fill(QColor("#268754"));
+        QPainter painter(&image);
+        painter.fillRect(320, 0, 320, 96, QColor("#4658bb"));
+        painter.end();
+        if (!image.save("sample.png")) qFatal("Cannot save local image sample");
     }
     if (backend != "web" && backend != "native") qFatal("Unknown reading backend");
     auto result = backend == "web" ? webParagraph(source, width) : nativeParagraph(source, width);

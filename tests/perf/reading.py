@@ -84,6 +84,22 @@ def capture(binary, output, backend, theme, width, scale, sample):
                 assert underline, "Missing link underline"
                 result["underline"] = [underline[0] / scale, (underline[-1] + 1) / scale]
                 rgb.paste(result["surface"], box)
+            if result["scroll"]:
+                bottom = target.with_name(target.stem + "-bottom.png")
+                shutil.copyfile(root / "bottom.png", bottom)
+                rgb = rgb.crop((0, 0, rgb.width - 8 * scale, rgb.height))
+                with Image.open(bottom) as last:
+                    result["bottom"] = ink_bounds(last.convert("RGB").crop((0, 0, rgb.width, rgb.height)), scale)[-1]
+            if sample == "images":
+                figures = []
+                for left, top, right, bottom in ink_bounds(rgb, scale):
+                    middle = int(scale * (top + bottom) / 2)
+                    if rgb.getpixel((int(left * scale), middle)) != (38, 135, 84):
+                        continue
+                    assert rgb.getpixel((int(right * scale) - 1, middle)) == (70, 88, 187)
+                    figures.append([left, top, right, bottom])
+                    rgb.paste(result["surface"], tuple(round(v * scale) for v in figures[-1]))
+                result["figures"] = figures
             result["ink"] = ink_bounds(rgb, scale)
             if sample == "mixed":
                 colors = {color for count, color in rgb.getcolors(rgb.width * rgb.height) if count > 100}
@@ -97,7 +113,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
-    parser.add_argument("--sample", choices=("mixed", "paragraphs", "lists"), default="mixed")
+    parser.add_argument("--sample", choices=("mixed", "paragraphs", "lists", "images"), default="mixed")
     args = parser.parse_args()
     args.output.mkdir(parents=True)
     binary = args.build.resolve() / "src/qsnote_perf"
@@ -109,6 +125,17 @@ if __name__ == "__main__":
                 assert web["selected"] and web["selected"] == web["clipboard"] == native["selected"] == native["clipboard"]
                 assert web["lines"] == native["lines"] and not native["missing"]
                 assert web["surface"] == native["surface"]
+                assert abs(web["scroll"] - native["scroll"]) <= 1
+                if web["scroll"]:
+                    assert max(abs(x - y) for x, y in zip(web["bottom"], native["bottom"])) <= 1
+                    assert native["bottom"][-1] < 500
+                if args.sample == "images":
+                    assert (web["scroll"] > 0) == (width == 900)
+                    expected = [428, 160, 214, 120] if width == 460 else [640, 160, 426, 120]
+                    assert [right - left for left, _, right, _ in web["figures"]] == expected
+                    assert len(web["figures"]) == len(native["figures"]) == 4
+                    for a, b in zip(web["figures"], native["figures"]):
+                        assert max(abs(x - y) for x, y in zip(a, b)) <= 1, (a, b)
                 if args.sample == "lists":
                     assert web["quote"] == native["quote"]
                     assert max(abs(x - y) for x, y in zip(web["underline"], native["underline"])) <= 1

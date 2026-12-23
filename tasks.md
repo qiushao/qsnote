@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　E02c3，本地图片和图注。
-- **下一项**　E02c4，表格。
-- **最近通过**　2026-12-23，E02c2 列表与引用、标题及混排对照 36/36，预览 5/5。正式版阅读仍为 WebEngine。
+- **当前任务**　E02c4，表格。
+- **下一项**　E02c5，代码块。
+- **最近通过**　2026-12-23，E02c3 图片、列表、标题和混排对照 48/48，预览 5/5。正式版阅读仍为 WebEngine。
 - **阻塞项**　M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。B 阶段可继续。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -227,7 +227,8 @@
       - 2026-12-23 | `8fb673d` + PERF 独立候选 | Linux Qt 6.4.2 Release。460 px 1× 首段代码背景左边偏右 4 px、上边偏上 9 px。按每行代码字形和基线画底色，跨行仅外端有圆角，按物理像素对齐，按实际字体度量修正表情占宽。沿用 E02a 命令，12 对文字及跨行背景边界均在 1 逻辑像素内，四角和选区复制一致。E02b 12/12，预览 5/5。[改前、首轮、缩放复测与截图](tests/perf/results/E02c1-8fb673d-linux/)。
     - [x] **E02c2**　列表和引用。
       - 2026-12-23 | `edff6f4` + PERF 独立候选 | Linux Qt 6.4.2 Release。改前遇列表停止。核对两级无序列表、从 3 起的有序列表、带链接和加粗的单段引用，复制结果无额外标号。首轮引用边线在换行处截断，改取实际布局行数。按缩放修正列表符号间距，单独核对引用边线和链接下划线。三主题、两宽度与两档缩放共 12 对通过，E02a/b 24/24，预览 5/5。任务框交互留给 E04。[原始记录、复测和截图](tests/perf/results/E02c2-edff6f4-linux/)。
-    - [ ] **E02c3**　本地图片和图注。
+    - [x] **E02c3**　本地图片和图注。
+      - 2026-12-23 | `a28d9f9` + PERF 独立候选 | Linux Qt 6.4.2 Release。改前遇图片停止，扩展样本后发现百分比宽度未识别、只指定高度时变形。按可用宽度和原图比例计算尺寸，按基线安排小图，滚动条出现后按视口重排。640 × 96 本地 PNG 以原尺寸、160 px、50%、仅高 18 px 读入，窄窗实宽 428/160/214/120，宽窗 640/160/426/120。宽窗另比滚动距离及到底后末段。图片边界、图注、选区与复制 12/12，另三组 36/36，预览 5/5。未覆盖行内图和图片交互。[原始记录、复测和截图](tests/perf/results/E02c3-a28d9f9-linux/)。
     - [ ] **E02c4**　表格。
     - [ ] **E02c5**　代码块。
   - A07 的 [mixed.md](tests/perf/risk/mixed.md) 在 460 px 宽、左右 16 px 时两版均为 3 行。QTextDocument 的行距较紧，🌱 显示缺字符号，行内代码的背景和颜色丢失。需核对字体回退、行距和行内格式。
@@ -458,6 +459,8 @@ rm -rf -- "$profile"
 先构建 `qsnote_perf`，运行 `python3 -B tests/perf/reading.py build-perf/results/reading-$(date +%Y%m%d-%H%M%S)`，标准输出为逐组 JSON。脚本在独立配置中用 `reading web` 和 `reading native` 指定实际视图。使用 A07 的 mixed.md、Pillow 10.2 和本机 Noto Sans CJK SC、Noto Color Emoji、Liberation Mono。以截图和底色的亮度差大于 28 的像素统计逐行文字范围，另查代码底色。E02b 另用 `python3 -B tests/perf/reading.py --sample paragraphs build-perf/results/paragraphs-$(date +%Y%m%d-%H%M%S)`，需 Noto Serif CJK SC。
 
 E02c2 用 `python3 -B tests/perf/reading.py --sample lists build-perf/results/lists-$(date +%Y%m%d-%H%M%S)` 核对列表和引用。
+
+E02c3 用 `python3 -B tests/perf/reading.py --sample images build-perf/results/images-$(date +%Y%m%d-%H%M%S)`，临时图片由 ReadingProbe.cpp 生成。
 
 ### 回归组
 
