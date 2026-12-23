@@ -618,6 +618,103 @@ static int checkLayerArchCards(bool expectWeb) {
     return 0;
 }
 
+static int checkPlotCards(bool expectWeb) {
+    MarkdownEditor editor;
+    editor.resize(840, 620);
+    editor.setLivePreviewMode(true);
+    editor.setRenderingActive(true);
+    editor.show();
+    auto *preview = editor.findChild<InplacePreview *>();
+    int webRequests = 0;
+    QObject::connect(preview, &InplacePreview::renderRequested, &editor, [&] { ++webRequests; });
+
+    auto capture = [&](const QString &name, bool expectCard, bool expectCached = false) {
+        settle(450);
+        for (int i = 0; i < 400 && preview->isBusy(); ++i) settle(20);
+        if (preview->isBusy()) qFatal("Plot card stayed busy on %s", qPrintable(name));
+        const int wantReq = (expectWeb && !expectCached) ? 1 : 0;
+        if (webRequests != wantReq) qFatal("Unexpected webRequests=%d (want=%d) on %s", webRequests, wantReq, qPrintable(name));
+        QImage card;
+        QSize size;
+        for (auto block = editor.document()->begin(); block.isValid(); block = block.next()) {
+            const auto data = vte::BlockPreviewData::get(block);
+            if (!data) continue;
+            for (const auto *item : data->getPreviewData()) {
+                const auto *image = item->getImageData();
+                if (!image) continue;
+                const auto *pixmap = editor.findImageFromDocumentResourceMgr(image->m_imageName);
+                if (!pixmap || !card.isNull()) qFatal("Missing or duplicate Plot card on %s", qPrintable(name));
+                card = pixmap->toImage();
+                size = image->m_imageSize;
+            }
+        }
+        if (card.isNull() == expectCard) qFatal("Wrong card presence on %s", qPrintable(name));
+        if (expectCard) {
+            if (!card.save(name + ".png")) qFatal("Cannot save %s.png", qPrintable(name));
+        }
+        if (!editor.grab().save(name + "-view.png")) qFatal("Cannot save %s-view.png", qPrintable(name));
+        printf("%s %dx%d logical %dx%d webReq %d pages %lld\n", qPrintable(name),
+               card.width(), card.height(), size.width(), size.height(), webRequests,
+               qlonglong(preview->findChildren<QWebEnginePage *>().size()));
+        fflush(stdout);
+        return std::make_pair(card, size);
+    };
+
+    const QString basicDoc =
+        "```plot\n"
+        "title: 三角函数\n"
+        "x: -2*pi..2*pi\n"
+        "y: -2..2\n"
+        "height: 280\n"
+        "2sin(x) # 2 sin(x)\n"
+        "cos(x)² # cos²(x)\n"
+        "```\n";
+    const QString asymDoc = "```plot\nx: -4..4\ny: -6..6\n1/x # 反比例\ntan(x) # 正切\n```\n";
+    const QString autoYDoc = "```plot\nx: -3..3\ny: auto\n0.2(x+1)(x-1) + 0.5\n```\n";
+
+    webRequests = 0;
+    editor.setText(basicDoc);
+    const auto basicCard = capture("basic", true);
+
+    webRequests = 0;
+    editor.setText(basicDoc + "\nProse line.\n");
+    if (capture("cached-edit", true, true) != basicCard) qFatal("Plot cache missed on prose edit");
+
+    webRequests = 0;
+    editor.zoom(2);
+    const auto zoomed = capture("zoom", true);
+    if (zoomed.first.width() <= basicCard.first.width() || zoomed.first.height() <= basicCard.first.height())
+        qFatal("Plot zoom did not increase pixel resolution");
+
+    webRequests = 0;
+    editor.zoom(0);
+    if (capture("unzoom", true, true) != basicCard) qFatal("Plot unzoom mismatch");
+
+    webRequests = 0;
+    editor.resize(600, 620);
+    const auto narrow = capture("narrow", true);
+    if (narrow.second.width() >= basicCard.second.width()) qFatal("Plot did not adapt to narrower editor");
+    editor.resize(840, 620);
+    settle(200);
+
+    webRequests = 0;
+    editor.setText("```plot\nx: 0..x\nsin(x)\n```\n");
+    capture("error-range", false);
+
+    webRequests = 0;
+    editor.setText(basicDoc);
+    if (capture("recovered", true, true) != basicCard) qFatal("Plot recovery mismatch");
+
+    webRequests = 0;
+    editor.setText(asymDoc);
+    capture("asymptotes", true);
+
+    webRequests = 0;
+    editor.setText(autoYDoc);
+    capture("auto-y", true);
+    return 0;
+}
+
 static int checkCardCache() {
     QSettings settings;
     settings.setValue("Appearance/mode", "light");
@@ -1780,6 +1877,7 @@ int main(int argc, char **argv) {
     if (mode == "pyplot-cards") return checkPyplotCards();
     if (mode == "graphviz-cards" && argc == 3) return checkGraphvizCards(QString::fromLocal8Bit(argv[2]));
     if (mode == "layer-arch-cards") return checkLayerArchCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
+    if (mode == "plot-cards") return checkPlotCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "card-cache") return checkCardCache();
     if (mode == "article-cards" && argc == 4) return checkArticleCards(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[3]) == "web");
     if (mode == "code-cards" && argc == 3) return checkCodeCards(QString::fromLocal8Bit(argv[2]));

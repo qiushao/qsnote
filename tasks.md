@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　F05b，plot 就地卡片。
-- **下一项**　F05c，plot 交互阅读。
-- **最近通过**　2026-12-24，F05a plot 静态导出，20 组（含隐式乘法、渐近线、自动纵轴、8 曲线换行与 14 组限制/语法错误）与 Web 逐像素一致且零网页，导出组 3/3。正式版阅读仍为 WebEngine。
+- **当前任务**　F05c，plot 交互阅读。
+- **下一项**　F06，function-plot。
+- **最近通过**　2026-12-24，F05b plot 就地卡片，全量离屏与 X11 零图表网页请求且逻辑尺寸与 Web 逐像素一致，预览 5/5 通过。正式版阅读仍为 WebEngine。
 - **阻塞项**　E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -311,7 +311,9 @@
   - [x] **F05a**　静态导出。
     - 2026-12-24 | `db30ad9` + PlotRenderer / ArticleRenderer | Linux Qt 6.4.2 Release。改前所有 `plot` 文章均创建网页走 `simple-plot.js` + `plot.js` + `function-plot.js`（`AssertionError: ('native', 'asymptotes', 'strict', True)`）。新增非递归纯 C++ `PlotRenderer::renderSimplePlot`：用显式状态栈实现 Pratt 表达式编译与 RPN 求值，完整对齐 500 字符 / 400 token / 8 曲线限制、Unicode 运算符（`×`/`·`/`÷`/`−`/`π`/`²`/`³`/`**`）、隐式乘法、全部内置常数与函数、241 点自动纵轴分位与零点吸附、渐近线与无定义域断点采样、D3 `ticks(10)` 与 `~s` 刻度格式、`#0d1430 → #080d1f` 线性渐变底板、可分离高斯模糊发光（`stdDeviation = 4`）及等宽图例胶囊换行；接入 `ArticleParser` / `ArticleRenderer` / `ArticleDom`（沿用导出页 992 px 基准宽与 2× PNG 栅格化）。
     - 20 组样本（`basic`、`asymptotes`、`auto-y`、`constant-and-funcs`、`eight-curves`、混 `$x$` 的 `fallback` 及 14 组限制/范围/高度/语法错误）各测严格与宽松模式：19 组纯 `plot` 样本网页数 1 → 0，`fallback` 正常回退 1 页；全部 6 组有效图逻辑尺寸与 2× PNG 尺寸和 Web 逐像素一致（`992×392`、`992×372`、`992×272`、`992×404`，零像素偏差），渐变底板、网格刻度、原点轴、渐近线断开、曲线发光与两行图例胶囊目视核对一致；全部 14 组严格报错与宽松 `.render-error` 行号及文案逐字一致。过滤、缓存、离线帮助、导出组 3/3 与常规 clang-tidy `qsnote` 构建均通过。`simple-plot.js` 与 `plot.js` 仍保留供正式版 WebEngine 阅读与 `function-plot` / 混排回退。[实测数据、输入与日志](tests/perf/results/F05a-db30ad9-linux/)。
-  - [ ] **F05b**　就地卡片。
+  - [x] **F05b**　就地卡片。
+    - 2026-12-24 | `853944c` + InplacePreview | Linux Qt 6.4.2 Release。改前 `plot` 经网页请求交由 `inplace-preview.js` 渲染（`Unexpected webRequests=1 (want=0) on basic`）。现由 `InplacePreview::renderNext` 直接同步调用 `PlotRenderer::renderSimplePlot(source, graphWidth, scale * 2, zoom)`，零图表网页请求，同时更新 `benchmarkInplace` 断言 `plot` 网页请求为 0。
+    - 离屏与 X11（`xcb`，本机分数缩放 1.2×）全量通过并对照改前 Web 基准：`basic`、`asymptotes`、`auto-y`、`narrow`（840 → 600 px 重排 `798×352` → `558×352`）、`recovered` 的逻辑与像素尺寸和 Web 逐像素一致（离屏 `1596×704` / `1596×744`、X11 `1912×844` / `1912×892`）；`zoom` 矢量分辨率放大（离屏 `1864×822` vs `1863×822`，X11 `2233×985` vs `2231×984`，逻辑 `798×351` 一致），无关正文编辑与还原缩放均命中缓存；错误范围 `x: 0..x` 输出 `plot: line 1: Range endpoints must be constants` 警告、不生成卡片并可恢复。全部 9 步 `webReq 0`，预览组 5/5 与常规 clang-tidy `qsnote` 构建均通过。Prism 源码高亮仍使用网页路径。[改前基准与失败、实测数据和日志](tests/perf/results/F05b-853944c-linux/)。
   - [ ] **F05c**　交互阅读。
 - [ ] **F06 function-plot**　独立验证 JSON5、受控字段、缩放选项、无效数据与交互。不能执行作者提供的任意脚本。
 - [ ] **F07 Flowchart**　对照 flow 和 flowchart 的节点、方向、条件分支、连线、主题与错误输入。
@@ -590,6 +592,8 @@ F04c 需 Pillow，运行 `python3 -B tests/perf/layer_arch_reading.py build-perf
 ### plot · F05
 
 F05a 需 Pillow，运行 `python3 -B tests/perf/plot_export.py build-perf/results/plot-export-$(date +%Y%m%d-%H%M%S)`。对照强制 Web（`simple-plot.js` + `plot.js`）与原生 `PlotRenderer` 的 20 组严格/宽松导出样本。
+
+F05b 需 Pillow，运行 `python3 -B tests/perf/plot_cards.py build-perf/results/plot-cards-$(date +%Y%m%d-%H%M%S)`，实窗另加 `--platform xcb`（可用 `--compare` 核对改前 Web 基线目录）。
 
 ### 回归组
 
