@@ -1,0 +1,16 @@
+4: first {"bytes":86825,"deliveryMs":0.74462890625,"domMs":0.30000000074505806,"draws":1,"graphsMs":458.1000000014901,"imageMs":1.0999999977648258,"mainKiB":195464,"markdownMs":139.5,"rendererKiB":209072,"replaceMs":0,"totalMs":616.775821}
+4: edit {"bytes":84263,"deliveryMs":0.86083984375,"draws":0,"graphsMs":0.30000000074505806,"imageMs":0.5999999977648258,"mainKiB":195592,"markdownMs":126.69999999925494,"rendererKiB":221960,"replaceMs":0.09999999776482582,"totalMs":138.746439}
+4: 40 scroll pairs including debounce 3920 ms
+4: 40 scroll pairs including debounce 3974 ms
+1/5 Test  #4: web_preview ......................   Passed    9.97 sec
+2/5 Test  #5: card_cache .......................   Passed    4.30 sec
+3/5 Test  #6: inplace_preview ..................   Passed    5.35 sec
+7: Preview focus and context menu passed
+7: cycle 10 main 224364 KiB renderer 142216 KiB processes 4 pending 0 stale 0
+7: cycle 20 main 225616 KiB renderer 144952 KiB processes 4 pending 0 stale 0
+7: cycle 30 main 225700 KiB renderer 147892 KiB processes 4 pending 0 stale 0
+7: cycle 40 main 226092 KiB renderer 126148 KiB processes 4 pending 0 stale 0
+4/5 Test  #7: preview_cycles ...................   Passed    7.82 sec
+5/5 Test #18: startup_session ..................   Passed    1.42 sec
+The following tests passed:
+100% tests passed, 0 tests failed out of 5

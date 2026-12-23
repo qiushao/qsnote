@@ -8,7 +8,6 @@
 #include <QDesktopServices>
 #include <QApplication>
 #include <QClipboard>
-#include <QContextMenuEvent>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QComboBox>
@@ -40,6 +39,7 @@
 #include <QWebEnginePage>
 #include <QWebEngineProfile>
 #include <QWebEngineSettings>
+#include <QWebEngineView>
 
 namespace {
 class PreviewPage : public QWebEnginePage {
@@ -136,22 +136,29 @@ void PreviewBridge::renderPlantUml(const QString &source, int revision, int id) 
     renderer->render(source);
 }
 
-MarkdownPreview::MarkdownPreview(QWidget *parent) : QWebEngineView(parent), bridge_(new PreviewBridge(this)) {
+MarkdownPreview::MarkdownPreview(QWidget *parent) : QWidget(parent), webView_(new QWebEngineView(this)), bridge_(new PreviewBridge(this)) {
     connect(&PyplotEnvironment::instance(), &PyplotEnvironment::changed, this, &MarkdownPreview::invalidatePyplot);
     setObjectName("preview");
-    setPage(new PreviewPage(this));
-    page()->setBackgroundColor(Theme::color("window"));
-    installWebTranslations(page());
-    auto *channel = new QWebChannel(page());
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(webView_);
+    setFocusProxy(webView_);
+    setFocusPolicy(webView_->focusPolicy());
+    webView_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(webView_, &QWidget::customContextMenuRequested, this, &MarkdownPreview::requestContextMenu);
+    webView_->setPage(new PreviewPage(this));
+    webView_->page()->setBackgroundColor(Theme::color("window"));
+    installWebTranslations(webView_->page());
+    auto *channel = new QWebChannel(webView_->page());
     channel->registerObject("previewBridge", bridge_);
-    page()->setWebChannel(channel);
-    settings()->setAttribute(QWebEngineSettings::LocalContentCanAccessRemoteUrls, true);
-    settings()->setAttribute(QWebEngineSettings::JavascriptCanOpenWindows, false);
+    webView_->page()->setWebChannel(channel);
+    webView_->settings()->setAttribute(QWebEngineSettings::LocalContentCanAccessRemoteUrls, true);
+    webView_->settings()->setAttribute(QWebEngineSettings::JavascriptCanOpenWindows, false);
     // The standard "Save image" action emits a download request that the application
     // must accept, otherwise Qt WebEngine silently cancels it and the item does
     // nothing. Local images are inlined as data URLs, so no other path saves them.
-    connect(page()->profile(), &QWebEngineProfile::downloadRequested, this, [this](QWebEngineDownloadRequest *download) {
-        if (download->page() != page()) return;
+    connect(webView_->page()->profile(), &QWebEngineProfile::downloadRequested, this, [this](QWebEngineDownloadRequest *download) {
+        if (download->page() != webView_->page()) return;
         const auto mime = download->mimeType();
         if (!mime.isEmpty() && !mime.startsWith("image/")) return;
         auto name = download->suggestedFileName();
@@ -181,6 +188,7 @@ MarkdownPreview::MarkdownPreview(QWidget *parent) : QWebEngineView(parent), brid
         renderedRevision_ = revision;
         if (!pendingAnchor_.isEmpty()) scrollToAnchor(pendingAnchor_);
         if (pendingFind_ || (findDialog_ && findDialog_->isVisible())) loadFindText();
+        emit rendered(revision);
     });
     connect(bridge_, &PreviewBridge::sourceLineReceived, this, [this](int revision, int line) {
         if (revision == revision_ && line >= 0) emit sourceLineChanged(line);
@@ -216,7 +224,7 @@ MarkdownPreview::MarkdownPreview(QWidget *parent) : QWebEngineView(parent), brid
 }
 
 void MarkdownPreview::applyReaderSettings() {
-    page()->setBackgroundColor(Theme::color("window"));
+    webView_->page()->setBackgroundColor(Theme::color("window"));
     if (!ready_) return;
     QSettings settings;
     settings.beginGroup("reader");
@@ -232,7 +240,7 @@ void MarkdownPreview::applyReaderSettings() {
         {"lineHeight", qBound(1.0, settings.value("lineHeight", 1.75).toDouble(), 3.0)},
         {"contentWidth", qBound(0, settings.value("contentWidth", 0).toInt(), 3000)}
     };
-    page()->runJavaScript("window.qsnotePreview.setReaderStyle(" + QString::fromUtf8(QJsonDocument(options).toJson(QJsonDocument::Compact)) + ")");
+    webView_->page()->runJavaScript("window.qsnotePreview.setReaderStyle(" + QString::fromUtf8(QJsonDocument(options).toJson(QJsonDocument::Compact)) + ")");
 }
 
 void MarkdownPreview::showSettings() {
@@ -323,7 +331,7 @@ void MarkdownPreview::showHeadingNavigation() {
     connect(query, &QLineEdit::textChanged, dialog, filter);
     const int generation = revision_;
     const QPointer<QDialog> guard(dialog);
-    page()->runJavaScript("window.qsnotePreview.headings()", [guard, list, hint, query, filter](const QVariant &value) {
+    webView_->page()->runJavaScript("window.qsnotePreview.headings()", [guard, list, hint, query, filter](const QVariant &value) {
         if (!guard || !guard->isVisible()) return;
         const auto headings = value.toList();
         for (int i = 0; i < headings.size(); ++i) {
@@ -337,7 +345,7 @@ void MarkdownPreview::showHeadingNavigation() {
     auto jump = [this, dialog, list, generation] {
         const auto *item = list->currentItem();
         if (!item || item->isHidden() || revision_ != generation) return;
-        page()->runJavaScript(QStringLiteral("window.qsnotePreview.jumpToHeading(%1, %2)").arg(generation).arg(item->data(Qt::UserRole).toInt()));
+        webView_->page()->runJavaScript(QStringLiteral("window.qsnotePreview.jumpToHeading(%1, %2)").arg(generation).arg(item->data(Qt::UserRole).toInt()));
         dialog->close();
         setFocus();
     };
@@ -357,12 +365,12 @@ void MarkdownPreview::showFind() {
 
 void MarkdownPreview::loadFindText() {
     const QPointer<MarkdownPreview> guard(this);
-    page()->runJavaScript("window.qsnotePreview.findText()", [this, guard, generation = revision_](const QVariant &value) {
+    webView_->page()->runJavaScript("window.qsnotePreview.findText()", [this, guard, generation = revision_](const QVariant &value) {
         if (!guard || generation != revision_ || !value.isValid() || !isVisible()) return;
         if (!findDialog_) {
             findCursor_ = QTextCursor(new QTextDocument(this));
             findDialog_ = new FindReplaceDialog(this, findCursor_, [this](int start, int end) {
-                page()->runJavaScript(QStringLiteral("window.qsnotePreview.selectMatch(%1, %2, %3)").arg(revision_).arg(start).arg(end));
+                webView_->page()->runJavaScript(QStringLiteral("window.qsnotePreview.selectMatch(%1, %2, %3)").arg(revision_).arg(start).arg(end));
             });
         }
         const auto snapshot = value.toMap();
@@ -379,16 +387,15 @@ void MarkdownPreview::loadFindText() {
 
 void MarkdownPreview::setHeadingFoldingEnabled(bool enabled) {
     QSettings().setValue("reader/headingFolding", enabled);
-    if (ready_) page()->runJavaScript(QStringLiteral("window.qsnotePreview.setHeadingFolding(%1)").arg(enabled ? "true" : "false"));
+    if (ready_) webView_->page()->runJavaScript(QStringLiteral("window.qsnotePreview.setHeadingFolding(%1)").arg(enabled ? "true" : "false"));
 }
 
-void MarkdownPreview::contextMenuEvent(QContextMenuEvent *event) {
-    const QPoint globalPos = event->globalPos();
-    const QPoint pos = event->pos();
+void MarkdownPreview::requestContextMenu(const QPoint &pos) {
+    const QPoint globalPos = webView_->mapToGlobal(pos);
     const QPointer<MarkdownPreview> guard(this);
     // Diagrams render as inline SVG, which the standard menu cannot copy. Hit-test the
     // page first; runJavaScript is asynchronous, so the menu is shown from its callback.
-    page()->runJavaScript(QStringLiteral("window.qsnotePreview.diagramIdAt(%1,%2)").arg(pos.x()).arg(pos.y()),
+    webView_->page()->runJavaScript(QStringLiteral("window.qsnotePreview.diagramIdAt(%1,%2)").arg(pos.x()).arg(pos.y()),
                           [this, guard, globalPos](const QVariant &value) {
         if (!guard) return;
         showContextMenu(globalPos, value.toString());
@@ -396,7 +403,7 @@ void MarkdownPreview::contextMenuEvent(QContextMenuEvent *event) {
 }
 
 void MarkdownPreview::showContextMenu(const QPoint &globalPos, const QString &diagramId) {
-    QScopedPointer<QMenu> menu(createStandardContextMenu());
+    QScopedPointer<QMenu> menu(webView_->createStandardContextMenu());
     removePageItems(menu.data());
     if (!diagramId.isEmpty()) {
         QAction *first = menu->actions().isEmpty() ? nullptr : menu->actions().constFirst();
@@ -426,8 +433,8 @@ void MarkdownPreview::showContextMenu(const QPoint &globalPos, const QString &di
     fold->setChecked(QSettings().value("reader/headingFolding", false).toBool());
     connect(fold, &QAction::triggered, this, &MarkdownPreview::setHeadingFoldingEnabled);
     if (fold->isChecked()) {
-        menu->addAction(tr("展开所有章节"), this, [this] { page()->runJavaScript("window.qsnotePreview.expandAll()"); });
-        menu->addAction(tr("折叠所有章节"), this, [this] { page()->runJavaScript("window.qsnotePreview.expandAll(false)"); });
+        menu->addAction(tr("展开所有章节"), this, [this] { webView_->page()->runJavaScript("window.qsnotePreview.expandAll()"); });
+        menu->addAction(tr("折叠所有章节"), this, [this] { webView_->page()->runJavaScript("window.qsnotePreview.expandAll(false)"); });
     }
     menu->exec(globalPos);
 }
@@ -442,7 +449,7 @@ void MarkdownPreview::captureDiagram(const QString &diagramId, Capture mode, con
     capture_ = mode;
     capturePath_ = path;
     const int requestId = ++captureId_;
-    page()->runJavaScript(QStringLiteral("window.qsnotePreview.renderDiagram(%1,\"%2\")").arg(requestId).arg(diagramId));
+    webView_->page()->runJavaScript(QStringLiteral("window.qsnotePreview.renderDiagram(%1,\"%2\")").arg(requestId).arg(diagramId));
 }
 
 void MarkdownPreview::hideEvent(QHideEvent *event) {
@@ -452,7 +459,7 @@ void MarkdownPreview::hideEvent(QHideEvent *event) {
         findCursor_.document()->clear();
     }
     if (headingDialog_) headingDialog_->close();
-    QWebEngineView::hideEvent(event);
+    QWidget::hideEvent(event);
 }
 
 void MarkdownPreview::setMarkdown(const QString &markdown, const QString &documentId, const QString &directory, const QString &notebookRoot) {
@@ -475,7 +482,7 @@ void MarkdownPreview::setMarkdown(const QString &markdown, const QString &docume
     if (findDialog_) findCursor_.document()->clear();
     if (!loading_) {
         loading_ = true;
-        load(QUrl("qrc:/web/preview.html"));
+        webView_->load(QUrl("qrc:/web/preview.html"));
     } else if (ready_) {
         emit bridge_->documentChanged(markdown_, revision_, reset, baseUrl_);
     }
@@ -485,7 +492,7 @@ void MarkdownPreview::scrollToAnchor(const QString &anchor) {
     pendingAnchor_ = anchor;
     if (anchor.isEmpty() || renderedRevision_ != revision_) return;
     const auto arguments = QJsonDocument(QJsonArray{revision_, anchor}).toJson(QJsonDocument::Compact);
-    page()->runJavaScript("window.qsnotePreview.jumpToAnchor(..." + QString::fromUtf8(arguments) + ")");
+    webView_->page()->runJavaScript("window.qsnotePreview.jumpToAnchor(..." + QString::fromUtf8(arguments) + ")");
     pendingAnchor_.clear();
 }
 

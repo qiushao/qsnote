@@ -4,13 +4,15 @@
 #include <QHash>
 #include <QPointer>
 #include <QTextCursor>
-#include <QWebEngineView>
+#include <QUrl>
+#include <QWidget>
 #include <functional>
 
 class FindReplaceDialog;
 class PlantUmlRenderer;
 class PyplotRenderer;
 class QDialog;
+class QWebEngineView;
 
 class PreviewBridge : public QObject {
     Q_OBJECT
@@ -52,7 +54,7 @@ signals:
     void diagramPngReceived(int requestId, const QString &data);
 };
 
-class MarkdownPreview : public QWebEngineView {
+class MarkdownPreview : public QWidget {
     Q_OBJECT
 public:
     explicit MarkdownPreview(QWidget *parent = nullptr);
@@ -72,20 +74,22 @@ public:
     }
     int revision() const { return revision_; }
 signals:
+    void rendered(int revision);
     void sourceLineChanged(int line);
     void taskToggled(int line, bool checked);
     void localLinkActivated(const QUrl &url);
 
 protected:
-    void contextMenuEvent(QContextMenuEvent *event) override;
     void hideEvent(QHideEvent *event) override;
 
 private:
     enum class Capture { None, Clipboard, File };
     void loadFindText();
+    void requestContextMenu(const QPoint &pos);
     void showContextMenu(const QPoint &globalPos, const QString &diagramId);
     void saveDiagram(const QString &diagramId);
     void captureDiagram(const QString &diagramId, Capture mode, const QString &path = {});
+    QWebEngineView *webView_;
     PreviewBridge *bridge_;
     FindReplaceDialog *findDialog_ = nullptr;
     QTextCursor findCursor_;

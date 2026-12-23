@@ -1,0 +1,2 @@
+QSvgRenderer valid 1
+site Ready -> Clicked

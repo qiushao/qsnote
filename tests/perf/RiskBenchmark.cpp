@@ -9,9 +9,11 @@
 #include <QSvgRenderer>
 #include <QTextDocument>
 #include <QTimer>
+#include <QWebEngineView>
 
 QString readFixture(const QString &fileName);
 void saveFixture(const QString &fileName, const QString &text);
+QWebEngineView &webView(MarkdownPreview &preview);
 QVariant evaluate(QWebEngineView &view, const QString &code);
 double render(MarkdownPreview &view, const QString &text, const QString &id);
 void waitForEvents(int ms);
@@ -71,22 +73,23 @@ int riskProbe() {
     MarkdownPreview view;
     view.resize(460, 260);
     view.show();
+    auto &web = webView(view);
     for (const QString &name : {"mixed", "matrix", "labels"}) {
         const auto text = readFixture(name + ".md");
         render(view, text, name);
         waitForEvents(250);
         if (!view.grab().save(name + "-web.png")) qFatal("Cannot save reading screenshot");
-        saveFixture(name + "-web.html", evaluate(view, "document.querySelector('#content').innerHTML").toString());
+        saveFixture(name + "-web.html", evaluate(web, "document.querySelector('#content').innerHTML").toString());
         candidate(name, view.size(), text, true);
     }
-    const auto svg = evaluate(view, "document.querySelector('.diagram svg').outerHTML").toString();
+    const auto svg = evaluate(web, "document.querySelector('.diagram svg').outerHTML").toString();
     saveFixture("labels.svg", svg);
     QSvgRenderer renderer(svg.toUtf8());
     if (renderer.isValid()) {
         QImage image(view.size(), QImage::Format_RGB32);
         image.fill(Qt::white);
         QPainter painter(&image);
-        const auto rect = evaluate(view, R"JS((() => {
+        const auto rect = evaluate(web, R"JS((() => {
             const r = document.querySelector('.diagram svg').getBoundingClientRect();
             return [r.x, r.y, r.width, r.height];
         })())JS").toList();

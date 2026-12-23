@@ -1147,6 +1147,7 @@ void MainWindow::beginFullScreenTransition() {
     // Exclude the old WebEngine texture from AppKit's composited window.
     auto *preview = centralWidget()->findChild<MarkdownPreview *>();
     auto *surface = preview ? preview->focusProxy() : nullptr;
+    while (surface && surface->focusProxy()) surface = surface->focusProxy();
     if (surface && preview->isAncestorOf(surface) && surface->isVisible()) {
         fullScreenSurface_ = surface;
         fullScreenSurfaceHadFocus_ = surface->hasFocus();

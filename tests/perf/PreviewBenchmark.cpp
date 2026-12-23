@@ -12,12 +12,15 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QLabel>
+#include <QMenu>
+#include <QMouseEvent>
 #include <QProcess>
 #include <QPushButton>
 #include <QShortcut>
 #include <QTabBar>
 #include <QTextEdit>
 #include <QTreeWidget>
+#include <QWebEngineView>
 #include "ui/MarkdownPreview.h"
 #include <QCoreApplication>
 #include <QDir>
@@ -57,10 +60,22 @@ QVariant evaluate(QWebEngineView &view, const QString &code) {
     return evaluate(*view.page(), code);
 }
 
+QWebEngineView &webView(MarkdownPreview &preview) {
+    auto *web = preview.findChild<QWebEngineView *>();
+    if (!web || web->isVisible() != preview.isVisible()) qFatal("Wrong WebEngine visibility");
+    if (preview.isVisible() && web->geometry() != preview.rect()) qFatal("Misaligned WebEngine preview");
+    return *web;
+}
+
+static void checkEmptyWebPreview(MarkdownPreview &view) {
+    if (evaluate(webView(view), "document.querySelectorAll('#content h1').length").toInt())
+        qFatal("Stale WebEngine content after closing");
+}
+
 double render(MarkdownPreview &view, const QString &text, const QString &id) {
     QEventLoop loop;
     int completed = -1;
-    QObject::connect(view.findChild<PreviewBridge *>(), &PreviewBridge::renderedReceived, &loop, [&](int revision) {
+    QObject::connect(&view, &MarkdownPreview::rendered, &loop, [&](int revision) {
         completed = revision;
         loop.quit();
     });
@@ -74,6 +89,7 @@ double render(MarkdownPreview &view, const QString &text, const QString &id) {
 }
 
 static QList<int> scrollPairs(MarkdownPreview &view) {
+    auto &web = webView(view);
     QList<int> pairs;
     QElapsedTimer timer;
     timer.start();
@@ -86,11 +102,11 @@ static QList<int> scrollPairs(MarkdownPreview &view) {
         });
         view.scrollToLine(137 * i);
         // The preview suppresses its own scroll events for two animation frames.
-        evaluate(view, "requestAnimationFrame(() => requestAnimationFrame(() => window.dispatchEvent(new Event('scroll')))); true");
+        evaluate(web, "requestAnimationFrame(() => requestAnimationFrame(() => window.dispatchEvent(new Event('scroll')))); true");
         QTimer::singleShot(2000, &loop, &QEventLoop::quit);
         loop.exec();
         if (line < 0 || qAbs(line - 137 * i) > 2) qFatal("Reverse scroll mismatch %d at %d", line, i);
-        pairs << evaluate(view, "scrollY").toInt() << line;
+        pairs << evaluate(web, "scrollY").toInt() << line;
     }
     printf("40 scroll pairs including debounce %lld ms\n", static_cast<long long>(timer.elapsed()));
     return pairs;
@@ -99,41 +115,42 @@ static QList<int> scrollPairs(MarkdownPreview &view) {
 static void checkArticle(MarkdownPreview &view, const QString &section) {
     auto text = QString("# Start\n\n[[toc]]\n\n[link][ref] and [^one]\n\n- [ ] task\n\n"
                         "## Next\n\nEdit me\n\n[ref]: #start\n\n[^one]: Note\n\n");
+    auto &web = webView(view);
     render(view, text, "check");
-    evaluate(view, R"JS(
+    evaluate(web, R"JS(
         window.stable = document.querySelector('#content h1');
         getSelection().selectAllChildren(stable);
         true
     )JS");
     text.replace("Edit me", "Updated");
     render(view, text, "check");
-    if (!evaluate(view, "stable.isConnected && getSelection().toString() === 'Start'").toBool())
+    if (!evaluate(web, "stable.isConnected && getSelection().toString() === 'Start'").toBool())
         qFatal("Lost stable selection");
     int taskLine = -1;
     const auto connection = QObject::connect(&view, &MarkdownPreview::taskToggled, [&](int line, bool checked) {
         if (checked) taskLine = line;
     });
-    evaluate(view, "document.querySelector('#content input').click(); true");
+    evaluate(web, "document.querySelector('#content input').click(); true");
     QObject::disconnect(connection);
     if (taskLine != 6) qFatal("Task toggle at %d", taskLine);
     text.replace("[ ]", "[x]").replace("[ref]: #start", "[ref]: #next").replace("## Next", "## Next title");
     render(view, text, "check");
-    if (!evaluate(view, "document.querySelector('#content input').checked && !!document.getElementById('next-title')").toBool())
+    if (!evaluate(web, "document.querySelector('#content input').checked && !!document.getElementById('next-title')").toBool())
         qFatal("Task or anchor mismatch");
-    const auto html = evaluate(view, "document.getElementById('content').innerHTML");
-    const auto headings = evaluate(view, "JSON.stringify(qsnotePreview.headings())");
+    const auto html = evaluate(web, "document.getElementById('content').innerHTML");
+    const auto headings = evaluate(web, "JSON.stringify(qsnotePreview.headings())");
     render(view, text, "full");
-    if (html != evaluate(view, "document.getElementById('content').innerHTML") ||
-        headings != evaluate(view, "JSON.stringify(qsnotePreview.headings())"))
+    if (html != evaluate(web, "document.getElementById('content').innerHTML") ||
+        headings != evaluate(web, "JSON.stringify(qsnotePreview.headings())"))
         qFatal("Partial and full preview differ");
     view.setHeadingFoldingEnabled(true);
-    evaluate(view, "document.querySelector('.vx-heading-fold-toggle').click(); true");
+    evaluate(web, "document.querySelector('.vx-heading-fold-toggle').click(); true");
     text.replace("Updated", "Folded");
     render(view, text, "full");
-    if (!evaluate(view, "document.querySelector('.vx-heading-fold-toggle').ariaExpanded === 'false'").toBool())
+    if (!evaluate(web, "document.querySelector('.vx-heading-fold-toggle').ariaExpanded === 'false'").toBool())
         qFatal("Lost folded section");
     view.scrollToAnchor("next-title");
-    if (!evaluate(view, "document.querySelector('.vx-heading-fold-toggle').ariaExpanded === 'true'").toBool())
+    if (!evaluate(web, "document.querySelector('.vx-heading-fold-toggle').ariaExpanded === 'true'").toBool())
         qFatal("Anchor remained folded");
     view.setHeadingFoldingEnabled(false);
     text.remove("[[toc]]");
@@ -151,10 +168,11 @@ int benchmarkPreview() {
     view.resize(1200, 760);
     view.show();
     printf("page startup %.2f ms\n", render(view, "", "blank"));
+    auto &web = webView(view);
     QImage image(512, 512, QImage::Format_RGB32);
     image.fill(Qt::blue);
     if (!image.save("sample.png")) qFatal("Cannot create preview fixture");
-    evaluate(view, R"JS((() => {
+    evaluate(web, R"JS((() => {
         const transport = qt.webChannelTransport;
         const receive = transport.onmessage;
         transport.onmessage = event => {
@@ -209,10 +227,10 @@ int benchmarkPreview() {
     const QString section = "## Heading\n\nParagraph with bold **text** for test.\n\n";
     auto text = section.repeated(1500) + "![local](sample.png)\n\n```mermaid\ngraph LR\nA-->B\n```\n";
     for (const auto *phase : {"first", "edit"}) {
-        evaluate(view, "window.stats = {bytes: 0, imageMs: 0, draws: 0}");
+        evaluate(web, "window.stats = {bytes: 0, imageMs: 0, draws: 0}");
         const auto start = std::chrono::system_clock::now().time_since_epoch();
         const double total = render(view, text, "note");
-        auto stats = evaluate(view, R"JS((() => {
+        auto stats = evaluate(web, R"JS((() => {
             if (!document.querySelector('#content .diagram svg') ||
                 !document.querySelector('#content img[src^="data:image/png"]')) return null;
             return stats;
@@ -222,27 +240,27 @@ int benchmarkPreview() {
         stats["deliveryMs"] = stats.take("received").toDouble() - std::chrono::duration<double, std::milli>(start).count();
         stats["totalMs"] = total;
         stats["mainKiB"] = rssKiB(QCoreApplication::applicationPid());
-        stats["rendererKiB"] = rssKiB(view.page()->renderProcessPid());
+        stats["rendererKiB"] = rssKiB(web.page()->renderProcessPid());
         printf("%s %s\n", phase, QJsonDocument::fromVariant(stats).toJson(QJsonDocument::Compact).constData());
         text.insert(section.size() * 750 + 14, 'x');
     }
-    const auto original = evaluate(view, "document.querySelector('#content img').src");
+    const auto original = evaluate(web, "document.querySelector('#content img').src");
     image = image.scaled(128, 128);
     image.fill(Qt::red);
     if (!image.save("sample.png")) qFatal("Cannot replace preview fixture");
     text = text.mid(section.size() * 1499);
     render(view, text, "note");
-    if (original == evaluate(view, "document.querySelector('#content img').src") || evaluate(view, "stats.draws").toInt())
+    if (original == evaluate(web, "document.querySelector('#content img').src") || evaluate(web, "stats.draws").toInt())
         qFatal("Image or diagram cache invalidation failed");
     view.resize(900, 760);
     render(view, text + "resized", "note");
-    if (evaluate(view, "stats.draws").toInt() != 1) qFatal("Stale diagram width");
-    evaluate(view, R"JS(qsnotePreview.setReaderStyle({theme: 'dark', fontSize: 18, lineHeight: 1.6}); true)JS");
+    if (evaluate(web, "stats.draws").toInt() != 1) qFatal("Stale diagram width");
+    evaluate(web, R"JS(qsnotePreview.setReaderStyle({theme: 'dark', fontSize: 18, lineHeight: 1.6}); true)JS");
     render(view, text + "theme", "note");
-    if (evaluate(view, "stats.draws").toInt() != 2) qFatal("Stale diagram theme");
+    if (evaluate(web, "stats.draws").toInt() != 2) qFatal("Stale diagram theme");
     if (!QFile::remove("sample.png")) qFatal("Cannot remove preview fixture");
     render(view, text, "other");
-    if (evaluate(view, "stats.draws").toInt() != 3 || evaluate(view, "document.querySelector('#content img').hasAttribute('src')").toBool())
+    if (evaluate(web, "stats.draws").toInt() != 3 || evaluate(web, "document.querySelector('#content img').hasAttribute('src')").toBool())
         qFatal("Reused resources across documents");
     checkArticle(view, section);
     return 0;
@@ -382,13 +400,44 @@ int benchmarkInplace() {
     return 0;
 }
 
+static void checkPreviewMenu(MarkdownPreview &view) {
+    view.setFocus();
+    auto *surface = QApplication::focusWidget();
+    if (!surface || !view.isAncestorOf(surface)) qFatal("Preview did not receive focus");
+    const QPoint pos(30, 30);
+    for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+        QMouseEvent click(type, pos, surface->mapToGlobal(pos), Qt::RightButton,
+                          type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(surface, &click);
+    }
+    QTimer timer;
+    bool checked = false;
+    QObject::connect(&timer, &QTimer::timeout, [&] {
+        auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        if (!menu) return;
+        QStringList actions;
+        for (const auto *action : menu->actions()) {
+            if (action->isEnabled()) actions << action->text();
+        }
+        menu->close();
+        if (!actions.contains("查找阅读内容…") || !actions.contains("跳转到标题…")
+            || !actions.contains("阅读设置…") || !actions.contains("标题折叠")) qFatal("Missing preview menu actions");
+        checked = true;
+    });
+    timer.start(20);
+    for (int i = 0; !checked && i < 100; ++i) waitForEvents(20);
+    if (!checked) qFatal("Missing preview menu");
+    printf("Preview focus and context menu passed\n");
+}
+
 static void checkPreviewFind(MarkdownPreview &view) {
     view.setHeadingFoldingEnabled(true);
-    evaluate(view, "qsnotePreview.expandAll(false); true");
+    auto &web = webView(view);
+    evaluate(web, "qsnotePreview.expandAll(false); true");
     for (auto *shortcut : view.window()->findChildren<QShortcut *>(QString(), Qt::FindDirectChildrenOnly)) {
         if (shortcut->key() == QKeySequence::Replace) shortcut->activated();
     }
-    evaluate(view, "true");
+    evaluate(web, "true");
     auto *dialog = view.findChild<FindReplaceDialog *>();
     if (!dialog || !dialog->isVisible() || !view.isVisible()) qFatal("Missing preview search");
     auto *tabs = dialog->findChild<QTabBar *>();
@@ -398,10 +447,10 @@ static void checkPreviewFind(MarkdownPreview &view) {
     dialog->findChild<QComboBox *>("searchMode")->setCurrentIndex(2);
     query->setEditText("Te.t word");
     action(1);
-    if (evaluate(view, "getSelection().toString()") != "Test word") qFatal("Failed to select formatted preview text");
+    if (evaluate(web, "getSelection().toString()") != "Test word") qFatal("Failed to select formatted preview text");
     dialog->close();
     view.showFind();
-    evaluate(view, "true");
+    evaluate(web, "true");
     if (query->currentText() != "Test word") qFatal("Missing preview selection");
     auto *selection = dialog->findChild<QCheckBox *>("inSelection");
     selection->setChecked(true);
@@ -412,7 +461,7 @@ static void checkPreviewFind(MarkdownPreview &view) {
     auto *results = view.window()->findChild<QTreeWidget *>("findResults");
     if (!results || results->topLevelItem(0)->childCount() != 100) qFatal("Invalid preview results");
     results->itemActivated(results->topLevelItem(0)->child(99), 0);
-    if (!evaluate(view, "getSelection().anchorNode.parentElement === document.querySelectorAll('#content p')[99]").toBool())
+    if (!evaluate(web, "getSelection().anchorNode.parentElement === document.querySelectorAll('#content p')[99]").toBool())
         qFatal("Preview result navigation failed");
     view.setHeadingFoldingEnabled(false);
 }
@@ -497,13 +546,14 @@ int captureSnapshots(const QString &name) {
     auto *workspace = window.findChild<EditorWorkspace *>();
     workspace->openExternalFile(QDir::current().absoluteFilePath("source.md"));
     auto *view = workspace->findChild<MarkdownPreview *>();
-    QObject::connect(view->findChild<PreviewBridge *>(), &PreviewBridge::renderedReceived, &window, [&](int revision) {
+    QObject::connect(view, &MarkdownPreview::rendered, &window, [&](int revision) {
         last = revision;
     });
     waitForPreview(*view, last, 0);
-    captureWeb(*view, "reading");
+    auto &web = webView(*view);
+    captureWeb(web, "reading");
     const auto readingSize = view->size();
-    saveFixture("reading.html", evaluate(*view, "document.querySelector('#content').innerHTML").toString());
+    saveFixture("reading.html", evaluate(web, "document.querySelector('#content').innerHTML").toString());
     auto *editor = workspace->findChild<QTextEdit *>("editor");
     auto *inplace = workspace->findChild<InplacePreview *>();
     for (const QString &mode : {"edit", "livePreview"}) {
@@ -518,24 +568,24 @@ int captureSnapshots(const QString &name) {
     workspace->findChild<QPushButton *>("previewMode")->click();
     waitForPreview(*view, last, 1);
     if (name == "outline") {
-        evaluate(*view, "document.querySelector('#content input').click(); true");
+        evaluate(web, "document.querySelector('#content input').click(); true");
         auto checked = source;
         checked.replace("[ ]", "[x]");
         if (editor->toPlainText() != checked) qFatal("Task changed wrong source line");
         editor->undo();
         if (editor->toPlainText() != source) qFatal("Task undo failed");
     } else if (name == "cards") {
-        if (!evaluate(*view, "document.querySelector('#content img').click(); !!document.querySelector('dialog.image-viewer[open] img')").toBool())
+        if (!evaluate(web, "document.querySelector('#content img').click(); !!document.querySelector('dialog.image-viewer[open] img')").toBool())
             qFatal("Image viewer did not open");
-        evaluate(*view, "document.querySelector('dialog.image-viewer').close(); true");
+        evaluate(web, "document.querySelector('dialog.image-viewer').close(); true");
     } else if (name == "long") {
         view->scrollToLine(280);
         waitForEvents(150);
-        if (evaluate(*view, "scrollY").toInt() <= 0) qFatal("Long article did not scroll");
+        if (evaluate(web, "scrollY").toInt() <= 0) qFatal("Long article did not scroll");
     } else if (name == "diagrams") {
-        if (!evaluate(*view, "!!document.querySelector('#content .diagram svg') && !!document.querySelector('#content pre code.language-cpp')").toBool())
+        if (!evaluate(web, "!!document.querySelector('#content .diagram svg') && !!document.querySelector('#content pre code.language-cpp')").toBool())
             qFatal("Missing rendered diagram or code");
-    } else if (name == "error" && !evaluate(*view, "!!document.querySelector('p.render-error')").toBool()) {
+    } else if (name == "error" && !evaluate(web, "!!document.querySelector('p.render-error')").toBool()) {
         qFatal("Missing preview error");
     }
     window.hide();
@@ -628,7 +678,7 @@ int previewTabs(const QString &kind, int count, const QElapsedTimer &startup) {
     auto *view = workspace->findChild<MarkdownPreview *>();
     qint64 readyMs = startup.elapsed();
     if (count) {
-        QObject::connect(view->findChild<PreviewBridge *>(), &PreviewBridge::renderedReceived, &window, [&](int revision) {
+        QObject::connect(view, &MarkdownPreview::rendered, &window, [&](int revision) {
             last = revision;
             readyMs = startup.elapsed();
         });
@@ -677,10 +727,12 @@ int previewTabs(const QString &kind, int count, const QElapsedTimer &startup) {
     for (int i = count - 1; i >= 0; --i) {
         tabs->setCurrentIndex(i);
         waitForPreview(*view, last, i);
-        if (!preview->isChecked() || !view->isVisible() || !view->matchesDocument(sources[i], ids[i])
-            || evaluate(*view, "document.querySelector('#content h1').textContent") != QString("Tab %1").arg(i)
-            || !evaluate(*view, QString("!!document.querySelector('#content %1')").arg(selector)).toBool())
+        if (!preview->isChecked() || !view->isVisible() || !view->matchesDocument(sources[i], ids[i]))
             qFatal("Wrong preview for tab %d", i);
+        auto &web = webView(*view);
+        if (evaluate(web, "document.querySelector('#content h1').textContent") != QString("Tab %1").arg(i)
+            || !evaluate(web, QString("!!document.querySelector('#content %1')").arg(selector)).toBool())
+            qFatal("Wrong WebEngine content for tab %d", i);
         QElapsedTimer editTime;
         editTime.start();
         edit->click();
@@ -721,8 +773,8 @@ int previewTabs(const QString &kind, int count, const QElapsedTimer &startup) {
         if (tabs->count() != i) qFatal("Failed to close tab %d", i);
     }
     waitForPreview(*view, last, count);
-    if (workspace->activeEditor() || !view->matchesDocument({}, {}) || evaluate(*view, "document.querySelectorAll('#content h1').length").toInt())
-        qFatal("Stale document after closing tabs");
+    if (workspace->activeEditor() || !view->matchesDocument({}, {})) qFatal("Stale document after closing tabs");
+    checkEmptyWebPreview(*view);
     waitForEvents(500);
     sample("closed");
     printf("staleCards %d\n", stale);
@@ -755,25 +807,28 @@ int previewCycles() {
         workspace->findChild<QPushButton *>("splitMode")->click();
         if (!view) {
             view = workspace->findChild<MarkdownPreview *>();
-            QObject::connect(view->findChild<PreviewBridge *>(), &PreviewBridge::renderedReceived, &window, [&](int revision) {
+            QObject::connect(view, &MarkdownPreview::rendered, &window, [&](int revision) {
                 if (revision != view->revision()) ++stale;
                 else last = revision;
             });
         }
         if (cycle % 5) waitForPreview(*view, last, cycle);
         mode("previewMode");
-        if (cycle == 1) checkPreviewFind(*view);
+        if (cycle == 1) {
+            checkPreviewMenu(*view);
+            checkPreviewFind(*view);
+        }
         workspace->setFullScreenPreview(true);
         waitForEvents(20);
         workspace->setFullScreenPreview(false);
-        if (cycle % 5 && evaluate(*view, "document.querySelector('#content h1').textContent") != QString("Cycle %1").arg(cycle))
+        if (cycle % 5 && evaluate(webView(*view), "document.querySelector('#content h1').textContent") != QString("Cycle %1").arg(cycle))
             qFatal("Wrong preview content");
         tabs->tabCloseRequested(tabs->currentIndex());
         waitForPreview(*view, last, cycle);
         if (cycle == 1 && !window.findChild<QTreeWidget *>("findResults")->topLevelItem(0)->isDisabled())
             qFatal("Stale results after closing preview");
-        if (tabs->count() || !view->matchesDocument({}, {}) || evaluate(*view, "document.querySelectorAll('#content h1').length").toInt())
-            qFatal("Stale document after closing");
+        if (tabs->count() || !view->matchesDocument({}, {})) qFatal("Stale document after closing");
+        checkEmptyWebPreview(*view);
         if (cycle % 10 == 0) {
             view->findChild<PreviewBridge *>()->rendered(last - 1);
             waitForEvents(500);
@@ -782,7 +837,7 @@ int previewCycles() {
             descendants(pid, children);
             const auto pending = pendingTasks(workspace);
             printf("cycle %d main %d KiB renderer %d KiB processes %d pending %d stale %d\n", cycle, rssKiB(pid),
-                   rssKiB(view->page()->renderProcessPid()), static_cast<int>(children.size()), pending, stale);
+                   rssKiB(webView(*view).page()->renderProcessPid()), static_cast<int>(children.size()), pending, stale);
             if (stale) qFatal("Obsolete preview callback");
             if (pending || last != view->revision()) qFatal("Unfinished preview tasks");
         }
