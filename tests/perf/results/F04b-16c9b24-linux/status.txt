@@ -1,0 +1,6 @@
+ M src/ui/InplacePreview.cpp
+ M tasks.md
+ M tests/perf/EditorBenchmark.cpp
+ M tests/perf/PreviewBenchmark.cpp
+?? tests/perf/layer_arch_cards.py
+?? tests/perf/results/F04b-16c9b24-linux/

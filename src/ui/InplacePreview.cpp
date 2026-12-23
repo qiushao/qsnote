@@ -3,6 +3,7 @@
 #include "Theme.h"
 #include "core/DiagramRuntime.h"
 #include "core/GraphvizRenderer.h"
+#include "core/LayerArchRenderer.h"
 #include "core/MathStylesheet.h"
 #include "core/PlantUmlRenderer.h"
 #include "core/PyplotRenderer.h"
@@ -608,7 +609,7 @@ void InplacePreview::renderNext() {
     const auto &request = requests_[next_];
     const bool localGraphviz = GraphvizRenderer::isGraphvizLanguage(request.language)
         && (request.language == "sfdp" || !DiagramRuntime::graphviz().isEmpty());
-    runningLocal_ = request.language == "pyplot" || localGraphviz
+    runningLocal_ = request.language == "pyplot" || localGraphviz || request.language == "layer-arch"
         || request.language == "plantuml" || request.language == "puml";
     if (!runningLocal_) {
         ensurePage();
@@ -631,6 +632,15 @@ void InplacePreview::renderNext() {
                     renderer->deleteLater();
                 });
         renderer->render(request.text, notebookRoot_, directory_);
+        return;
+    }
+    if (request.language == "layer-arch") {
+        const qreal available = renderStyle_.value("graphWidth").toDouble(680.0);
+        const qreal scale = renderStyle_.value("scale").toDouble(1.0);
+        const qreal zoom = renderStyle_.value("zoom").toDouble(1.0);
+        const auto result = LayerArchRenderer::render(request.text, available, scale * 2.0, zoom);
+        rendered(generation_, next_, QString::fromLatin1(result.png.toBase64()),
+                 result.logicalSize.width(), result.logicalSize.height(), result.error);
         return;
     }
     if (localGraphviz) {

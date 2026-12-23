@@ -1,0 +1,44 @@
+=== offscreen web (before) ===
+basic 1596x616 logical 798x308 webReq 1 pages 1
+cached-edit 1596x616 logical 798x308 webReq 0 pages 1
+zoom 1863x719 logical 798x308 webReq 1 pages 1
+unzoom 1596x616 logical 798x308 webReq 0 pages 1
+narrow 1116x616 logical 558x308 webReq 1 pages 1
+error-e006 0x0 logical -1x-1 webReq 1 pages 1
+recovered 1596x616 logical 798x308 webReq 0 pages 1
+dark 1596x324 logical 798x162 webReq 1 pages 1
+span 2112x772 logical 798x291 webReq 1 pages 1
+align 1596x508 logical 798x254 webReq 1 pages 1
+=== offscreen native ===
+basic 1596x616 logical 798x308 webReq 0 pages 1
+cached-edit 1596x616 logical 798x308 webReq 0 pages 1
+zoom 1864x720 logical 798x308 webReq 0 pages 1
+unzoom 1596x616 logical 798x308 webReq 0 pages 1
+narrow 1116x616 logical 558x308 webReq 0 pages 1
+error-e006 0x0 logical -1x-1 webReq 0 pages 1
+recovered 1596x616 logical 798x308 webReq 0 pages 1
+dark 1596x324 logical 798x162 webReq 0 pages 1
+span 2112x772 logical 798x291 webReq 0 pages 1
+align 1596x508 logical 798x254 webReq 0 pages 1
+=== xcb web (before) ===
+basic 1912x738 logical 798x308 webReq 1 pages 1
+cached-edit 1912x738 logical 798x308 webReq 0 pages 1
+zoom 2231x861 logical 798x308 webReq 1 pages 1
+unzoom 1912x738 logical 798x308 webReq 0 pages 1
+narrow 1337x738 logical 558x308 webReq 1 pages 1
+error-e006 0x0 logical -1x-1 webReq 1 pages 1
+recovered 1912x738 logical 798x308 webReq 0 pages 1
+dark 1912x389 logical 798x162 webReq 1 pages 1
+span 2530x925 logical 798x291 webReq 1 pages 1
+align 1912x609 logical 798x254 webReq 1 pages 1
+=== xcb native ===
+basic 1912x738 logical 798x308 webReq 0 pages 1
+cached-edit 1912x738 logical 798x308 webReq 0 pages 1
+zoom 2233x863 logical 798x308 webReq 0 pages 1
+unzoom 1912x738 logical 798x308 webReq 0 pages 1
+narrow 1337x738 logical 558x308 webReq 0 pages 1
+error-e006 0x0 logical -1x-1 webReq 0 pages 1
+recovered 1912x738 logical 798x308 webReq 0 pages 1
+dark 1912x389 logical 798x162 webReq 0 pages 1
+span 2530x925 logical 798x291 webReq 0 pages 1
+align 1912x609 logical 798x254 webReq 0 pages 1

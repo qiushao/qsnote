@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　F04b，LayerArch 就地卡片。
-- **下一项**　F04c，LayerArch 交互阅读。
-- **最近通过**　2026-12-24，F04a LayerArch 静态导出，26 组（含全部 E001～E009 与行号）与 Web 逐像素一致且零网页，导出组 3/3。正式版阅读仍为 WebEngine。
+- **当前任务**　F04c，LayerArch 交互阅读。
+- **下一项**　F05，plot。
+- **最近通过**　2026-12-24，F04b LayerArch 就地卡片，全量离屏与 X11 零图表网页请求且逻辑尺寸与 Web 逐像素一致，预览 5/5 通过。正式版阅读仍为 WebEngine。
 - **阻塞项**　E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -301,7 +301,9 @@
   - [x] **F04a**　静态导出。
     - 2026-12-24 | `2d52940` + LayerArchRenderer / ArticleRenderer | Linux Qt 6.4.2 Release。改前所有 `layer-arch` 文章均创建网页走 `layer-arch.js`（`AssertionError: ('native', 'basic', 'strict', True)`）。按规范与 `layer-arch.js` 新增非递归纯 C++ `LayerArchRenderer`（解析、校验、样式继承、跨列网格布局与 `QPainter` 矢量绘制，绕过 `QSvgRenderer` 缺 `<marker>` 限制并按 UI 字体栈加粗匹配 CSS `font-weight: 600` 在 CJK 字体下的字重），接入 `ArticleParser` / `ArticleRenderer` / `ArticleDom`（沿用导出页 992 px 基准宽与 2× PNG 栅格化）。
     - 26 组样本（`basic`、`themes-dark`、`themes-light`、规范 §9 `sdk`、§10 `microservices`、混 `$x$` 的 `fallback` 及覆盖全部 `E001`～`E009` 与行号的 20 组错误用例）各测严格与宽松模式：25 组纯 `layer-arch` 样本网页数 1 → 0，`fallback` 正常回退 1 页；全部 6 组有效图逻辑尺寸与 2× PNG 尺寸和 Web 逐像素一致（`992×516`、`992×180`、`992×322`、`992×718`、`1056×606`、`992×162`，零像素偏差），含跨列 `@span(2)`、`@cols`、`@stack`、颜色/填充继承、暗色混合、`#RRGGBB`、虚线/无边框、左右中标签对齐、`\|`/`\@`/`\\` 转义与 `-->` 箭头；全部 20 组 E001～E009 严格报错及宽松 `.render-error` 文案与行号逐字一致。过滤、缓存、离线帮助（含完整 `layer-arch-syntax-spec.md`）、导出组 3/3 与常规 clang-tidy `qsnote` 构建均通过。`src/resources/web/layer-arch.js` 仍保留供正式版 WebEngine 阅读与混排回退。[改前基线、实测数据和日志](tests/perf/results/F04a-2d52940-linux/)。
-  - [ ] **F04b**　就地卡片。
+  - [x] **F04b**　就地卡片。
+    - 2026-12-24 | `16c9b24` + InplacePreview | Linux Qt 6.4.2 Release。改前 `layer-arch` 经网页请求交由 `inplace-preview.js` 渲染（`Unexpected webRequests=1 (want=0) on basic`）。现由 `InplacePreview::renderNext` 直接同步调用 `LayerArchRenderer::render(source, graphWidth, scale * 2, zoom)`，零图表网页请求且不启动外部进程，同时更新 `benchmarkInplace` 断言 `layer-arch` 网页请求为 0。
+    - 离屏与 X11（`xcb`，本机分数缩放 1.2×）全量通过并对照改前 Web 基准：`basic`、`dark`、`span`（三列跨列 `@span(2)` 与虚线嵌套）、`align`（左右中对齐与转义）、`narrow`（缩窄 840 → 600 px 重排 `798×308` → `558×308`）、`recovered` 的逻辑与像素尺寸和 Web 逐像素一致（离屏 `1596×616` / `2112×772`、X11 `1912×738` / `2530×925`）；`zoom` 矢量分辨率放大（离屏 `1864×720` vs `1863×719`，X11 `2233×863` vs `2231×861`，逻辑 `798×308` 一致），无关正文编辑与还原缩放均命中缓存；`E006` 语法错误输出 `layer-arch E006 (line 3):` 警告、不生成卡片并可恢复。全部 10 步 `webReq 0`，预览组 5/5 与常规 clang-tidy `qsnote` 构建均通过。Prism 源码高亮仍使用网页路径。[改前基准与失败、实测数据和日志](tests/perf/results/F04b-16c9b24-linux/)。
   - [ ] **F04c**　交互阅读。
 - [ ] **F05 plot**　对齐 `simple-plot.js` 的表达式、限制、隐式乘法、采样、渐近线和纵轴范围，再核对 `plot.js` 的刻度、渐变和发光。
 - [ ] **F06 function-plot**　独立验证 JSON5、受控字段、缩放选项、无效数据与交互。不能执行作者提供的任意脚本。
@@ -573,6 +575,8 @@ F03c 需 Linux `/proc`、Graphviz `dot` 与 Pillow，运行 `python3 -B tests/pe
 ### LayerArch · F04
 
 F04a 需 Pillow，运行 `python3 -B tests/perf/layer_arch_export.py build-perf/results/layer-arch-export-$(date +%Y%m%d-%H%M%S)`。对照强制 Web（`layer-arch.js`）与原生 `LayerArchRenderer` 的 26 组严格/宽松导出样本（含全部 E001～E009 与行号）。
+
+F04b 需 Pillow，运行 `python3 -B tests/perf/layer_arch_cards.py build-perf/results/layer-arch-cards-$(date +%Y%m%d-%H%M%S)`，实窗另加 `--platform xcb`（可用 `--compare` 核对改前 Web 基线目录）。
 
 ### 回归组
 

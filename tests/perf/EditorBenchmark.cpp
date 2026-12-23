@@ -521,6 +521,103 @@ static int checkGraphvizCards(const QString &mode) {
     return 0;
 }
 
+static int checkLayerArchCards(bool expectWeb) {
+    MarkdownEditor editor;
+    editor.resize(840, 620);
+    editor.setLivePreviewMode(true);
+    editor.setRenderingActive(true);
+    editor.show();
+    auto *preview = editor.findChild<InplacePreview *>();
+    int webRequests = 0;
+    QObject::connect(preview, &InplacePreview::renderRequested, &editor, [&] { ++webRequests; });
+
+    auto capture = [&](const QString &name, bool expectCard, bool expectCached = false) {
+        settle(450);
+        for (int i = 0; i < 400 && preview->isBusy(); ++i) settle(20);
+        if (preview->isBusy()) qFatal("LayerArch card stayed busy on %s", qPrintable(name));
+        const int wantReq = (expectWeb && !expectCached) ? 1 : 0;
+        if (webRequests != wantReq) qFatal("Unexpected webRequests=%d (want=%d) on %s", webRequests, wantReq, qPrintable(name));
+        QImage card;
+        QSize size;
+        for (auto block = editor.document()->begin(); block.isValid(); block = block.next()) {
+            const auto data = vte::BlockPreviewData::get(block);
+            if (!data) continue;
+            for (const auto *item : data->getPreviewData()) {
+                const auto *image = item->getImageData();
+                if (!image) continue;
+                const auto *pixmap = editor.findImageFromDocumentResourceMgr(image->m_imageName);
+                if (!pixmap || !card.isNull()) qFatal("Missing or duplicate LayerArch card on %s", qPrintable(name));
+                card = pixmap->toImage();
+                size = image->m_imageSize;
+            }
+        }
+        if (card.isNull() == expectCard) qFatal("Wrong card presence on %s", qPrintable(name));
+        if (expectCard) {
+            if (!card.save(name + ".png")) qFatal("Cannot save %s.png", qPrintable(name));
+        }
+        if (!editor.grab().save(name + "-view.png")) qFatal("Cannot save %s-view.png", qPrintable(name));
+        printf("%s %dx%d logical %dx%d webReq %d pages %lld\n", qPrintable(name),
+               card.width(), card.height(), size.width(), size.height(), webRequests,
+               qlonglong(preview->findChildren<QWebEnginePage *>().size()));
+        fflush(stdout);
+        return std::make_pair(card, size);
+    };
+
+    const QList<QPair<QString, QString>> samples = {
+        {"basic", "```layer-arch\n@theme azure\n# 应用层 @color(mint)\n- Web\n- App\n-->\n# 系统层 @color(gray)\n- Linux\n```\n"},
+        {"dark", "```layer-arch\n@theme dark\n@color(purple)\n# 顶层\n- 默认\n- 定制 @color(#1F6FEB)\n- 虚线 @fill(none) @border(dashed)\n```\n"},
+        {"span", "```layer-arch\n# 服务层 @color(blue)\n## 核心 @cols(3)\n- 监控 @stack\n  - A\n  - B\n- 业务 @cols(2) @label(hide)\n  - Z1 @color(orange)\n  - Z2 @color(orange)\n  - 集群 @span(2) @cols(2) @border(dashed) @fill(none)\n    - S1\n    - S2\n- 治理 @stack\n  - C\n  - D\n```\n"},
+        {"align", "```layer-arch\n@theme light\n# 左对齐 @label(left)\n## 右对齐 @label(right)\n- RTP \\| RTSP | foo\\@bar \\\\ path\n- 无边框 @border(none) @cols(2)\n  - X @color(pink)\n  - Y @color(yellow)\n```\n"},
+    };
+
+    QPair<QImage, QSize> basicCard;
+    webRequests = 0;
+    editor.setText(samples.first().second);
+    basicCard = capture("basic", true);
+
+    // Prose edit hits InplacePreview cache.
+    webRequests = 0;
+    editor.setText(samples.first().second + "\nExtra prose.\n");
+    const auto cached = capture("cached-edit", true, true);
+    if (cached != basicCard) qFatal("LayerArch cache missed on prose edit");
+
+    // Zoom scales vector resolution cleanly; unzoom restores exact cached card.
+    webRequests = 0;
+    editor.zoom(2);
+    const auto zoomed = capture("zoom", true);
+    if (zoomed.first.width() <= basicCard.first.width() || zoomed.first.height() <= basicCard.first.height())
+        qFatal("LayerArch zoom did not increase pixel resolution");
+    webRequests = 0;
+    editor.zoom(0);
+    const auto unzoomed = capture("unzoom", true, true);
+    if (unzoomed != basicCard) qFatal("LayerArch unzoom mismatch");
+
+    // Resize narrows/widens layout cleanly.
+    webRequests = 0;
+    editor.resize(600, 620);
+    const auto narrow = capture("narrow", true);
+    if (narrow.second.width() >= basicCard.second.width()) qFatal("LayerArch did not adapt to narrower editor");
+    editor.resize(840, 620);
+    settle(200);
+
+    // Syntax error (E006) logs error with code & line number, produces no card, recovers cleanly.
+    webRequests = 0;
+    editor.setText("```layer-arch\n# Top\n## Row @cols(2)\n- Bad @span(3)\n```\n");
+    capture("error-e006", false);
+
+    webRequests = 0;
+    editor.setText(samples.first().second);
+    const auto recovered = capture("recovered", true, true);
+    if (recovered != basicCard) qFatal("LayerArch recovery mismatch");
+
+    for (qsizetype i = 1; i < samples.size(); ++i) {
+        webRequests = 0;
+        editor.setText(samples.at(i).second);
+        capture(samples.at(i).first, true);
+    }
+    return 0;
+}
+
 static int checkCardCache() {
     QSettings settings;
     settings.setValue("Appearance/mode", "light");
@@ -1679,6 +1776,7 @@ int main(int argc, char **argv) {
     if (mode == "plant-cards") return checkPlantCards();
     if (mode == "pyplot-cards") return checkPyplotCards();
     if (mode == "graphviz-cards" && argc == 3) return checkGraphvizCards(QString::fromLocal8Bit(argv[2]));
+    if (mode == "layer-arch-cards") return checkLayerArchCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "card-cache") return checkCardCache();
     if (mode == "article-cards" && argc == 4) return checkArticleCards(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[3]) == "web");
     if (mode == "code-cards" && argc == 3) return checkCodeCards(QString::fromLocal8Bit(argv[2]));
