@@ -9,6 +9,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPainter>
+#include <QPainterPath>
 #include <QRegularExpression>
 #include <QScrollBar>
 #include <QSettings>
@@ -34,11 +35,46 @@ static void padAfter(QTextCursor cursor) {
 }
 
 class ReadingView : public QTextEdit {
+public:
+    QList<QPair<int, int>> inlineCode;
+
 protected:
     void paintEvent(QPaintEvent *event) override {
-        QTextEdit::paintEvent(event);
         QPainter painter(viewport());
         painter.translate(0, -verticalScrollBar()->value());
+        painter.setRenderHint(QPainter::Antialiasing);
+        const QColor code(Theme::isDark() ? "#282c34" : "#fcfaf2");
+        const qreal scale = devicePixelRatioF();
+        auto snap = [scale](qreal value) { return qRound(value * scale) / scale; };
+        for (auto [start, end] : inlineCode) {
+            const auto block = document()->findBlock(start);
+            const auto origin = document()->documentLayout()->blockBoundingRect(block).topLeft();
+            start -= block.position();
+            end -= block.position();
+            auto *layout = block.layout();
+            const int last = layout->lineForTextPosition(end - 1).lineNumber();
+            for (int i = layout->lineForTextPosition(start).lineNumber(); i <= last; ++i) {
+                const auto line = layout->lineAt(i);
+                const int from = qMax(start, line.textStart());
+                int to = qMin(end, line.textStart() + line.textLength());
+                while (to > from && block.text().at(to - 1).isSpace()) --to;
+                const auto runs = line.glyphRuns(from, to - from);
+                if (runs.isEmpty()) continue;
+                const auto face = runs.first().rawFont();
+                const auto left = line.cursorToX(from) - (start == from ? 4 : 0);
+                const auto right = line.cursorToX(to);
+                const auto top = line.y() + line.ascent() - face.ascent() - 2;
+                const QRectF rect(QPointF(snap(origin.x() + left), snap(origin.y() + top)),
+                                  QPointF(snap(origin.x() + right), snap(origin.y() + top + face.ascent() + face.descent() + 4)));
+                // Round only the outer ends of a wrapped inline box.
+                QPainterPath path;
+                path.addRoundedRect(rect.adjusted(from == start ? 0 : -3, 0, to == end ? 0 : 3, 0), 3, 3);
+                painter.setClipRect(rect);
+                painter.fillPath(path, code);
+                painter.setClipping(false);
+            }
+        }
+        painter.setRenderHint(QPainter::Antialiasing, false);
         const QColor border(Theme::isDark() ? "#485463" : "#e3e5e8");
         for (auto block = document()->begin(); block.isValid(); block = block.next()) {
             const int level = block.blockFormat().headingLevel();
@@ -47,10 +83,12 @@ protected:
             const auto bottom = rect.top() + block.lineCount() * block.blockFormat().lineHeight();
             painter.fillRect(QRectF(rect.x(), bottom + .25 * font().pixelSize() * 1.5, rect.width(), 1), border);
         }
+        painter.end();
+        QTextEdit::paintEvent(event);
     }
 };
 
-static void setArticle(QTextEdit &view, const QString &source) {
+static void setArticle(ReadingView &view, const QString &source) {
     view.setFrameShape(QFrame::NoFrame);
     view.setReadOnly(true);
     auto palette = view.palette();
@@ -120,7 +158,7 @@ static void setArticle(QTextEdit &view, const QString &source) {
             padAfter(cursor);
             format.setFontFamilies({"Liberation Mono", "monospace"});
             format.setForeground(QColor(Theme::isDark() ? "#d05a6e" : "#cb1b45"));
-            format.setBackground(QColor(Theme::isDark() ? "#282c34" : "#fcfaf2"));
+            view.inlineCode.append({cursor.position(), cursor.position() + int(node.text.size())});
             cursor.insertText(node.text, format);
             padAfter(cursor);
             break;
@@ -131,7 +169,11 @@ static void setArticle(QTextEdit &view, const QString &source) {
                 const auto match = matches.next();
                 cursor.insertText(node.text.mid(start, match.capturedStart() - start), format);
                 auto emoji = format;
-                emoji.setProperty(QTextFormat::FontPixelSize, qRound(font.pixelSize() * 1.25));
+                auto bitmap = font;
+                bitmap.setPixelSize(qRound(font.pixelSize() * 1.25));
+                emoji.setProperty(QTextFormat::FontPixelSize, bitmap.pixelSize());
+                emoji.setFontLetterSpacingType(QFont::AbsoluteSpacing);
+                emoji.setFontLetterSpacing(bitmap.pixelSize() - QFontMetricsF(bitmap).horizontalAdvance(match.captured()));
                 cursor.insertText(match.captured(), emoji);
                 start = match.capturedEnd();
             }

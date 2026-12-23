@@ -27,6 +27,23 @@ def ink_bounds(image, scale):
     return bounds
 
 
+def code_bounds(image, color, scale):
+    diff = ImageChops.difference(image, Image.new("RGB", image.size, color))
+    r, g, b = diff.split()
+    mask = ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda x: 255 if x == 0 else 0)
+    bounds = []
+    y = 0
+    for painted, rows in groupby(mask.getprojection()[1]):
+        end = y + len(list(rows))
+        if painted and end - y > scale:
+            left, _, right, _ = mask.crop((0, y, image.width, end)).getbbox()
+            corners = [bool(mask.getpixel((x, row))) for x in (left, right - 1) for row in (y, end - 1)]
+            assert corners == ([False, False, True, True] if not bounds else [True, True, False, False]), corners
+            bounds.append([v / scale for v in (left, y, right, end)])
+        y = end
+    return bounds
+
+
 def capture(binary, output, backend, theme, width, scale, sample):
     os.environ.update(QT_SCALE_FACTOR=str(scale), QT_FONT_DPI="96", QT_STYLE_OVERRIDE="Fusion")
     with tempfile.TemporaryDirectory(prefix="qsnote-reading-") as home:
@@ -56,7 +73,9 @@ def capture(binary, output, backend, theme, width, scale, sample):
             result["ink"] = ink_bounds(rgb, scale)
             if sample == "mixed":
                 colors = {color for count, color in rgb.getcolors(rgb.width * rgb.height) if count > 100}
-                assert ((40, 44, 52) if theme == "dark" else (252, 250, 242)) in colors
+                code = (40, 44, 52) if theme == "dark" else (252, 250, 242)
+                assert code in colors
+                result["code"] = code_bounds(rgb, code, scale)
         return result
 
 
@@ -82,3 +101,7 @@ if __name__ == "__main__":
                 assert len(web["ink"]) == len(native["ink"]) == len(web["lines"])
                 for a, b in zip(web["ink"], native["ink"]):
                     assert max(abs(x - y) for x, y in zip(a, b)) <= 1, (a, b)
+                if args.sample == "mixed":
+                    assert len(web["code"]) == len(native["code"]) == 2
+                    for a, b in zip(web["code"], native["code"]):
+                        assert max(abs(x - y) for x, y in zip(a, b)) <= 1, (a, b)
