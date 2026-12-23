@@ -19,6 +19,7 @@ public:
     explicit ReadingView(QWidget *parent = nullptr);
     void setSource(const QString &source, const QString &directory, bool reset = true);
 
+    void applyReaderSettings();
     QVariantList headings() const;
     void jumpToHeading(int index);
     void jumpToAnchor(const QString &id);
@@ -54,6 +55,8 @@ private:
     int currentLine() const;
     QString source_;
     QString directory_;
+    int anchoredLine_ = -1;
+    bool centered_ = false;
     int layoutWidth_ = 0;
     bool layingOut_ = false;
 };

@@ -244,7 +244,7 @@ MarkdownPreview::MarkdownPreview(QWidget *parent) : QWidget(parent), bridge_(new
 void MarkdownPreview::applyReaderSettings() {
 #ifdef QSNOTE_BUILD_PERF
     if (reader_) {
-        reader_->setSource(markdown_, directory_);
+        reader_->applyReaderSettings();
         return;
     }
 #endif

@@ -540,6 +540,59 @@ static void captureEditor(QTextEdit *editor, const QString &mode) {
     saveFixture(mode + ".json", QString::fromUtf8(QJsonDocument(metrics).toJson(QJsonDocument::Compact)));
 }
 
+int probeReadingPosition(const QString &backend) {
+    if (backend != "native" && backend != "web") qFatal("Unknown reading backend");
+    const bool native = backend == "native";
+    qApp->setProperty("nativeReading", native);
+    MarkdownPreview preview;
+    preview.resize(900, 500);
+    preview.show();
+    QImage image(900, 450, QImage::Format_RGB32);
+    image.fill(Qt::green);
+    if (!image.save("sample.png")) qFatal("Missing image");
+    const QString source = "Before\n\n![Figure](sample.png =50%x)\n\n" + QString("中文 **text**\n\n").repeated(60);
+    render(preview, source, "position");
+    auto *reader = preview.findChild<ReadingView *>();
+    if (bool(reader) != native || bool(preview.findChild<QWebEngineView *>()) == native) qFatal("Wrong backend");
+    auto *web = native ? nullptr : &webView(preview);
+    auto check = [&](const char *phase, int expected) {
+        waitForEvents(200);
+        int line = -2;
+        if (!preview.querySyncLine(false, [&](int value) { line = value; })) qFatal("No sync query");
+        for (int i = 0; i < 200 && line == -2; ++i) waitForEvents(5);
+        const auto y = native ? reader->verticalScrollBar()->value() : evaluate(*web, "scrollY").toInt();
+        const auto height = native ? reader->document()->findBlock(reader->positionForLine(2)).blockFormat().property(FigureRect).toRectF().height()
+                                   : evaluate(*web, "document.querySelector('article img').getBoundingClientRect().height").toDouble();
+        printf("%s %d %d %.2f\n", phase, line, y, height);
+        fflush(stdout);
+        if (height < 1 || (expected >= 0 && line != expected)) qFatal("%s line %d expected %d", phase, line, expected);
+        return y;
+    };
+    preview.scrollToLine(44);
+    check("wide", 44);
+    preview.resize(460, 500);
+    check("narrow", 44);
+    QSettings().setValue("reader/fontSize", 20);
+    preview.applyReaderSettings();
+    check("larger", 44);
+    preview.scrollToLine(64, true);
+    const int centered = check("center", -1);
+    preview.resize(900, 500);
+    const int wide = check("wide-center", -1);
+    if (qAbs(wide - centered - 108) > 1) qFatal("Lost centered anchor");
+    preview.scrollToLine(64);
+    const int top = check("top", 64);
+    if (top - wide != 250) qFatal("Wrong centering");
+    if (native) reader->verticalScrollBar()->setValue(top + 11);
+    else evaluate(*web, "window.scrollBy(0,11); true");
+    const int manual = check("manual", -1);
+    render(preview, source + "Changed", "position");
+    if (check("edit", -1) != manual) qFatal("Content update changed scroll position");
+    render(preview, source, "new-document");
+    check("reset", 0);
+    return 0;
+}
+
 int probeHeadings(const QString &backend) {
     if (backend != "native" && backend != "web") qFatal("Unknown reading backend");
     const bool native = backend == "native";

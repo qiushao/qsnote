@@ -86,24 +86,41 @@ ReadingView::ReadingView(QWidget *parent) : QTextEdit(parent) {
     folding_ = QSettings().value("reader/headingFolding", false).toBool();
     scrollTimer_.setSingleShot(true);
     connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
-        if (!layingOut_) scrollTimer_.start(80);
+        if (layingOut_) return;
+        anchoredLine_ = -1;
+        scrollTimer_.start(80);
     });
     connect(&scrollTimer_, &QTimer::timeout, this, [this] { emit sourceLineChanged(currentLine()); });
     verticalScrollBar()->setStyleSheet("QScrollBar:vertical { width: 8px; }");
 }
 
 void ReadingView::setSource(const QString &source, const QString &directory, bool reset) {
+    anchoredLine_ = -1;
     if (reset) collapsed_.clear();
     source_ = source;
     directory_ = directory;
-    moveCursor(QTextCursor::Start);
+    if (reset) {
+        moveCursor(QTextCursor::Start);
+        verticalScrollBar()->setValue(0);
+    }
     scrollTimer_.stop();
     reflow();
 }
 
+void ReadingView::applyReaderSettings() {
+    if (points_.isEmpty()) return;
+    const int line = currentLine();
+    reflow();
+    scrollToLine(line, false);
+}
+
 void ReadingView::resizeEvent(QResizeEvent *event) {
+    const bool resize = !layingOut_ && !source_.isEmpty();
+    QScopedValueRollback guard(layingOut_, true);
     QTextEdit::resizeEvent(event);
-    if (!source_.isEmpty() && !layingOut_ && viewport()->width() != layoutWidth_) reflow();
+    if (!resize) return;
+    if (viewport()->width() != layoutWidth_) reflow();
+    if (anchoredLine_ >= 0) scrollToLine(anchoredLine_, centered_);
 }
 
 void ReadingView::paintEvent(QPaintEvent *event) {
@@ -564,6 +581,7 @@ static qreal positionLines(const QTextBlock &block, bool folding) {
 
 void ReadingView::reflow() {
     QScopedValueRollback guard(layingOut_, true);
+    const int scroll = verticalScrollBar()->value();
     const int anchor = textCursor().anchor();
     const int position = textCursor().position();
     const auto scale = devicePixelRatioF();
@@ -620,9 +638,11 @@ void ReadingView::reflow() {
     }
     points_.append({int(source_.count('\n')) + 1, document()->characterCount() - 1, document()->size().height()});
     auto cursor = textCursor();
-    cursor.setPosition(anchor);
-    cursor.setPosition(position, QTextCursor::KeepAnchor);
+    const int end = document()->characterCount() - 1;
+    cursor.setPosition(qMin(anchor, end));
+    cursor.setPosition(qMin(position, end), QTextCursor::KeepAnchor);
     setTextCursor(cursor);
+    verticalScrollBar()->setValue(scroll);
 }
 
 int ReadingView::positionForLine(int line) const {
@@ -640,6 +660,8 @@ int ReadingView::lineForPosition(int position) const {
 void ReadingView::scrollToLine(int line, bool center) {
     reveal(line);
     line = qBound(0, line, points_.last().line);
+    anchoredLine_ = line;
+    centered_ = center;
     const auto it = std::lower_bound(points_.cbegin() + 1, points_.cend(), line,
                                      [](const Point &point, int value) { return point.line < value; });
     const auto &a = *(it - 1);
@@ -673,6 +695,7 @@ QVariantList ReadingView::headings() const {
 
 void ReadingView::jumpToHeading(int index) {
     if (index < 0 || index >= headings_.size()) return;
+    anchoredLine_ = -1;
     reveal(headings_.at(index).blockFormat().intProperty(SourceLine));
     const auto rect = document()->documentLayout()->blockBoundingRect(headings_.at(index));
     verticalScrollBar()->setValue(qRound(rect.top()));
@@ -712,9 +735,8 @@ void ReadingView::expandAll(bool expanded) {
     if (!expanded && folding_) {
         for (const auto &block : headings_) collapsed_.insert(block.blockFormat().stringProperty(HeadingId));
     }
-    const int y = verticalScrollBar()->value();
+    anchoredLine_ = -1;
     reflow();
-    verticalScrollBar()->setValue(y);
 }
 
 QRectF ReadingView::toggleRect(const QTextBlock &block) const {
@@ -730,9 +752,8 @@ void ReadingView::mousePressEvent(QMouseEvent *event) {
             if (!heading.isVisible() || !toggleRect(heading).contains(point)) continue;
             const auto id = heading.blockFormat().stringProperty(HeadingId);
             if (!collapsed_.remove(id)) collapsed_.insert(id);
-            const int y = verticalScrollBar()->value();
+            anchoredLine_ = -1;
             reflow();
-            verticalScrollBar()->setValue(y);
             return;
         }
     }
