@@ -56,6 +56,11 @@ SAMPLES.update({"cross": """[[toc]]
                  "ids": "# X\n\n## x-1\n\n# X\n\n# 中文！  A\n"})
 
 
+SAMPLES.update({"task":"- [ ] 未完成\n- [x] 完成\n- [X] **完成**\n",
+         "task-no":"[x] 段落\n\n- [x]紧邻\n- [y] 错误\n- `[x] literal`\n",
+         "task-mix":"1. [ ] [链接](a.md)\n   - [x] 中文😀\n   - 普通\n2. [X]\t制表\n3. [x]  多空格\n"})
+
+
 def run(binary, samples):
     with tempfile.TemporaryDirectory(prefix="qsnote-articles-") as home:
         root = Path(home)
@@ -155,3 +160,13 @@ if __name__ == "__main__":
     parsed = continuation["parsed"]
     start, end = parsed["nodes"][parsed["resources"][0]]["range"]
     assert SAMPLES["continuation"][start:end] == "[链接](a.md)"
+    for name, states in [("task", [False, True, True]), ("task-no", []), ("task-mix", [False, True, True])]:
+        sample = results[name + ".md"]
+        tasks = [n for n in sample["parsed"]["nodes"] if "checked" in n]
+        boxes = list(dom(sample).iter("input"))
+        assert [n["checked"] for n in tasks] == ["checked" in b.attrib for b in boxes] == states
+        assert all("disabled" in b.attrib for b in boxes)
+        for task, box in zip(tasks, boxes):
+            paragraph = sample["parsed"]["nodes"][task["children"][0]]
+            text = sample["parsed"]["nodes"][paragraph["children"][0]]
+            assert text["text"] == box.tail

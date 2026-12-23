@@ -3,6 +3,7 @@
 #include <QList>
 #include <QString>
 #include <cmark.h>
+#include <optional>
 
 struct ArticleNode {
     cmark_node_type type = CMARK_NODE_NONE;
@@ -17,6 +18,7 @@ struct ArticleNode {
     int level = 0;
     int listStart = -1;
     bool tight = false;
+    std::optional<bool> checked;
 };
 
 struct ParsedArticle {

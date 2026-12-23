@@ -73,6 +73,20 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
         item.text = QString::fromUtf8(cmark_node_get_literal(node));
         setRange(item, node, offsets, source);
         switch (item.type) {
+        case CMARK_NODE_TEXT: {
+            auto *paragraph = cmark_node_parent(node);
+            if (cmark_node_get_type(paragraph) != CMARK_NODE_PARAGRAPH || cmark_node_previous(node)
+                || cmark_node_previous(paragraph)) break;
+            auto *entry = cmark_node_parent(paragraph);
+            if (cmark_node_get_type(entry) != CMARK_NODE_ITEM) break;
+            const auto prefix = QStringView(source).mid(item.start, 4);
+            if (prefix == u"[ ] " || prefix == u"[x] " || prefix == u"[X] ") {
+                article.nodes[indices.value(entry)].checked = prefix.at(1) != ' ';
+                item.text.remove(0, 3);
+                item.start += 3;
+            }
+            break;
+        }
         case CMARK_NODE_HEADING:
             item.level = cmark_node_get_heading_level(node);
             article.headings.append(index);

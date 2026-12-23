@@ -50,6 +50,7 @@ static QJsonObject parsed(const QString &source) {
         if (!node.title.isEmpty()) item["title"] = node.title;
         if (!node.id.isEmpty()) item["id"] = node.id;
         if (node.level) item["level"] = node.level;
+        if (node.checked) item["checked"] = *node.checked;
         if (!node.language.isEmpty()) item["language"] = node.language;
         if (node.type == CMARK_NODE_LIST) {
             item["start"] = node.listStart;

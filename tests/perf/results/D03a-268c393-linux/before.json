@@ -1,0 +1,1176 @@
+{
+  "inputs": {
+    "task": "- [ ] 未完成\n- [x] 完成\n- [X] **完成**\n",
+    "task-no": "[x] 段落\n\n- [x]紧邻\n- [y] 错误\n- `[x] literal`\n",
+    "task-mix": "1. [ ] [链接](a.md)\n   - [x] 中文😀\n   - 普通\n2. [X]\t制表\n3. [x]  多空格\n"
+  },
+  "results": {
+    "task-mix.md": {
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            5,
+            17
+          ],
+          "range": [
+            0,
+            61
+          ],
+          "slice": "1. [ ] [链接](a.md)\n   - [x] 中文😀\n   - 普通\n2. [X]\t制表\n3. [x]  多空格",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            5,
+            17
+          ],
+          "range": [
+            0,
+            61
+          ],
+          "slice": "1. [ ] [链接](a.md)\n   - [x] 中文😀\n   - 普通\n2. [X]\t制表\n3. [x]  多空格",
+          "type": "list"
+        },
+        {
+          "position": [
+            1,
+            1,
+            3,
+            11
+          ],
+          "range": [
+            0,
+            39
+          ],
+          "slice": "1. [ ] [链接](a.md)\n   - [x] 中文😀\n   - 普通",
+          "type": "item"
+        },
+        {
+          "position": [
+            1,
+            4,
+            1,
+            21
+          ],
+          "range": [
+            3,
+            17
+          ],
+          "slice": "[ ] [链接](a.md)",
+          "type": "paragraph"
+        },
+        {
+          "literal": "[ ] ",
+          "position": [
+            1,
+            4,
+            1,
+            7
+          ],
+          "range": [
+            3,
+            7
+          ],
+          "slice": "[ ] ",
+          "type": "text"
+        },
+        {
+          "destination": "a.md",
+          "position": [
+            1,
+            8,
+            1,
+            21
+          ],
+          "range": [
+            7,
+            17
+          ],
+          "slice": "[链接](a.md)",
+          "type": "link",
+          "url": "a.md"
+        },
+        {
+          "literal": "链接",
+          "position": [
+            1,
+            9,
+            1,
+            14
+          ],
+          "range": [
+            8,
+            10
+          ],
+          "slice": "链接",
+          "type": "text"
+        },
+        {
+          "position": [
+            2,
+            4,
+            3,
+            11
+          ],
+          "range": [
+            21,
+            39
+          ],
+          "slice": "- [x] 中文😀\n   - 普通",
+          "type": "list"
+        },
+        {
+          "position": [
+            2,
+            4,
+            2,
+            19
+          ],
+          "range": [
+            21,
+            31
+          ],
+          "slice": "- [x] 中文😀",
+          "type": "item"
+        },
+        {
+          "position": [
+            2,
+            6,
+            2,
+            19
+          ],
+          "range": [
+            23,
+            31
+          ],
+          "slice": "[x] 中文😀",
+          "type": "paragraph"
+        },
+        {
+          "literal": "[x] 中文😀",
+          "position": [
+            2,
+            6,
+            2,
+            19
+          ],
+          "range": [
+            23,
+            31
+          ],
+          "slice": "[x] 中文😀",
+          "type": "text"
+        },
+        {
+          "position": [
+            3,
+            4,
+            3,
+            11
+          ],
+          "range": [
+            35,
+            39
+          ],
+          "slice": "- 普通",
+          "type": "item"
+        },
+        {
+          "position": [
+            3,
+            6,
+            3,
+            11
+          ],
+          "range": [
+            37,
+            39
+          ],
+          "slice": "普通",
+          "type": "paragraph"
+        },
+        {
+          "literal": "普通",
+          "position": [
+            3,
+            6,
+            3,
+            11
+          ],
+          "range": [
+            37,
+            39
+          ],
+          "slice": "普通",
+          "type": "text"
+        },
+        {
+          "position": [
+            4,
+            1,
+            4,
+            13
+          ],
+          "range": [
+            40,
+            49
+          ],
+          "slice": "2. [X]\t制表",
+          "type": "item"
+        },
+        {
+          "position": [
+            4,
+            4,
+            4,
+            13
+          ],
+          "range": [
+            43,
+            49
+          ],
+          "slice": "[X]\t制表",
+          "type": "paragraph"
+        },
+        {
+          "literal": "[X]\t制表",
+          "position": [
+            4,
+            4,
+            4,
+            13
+          ],
+          "range": [
+            43,
+            49
+          ],
+          "slice": "[X]\t制表",
+          "type": "text"
+        },
+        {
+          "position": [
+            5,
+            1,
+            5,
+            17
+          ],
+          "range": [
+            50,
+            61
+          ],
+          "slice": "3. [x]  多空格",
+          "type": "item"
+        },
+        {
+          "position": [
+            5,
+            4,
+            5,
+            17
+          ],
+          "range": [
+            53,
+            61
+          ],
+          "slice": "[x]  多空格",
+          "type": "paragraph"
+        },
+        {
+          "literal": "[x]  多空格",
+          "position": [
+            5,
+            4,
+            5,
+            17
+          ],
+          "range": [
+            53,
+            61
+          ],
+          "slice": "[x]  多空格",
+          "type": "text"
+        }
+      ],
+      "parsed": {
+        "contents": [],
+        "footnotes": [],
+        "headings": [],
+        "nodes": [
+          {
+            "children": [
+              1
+            ],
+            "range": [
+              0,
+              61
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2,
+              14,
+              17
+            ],
+            "range": [
+              0,
+              61
+            ],
+            "start": 1,
+            "tight": true,
+            "type": 3
+          },
+          {
+            "children": [
+              3,
+              7
+            ],
+            "range": [
+              0,
+              39
+            ],
+            "type": 4
+          },
+          {
+            "children": [
+              4,
+              5
+            ],
+            "range": [
+              3,
+              17
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              3,
+              7
+            ],
+            "text": "[ ] ",
+            "type": 17
+          },
+          {
+            "children": [
+              6
+            ],
+            "range": [
+              7,
+              17
+            ],
+            "type": 28,
+            "url": "a.md"
+          },
+          {
+            "children": [],
+            "range": [
+              8,
+              10
+            ],
+            "text": "链接",
+            "type": 17
+          },
+          {
+            "children": [
+              8,
+              11
+            ],
+            "range": [
+              21,
+              39
+            ],
+            "start": -1,
+            "tight": true,
+            "type": 3
+          },
+          {
+            "children": [
+              9
+            ],
+            "range": [
+              21,
+              31
+            ],
+            "type": 4
+          },
+          {
+            "children": [
+              10
+            ],
+            "range": [
+              23,
+              31
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              23,
+              31
+            ],
+            "text": "[x] 中文😀",
+            "type": 17
+          },
+          {
+            "children": [
+              12
+            ],
+            "range": [
+              35,
+              39
+            ],
+            "type": 4
+          },
+          {
+            "children": [
+              13
+            ],
+            "range": [
+              37,
+              39
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              37,
+              39
+            ],
+            "text": "普通",
+            "type": 17
+          },
+          {
+            "children": [
+              15
+            ],
+            "range": [
+              40,
+              49
+            ],
+            "type": 4
+          },
+          {
+            "children": [
+              16
+            ],
+            "range": [
+              43,
+              49
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              43,
+              49
+            ],
+            "text": "[X]\t制表",
+            "type": 17
+          },
+          {
+            "children": [
+              18
+            ],
+            "range": [
+              50,
+              61
+            ],
+            "type": 4
+          },
+          {
+            "children": [
+              19
+            ],
+            "range": [
+              53,
+              61
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              53,
+              61
+            ],
+            "text": "[x]  多空格",
+            "type": 17
+          }
+        ],
+        "resources": [
+          5
+        ]
+      },
+      "web": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><ol class=\"contains-task-list\">\n<li class=\"task-list-item enabled\"><input class=\"task-list-item-checkbox\" type=\"checkbox\" disabled=\"\"/> <a href=\"a.md\">链接</a>\n<ul class=\"contains-task-list\">\n<li class=\"task-list-item enabled\"><input class=\"task-list-item-checkbox\" type=\"checkbox\" disabled=\"\" checked=\"\"/> 中文😀</li>\n<li>普通</li>\n</ul>\n</li>\n<li>[X]\t制表</li>\n<li class=\"task-list-item enabled\"><input class=\"task-list-item-checkbox\" type=\"checkbox\" disabled=\"\" checked=\"\"/>  多空格</li>\n</ol>\n</article>"
+    },
+    "task-no.md": {
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            5,
+            15
+          ],
+          "range": [
+            0,
+            40
+          ],
+          "slice": "[x] 段落\n\n- [x]紧邻\n- [y] 错误\n- `[x] literal`",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            10
+          ],
+          "range": [
+            0,
+            6
+          ],
+          "slice": "[x] 段落",
+          "type": "paragraph"
+        },
+        {
+          "literal": "[x] 段落",
+          "position": [
+            1,
+            1,
+            1,
+            10
+          ],
+          "range": [
+            0,
+            6
+          ],
+          "slice": "[x] 段落",
+          "type": "text"
+        },
+        {
+          "position": [
+            3,
+            1,
+            5,
+            15
+          ],
+          "range": [
+            8,
+            40
+          ],
+          "slice": "- [x]紧邻\n- [y] 错误\n- `[x] literal`",
+          "type": "list"
+        },
+        {
+          "position": [
+            3,
+            1,
+            3,
+            11
+          ],
+          "range": [
+            8,
+            15
+          ],
+          "slice": "- [x]紧邻",
+          "type": "item"
+        },
+        {
+          "position": [
+            3,
+            3,
+            3,
+            11
+          ],
+          "range": [
+            10,
+            15
+          ],
+          "slice": "[x]紧邻",
+          "type": "paragraph"
+        },
+        {
+          "literal": "[x]紧邻",
+          "position": [
+            3,
+            3,
+            3,
+            11
+          ],
+          "range": [
+            10,
+            15
+          ],
+          "slice": "[x]紧邻",
+          "type": "text"
+        },
+        {
+          "position": [
+            4,
+            1,
+            4,
+            12
+          ],
+          "range": [
+            16,
+            24
+          ],
+          "slice": "- [y] 错误",
+          "type": "item"
+        },
+        {
+          "position": [
+            4,
+            3,
+            4,
+            12
+          ],
+          "range": [
+            18,
+            24
+          ],
+          "slice": "[y] 错误",
+          "type": "paragraph"
+        },
+        {
+          "literal": "[y] 错误",
+          "position": [
+            4,
+            3,
+            4,
+            12
+          ],
+          "range": [
+            18,
+            24
+          ],
+          "slice": "[y] 错误",
+          "type": "text"
+        },
+        {
+          "position": [
+            5,
+            1,
+            5,
+            15
+          ],
+          "range": [
+            25,
+            40
+          ],
+          "slice": "- `[x] literal`",
+          "type": "item"
+        },
+        {
+          "position": [
+            5,
+            3,
+            5,
+            15
+          ],
+          "range": [
+            27,
+            40
+          ],
+          "slice": "`[x] literal`",
+          "type": "paragraph"
+        },
+        {
+          "literal": "[x] literal",
+          "position": [
+            5,
+            3,
+            5,
+            15
+          ],
+          "range": [
+            27,
+            40
+          ],
+          "slice": "`[x] literal`",
+          "type": "code"
+        }
+      ],
+      "parsed": {
+        "contents": [],
+        "footnotes": [],
+        "headings": [],
+        "nodes": [
+          {
+            "children": [
+              1,
+              3
+            ],
+            "range": [
+              0,
+              40
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2
+            ],
+            "range": [
+              0,
+              6
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              0,
+              6
+            ],
+            "text": "[x] 段落",
+            "type": 17
+          },
+          {
+            "children": [
+              4,
+              7,
+              10
+            ],
+            "range": [
+              8,
+              40
+            ],
+            "start": -1,
+            "tight": true,
+            "type": 3
+          },
+          {
+            "children": [
+              5
+            ],
+            "range": [
+              8,
+              15
+            ],
+            "type": 4
+          },
+          {
+            "children": [
+              6
+            ],
+            "range": [
+              10,
+              15
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              10,
+              15
+            ],
+            "text": "[x]紧邻",
+            "type": 17
+          },
+          {
+            "children": [
+              8
+            ],
+            "range": [
+              16,
+              24
+            ],
+            "type": 4
+          },
+          {
+            "children": [
+              9
+            ],
+            "range": [
+              18,
+              24
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              18,
+              24
+            ],
+            "text": "[y] 错误",
+            "type": 17
+          },
+          {
+            "children": [
+              11
+            ],
+            "range": [
+              25,
+              40
+            ],
+            "type": 4
+          },
+          {
+            "children": [
+              12
+            ],
+            "range": [
+              27,
+              40
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              27,
+              40
+            ],
+            "text": "[x] literal",
+            "type": 20
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><p>[x] 段落</p>\n<ul>\n<li>[x]紧邻</li>\n<li>[y] 错误</li>\n<li><code>[x] literal</code></li>\n</ul>\n</article>"
+    },
+    "task.md": {
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            3,
+            16
+          ],
+          "range": [
+            0,
+            31
+          ],
+          "slice": "- [ ] 未完成\n- [x] 完成\n- [X] **完成**",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            3,
+            16
+          ],
+          "range": [
+            0,
+            31
+          ],
+          "slice": "- [ ] 未完成\n- [x] 完成\n- [X] **完成**",
+          "type": "list"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            15
+          ],
+          "range": [
+            0,
+            9
+          ],
+          "slice": "- [ ] 未完成",
+          "type": "item"
+        },
+        {
+          "position": [
+            1,
+            3,
+            1,
+            15
+          ],
+          "range": [
+            2,
+            9
+          ],
+          "slice": "[ ] 未完成",
+          "type": "paragraph"
+        },
+        {
+          "literal": "[ ] 未完成",
+          "position": [
+            1,
+            3,
+            1,
+            15
+          ],
+          "range": [
+            2,
+            9
+          ],
+          "slice": "[ ] 未完成",
+          "type": "text"
+        },
+        {
+          "position": [
+            2,
+            1,
+            2,
+            12
+          ],
+          "range": [
+            10,
+            18
+          ],
+          "slice": "- [x] 完成",
+          "type": "item"
+        },
+        {
+          "position": [
+            2,
+            3,
+            2,
+            12
+          ],
+          "range": [
+            12,
+            18
+          ],
+          "slice": "[x] 完成",
+          "type": "paragraph"
+        },
+        {
+          "literal": "[x] 完成",
+          "position": [
+            2,
+            3,
+            2,
+            12
+          ],
+          "range": [
+            12,
+            18
+          ],
+          "slice": "[x] 完成",
+          "type": "text"
+        },
+        {
+          "position": [
+            3,
+            1,
+            3,
+            16
+          ],
+          "range": [
+            19,
+            31
+          ],
+          "slice": "- [X] **完成**",
+          "type": "item"
+        },
+        {
+          "position": [
+            3,
+            3,
+            3,
+            16
+          ],
+          "range": [
+            21,
+            31
+          ],
+          "slice": "[X] **完成**",
+          "type": "paragraph"
+        },
+        {
+          "literal": "[X] ",
+          "position": [
+            3,
+            3,
+            3,
+            6
+          ],
+          "range": [
+            21,
+            25
+          ],
+          "slice": "[X] ",
+          "type": "text"
+        },
+        {
+          "position": [
+            3,
+            7,
+            3,
+            16
+          ],
+          "range": [
+            25,
+            31
+          ],
+          "slice": "**完成**",
+          "type": "strong"
+        },
+        {
+          "literal": "完成",
+          "position": [
+            3,
+            9,
+            3,
+            14
+          ],
+          "range": [
+            27,
+            29
+          ],
+          "slice": "完成",
+          "type": "text"
+        }
+      ],
+      "parsed": {
+        "contents": [],
+        "footnotes": [],
+        "headings": [],
+        "nodes": [
+          {
+            "children": [
+              1
+            ],
+            "range": [
+              0,
+              31
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2,
+              5,
+              8
+            ],
+            "range": [
+              0,
+              31
+            ],
+            "start": -1,
+            "tight": true,
+            "type": 3
+          },
+          {
+            "children": [
+              3
+            ],
+            "range": [
+              0,
+              9
+            ],
+            "type": 4
+          },
+          {
+            "children": [
+              4
+            ],
+            "range": [
+              2,
+              9
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              2,
+              9
+            ],
+            "text": "[ ] 未完成",
+            "type": 17
+          },
+          {
+            "children": [
+              6
+            ],
+            "range": [
+              10,
+              18
+            ],
+            "type": 4
+          },
+          {
+            "children": [
+              7
+            ],
+            "range": [
+              12,
+              18
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              12,
+              18
+            ],
+            "text": "[x] 完成",
+            "type": 17
+          },
+          {
+            "children": [
+              9
+            ],
+            "range": [
+              19,
+              31
+            ],
+            "type": 4
+          },
+          {
+            "children": [
+              10,
+              11
+            ],
+            "range": [
+              21,
+              31
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              21,
+              25
+            ],
+            "text": "[X] ",
+            "type": 17
+          },
+          {
+            "children": [
+              12
+            ],
+            "range": [
+              25,
+              31
+            ],
+            "type": 24
+          },
+          {
+            "children": [],
+            "range": [
+              27,
+              29
+            ],
+            "text": "完成",
+            "type": 17
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><ul class=\"contains-task-list\">\n<li class=\"task-list-item enabled\"><input class=\"task-list-item-checkbox\" type=\"checkbox\" disabled=\"\"/> 未完成</li>\n<li class=\"task-list-item enabled\"><input class=\"task-list-item-checkbox\" type=\"checkbox\" disabled=\"\" checked=\"\"/> 完成</li>\n<li class=\"task-list-item enabled\"><input class=\"task-list-item-checkbox\" type=\"checkbox\" disabled=\"\" checked=\"\"/> <strong>完成</strong></li>\n</ul>\n</article>"
+    }
+  }
+}
