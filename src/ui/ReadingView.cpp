@@ -3,6 +3,7 @@
 #include "core/GraphvizRenderer.h"
 #include "core/LayerArchRenderer.h"
 #include "core/PlantUmlRenderer.h"
+#include "core/PlotRenderer.h"
 #include "core/PyplotRenderer.h"
 #include "Theme.h"
 #include "UiStyle.h"
@@ -722,6 +723,7 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
             const bool plantUmlBlock = node.isPlantUml();
             const bool graphvizBlock = node.isGraphviz();
             const bool layerArchBlock = node.isLayerArch();
+            const bool simplePlotBlock = node.isSimplePlot();
             const bool pyplotBlock = node.isPyplot();
             if (node.type == CMARK_NODE_CODE_BLOCK) ++diagramIndex;
             const qreal baseLeft = block.leftMargin();
@@ -737,13 +739,16 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
             } else if (layerArchBlock) {
                 const auto arch = LayerArchRenderer::render(node.text, available, 2.0, 1.0);
                 diagramEntry = {arch.png, arch.image, arch.error, arch.naturalSize};
+            } else if (simplePlotBlock) {
+                const auto plot = PlotRenderer::renderSimplePlot(node.text, available, 2.0, 1.0);
+                diagramEntry = {plot.png, plot.image, plot.error, plot.naturalSize};
             } else if (pyplotBlock) {
                 const auto entry = pyplot.value(pyplotIndex++);
                 diagramEntry = {entry.first, entry.second.first, entry.second.second, QSizeF(entry.second.first.size())};
             }
-            const bool diagramSuccess = (plantUmlBlock || graphvizBlock || layerArchBlock || pyplotBlock)
+            const bool diagramSuccess = (plantUmlBlock || graphvizBlock || layerArchBlock || simplePlotBlock || pyplotBlock)
                 && diagramEntry.error.isEmpty() && !diagramEntry.image.isNull();
-            const bool rawError = (plantUmlBlock || graphvizBlock || layerArchBlock) && !diagramSuccess;
+            const bool rawError = (plantUmlBlock || graphvizBlock || layerArchBlock || simplePlotBlock) && !diagramSuccess;
             const auto gap = list >= 0 && list == previousList ? 0 : qMax(previousMargin, diagramSuccess ? 16. : size * (heading ? 1.2 : 1.));
             block.setLineHeight(size * (heading ? 1.35 : spacing), QTextBlockFormat::FixedHeight);
             if (heading) {

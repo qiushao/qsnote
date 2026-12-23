@@ -1,0 +1,26 @@
+=== web ===
+basic 20.19 100.17 660.00 332.00
+copied 1320x664
+saved-basic 1320x664
+complex 20.19 31.98 660.00 372.00
+saved-complex 1320x744
+err-dark PRE 20.00 31.98 660.39 84.86
+err-dark P 20.00 132.83 660.39 28.00
+err-light PRE 20.00 31.98 660.39 84.86
+err-light P 20.00 132.83 660.39 28.00
+=== native ===
+basic 20.00 100.39 660.00 332.00
+copied 1320x664
+saved-basic 1320x664
+complex 20.00 32.00 660.00 372.00
+saved-complex 1320x744
+err-dark PRE 20.00 32.00 660.00 86.54
+err-dark P 20.00 134.53 660.00 28.00
+err-light PRE 20.00 32.00 660.00 86.54
+err-light P 20.00 134.53 660.00 28.00
+mixed fallback OK
+Traceback (most recent call last):
+  File "/home/qiushao/sources/clion-projects/qsnote/tests/perf/plot_reading.py", line 62, in <module>
+    assert abs(a - b) <= 1.0, (prefix, tag, werr[tag], nerr[tag])
+           ^^^^^^^^^^^^^^^^^
+AssertionError: ('err-dark', 'PRE', [20.0, 31.98, 660.39, 84.86], [20.0, 32.0, 660.0, 86.54])
