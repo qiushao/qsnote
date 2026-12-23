@@ -39,7 +39,7 @@ void setRange(ArticleNode &item, cmark_node *node, const LineOffsetTable &offset
 
 void expandInlineText(ParsedArticle &article, cmark_node *node, int parent, const QString &source) {
     const auto &text = article.nodes.constLast();
-    static const QRegularExpression trigger("[:;@^~<)]");
+    static const QRegularExpression trigger("[:;@^~<)%]");
     if (!text.text.contains(trigger)) return;
     const auto raw = source.mid(text.start, text.end - text.start);
     auto unescape = [](QString value) { return value.replace("\\^", "^").replace("\\~", "~"); };
@@ -60,9 +60,10 @@ void expandInlineText(ParsedArticle &article, cmark_node *node, int parent, cons
         shortcuts.sort();
         std::reverse(shortcuts.begin(), shortcuts.end());
         return QRegularExpression(QStringLiteral(
-        R"((?:^|(?<=[\s(]))((?i:https?|ftp)://[a-zA-Z0-9.-]+(?::[0-9]+)?(?:[/?#][a-zA-Z0-9._~%+&=?#/:-]*)?|[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})(?=$|[\s),.!?]))"
-        R"(|(?<![\\^])\^((?:\\ |[^\s^\\])+)\^(?!\^)|(?<![\\~])~((?:\\ |[^\s~\\])+)~(?!~))"
-        R"(|(:[a-z0-9_+-]+:|(?<![^\p{P}\p{Z}\p{Cc}])(?:%1)(?![^\p{P}\p{Z}\p{Cc}])))").arg(shortcuts.join('|')));
+            R"((?:^|(?<=[\s(]))((?i:https?|ftp)://[a-zA-Z0-9.-]+(?::[0-9]+)?(?:[/?#][a-zA-Z0-9._~%+&=?#/:-]*)?|[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})(?=$|[\s),.!?]))"
+            R"(|(?<![\\^])\^((?:\\ |[^\s^\\])+)\^(?!\^)|(?<![\\~])~((?:\\ |[^\s~\\])+)~(?!~))"
+            R"(|(:[a-z0-9_+-]+:|(?<![^\p{P}\p{Z}\p{Cc}])(?:%1)(?![^\p{P}\p{Z}\p{Cc}])))"
+            R"(|!\[([^\[\]]*)\]\(([^\s()]+) +=(?=[0-9x%]*%)((?:[0-9]+%?)?)x((?:[0-9]+%?)?)\))").arg(shortcuts.join('|')));
     }();
     auto matches = pattern.globalMatch(raw);
     if (!matches.hasNext()) return;
@@ -85,6 +86,17 @@ void expandInlineText(ParsedArticle &article, cmark_node *node, int parent, cons
         const int start = int(match.capturedStart());
         int end = int(match.capturedEnd());
         if (cursor < start) append(parent, cursor, start, CMARK_NODE_TEXT);
+        if (match.capturedStart(5) >= 0) {
+            // cmark recognizes pixel dimensions, but leaves percentage sizes as text.
+            const int index = append(parent, start, end, CMARK_NODE_IMAGE);
+            article.nodes[index].url = match.captured(6);
+            article.resources.append(index);
+            article.images.insert(index, {match.captured(5), match.captured(7), match.captured(8),
+                                          start == 0 && end == raw.size() && !cmark_node_previous(node)
+                                              && !cmark_node_next(node) && article.nodes.at(parent).type == CMARK_NODE_PARAGRAPH});
+            cursor = end;
+            continue;
+        }
         if (match.capturedStart(4) >= 0) {
             const auto glyph = emoji.value(match.captured(4)).toString();
             if (glyph.isEmpty()) append(parent, start, end, CMARK_NODE_TEXT);
@@ -186,6 +198,14 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
             item.url = QString::fromUtf8(cmark_node_get_url(node));
             item.title = QString::fromUtf8(cmark_node_get_title(node));
             article.resources.append(index);
+            if (item.type == CMARK_NODE_IMAGE) {
+                auto &image = article.images[index];
+                image.label = source.mid(item.start + 2, item.end - item.start - 2).section(']', 0, 0);
+                image.figure = !cmark_node_previous(node) && !cmark_node_next(node)
+                    && cmark_node_get_type(cmark_node_parent(node)) == CMARK_NODE_PARAGRAPH;
+                if (const int width = cmark_node_get_image_width(node)) image.width = QString::number(width);
+                if (const int height = cmark_node_get_image_height(node)) image.height = QString::number(height);
+            }
             break;
         case CMARK_NODE_FOOTNOTE_DEFINITION:
         case CMARK_NODE_FOOTNOTE_REFERENCE:

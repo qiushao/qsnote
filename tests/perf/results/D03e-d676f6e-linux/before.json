@@ -1,0 +1,753 @@
+{
+  "inputs": {
+    "images": "![图注](icon.png =100x80)\n\n![**粗** 图](a.jpg =120x)\n\n![](b.png =x40)\n",
+    "images-no": "![坏](icon.png =bad)\n\n`![图](a.png =20x20)`\n",
+    "images-mix": "前 ![图](a.png =50%x) 后\n\n![图](icon.png \"标题\")\n\n![一](a.png) ![二](b.png)\n"
+  },
+  "results": {
+    "images-mix.md": {
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            5,
+            27
+          ],
+          "range": [
+            0,
+            67
+          ],
+          "slice": "前 ![图](a.png =50%x) 后\n\n![图](icon.png \"标题\")\n\n![一](a.png) ![二](b.png)",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            27
+          ],
+          "range": [
+            0,
+            21
+          ],
+          "slice": "前 ![图](a.png =50%x) 后",
+          "type": "paragraph"
+        },
+        {
+          "literal": "前 ![图](a.png =50%x) 后",
+          "position": [
+            1,
+            1,
+            1,
+            27
+          ],
+          "range": [
+            0,
+            21
+          ],
+          "slice": "前 ![图](a.png =50%x) 后",
+          "type": "text"
+        },
+        {
+          "position": [
+            3,
+            1,
+            3,
+            25
+          ],
+          "range": [
+            23,
+            42
+          ],
+          "slice": "![图](icon.png \"标题\")",
+          "type": "paragraph"
+        },
+        {
+          "destination": "icon.png",
+          "position": [
+            3,
+            1,
+            3,
+            25
+          ],
+          "range": [
+            23,
+            42
+          ],
+          "slice": "![图](icon.png \"标题\")",
+          "type": "image",
+          "url": "icon.png"
+        },
+        {
+          "literal": "图",
+          "position": [
+            3,
+            3,
+            3,
+            5
+          ],
+          "range": [
+            25,
+            26
+          ],
+          "slice": "图",
+          "type": "text"
+        },
+        {
+          "position": [
+            5,
+            1,
+            5,
+            27
+          ],
+          "range": [
+            44,
+            67
+          ],
+          "slice": "![一](a.png) ![二](b.png)",
+          "type": "paragraph"
+        },
+        {
+          "destination": "a.png",
+          "position": [
+            5,
+            1,
+            5,
+            13
+          ],
+          "range": [
+            44,
+            55
+          ],
+          "slice": "![一](a.png)",
+          "type": "image",
+          "url": "a.png"
+        },
+        {
+          "literal": "一",
+          "position": [
+            5,
+            3,
+            5,
+            5
+          ],
+          "range": [
+            46,
+            47
+          ],
+          "slice": "一",
+          "type": "text"
+        },
+        {
+          "literal": " ",
+          "position": [
+            5,
+            14,
+            5,
+            14
+          ],
+          "range": [
+            55,
+            56
+          ],
+          "slice": " ",
+          "type": "text"
+        },
+        {
+          "destination": "b.png",
+          "position": [
+            5,
+            15,
+            5,
+            27
+          ],
+          "range": [
+            56,
+            67
+          ],
+          "slice": "![二](b.png)",
+          "type": "image",
+          "url": "b.png"
+        },
+        {
+          "literal": "二",
+          "position": [
+            5,
+            17,
+            5,
+            19
+          ],
+          "range": [
+            58,
+            59
+          ],
+          "slice": "二",
+          "type": "text"
+        }
+      ],
+      "parsed": {
+        "contents": [],
+        "footnotes": [],
+        "headings": [],
+        "nodes": [
+          {
+            "children": [
+              1,
+              3,
+              6
+            ],
+            "range": [
+              0,
+              67
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2
+            ],
+            "range": [
+              0,
+              21
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              0,
+              21
+            ],
+            "text": "前 ![图](a.png =50%x) 后",
+            "type": 17
+          },
+          {
+            "children": [
+              4
+            ],
+            "range": [
+              23,
+              42
+            ],
+            "type": 8
+          },
+          {
+            "children": [
+              5
+            ],
+            "range": [
+              23,
+              42
+            ],
+            "title": "标题",
+            "type": 29,
+            "url": "icon.png"
+          },
+          {
+            "children": [],
+            "range": [
+              25,
+              26
+            ],
+            "text": "图",
+            "type": 17
+          },
+          {
+            "children": [
+              7,
+              9,
+              10
+            ],
+            "range": [
+              44,
+              67
+            ],
+            "type": 8
+          },
+          {
+            "children": [
+              8
+            ],
+            "range": [
+              44,
+              55
+            ],
+            "type": 29,
+            "url": "a.png"
+          },
+          {
+            "children": [],
+            "range": [
+              46,
+              47
+            ],
+            "text": "一",
+            "type": 17
+          },
+          {
+            "children": [],
+            "range": [
+              55,
+              56
+            ],
+            "text": " ",
+            "type": 17
+          },
+          {
+            "children": [
+              11
+            ],
+            "range": [
+              56,
+              67
+            ],
+            "type": 29,
+            "url": "b.png"
+          },
+          {
+            "children": [],
+            "range": [
+              58,
+              59
+            ],
+            "text": "二",
+            "type": 17
+          }
+        ],
+        "resources": [
+          4,
+          7,
+          10
+        ]
+      },
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>前 <img style=\"width: 50%;\" alt=\"图\" src=\"a.png\" width=\"50%\"/> 后</p>\n<figure><img alt=\"\" title=\"标题\" src=\"icon.png\"/><figcaption>图</figcaption></figure>\n<p><img alt=\"一\" src=\"a.png\"/> <img alt=\"二\" src=\"b.png\"/></p>\n</article>"
+    },
+    "images-no.md": {
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            3,
+            22
+          ],
+          "range": [
+            0,
+            41
+          ],
+          "slice": "![坏](icon.png =bad)\n\n`![图](a.png =20x20)`",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            21
+          ],
+          "range": [
+            0,
+            19
+          ],
+          "slice": "![坏](icon.png =bad)",
+          "type": "paragraph"
+        },
+        {
+          "literal": "![坏](icon.png =bad)",
+          "position": [
+            1,
+            1,
+            1,
+            21
+          ],
+          "range": [
+            0,
+            19
+          ],
+          "slice": "![坏](icon.png =bad)",
+          "type": "text"
+        },
+        {
+          "position": [
+            3,
+            1,
+            3,
+            22
+          ],
+          "range": [
+            21,
+            41
+          ],
+          "slice": "`![图](a.png =20x20)`",
+          "type": "paragraph"
+        },
+        {
+          "literal": "![图](a.png =20x20)",
+          "position": [
+            3,
+            1,
+            3,
+            22
+          ],
+          "range": [
+            21,
+            41
+          ],
+          "slice": "`![图](a.png =20x20)`",
+          "type": "code"
+        }
+      ],
+      "parsed": {
+        "contents": [],
+        "footnotes": [],
+        "headings": [],
+        "nodes": [
+          {
+            "children": [
+              1,
+              3
+            ],
+            "range": [
+              0,
+              41
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2
+            ],
+            "range": [
+              0,
+              19
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              0,
+              19
+            ],
+            "text": "![坏](icon.png =bad)",
+            "type": 17
+          },
+          {
+            "children": [
+              4
+            ],
+            "range": [
+              21,
+              41
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              21,
+              41
+            ],
+            "text": "![图](a.png =20x20)",
+            "type": 20
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>![坏](icon.png =bad)</p>\n<p><code>![图](a.png =20x20)</code></p>\n</article>"
+    },
+    "images.md": {
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            5,
+            15
+          ],
+          "range": [
+            0,
+            65
+          ],
+          "slice": "![图注](icon.png =100x80)\n\n![**粗** 图](a.jpg =120x)\n\n![](b.png =x40)",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            27
+          ],
+          "range": [
+            0,
+            23
+          ],
+          "slice": "![图注](icon.png =100x80)",
+          "type": "paragraph"
+        },
+        {
+          "destination": "icon.png",
+          "position": [
+            1,
+            1,
+            1,
+            27
+          ],
+          "range": [
+            0,
+            23
+          ],
+          "slice": "![图注](icon.png =100x80)",
+          "type": "image",
+          "url": "icon.png"
+        },
+        {
+          "literal": "图注",
+          "position": [
+            1,
+            3,
+            1,
+            8
+          ],
+          "range": [
+            2,
+            4
+          ],
+          "slice": "图注",
+          "type": "text"
+        },
+        {
+          "position": [
+            3,
+            1,
+            3,
+            27
+          ],
+          "range": [
+            25,
+            48
+          ],
+          "slice": "![**粗** 图](a.jpg =120x)",
+          "type": "paragraph"
+        },
+        {
+          "destination": "a.jpg",
+          "position": [
+            3,
+            1,
+            3,
+            27
+          ],
+          "range": [
+            25,
+            48
+          ],
+          "slice": "![**粗** 图](a.jpg =120x)",
+          "type": "image",
+          "url": "a.jpg"
+        },
+        {
+          "position": [
+            3,
+            3,
+            3,
+            9
+          ],
+          "range": [
+            27,
+            32
+          ],
+          "slice": "**粗**",
+          "type": "strong"
+        },
+        {
+          "literal": "粗",
+          "position": [
+            3,
+            5,
+            3,
+            7
+          ],
+          "range": [
+            29,
+            30
+          ],
+          "slice": "粗",
+          "type": "text"
+        },
+        {
+          "literal": " 图",
+          "position": [
+            3,
+            10,
+            3,
+            13
+          ],
+          "range": [
+            32,
+            34
+          ],
+          "slice": " 图",
+          "type": "text"
+        },
+        {
+          "position": [
+            5,
+            1,
+            5,
+            15
+          ],
+          "range": [
+            50,
+            65
+          ],
+          "slice": "![](b.png =x40)",
+          "type": "paragraph"
+        },
+        {
+          "destination": "b.png",
+          "position": [
+            5,
+            1,
+            5,
+            15
+          ],
+          "range": [
+            50,
+            65
+          ],
+          "slice": "![](b.png =x40)",
+          "type": "image",
+          "url": "b.png"
+        }
+      ],
+      "parsed": {
+        "contents": [],
+        "footnotes": [],
+        "headings": [],
+        "nodes": [
+          {
+            "children": [
+              1,
+              4,
+              9
+            ],
+            "range": [
+              0,
+              65
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2
+            ],
+            "range": [
+              0,
+              23
+            ],
+            "type": 8
+          },
+          {
+            "children": [
+              3
+            ],
+            "range": [
+              0,
+              23
+            ],
+            "type": 29,
+            "url": "icon.png"
+          },
+          {
+            "children": [],
+            "range": [
+              2,
+              4
+            ],
+            "text": "图注",
+            "type": 17
+          },
+          {
+            "children": [
+              5
+            ],
+            "range": [
+              25,
+              48
+            ],
+            "type": 8
+          },
+          {
+            "children": [
+              6,
+              8
+            ],
+            "range": [
+              25,
+              48
+            ],
+            "type": 29,
+            "url": "a.jpg"
+          },
+          {
+            "children": [
+              7
+            ],
+            "range": [
+              27,
+              32
+            ],
+            "type": 24
+          },
+          {
+            "children": [],
+            "range": [
+              29,
+              30
+            ],
+            "text": "粗",
+            "type": 17
+          },
+          {
+            "children": [],
+            "range": [
+              32,
+              34
+            ],
+            "text": " 图",
+            "type": 17
+          },
+          {
+            "children": [
+              10
+            ],
+            "range": [
+              50,
+              65
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              50,
+              65
+            ],
+            "type": 29,
+            "url": "b.png"
+          }
+        ],
+        "resources": [
+          2,
+          5,
+          10
+        ]
+      },
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><figure><img style=\"width: 100px; height: 80px;\" alt=\"\" src=\"icon.png\" height=\"80\" width=\"100\"/><figcaption>图注</figcaption></figure>\n<figure><img style=\"width: 120px;\" alt=\"\" src=\"a.jpg\" width=\"120\"/><figcaption>**粗** 图</figcaption></figure>\n<figure><img style=\"height: 40px;\" alt=\"\" src=\"b.png\" height=\"40\"/></figure>\n</article>"
+    }
+  }
+}

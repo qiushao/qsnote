@@ -49,6 +49,11 @@ static QJsonObject parsed(const QString &source) {
         if (!node.url.isEmpty()) item["url"] = node.url;
         if (!node.title.isEmpty()) item["title"] = node.title;
         if (!node.id.isEmpty()) item["id"] = node.id;
+        if (node.type == CMARK_NODE_IMAGE) {
+            const auto image = article.images.value(nodes.size());
+            item["image"] = QJsonObject{{"label", image.label}, {"figure", image.figure},
+                                        {"width", image.width}, {"height", image.height}};
+        }
         if (node.level) item["level"] = node.level;
         if (node.checked) item["checked"] = *node.checked;
         if (node.type == CMARK_NODE_MARK) item["marked"] = true;

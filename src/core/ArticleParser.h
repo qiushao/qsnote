@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <cmark.h>
@@ -23,12 +24,20 @@ struct ArticleNode {
     std::optional<bool> checked;
 };
 
+struct ArticleImage {
+    QString label;
+    QString width;
+    QString height;
+    bool figure = false;
+};
+
 struct ParsedArticle {
     // Depth-first order. All indices refer to nodes. Ranges are UTF-16 [start, end).
     QList<ArticleNode> nodes;
     QList<int> headings;
     QList<int> contents;
     QList<int> resources;
+    QHash<int, ArticleImage> images;
     QList<int> footnotes;
 };
 

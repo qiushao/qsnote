@@ -81,6 +81,11 @@ SAMPLES.update({"emoji": ":smile: :+1: :heart: :tada: :cn: :)\n",
                 "emoji-mix": "# A :smile: B\n\n🌱 **:wave:** x:smile:y :grinning: :-D\n"})
 
 
+SAMPLES.update({"images": "![图注](icon.png =100x80)\n\n![**粗** 图](a.jpg =120x)\n\n![](b.png =x40)\n",
+                "images-no": "![坏](icon.png =bad)\n\n`![图](a.png =20x20)`\n",
+                "images-mix": "前 ![图](a.png =50%x) 后\n\n![图](icon.png \"标题\")\n\n![一](a.png) ![二](b.png)\n"})
+
+
 def run(binary, samples):
     with tempfile.TemporaryDirectory(prefix="qsnote-articles-") as home:
         root = Path(home)
@@ -215,3 +220,14 @@ if __name__ == "__main__":
         nodes = sample["parsed"]["nodes"]
         native = "".join(n.get("text", "") for n in nodes if "level" not in n)
         assert native == "".join("".join(el.itertext()) for el in dom(sample)), name
+    for name in ("images", "images-no", "images-mix", "lf", "cross"):
+        sample = results[name + ".md"]
+        images = [n for n in sample["parsed"]["nodes"] if "image" in n]
+        root = dom(sample)
+        assert len(images) == len(list(root.iter("img"))), name
+        for n, img in zip(images, root.iter("img")):
+            figure = next((f for f in root.iter("figure") if img in f), None)
+            caption = figure.findtext("figcaption", "") if figure is not None else img.get("alt")
+            assert n["url"] == img.get("src") and n.get("title") == img.get("title")
+            assert n["image"] == {"figure": figure is not None, "label": caption,
+                                  "width": img.get("width", ""), "height": img.get("height", "")}
