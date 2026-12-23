@@ -1475,6 +1475,352 @@ int probeReadingPyplot(const QString &backend) {
     return 0;
 }
 
+int probeReadingGraphviz(const QString &backend) {
+    if (backend != "native" && backend != "web" && backend != "nodot") qFatal("Unknown reading backend");
+    const bool requestNative = backend != "web";
+    const bool expectNative = backend == "native";
+    QSettings().setValue("Appearance/mode", "light");
+    qApp->setProperty("nativeReading", requestNative);
+
+    const auto dotLog = QDir::current().absoluteFilePath("dot.log");
+    auto countCalls = [&] {
+        QFile f(dotLog);
+        if (!f.open(QIODevice::ReadOnly)) return 0;
+        return int(f.readAll().split('\n').size()) - 1;
+    };
+    auto resetLog = [&] { QFile::remove(dotLog); };
+
+    MarkdownPreview preview;
+    preview.resize(700, 520);
+    preview.show();
+    preview.setFocus();
+
+    const QString baseDoc =
+        "# Graphviz\n\n"
+        "```graphviz\ndigraph { a -> b; }\n```\n\n"
+        "```dot\ndigraph { graph [bgcolor=transparent]; a [shape=diamond, style=filled, fillcolor=\"#eef4ff\"]; a -> b [arrowhead=vee]; }\n```\n";
+    resetLog();
+    render(preview, baseDoc, "base");
+    auto *reader = preview.findChild<ReadingView *>();
+    if (bool(reader) != expectNative || bool(preview.findChild<QWebEngineView *>()) == expectNative)
+        qFatal("Wrong backend after Graphviz (expectNative=%d, reader=%d)", int(expectNative), int(bool(reader)));
+    auto *web = expectNative ? nullptr : &webView(preview);
+    waitForEvents(180);
+    if (!preview.grab().save("light.png")) qFatal("Cannot capture light");
+
+    auto diagramRects = [&] {
+        QList<QRectF> rects;
+        if (expectNative) {
+            const int scroll = reader->verticalScrollBar()->value();
+            for (auto block = reader->document()->begin(); block.isValid(); block = block.next()) {
+                const auto style = block.blockFormat();
+                if (!style.hasProperty(FigureImage)) continue;
+                const auto rect = reader->document()->documentLayout()->blockBoundingRect(block);
+                rects.append(style.property(FigureRect).toRectF().translated(rect.topLeft() - QPointF(0, scroll)));
+            }
+        } else {
+            const auto list = evaluate(*web, R"JS([...document.querySelectorAll('.diagram svg')].map(svg => {
+                const r = svg.getBoundingClientRect();
+                return [r.x, r.y, r.width, r.height];
+            }))JS").toList();
+            for (const auto &entry : list) {
+                const auto values = entry.toList();
+                rects.append({values[0].toDouble(), values[1].toDouble(), values[2].toDouble(), values[3].toDouble()});
+            }
+        }
+        return rects;
+    };
+
+    const auto rects = diagramRects();
+    if (rects.size() != 2) qFatal("Expected 2 Graphviz diagrams, got %lld", qlonglong(rects.size()));
+    for (int i = 0; i < rects.size(); ++i) {
+        printf("base %d %.2f %.2f %.2f %.2f\n", i, rects[i].x(), rects[i].y(), rects[i].width(), rects[i].height());
+    }
+    if (expectNative && countCalls() != 2) qFatal("Expected 2 dot calls on base, got %d", countCalls());
+    fflush(stdout);
+
+    // Search finds heading and does not match Graphviz syntax keywords.
+    preview.showFind();
+    if (web) evaluate(*web, "true");
+    auto *dialog = preview.findChild<FindReplaceDialog *>();
+    auto *query = dialog->findChild<QComboBox *>("findText");
+    auto *resultLabel = dialog->findChild<QLabel *>("findResult");
+    auto countMatches = [&](const QString &term) {
+        query->setEditText(term);
+        dialog->findChild<QPushButton *>("findAction2")->click();
+        return resultLabel->text();
+    };
+    if (!countMatches("bgcolor").startsWith("0 ")) qFatal("Search matched Graphviz source: %s", qPrintable(resultLabel->text()));
+    if (!countMatches("Graphviz").startsWith("1 ")) qFatal("Search missed heading: %s", qPrintable(resultLabel->text()));
+    dialog->close();
+
+    // Right-click menu helper for Copy Image and Save Image.
+    auto triggerMenu = [&](const QPoint &pos, const QString &actionText, const QString &savePath = {}) {
+        QTimer timer;
+        bool triggered = false;
+        bool saved = savePath.isEmpty();
+        QObject::connect(&timer, &QTimer::timeout, [&] {
+            if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+                for (auto *action : menu->actions()) {
+                    if (action->text() == actionText) {
+                        action->trigger();
+                        triggered = true;
+                        menu->close();
+                        if (saved) timer.stop();
+                        return;
+                    }
+                }
+                qFatal("Missing context menu action: %s", qPrintable(actionText));
+            }
+            if (!savePath.isEmpty()) {
+                if (auto *file = qobject_cast<QFileDialog *>(QApplication::activeModalWidget())) {
+                    file->findChild<QLineEdit *>("fileNameEdit")->setText(savePath);
+                    static_cast<QDialog *>(file)->accept();
+                    saved = true;
+                    timer.stop();
+                }
+            }
+        });
+        timer.start(25);
+        preview.setFocus();
+        if (expectNative) {
+            QContextMenuEvent event(QContextMenuEvent::Mouse, pos, reader->viewport()->mapToGlobal(pos));
+            QApplication::sendEvent(reader->viewport(), &event);
+        } else {
+            auto *surface = web->focusProxy();
+            for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent click(type, pos, surface->mapToGlobal(pos), Qt::RightButton,
+                                  type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
+                QApplication::sendEvent(surface, &click);
+            }
+        }
+        for (int i = 0; i < 250 && (!triggered || !saved); ++i) waitForEvents(20);
+        timer.stop();
+        if (!triggered || !saved) qFatal("Context menu action timed out: %s", qPrintable(actionText));
+    };
+
+    // Copy opaque graphviz diagram and save both opaque + transparent 2x PNGs.
+    QApplication::clipboard()->clear();
+    triggerMenu(rects[0].center().toPoint(), "复制图片");
+    for (int i = 0; i < 200 && QApplication::clipboard()->image().isNull(); ++i) waitForEvents(15);
+    const auto copied = QApplication::clipboard()->image();
+    if (copied.isNull() || !copied.save("copied.png")) qFatal("Missing copied Graphviz image");
+    printf("copied %dx%d\n", copied.width(), copied.height());
+
+    const auto opaquePath = QDir::current().absoluteFilePath("saved-opaque.png");
+    triggerMenu(rects[0].center().toPoint(), "保存图片…", opaquePath);
+    for (int i = 0; i < 200 && !QFileInfo::exists(opaquePath); ++i) waitForEvents(15);
+    const QImage opaqueImg(opaquePath);
+    if (opaqueImg.isNull()) qFatal("Missing saved opaque Graphviz image");
+    printf("saved-opaque %dx%d\n", opaqueImg.width(), opaqueImg.height());
+
+    const auto transPath = QDir::current().absoluteFilePath("saved-transparent.png");
+    triggerMenu(rects[1].center().toPoint(), "保存图片…", transPath);
+    for (int i = 0; i < 200 && !QFileInfo::exists(transPath); ++i) waitForEvents(15);
+    const QImage transImg(transPath);
+    if (transImg.isNull()) qFatal("Missing saved transparent Graphviz image");
+    printf("saved-transparent %dx%d\n", transImg.width(), transImg.height());
+
+    // Native click-zoom check.
+    if (expectNative) {
+        auto clickLeft = [&](const QPoint &pos) {
+            auto *surface = reader->viewport()->childAt(pos);
+            if (!surface) surface = reader->viewport();
+            const auto point = surface->mapFrom(&preview, pos);
+            for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type, point, surface->mapToGlobal(point), Qt::LeftButton,
+                                  type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+                QApplication::sendEvent(surface, &event);
+            }
+            waitForEvents(180);
+        };
+        clickLeft(rects[0].center().toPoint());
+        auto *viewer = reader->viewport()->findChild<QAbstractButton *>();
+        if (!viewer || !viewer->isVisible()) qFatal("Graphviz zoom viewer did not open");
+        if (!preview.grab().save("zoom.png")) qFatal("Cannot capture zoom");
+        clickLeft(preview.rect().center());
+        viewer = reader->viewport()->findChild<QAbstractButton *>();
+        if (viewer && viewer->isVisible()) qFatal("Graphviz zoom viewer did not close");
+    }
+
+    // Dark theme switch without re-running dot.
+    resetLog();
+    QSettings().setValue("Appearance/mode", "dark");
+    preview.applyReaderSettings();
+    waitForEvents(180);
+    if (expectNative && countCalls() != 0) qFatal("Dark theme switch re-ran dot: %d", countCalls());
+    if (!preview.grab().save("dark.png")) qFatal("Cannot capture dark");
+
+    // Unrelated prose edit reuses cached Graphviz result (0 dot calls).
+    resetLog();
+    render(preview, baseDoc + "\nAdded prose paragraph.\n", "base");
+    waitForEvents(150);
+    if (expectNative && countCalls() != 0) qFatal("Prose edit re-ran dot: %d", countCalls());
+
+    if (backend == "nodot") return 0;
+
+    // Remaining engines & rich features.
+    const QList<QPair<QString, QString>> extra = {
+        {"dot", "```dot\ndigraph { a -> b [label=\"edge\"]; }\n```\n"},
+        {"neato", "```neato\ndigraph { a -> b; }\n```\n"},
+        {"twopi", "```twopi\ndigraph { a -> b; }\n```\n"},
+        {"circo", "```circo\ndigraph { a -> b; }\n```\n"},
+        {"fdp", "```fdp\ndigraph { a -> b; }\n```\n"},
+        {"osage", "```osage\ndigraph { a -> b; }\n```\n"},
+        {"patchwork", "```patchwork\ngraph { a [area=2]; b [area=1]; }\n```\n"},
+        {"chinese", "```dot\ndigraph { node [shape=box]; \"开始\" -> \"结束\" [label=\"流向\"]; }\n```\n"},
+        {"html", "```dot\ndigraph { a [shape=none, label=<<table border=\"1\" cellborder=\"1\" cellspacing=\"0\"><tr><td><b>Bold</b></td><td><i>Italic</i></td></tr></table>>]; a -> b; }\n```\n"},
+        {"record", "```dot\ndigraph { a [shape=record, label=\"left|{mid1|mid2}|right\"]; a -> b [dir=both]; }\n```\n"},
+    };
+    QSettings().setValue("Appearance/mode", "light");
+    preview.applyReaderSettings();
+    for (const auto &[name, doc] : extra) {
+        render(preview, doc, "eng-" + name);
+        waitForEvents(120);
+        const auto r = diagramRects();
+        if (r.size() != 1) qFatal("Missing %s diagram", qPrintable(name));
+        printf("engine %s %.2f %.2f %.2f %.2f\n", qPrintable(name), r[0].x(), r[0].y(), r[0].width(), r[0].height());
+    }
+    if (expectNative) {
+        render(preview, "```sfdp\ndigraph { a -> b; }\n```\n", "eng-sfdp");
+        waitForEvents(120);
+        const auto r = diagramRects();
+        if (r.size() != 1) qFatal("Missing native sfdp diagram");
+        printf("engine sfdp %.2f %.2f %.2f %.2f\n", r[0].x(), r[0].y(), r[0].width(), r[0].height());
+    }
+    fflush(stdout);
+
+    // Narrow viewport scaling.
+    const QString wideDoc = "```dot\ndigraph { rankdir=LR; NodeAlpha -> NodeBeta -> NodeGamma -> NodeDelta -> NodeEpsilon; }\n```\n";
+    preview.resize(300, 520);
+    render(preview, wideDoc, "narrow");
+    waitForEvents(180);
+    const auto narrowRects = diagramRects();
+    if (narrowRects.size() != 1 || narrowRects[0].width() > 270) qFatal("Wide Graphviz did not scale in narrow viewport");
+    if (!preview.grab().save("narrow.png")) qFatal("Cannot capture narrow");
+    printf("narrow %.2f %.2f %.2f %.2f\n", narrowRects[0].x(), narrowRects[0].y(), narrowRects[0].width(), narrowRects[0].height());
+    preview.resize(700, 520);
+    waitForEvents(120);
+
+    // Syntax error layout in dark and light themes + search + recovery.
+    QSettings().setValue("Appearance/mode", "dark");
+    preview.applyReaderSettings();
+    const QString badDoc = "```dot\ndigraph {\n```\n";
+    render(preview, badDoc, "bad");
+    waitForEvents(180);
+    if (!diagramRects().isEmpty()) qFatal("Unexpected diagram on Graphviz error");
+    if (!preview.grab().save("error-dark.png")) qFatal("Cannot capture error-dark");
+
+    auto printErrorLayout = [&](const char *phase) {
+        if (expectNative) {
+            QRectF errorRect;
+            for (auto block = reader->document()->begin(); block.isValid(); block = block.next()) {
+                const auto style = block.blockFormat();
+                const auto r = reader->document()->documentLayout()->blockBoundingRect(block);
+                if (style.hasProperty(RawCodeHeight)) {
+                    const QRectF panel(r.x() + style.leftMargin() - 16, r.y() - 16, r.width() + 32, style.doubleProperty(RawCodeHeight));
+                    printf("%s PRE %.2f %.2f %.2f %.2f\n", phase, panel.x(), panel.y(), panel.width(), panel.height());
+                } else if (!style.boolProperty(CodeLine) && !block.text().isEmpty()) {
+                    const QRectF line(r.x(), r.y(), r.width(), block.layout()->lineCount() * style.lineHeight());
+                    errorRect = errorRect.isNull() ? line : errorRect.united(line);
+                }
+            }
+            if (!errorRect.isNull())
+                printf("%s P %.2f %.2f %.2f %.2f\n", phase, errorRect.x(), errorRect.y(), errorRect.width(), errorRect.height());
+        } else {
+            const auto items = evaluate(*web, R"JS([...document.querySelectorAll('#content article pre, #content article p.render-error')].map(el => {
+                const r = el.getBoundingClientRect();
+                return [el.tagName, r.x, r.y, r.width, r.height];
+            }))JS").toList();
+            for (const auto &entry : items) {
+                const auto v = entry.toList();
+                printf("%s %s %.2f %.2f %.2f %.2f\n", phase, qPrintable(v[0].toString()), v[1].toDouble(), v[2].toDouble(),
+                       v[3].toDouble(), v[4].toDouble());
+            }
+        }
+        fflush(stdout);
+    };
+    printErrorLayout("err-dark");
+
+    preview.showFind();
+    if (web) evaluate(*web, "true");
+    if (!countMatches("digraph {").startsWith("1 ")) qFatal("Search missed Graphviz error source");
+    if (!countMatches("图表渲染失败").startsWith("1 ")) qFatal("Search missed Graphviz error prefix");
+    if (!countMatches("syntax error").startsWith("1 ")) qFatal("Search missed syntax error text");
+    dialog->close();
+
+    QSettings().setValue("Appearance/mode", "light");
+    preview.applyReaderSettings();
+    waitForEvents(180);
+    if (!preview.grab().save("error-light.png")) qFatal("Cannot capture error-light");
+    printErrorLayout("err-light");
+
+    render(preview, "```graphviz\ndigraph { a -> b; }\n```\n", "recovered");
+    waitForEvents(180);
+    if (diagramRects().size() != 1) qFatal("Did not recover from Graphviz error");
+
+    if (!expectNative) return 0;
+
+    // Duplicate dedup & mixed $x$ fallback with 0 dot calls.
+    resetLog();
+    render(preview, "```dot\ndigraph { a -> b; }\n```\n\n```graphviz\ndigraph { a -> b; }\n```\n", "dup");
+    if (diagramRects().size() != 2 || countCalls() != 1) qFatal("Expected 1 dot call for duplicate fences, got %d", countCalls());
+    const int dupCalls = countCalls();
+
+    resetLog();
+    {
+        MarkdownPreview mixed;
+        mixed.resize(700, 520);
+        mixed.show();
+        render(mixed, "$x$\n\n```dot\ndigraph { a -> b; }\n```\n", "mixed");
+        if (mixed.findChild<ReadingView *>() || !mixed.findChild<QWebEngineView *>()) qFatal("Mixed document did not fall back");
+        if (evaluate(webView(mixed), "document.querySelectorAll('.diagram svg').length").toInt() != 1) qFatal("Missing mixed Graphviz svg");
+    }
+    const int mixedCalls = countCalls();
+    printf("calls dup %d mixed %d\n", dupCalls, mixedCalls);
+    if (mixedCalls != 0) qFatal("Mixed fallback invoked dot %d times, expected 0", mixedCalls);
+    fflush(stdout);
+
+    // Cancel & real 30 s timeout using slow/dot.
+    const auto savedPath = qgetenv("PATH");
+    if (!QFile::exists("slow/dot")) qFatal("Missing slow/dot");
+    qputenv("PATH", QDir::current().absoluteFilePath("slow").toLocal8Bit() + ':' + savedPath);
+    QFile::remove("process.pid");
+    preview.setMarkdown("```dot\ndigraph { cancel -> b; }\n```\n", "cancel", QDir::currentPath());
+    QFile pidFile("process.pid");
+    for (int i = 0; !pidFile.exists() && i < 300; ++i) waitForEvents(10);
+    if (!pidFile.open(QIODevice::ReadOnly)) qFatal("No dot process to cancel");
+    const auto procDir = "/proc/" + QString::fromLocal8Bit(pidFile.readAll().trimmed());
+    pidFile.close();
+    if (!QFileInfo::exists(procDir)) qFatal("Missing active dot process");
+    render(preview, "# Cancelled\n", "after-cancel");
+    waitForEvents(300);
+    if (QFileInfo::exists(procDir)) qFatal("dot process survived cancel");
+    printf("cancelled OK\n");
+    fflush(stdout);
+
+    QFile::remove("process.pid");
+    QElapsedTimer clock;
+    clock.start();
+    renderTimeout(preview, "```dot\ndigraph { timeout -> b; }\n```\n", "timeout", 42000);
+    const auto timeoutMs = clock.elapsed();
+    if (timeoutMs < 28000) qFatal("Unexpected Graphviz timeout duration %lld", timeoutMs);
+    waitForEvents(180);
+    if (!preview.grab().save("timeout.png")) qFatal("Cannot capture timeout");
+    preview.showFind();
+    if (!countMatches("Graphviz 渲染超时").startsWith("1 ")) qFatal("Missing Graphviz timeout text");
+    dialog->close();
+    printf("timeout %lld ms\n", timeoutMs);
+    fflush(stdout);
+
+    qputenv("PATH", savedPath);
+    resetLog();
+    render(preview, "```graphviz\ndigraph { a -> b; }\n```\n", "final");
+    waitForEvents(180);
+    if (diagramRects().size() != 1 || countCalls() != 1) qFatal("Failed recovery after timeout");
+    return 0;
+}
+
 int probeReadingFind(const QString &backend) {
     if (backend != "native" && backend != "web") qFatal("Unknown reading backend");
     const bool native = backend == "native";

@@ -2,6 +2,7 @@
 #ifdef QSNOTE_BUILD_PERF
 #include "ReadingView.h"
 #include "core/ArticleParser.h"
+#include "core/DiagramRuntime.h"
 #include <algorithm>
 #endif
 #include "FindReplaceDialog.h"
@@ -630,7 +631,8 @@ void MarkdownPreview::setMarkdown(const QString &markdown, const QString &docume
         const auto article = parseArticleMarkdown(markdown_);
         const bool hasPyplot = std::any_of(article.nodes.cbegin(), article.nodes.cend(),
                                            [](const ArticleNode &node) { return node.isPyplot(); });
-        const bool nativeOk = canRenderArticle(markdown_, article, true, true)
+        const bool allowGraphviz = !DiagramRuntime::graphviz().isEmpty();
+        const bool nativeOk = canRenderArticle(markdown_, article, true, true, allowGraphviz)
             && (!hasPyplot || PyplotEnvironment::executionError(notebookRoot_, directory_).isEmpty());
         if (!nativeOk) fallbackToWebView();
     }

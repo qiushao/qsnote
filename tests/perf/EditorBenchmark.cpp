@@ -1612,6 +1612,7 @@ int probeReadingModes(const QString &backend);
 int probeReadingGraphics(const QString &backend);
 int probeReadingPlantUml(const QString &backend);
 int probeReadingPyplot(const QString &backend);
+int probeReadingGraphviz(const QString &backend);
 int probeReadingFind(const QString &backend);
 int probeReadingPosition(const QString &backend);
 int probeHeadings(const QString &backend);
@@ -1634,7 +1635,8 @@ int main(int argc, char **argv) {
     BookArchive::registerScheme();
     if (argc > 1 && (QString::fromLocal8Bit(argv[1]) == "reading-graphics"
                      || QString::fromLocal8Bit(argv[1]) == "reading-plantuml"
-                     || QString::fromLocal8Bit(argv[1]) == "reading-pyplot"))
+                     || QString::fromLocal8Bit(argv[1]) == "reading-pyplot"
+                     || QString::fromLocal8Bit(argv[1]) == "reading-graphviz"))
         QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc, argv);
     QSettings().setValue("General/checkUpdatesOnStartup", false);
@@ -1646,6 +1648,7 @@ int main(int argc, char **argv) {
     if (mode == "reading-graphics" && argc == 3) return probeReadingGraphics(argv[2]);
     if (mode == "reading-plantuml" && argc == 3) return probeReadingPlantUml(argv[2]);
     if (mode == "reading-pyplot" && argc == 3) return probeReadingPyplot(argv[2]);
+    if (mode == "reading-graphviz" && argc == 3) return probeReadingGraphviz(argv[2]);
     if (mode == "reading-find" && argc == 3) return probeReadingFind(argv[2]);
     if (mode == "reading-position" && argc == 3) return probeReadingPosition(argv[2]);
     if (mode == "reading-headings" && argc == 3) return probeHeadings(argv[2]);

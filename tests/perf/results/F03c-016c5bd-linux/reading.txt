@@ -1,0 +1,104 @@
+=== offscreen web ===
+base 0 308.67 100.19 82.66 154.66
+base 1 308.67 277.84 82.66 154.66
+copied 124x232
+saved-opaque 124x232
+saved-transparent 124x232
+engine dot 308.67 32.00 82.66 177.33
+engine neato 261.33 32.00 177.33 73.33
+engine twopi 260.67 32.00 178.66 58.66
+engine circo 224.67 32.00 250.66 58.66
+engine fdp 264.67 32.00 170.66 70.66
+engine osage 270.00 32.00 160.00 58.66
+engine patchwork 308.00 32.00 84.00 84.00
+engine chinese 308.67 32.00 82.66 177.33
+engine html 288.00 32.00 124.00 154.66
+engine record 263.33 32.00 173.33 174.66
+narrow 16.00 32.00 268.00 58.66
+err-dark PRE 20.00 32.00 660.00 59.59
+err-dark P 20.00 107.59 660.00 28.00
+err-light PRE 20.00 32.00 660.00 59.59
+err-light P 20.00 107.59 660.00 28.00
+=== offscreen native ===
+base 0 308.67 100.39 82.67 154.67
+base 1 308.67 278.05 82.67 154.67
+copied 124x232
+saved-opaque 124x232
+saved-transparent 124x232
+engine dot 303.33 32.00 93.33 174.67
+engine neato 261.33 32.00 177.33 73.33
+engine twopi 260.67 32.00 178.67 58.67
+engine circo 224.67 32.00 250.67 58.67
+engine fdp 264.67 32.00 170.67 70.67
+engine osage 270.00 32.00 160.00 58.67
+engine patchwork 308.00 32.00 84.00 84.00
+engine chinese 307.33 32.00 85.33 174.67
+engine html 275.33 32.00 149.33 154.67
+engine record 247.33 32.00 205.33 169.33
+engine sfdp 182.00 32.00 336.00 58.67
+narrow 16.00 38.05 268.00 14.95
+err-dark PRE 20.00 32.00 660.00 59.60
+err-dark P 20.00 107.59 660.00 28.00
+err-light PRE 20.00 32.00 660.00 59.60
+err-light P 20.00 107.59 660.00 28.00
+calls dup 1 mixed 0
+cancelled OK
+timeout 30227 ms
+=== offscreen nodot ===
+base 0 308.67 100.19 82.66 154.66
+base 1 308.67 277.84 82.66 154.66
+copied 124x232
+saved-opaque 124x232
+saved-transparent 124x232
+=== xcb web ===
+base 0 308.86 100.17 82.66 154.66
+base 1 308.86 278.79 82.66 154.66
+copied 124x232
+saved-opaque 124x232
+saved-transparent 124x232
+engine dot 308.86 31.98 82.66 177.33
+engine neato 261.52 31.98 177.33 73.33
+engine twopi 260.86 31.98 178.66 58.66
+engine circo 224.86 31.98 250.66 58.66
+engine fdp 264.86 31.98 170.66 70.66
+engine osage 270.20 31.98 159.99 58.66
+engine patchwork 308.19 31.98 84.00 84.00
+engine chinese 308.86 31.98 82.66 177.33
+engine html 288.20 31.98 123.99 154.66
+engine record 263.53 31.98 173.32 174.67
+narrow 15.99 31.98 268.54 58.66
+err-dark PRE 20.00 31.98 660.39 58.42
+err-dark P 20.00 106.40 660.39 28.00
+err-light PRE 20.00 31.98 660.39 58.42
+err-light P 20.00 106.40 660.39 28.00
+=== xcb native ===
+base 0 308.67 100.39 82.67 154.67
+base 1 308.67 279.02 82.67 154.67
+copied 124x232
+saved-opaque 124x232
+saved-transparent 124x232
+engine dot 303.33 32.00 93.33 174.67
+engine neato 261.33 32.00 177.33 73.33
+engine twopi 260.67 32.00 178.67 58.67
+engine circo 224.67 32.00 250.67 58.67
+engine fdp 264.67 32.00 170.67 70.67
+engine osage 270.00 32.00 160.00 58.67
+engine patchwork 308.00 32.00 84.00 84.00
+engine chinese 307.33 32.00 85.33 174.67
+engine html 275.33 32.00 149.33 154.67
+engine record 247.33 32.00 205.33 169.33
+engine sfdp 182.00 32.00 336.00 58.67
+narrow 16.00 37.09 268.00 14.95
+err-dark PRE 20.00 32.00 660.00 59.27
+err-dark P 20.00 107.27 660.00 28.00
+err-light PRE 20.00 32.00 660.00 59.27
+err-light P 20.00 107.27 660.00 28.00
+calls dup 1 mixed 0
+cancelled OK
+timeout 30258 ms
+=== xcb nodot ===
+base 0 308.86 100.17 82.66 154.66
+base 1 308.86 278.79 82.66 154.66
+copied 124x232
+saved-opaque 124x232
+saved-transparent 124x232

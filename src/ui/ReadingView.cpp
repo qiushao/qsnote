@@ -1,5 +1,6 @@
 #include "ReadingView.h"
 #include "core/ArticleParser.h"
+#include "core/GraphvizRenderer.h"
 #include "core/PlantUmlRenderer.h"
 #include "core/PyplotRenderer.h"
 #include "Theme.h"
@@ -150,6 +151,7 @@ void ReadingView::cancelGraphics() {
     ++renderGeneration_;
     rendering_ = false;
     plantUmlPending_.clear();
+    graphvizPending_.clear();
     pyplotPending_.clear();
     if (plantUmlRenderer_) {
         auto *renderer = plantUmlRenderer_.data();
@@ -160,6 +162,18 @@ void ReadingView::cancelGraphics() {
         if (renderer->isRunning()) {
             renderer->setParent(nullptr);
             connect(renderer, &PlantUmlRenderer::finished, renderer, &QObject::deleteLater);
+        } else {
+            renderer->deleteLater();
+        }
+    }
+    if (graphvizRenderer_) {
+        auto *renderer = graphvizRenderer_.data();
+        graphvizRenderer_.clear();
+        renderer->disconnect(this);
+        renderer->cancel();
+        if (renderer->isRunning()) {
+            renderer->setParent(nullptr);
+            connect(renderer, &GraphvizRenderer::finished, renderer, &QObject::deleteLater);
         } else {
             renderer->deleteLater();
         }
@@ -185,18 +199,30 @@ void ReadingView::setSource(const QString &source, const QString &directory, boo
     renderRevision_ = revision;
     pendingReset_ = reset;
     plantUml_.clear();
+    const auto previousGraphviz = reset ? QHash<QString, GraphicResult>{} : graphviz_;
+    graphviz_.clear();
     pyplotResults_.clear();
     pyplotHadError_ = false;
     scrollTimer_.stop();
     const auto article = parseArticleMarkdown(source_);
+    QSet<QString> queuedGraphviz;
     for (const auto &node : article.nodes) {
         if (node.isPlantUml() && !plantUmlPending_.contains(node.text)) {
             plantUmlPending_.append(node.text);
+        } else if (node.isGraphviz()) {
+            const auto key = GraphvizRenderer::engineForLanguage(node.language) + '\n' + node.text;
+            const auto cached = previousGraphviz.constFind(key);
+            if (cached != previousGraphviz.cend()) {
+                graphviz_.insert(key, cached.value());
+            } else if (!queuedGraphviz.contains(key)) {
+                queuedGraphviz.insert(key);
+                graphvizPending_.append({node.language, node.text});
+            }
         } else if (node.isPyplot()) {
             pyplotPending_.append(node.text);
         }
     }
-    if (plantUmlPending_.isEmpty() && pyplotPending_.isEmpty()) {
+    if (plantUmlPending_.isEmpty() && graphvizPending_.isEmpty() && pyplotPending_.isEmpty()) {
         finishRender();
         QTimer::singleShot(0, this, [this, generation = renderGeneration_, revision] {
             if (generation == renderGeneration_) emit rendered(revision);
@@ -217,7 +243,7 @@ void ReadingView::renderNextGraphic() {
             if (plantUmlRenderer_ == renderer) plantUmlRenderer_.clear();
             renderer->deleteLater();
             if (generation != renderGeneration_) return;
-            GraphicResult result{png, {}, error};
+            GraphicResult result{png, {}, error, {}};
             if (result.error.isEmpty()) {
                 result.image = QImage::fromData(png, "PNG");
                 if (result.image.isNull()) result.error = QCoreApplication::translate("Web", "PlantUML 图片无效。");
@@ -226,6 +252,33 @@ void ReadingView::renderNextGraphic() {
             renderNextGraphic();
         });
         renderer->render(source);
+        return;
+    }
+    if (!graphvizPending_.isEmpty()) {
+        const auto [language, source] = graphvizPending_.takeFirst();
+        const auto key = GraphvizRenderer::engineForLanguage(language) + '\n' + source;
+        auto *renderer = new GraphvizRenderer(this);
+        graphvizRenderer_ = renderer;
+        const int generation = renderGeneration_;
+        connect(renderer, &GraphvizRenderer::finished, this, [this, renderer, generation, key](const QByteArray &svg, const QString &error) {
+            if (graphvizRenderer_ == renderer) graphvizRenderer_.clear();
+            renderer->deleteLater();
+            if (generation != renderGeneration_) return;
+            GraphicResult result{{}, {}, error, {}};
+            if (result.error.isEmpty()) {
+                const auto raster = GraphvizRenderer::rasterizeSvg(svg, 2.0, 1.0);
+                if (raster.png.isEmpty()) {
+                    result.error = QCoreApplication::translate("GraphvizRenderer", "未生成有效 SVG 图像。");
+                } else {
+                    result.png = raster.png;
+                    result.image = raster.image;
+                    result.displaySize = raster.displaySize;
+                }
+            }
+            graphviz_.insert(key, result);
+            renderNextGraphic();
+        });
+        renderer->render(source, language);
         return;
     }
     if (!pyplotPending_.isEmpty()) {
@@ -237,7 +290,7 @@ void ReadingView::renderNextGraphic() {
             if (pyplotRenderer_ == renderer) pyplotRenderer_.clear();
             renderer->deleteLater();
             if (generation != renderGeneration_) return;
-            GraphicResult result{png, {}, error};
+            GraphicResult result{png, {}, error, {}};
             if (result.error.isEmpty()) {
                 result.image = QImage::fromData(png, "PNG");
                 if (result.image.isNull()) result.error = QCoreApplication::translate("Web", "PlantUML 图片无效。");
@@ -548,6 +601,7 @@ static void insertCode(QTextCursor &cursor, const ArticleNode &node, int size, q
 
 static void setArticle(ReadingView &view, const QString &source, const QDir &directory, int viewportWidth, bool folding,
                        const QHash<QString, QPair<QByteArray, QPair<QImage, QString>>> &plantUml,
+                       const QHash<QString, ReadingView::GraphicResult> &graphviz,
                        const QList<QPair<QByteArray, QPair<QImage, QString>>> &pyplot, QHash<QString, QByteArray> &diagrams) {
     view.clear();
     view.decorations.clear();
@@ -665,12 +719,22 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
             if (depth && block.intProperty(ListNumber) < 0) block.setProperty(ListNumber, -depth);
             block.setLeftMargin(block.leftMargin() + depth * 40);
             const bool plantUmlBlock = node.isPlantUml();
+            const bool graphvizBlock = node.isGraphviz();
             const bool pyplotBlock = node.isPyplot();
             if (node.type == CMARK_NODE_CODE_BLOCK) ++diagramIndex;
-            const auto diagramEntry = plantUmlBlock ? plantUml.value(node.text)
-                : (pyplotBlock ? pyplot.value(pyplotIndex++) : QPair<QByteArray, QPair<QImage, QString>>{});
-            const bool diagramSuccess = (plantUmlBlock || pyplotBlock) && diagramEntry.second.second.isEmpty() && !diagramEntry.second.first.isNull();
-            const bool plantError = plantUmlBlock && !diagramSuccess;
+            ReadingView::GraphicResult diagramEntry;
+            if (plantUmlBlock) {
+                const auto entry = plantUml.value(node.text);
+                diagramEntry = {entry.first, entry.second.first, entry.second.second, QSizeF(entry.second.first.size())};
+            } else if (graphvizBlock) {
+                const auto key = GraphvizRenderer::engineForLanguage(node.language) + '\n' + node.text;
+                diagramEntry = graphviz.value(key);
+            } else if (pyplotBlock) {
+                const auto entry = pyplot.value(pyplotIndex++);
+                diagramEntry = {entry.first, entry.second.first, entry.second.second, QSizeF(entry.second.first.size())};
+            }
+            const bool diagramSuccess = (plantUmlBlock || graphvizBlock || pyplotBlock) && diagramEntry.error.isEmpty() && !diagramEntry.image.isNull();
+            const bool rawError = (plantUmlBlock || graphvizBlock) && !diagramSuccess;
             const qreal baseLeft = block.leftMargin();
             const qreal baseRight = block.rightMargin();
             const auto gap = list >= 0 && list == previousList ? 0 : qMax(previousMargin, diagramSuccess ? 16. : size * (heading ? 1.2 : 1.));
@@ -682,7 +746,7 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
                 format.setProperty(QTextFormat::FontPixelSize, size);
                 format.setFontWeight(QFont::Bold);
             }
-            const qreal prePadding = plantError ? 16. : 0.;
+            const qreal prePadding = rawError ? 16. : 0.;
             if (firstBlock) {
                 firstBlock = false;
                 frame.setTopMargin(16 + gap + prePadding);
@@ -711,10 +775,11 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
                 tables.insert(i, cursor.block());
                 previousMargin += 1;
             } else if (diagramSuccess) {
-                const auto &image = diagramEntry.second.first;
+                const auto &image = diagramEntry.image;
+                const QSizeF natural = diagramEntry.displaySize.isValid() ? diagramEntry.displaySize : QSizeF(image.size());
                 const qreal available = qMax(1., viewportWidth - 2 * padding - baseLeft - baseRight);
-                const qreal ratio = qreal(image.width()) / image.height();
-                const qreal width = qMin(qreal(image.width()), available);
+                const qreal ratio = natural.width() / natural.height();
+                const qreal width = qMin(natural.width(), available);
                 const qreal height = width / ratio;
                 const auto lineHeight = font.pixelSize() * spacing;
                 const QFontMetricsF metrics(font);
@@ -723,14 +788,15 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
                                               - qCeil(metrics.descent() * scale)) / 2) / scale;
                 const auto offset = qMax(0., baseline - height);
                 const auto id = QStringLiteral("diagram-%1").arg(diagramIndex);
-                diagrams.insert(id, diagramEntry.first);
+                diagrams.insert(id, diagramEntry.png);
                 block.setProperty(DiagramId, id);
+                block.setProperty(DiagramSize, natural);
                 block.setProperty(FigureImage, image);
                 block.setProperty(FigureRect, QRectF(qMax(0., (available - width) / 2.), offset, width, height));
                 block.setLineHeight(offset + height + lineHeight - baseline, QTextBlockFormat::FixedHeight);
                 cursor.setBlockFormat(block);
                 singleBreak = true;
-            } else if (plantError) {
+            } else if (rawError) {
                 const auto codeLineHeight = 1.6 * font.pixelSize() + 2 / view.devicePixelRatioF();
                 auto code = node.text;
                 if (code.endsWith('\n')) code.chop(1);
@@ -757,7 +823,7 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
                     cursor.insertBlock(cont, codeFormat);
                     cursor.insertText(lines.at(j), codeFormat);
                 }
-                auto message = QCoreApplication::translate("Web", "图表渲染失败：") + diagramEntry.second.second;
+                auto message = QCoreApplication::translate("Web", "图表渲染失败：") + diagramEntry.error;
                 message.replace("\r\n", "\n");
                 QTextCharFormat errorFormat = format;
                 errorFormat.setForeground(QColor("#b42318"));
@@ -911,7 +977,7 @@ void ReadingView::reflow() {
     // A vertical scrollbar can change the available width after the first layout.
     for (int pass = 0; pass < 2; ++pass) {
         layoutWidth_ = viewport()->width();
-        setArticle(*this, source_, directory_, layoutWidth_, folding_, plantUml, pyplot, diagrams_);
+        setArticle(*this, source_, directory_, layoutWidth_, folding_, plantUml, graphviz_, pyplot, diagrams_);
         headings_.clear();
         int hiddenLevel = 0;
         for (auto block = document()->begin(); block.isValid(); block = block.next()) {
@@ -1088,7 +1154,9 @@ void ReadingView::mousePressEvent(QMouseEvent *event) {
             const auto box = style.property(FigureRect).toRectF().translated(rect.topLeft());
             if (box.contains(point)) {
                 const auto image = style.property(FigureImage).value<QImage>();
-                new ImageViewer(viewport(), image, style.hasProperty(DiagramId) ? QSizeF(image.size()) : box.size());
+                const auto targetSize = style.hasProperty(DiagramSize) ? style.property(DiagramSize).toSizeF()
+                    : (style.hasProperty(DiagramId) ? QSizeF(image.size()) : box.size());
+                new ImageViewer(viewport(), image, targetSize);
                 return;
             }
             if (style.hasProperty(CodeText)) {

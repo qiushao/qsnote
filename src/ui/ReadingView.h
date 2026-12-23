@@ -8,10 +8,11 @@
 #include <QTextEdit>
 #include <QTimer>
 
+class GraphvizRenderer;
 class PlantUmlRenderer;
 class PyplotRenderer;
 
-enum BlockProperty { ListNumber = QTextFormat::UserProperty, QuoteBorder, FigureImage, FigureRect, DiagramId, RawCodeHeight, TableGrid, TableHeader, CodeLanguage, CodeText, CodeHeight, CodeControl, CodeLine, SourceLine, HeadingId, TaskChecked };
+enum BlockProperty { ListNumber = QTextFormat::UserProperty, QuoteBorder, FigureImage, FigureRect, DiagramId, DiagramSize, RawCodeHeight, TableGrid, TableHeader, CodeLanguage, CodeText, CodeHeight, CodeControl, CodeLine, SourceLine, HeadingId, TaskChecked };
 
 class ReadingView : public QTextEdit {
     Q_OBJECT
@@ -20,6 +21,12 @@ public:
         int start;
         int end;
         QColor underline;
+    };
+    struct GraphicResult {
+        QByteArray png;
+        QImage image;
+        QString error;
+        QSizeF displaySize;
     };
     QList<Decoration> decorations;
     explicit ReadingView(QWidget *parent = nullptr);
@@ -59,11 +66,6 @@ protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
-    struct GraphicResult {
-        QByteArray png;
-        QImage image;
-        QString error;
-    };
     struct Point {
         int line;
         int position;
@@ -74,11 +76,14 @@ private:
     QList<QTextBlock> headings_;
     QSet<QString> collapsed_;
     QHash<QString, GraphicResult> plantUml_;
+    QHash<QString, GraphicResult> graphviz_;
     QList<GraphicResult> pyplotResults_;
     QHash<QString, QByteArray> diagrams_;
     QStringList plantUmlPending_;
+    QList<QPair<QString, QString>> graphvizPending_;
     QStringList pyplotPending_;
     QPointer<PlantUmlRenderer> plantUmlRenderer_;
+    QPointer<GraphvizRenderer> graphvizRenderer_;
     QPointer<PyplotRenderer> pyplotRenderer_;
     bool folding_ = false;
     void reveal(int line);
