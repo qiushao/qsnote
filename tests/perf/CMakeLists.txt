@@ -20,6 +20,8 @@ add_test(NAME source_tree_test COMMAND source_tree_test)
 
 add_test(NAME web_preview COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
         --build "${CMAKE_BINARY_DIR}" preview)
+add_test(NAME card_cache COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
+        --build "${CMAKE_BINARY_DIR}" card-cache)
 add_test(NAME inplace_preview COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
         --build "${CMAKE_BINARY_DIR}" inplace)
 add_test(NAME preview_cycles COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"

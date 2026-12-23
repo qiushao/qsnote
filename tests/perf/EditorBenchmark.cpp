@@ -73,6 +73,64 @@ static void settle(int milliseconds) {
     loop.exec();
 }
 
+static int checkCardCache() {
+    QSettings settings;
+    settings.setValue("Appearance/mode", "light");
+    MarkdownEditor editor;
+    editor.resize(720, 460);
+    editor.setLivePreviewMode(true);
+    editor.setRenderingActive(true);
+    editor.show();
+    auto *preview = editor.findChild<InplacePreview *>();
+    auto sample = [&](const char *phase) {
+        settle(450);
+        for (int i = 0; i < 250 && preview->isBusy(); ++i) settle(20);
+        const auto data = vte::BlockPreviewData::get(editor.document()->findBlockByNumber(2));
+        if (!data || data->getPreviewData().size() != 1 || preview->isBusy()) qFatal("Missing %s card", phase);
+        const auto *image = data->getPreviewData().first()->getImageData();
+        const auto *pixmap = editor.findImageFromDocumentResourceMgr(image->m_imageName);
+        if (!pixmap) qFatal("Evicted active card");
+        const auto ratio = editor.devicePixelRatioF() * 2;
+        const auto fill = pixmap->toImage().pixelColor(qRound(7 * ratio), qRound(15 * ratio));
+        const auto expected = settings.value("Appearance/mode") == "dark" ? QColor("#262b36") : QColor("#f1f3f6");
+        if (fill != expected || pixmap->size() != image->m_imageSize * ratio) qFatal("Incorrect density or theme");
+        printf("%s dpi %d scale %.2f size %dx%d id %s pixels %lld historyKiB %lld activeBytes %lld\n", phase,
+               editor.logicalDpiY(), editor.devicePixelRatioF(), pixmap->width(), pixmap->height(),
+               qPrintable(image->m_imageName), pixmap->cacheKey(), static_cast<qint64>(preview->historyKiB()), preview->activeBytes());
+        fflush(stdout);
+        return std::make_pair(image->m_imageName, pixmap->cacheKey());
+    };
+    const QString source = "---\n{\"title\":\"示例\"}\n---\n# Heading\n";
+    editor.setText(source);
+    const auto initial = sample("initial");
+    editor.resize(550, 460);
+    if (sample("width").first == initial.first) qFatal("Wrong width identity");
+    editor.resize(720, 460);
+    if (sample("restore") != initial) qFatal("Did not reuse historical metadata image");
+    QSet<QString> keys{initial.first};
+    editor.zoom(2);
+    keys.insert(sample("zoom").first);
+    settings.setValue("editor/fontFamily", "DejaVu Sans");
+    editor.reloadSettings();
+    keys.insert(sample("font").first);
+    settings.setValue("Appearance/mode", "dark");
+    editor.reloadSettings();
+    keys.insert(sample("dark").first);
+    settings.setValue("Appearance/mode", "warm");
+    editor.reloadSettings();
+    keys.insert(sample("warm").first);
+    if (keys.size() != 5) qFatal("Reused a card across styles");
+    QString many = source;
+    for (int i = 0; i < 18; ++i) many += QString("\n```txt\nsample %1\n```\n").arg(i);
+    editor.setText(many);
+    const auto first = sample("overflow");
+    if (preview->activeBytes() <= 16 * 1024 * 1024 || preview->historyKiB() > 16384 || !preview->historyKiB())
+        qFatal("Did not exercise cache eviction");
+    editor.setText(many + "\nmore");
+    if (sample("retained") != first || preview->findChild<QWebEnginePage *>()) qFatal("Lost active metadata");
+    return 0;
+}
+
 static int checkCodeCards(const QString &theme) {
     QSettings().setValue("Appearance/mode", theme);
     QApplication::setCursorFlashTime(0);
@@ -1077,6 +1135,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (mode == "snapshots" && argc == 3) return captureSnapshots(QString::fromLocal8Bit(argv[2]));
+    if (mode == "card-cache") return checkCardCache();
     if (mode == "code-cards" && argc == 3) return checkCodeCards(QString::fromLocal8Bit(argv[2]));
     if (mode == "metadata") return checkMetadata();
     if (mode == "highlight-transition" && argc == 3) return checkHighlightTransition(QString::fromLocal8Bit(argv[2]) == "native");

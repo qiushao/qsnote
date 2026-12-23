@@ -3,6 +3,7 @@
 
 #include <QCache>
 #include <QHash>
+#include <QJsonObject>
 #include <QObject>
 #include <QTimer>
 #include <QVariantMap>
@@ -20,6 +21,14 @@ public:
     void setRenderingActive(bool active, bool split);
     void refresh();
     void setPyplotContext(const QString &root, const QString &directory);
+#ifdef QSNOTE_BUILD_PERF
+    qsizetype historyKiB() const { return cache_.totalCost(); }
+    qint64 activeBytes() const {
+        qint64 total = 0;
+        for (const auto &image : activeImages_) total += image.pixmap.width() * qint64(image.pixmap.height()) * 4;
+        return total;
+    }
+#endif
     [[nodiscard]] bool isBusy() const {
         return runningGeneration_ >= 0 || (page_ && !ready_) || renderTimer_.isActive() || publishTimer_.isActive() || next_ < requests_.size();
     }
@@ -60,6 +69,7 @@ private:
     void update(const QVector<QSharedPointer<const vte::Preview>> &previews);
     void renderNext();
     void publish();
+    void cacheImage(const QString &key, const Image &image);
     void attach(int index, const Image &image);
     void ensurePage();
 
@@ -73,6 +83,7 @@ private:
     QTimer publishTimer_;
     QCache<QString, Image> cache_{16384};// Raster bytes in KiB, bounded to 16 MiB.
     QHash<QString, Image> activeImages_;// Current previews must survive history cache eviction.
+    QJsonObject renderStyle_;
     QVector<Request> requests_;
     quint64 revision_ = 0;
     int generation_ = 0;

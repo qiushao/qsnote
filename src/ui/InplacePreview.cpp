@@ -94,12 +94,12 @@ int InplacePreview::graphWidth() const {
 }
 
 bool InplacePreview::eventFilter(QObject *watched, QEvent *event) {
-    if (watched == editor_->getTextEdit()->viewport() && event->type() == QEvent::Resize) {
-        const int width = graphWidth();
-        if (width != graphWidth_) {
-            graphWidth_ = width;
-            QTimer::singleShot(0, this, &InplacePreview::refresh);
-        }
+    if (watched == editor_->getTextEdit()->viewport()
+        && ((event->type() == QEvent::Resize && graphWidth() != graphWidth_)
+            || event->type() == QEvent::ScreenChangeInternal || event->type() == QEvent::FontChange)) {
+        graphWidth_ = graphWidth();
+        invalidate();
+        QTimer::singleShot(0, this, &InplacePreview::refresh);
     }
     return QObject::eventFilter(watched, event);
 }
@@ -312,22 +312,42 @@ void InplacePreview::update(const QVector<QSharedPointer<const vte::Preview>> &p
     const auto fontFamily = editor_->getTextEdit()->font().family();
     const bool dark = Theme::isDark();
     const auto scale = editor_->devicePixelRatioF();
+    // Web jobs must use the same style snapshot as their cache keys, even when queued.
+    renderStyle_ = {{"fontSize", fontSize * editor_->logicalDpiY() / 72.0}, {"dpi", editor_->logicalDpiY()},
+                    {"zoom", static_cast<double>(fontSize) / editor_->baseEditorFontPointSize()},
+                    {"color", color}, {"surface", surface}, {"fontFamily", fontFamily},
+                    {"dark", dark}, {"scale", scale}, {"graphWidth", graphWidth()}};
     auto appendRequest = [&](Request request) {
-        QJsonObject identity{{"language", request.language}, {"codeLanguage", request.codeLanguage}, {"text", request.text}, {"display", request.display}, {"font", fontSize}, {"baseFont", editor_->baseEditorFontPointSize()}, {"dpi", editor_->logicalDpiY()}, {"color", color}, {"surface", surface}, {"fontFamily", fontFamily}, {"dark", dark}, {"scale", scale}, {"graphWidth", graphWidth()}};
+        auto identity = renderStyle_;
+        identity.insert("language", request.language);
+        identity.insert("codeLanguage", request.codeLanguage);
+        identity.insert("text", request.text);
+        identity.insert("display", request.display);
+        if (request.language == "frontmatter") identity.insert("label", QCoreApplication::translate("Web", "文档元数据"));
         if (request.language == "pyplot") {
             identity.insert("directory", directory_);
             identity.insert("interpreter", PyplotEnvironment::interpreter());
         }
-        request.key = QString::fromLatin1(QCryptographicHash::hash(QJsonDocument(identity).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256).toHex());
-        requests_.append(request);
-        const auto previous = previousImages.constFind(request.key);
-        const auto *image = previous != previousImages.cend() ? &previous.value() : cache_.object(request.key);
-        Image card;
-        if (!image) {
-            if (request.language == "frontmatter") card = metadataCard();
-            else if (request.language == "indentedcode" || request.language == "codeblock") card = codeCard(request);
-            if (!card.pixmap.isNull()) image = &card;
+        const auto digest = QString::fromLatin1(QCryptographicHash::hash(QJsonDocument(identity).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256).toHex());
+        auto cached = [&](const QString &key) -> const Image * {
+            const auto previous = previousImages.constFind(key);
+            return previous != previousImages.cend() ? &previous.value() : cache_.object(key);
+        };
+        const bool card = request.language == "frontmatter" || request.language == "indentedcode" || request.language == "codeblock";
+        request.key = (card ? "qt-v1-" : "renderer-v1-") + digest;
+        const auto *image = cached(request.key);
+        Image painted;
+        if (card && !image) {
+            painted = request.language == "frontmatter" ? metadataCard() : codeCard(request);
+            if (painted.pixmap.isNull()) {
+                request.key = "web-v1-" + digest;
+                image = cached(request.key);
+            } else {
+                cacheImage(request.key, painted);
+                image = &painted;
+            }
         }
+        requests_.append(request);
         if (image) {
             activeImages_.insert(request.key, *image);
             attach(static_cast<int>(requests_.size()) - 1, *image);
@@ -672,7 +692,15 @@ void InplacePreview::renderNext() {
         mathStylesSent_ = true;
         emit stylesheetReady(css);
     }
-    const QJsonObject data{{"generation", generation_}, {"index", next_}, {"directory", directory_}, {"interpreter", PyplotEnvironment::interpreter()}, {"language", request.language}, {"codeLanguage", request.codeLanguage}, {"text", request.text}, {"display", request.display}, {"fontSize", editor_->editorFontPointSize() * editor_->logicalDpiY() / 72.0}, {"zoom", static_cast<double>(editor_->editorFontPointSize()) / editor_->baseEditorFontPointSize()}, {"color", QColor(editor_->theme()->editorStyle(vte::Theme::Text).m_textColor).name()}, {"surface", QColor(editor_->theme()->editorStyle(vte::Theme::Text).m_backgroundColor).name()}, {"fontFamily", editor_->getTextEdit()->font().family()}, {"dark", Theme::isDark()}, {"scale", editor_->devicePixelRatioF()}, {"graphWidth", graphWidth()}};
+    auto data = renderStyle_;
+    data.insert("generation", generation_);
+    data.insert("index", next_);
+    data.insert("directory", directory_);
+    data.insert("interpreter", PyplotEnvironment::interpreter());
+    data.insert("language", request.language);
+    data.insert("codeLanguage", request.codeLanguage);
+    data.insert("text", request.text);
+    data.insert("display", request.display);
     emit renderRequested(QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact)));
 }
 
@@ -692,7 +720,7 @@ void InplacePreview::rendered(int generation, int index, const QString &png, int
             }
             attach(index, image);
             activeImages_.insert(requests_[index].key, image);
-            cache_.insert(requests_[index].key, new Image(image), qMax(1, static_cast<int>(image.pixmap.width() * static_cast<qint64>(image.pixmap.height()) * 4 / 1024)));
+            cacheImage(requests_[index].key, image);
         } else if (!error.isEmpty()) {
             qWarning().noquote() << QCoreApplication::translate("InplacePreview", "就地预览渲染失败（%1）：").arg(requests_[index].language) << error;
         }
@@ -700,6 +728,11 @@ void InplacePreview::rendered(int generation, int index, const QString &png, int
         publishTimer_.start();
     }
     QTimer::singleShot(0, this, &InplacePreview::renderNext);
+}
+
+void InplacePreview::cacheImage(const QString &key, const Image &image) {
+    const qint64 bytes = image.pixmap.width() * static_cast<qint64>(image.pixmap.height()) * 4;
+    cache_.insert(key, new Image(image), (bytes + 1023) / 1024);
 }
 
 void InplacePreview::attach(int index, const Image &image) {

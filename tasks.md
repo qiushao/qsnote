@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　C03，验证缓存与过期结果。
-- **下一项**　D01，验证现有 cmark。C04 需等待 D03。
-- **最近通过**　2026-12-23，C02 已核对缩进、纯文本围栏和回退。C01 的严格像素差异仍在。
+- **当前任务**　D01，验证现有 cmark。
+- **下一项**　D02，输出共享解析结果。C04 需等待 D03。
+- **最近通过**　2026-12-23，C03 缓存和过期通知检查通过。C01 的严格像素差异仍在。
 - **阻塞项**　M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。B 阶段可继续。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -159,7 +159,10 @@
 - [x] **C02 缩进及围栏代码**　依赖 C01、B05。分别核对空行、制表符、超长行、跨行着色与语言标签。检查方向键进入、编辑、离开和撤销，不支持的块仍能回退。
   - 2026-12-23 | `36f2712` 工作树，Linux Release、Qt 6.4.2。先采集原卡片，缩进代码的解析范围含末尾空行，测试按 VTextEdit 的实际起止块检查。单行能放下的 ASCII 纯文本、空行和 8 列制表符使用 QPainter。围栏限未标记和 B05 四种纯文本别名。需换行、非 ASCII、缺少对应围栏字体、标题栏过窄或单图超出历史缓存预算时使用原路径。带语法色的围栏保留 Prism，包括跨行注释与语言标签。
   - 浅色与深色各 5 例，方向键从下方进入源码、编辑、离开、撤销与全文还原通过。缩进、无标记围栏、text 标签均未请求网页，分别为 678 × 114、678 × 152、678 × 152。250 字符长行与跨行 C++ 分别为 678 × 176、678 × 128，均按预期回退，原始卡片与旧图一致。原生部分调整行高与阴影后，文字墨迹边界差 ≤ 0.5 逻辑像素，仍有阴影和抗锯齿像素差异。[输入命令、图像、墨迹范围和日志](tests/perf/results/C02-36f2712-linux/)，before 为旧版，verify 为最终复测。X11、编辑组 4/4、inplace_preview、常规构建与离线帮助通过。A05 仍为 77/78，唯一差异图对应的元数据视图和 C01 提交逐字节一致。
-- [ ] **C03 校验缓存与过期结果**　依赖 C01。区分实现版本，沿用 16 MiB 历史缓存并单列活动图片占用。改宽度、字体、DPI、缩放、颜色和主题后只使用正确图像。后台计算使用快照，界面只接收当前版本。
+- [x] **C03 校验缓存与过期结果**　依赖 C01。区分实现版本，沿用 16 MiB 历史缓存并单列活动图片占用。改宽度、字体、DPI、缩放、颜色和主题后只使用正确图像。后台计算使用快照，界面只接收当前版本。
+  - 2026-12-23 | `fda0af5` 工作树，Linux Release、Qt 6.4.2。改前原生图片未进入历史缓存，缩窄后恢复宽度不能取回相同 QPixmap。现用 qt-v1 / web-v1 / renderer-v1 区分原生卡片、网页回退和既有渲染路径。同一份样式快照用于缓存键和异步网页请求，屏幕、字体或宽度变化立即使旧请求失效。原生 QPixmap 在 GUI 线程绘制。重新设置宽度、字号、缩放、字体、深色与暖色后核对资源名、像素尺寸和底色，恢复宽度命中原 QPixmap。
+  - 历史缓存每图向上取整到 KiB，16 MiB 上限。1 个元数据卡片加 18 个纯代码卡片，96 DPI 下 1×、1.25×、1.5×、2× 的历史缓存分别为 15,428、15,498、14,874、13,221 KiB，活动图像为 20,795,616、32,496,540、46,790,136、83,182,464 字节。统计按键去重，两个集合共享像素，不能相加作为实际内存。历史淘汰后修改末段，首图仍复用。另测 120 逻辑 DPI、X11 实窗，均通过，未实测双屏拖动。[原始记录](tests/perf/results/C03-fda0af5-linux/)。
+  - 编辑组 4/4、card_cache、inplace_preview、常规构建与离线帮助通过。代码卡片 20 张、元数据卡片 18 张均与 C02、C01 的 verify 图逐字节一致。A05 仍为 77/78，仅 C01 已记录的像素差异。
 - [ ] **C04 目录、提示框、步骤**　依赖 C01、D03。每类单独留验收记录。验证嵌套标记、重复标题、标题变更、重点步骤和暗色配色。仅含已支持卡片的会话无隐藏页。
 
 ## D · 共用正文解析，先接导出
@@ -368,6 +371,10 @@ B03 起，`replay` 在新公式提交时注入上一页的返回值，并验证�
 
 运行 `python3 -B tests/perf/code_cards.py build-perf/results/code-cards-$(date +%Y%m%d-%H%M%S)`。同一编辑器按顺序打开缩进、无标记、带标签、超长行和跨行 C++ 示例。逐项保存原图和视口，核对方向键、编辑、折叠、撤销、网页和请求数。输入在 `EditorBenchmark.cpp::checkCodeCards`。
 
+### 卡片缓存 · C03
+
+`python3 -B tests/perf/run.py card-cache` 核对图片身份、样式和历史淘汰。分别设置 `QT_FONT_DPI=96`、`120`、`144`，以及 `QT_FONT_DPI=96 QT_SCALE_FACTOR=2`，Qt 6.4 离屏会将高 DPI 转成设备缩放。另用 `QT_ENABLE_HIGHDPI_SCALING=0 QT_FONT_DPI=120` 单独测试逻辑 DPI。旧通知注入由 editor_replay 覆盖。
+
 ### 回归组
 
 代码有变化时先重新构建所需测试目标。下列各行可独立执行，检查实际测试数与退出状态。将测试日志保存到本次结果目录。
@@ -376,7 +383,7 @@ B03 起，`replay` 在新公式提交时注入上一页的返回值，并验证�
 # 编辑组
 QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --output-on-failure -R '^(test_markdownparser|test_markdowneditor|test_previewscrollstability|editor_replay)$'
 # 预览组
-QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --output-on-failure -R '^(web_preview|inplace_preview|preview_cycles|startup_session)$'
+QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --output-on-failure -R '^(web_preview|inplace_preview|card_cache|preview_cycles|startup_session)$'
 # 导出组
 QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --output-on-failure -R '^article_export$'
 # 阅读组

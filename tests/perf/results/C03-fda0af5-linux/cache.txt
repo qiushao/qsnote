@@ -1,0 +1,10 @@
+# fda0af5-dirty Linux-6.17.0-22-generic-x86_64-with-glibc2.39 x86_64 offscreen GPU=off OS-cache=uncontrolled
+initial dpi 96 scale 1.00 size 1356x90 id 1_inplace-qt-v1-0eff6e0d5f89cd6547b44382fe88cad4d8a07175319000b6f2c02ed8463fe45a pixels 12884901890 historyKiB 956 activeBytes 488160
+width dpi 96 scale 1.00 size 1016x90 id 1_inplace-qt-v1-b56be39ae52d4455afca4cc1116d46d55b0ceadf1f89d566a203eddd558af261 pixels 21474836482 historyKiB 1314 activeBytes 365760
+restore dpi 96 scale 1.00 size 1356x90 id 1_inplace-qt-v1-0eff6e0d5f89cd6547b44382fe88cad4d8a07175319000b6f2c02ed8463fe45a pixels 12884901890 historyKiB 1314 activeBytes 488160
+zoom dpi 96 scale 1.00 size 1356x98 id 1_inplace-qt-v1-1c28cbe886172f98c229aee05897ec7df721e696671d31355a2f8ec7e2f9cb4a pixels 30064771074 historyKiB 1834 activeBytes 531552
+font dpi 96 scale 1.00 size 1356x90 id 1_inplace-qt-v1-a2d26635fa61f45f12531db4a99d83b73194b83e1909d97dcb78c880bb6ca6a2 pixels 34359738370 historyKiB 2311 activeBytes 488160
+dark dpi 96 scale 1.00 size 1356x90 id 1_inplace-qt-v1-02ad46e7d0517f5ae872cb4644a000e61c06fcfc7212c33ae7c605bf5d809b9e pixels 38654705666 historyKiB 2788 activeBytes 488160
+warm dpi 96 scale 1.00 size 1356x90 id 1_inplace-qt-v1-f13aec4a99117a9e39c61878d01ba2d4cd29ebd2c9629dd426a23a96da4a543f pixels 42949672962 historyKiB 3265 activeBytes 488160
+overflow dpi 96 scale 1.00 size 1356x90 id 1_inplace-qt-v1-f13aec4a99117a9e39c61878d01ba2d4cd29ebd2c9629dd426a23a96da4a543f pixels 42949672962 historyKiB 15428 activeBytes 20795616
+retained dpi 96 scale 1.00 size 1356x90 id 1_inplace-qt-v1-f13aec4a99117a9e39c61878d01ba2d4cd29ebd2c9629dd426a23a96da4a543f pixels 42949672962 historyKiB 15428 activeBytes 20795616
