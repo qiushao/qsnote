@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　F06，function-plot。
-- **下一项**　F07，Flowchart。
-- **最近通过**　2026-12-24，F05c plot 交互阅读（完成全部 F05），离屏 1×/2× 布局与 2× PNG 复制/另存和 Web 逐像素对齐（偏差 ≤ 0.20 px），X11 功能与图表通过，预览 5/5 与原生阅读回归 4/4 通过。正式版阅读仍为 WebEngine。
+- **当前任务**　F06b，function-plot 就地卡片。
+- **下一项**　F06c，function-plot 交互阅读。
+- **最近通过**　2026-12-24，F06a function-plot 静态导出，20 组样本严/宽对照通过（19 组纯样本 0 网页，尺寸逐像素一致，JS 回调拦截、受控字段剥离与全部图类验证通过），导出组 3/3、离线帮助与 clang-tidy 构建通过。正式版阅读仍为 WebEngine。
 - **阻塞项**　E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -318,6 +318,11 @@
     - 2026-12-24 | `8f82f15` + PERF ReadingView / MarkdownPreview | Linux Qt 6.4.2 Release。改前 `canRenderArticle` 拒绝 `plot` 并回退至 WebEngine（`Wrong backend after Plot (native=1, reader=0)`）。现整篇可原生渲染时由 `ReadingView::setArticle` 直接同步调用 `PlotRenderer::renderSimplePlot(source, available, 2.0, 1.0)`，随视口宽度自适应重排，保留 2× PNG 复制/另存、左键 `ImageViewer` 放大与错误源码/红字回显；混有 `$x$` 时回退 WebEngine。
     - 离屏 1× 与 2× 对照 WebEngine 全量通过：`basic`（`660×332`）与深色 6 曲线含渐近线 `complex`（`660×372`）边界偏差 ≤ 0.20 px（`complex` 0.00 px）；复制与另存 2× PNG 尺寸逐像素一致（`1320×664`、`1320×744`）；左键放大打开/关闭正常；深/浅色语法错误 `<pre>` 与 `.render-error` 偏差 ≤ 0.01 px（1× `87.20` vs `87.19`、2× `85.20` vs `85.19`，`<p>` 均为 `28.00`），查找命中源码与 `plot: line 1: Range endpoints must be constants` 且不命中已渲染图的 `height: 260`；错误恢复与混 `$x$` 回退均通过。X11 实窗（`xcb`，本机分数缩放 1.2×）全部功能、图表尺寸（偏差 ≤ 0.22 px）及 2× PNG 复制/另存通过，仅 2 行错误 `<pre>` 高差 1.68 px（`86.54` vs `84.86`，同 F01c/F04c 分数缩放等宽行高取整差异，未放宽断言）。预览组 5/5、原生阅读回归 4/4 与常规 clang-tidy `qsnote` 构建均通过。正式版阅读仍为 WebEngine，`simple-plot.js` 与 `plot.js` 仍保留。[改前基线与失败、实测数据和日志](tests/perf/results/F05c-8f82f15-linux/)。
 - [ ] **F06 function-plot**　独立验证 JSON5、受控字段、缩放选项、无效数据与交互。不能执行作者提供的任意脚本。
+  - [x] **F06a**　静态导出。
+    - 2026-12-24 | `274c185` + FunctionPlotRenderer / ArticleRenderer | Linux Qt 6.4.2 Release。改前所有 `function-plot` 文章均创建网页走 `json5.min.js` + `plot.js` + `function-plot.js`（`AssertionError: ('native', 'asymptotes-interval', 'strict', True)`）。新增非递归纯 C++ `FunctionPlotRenderer`：迭代式 JSON5 解析（支持注释、无引号键、单双引号转义、尾逗号、十六进制及行尾多余逗号，拒绝箭头函数与 `function` 回调、不执行任何脚本）、受控字段校验与剥离（校验非空 `data` 数组及正有限 `width`/`height`，静默忽略 `target`/`id`/`plugins`/`xDomain`/`yDomain`）、迭代式表达式编译与标量/区间算术求值，支持 `interval`（含 `linear` 渐近线拼接、`closed` 填充与非递归四叉树 `implicit` 隐函数）、`polyline`（`linear`、`parametric`、`polar`、`points`、`vector` 箭头）、`scatter`、`text`、`annotations`、`derivative`、`secants`、`log`/反转坐标轴、极坐标网格及常见 `attr` 样式；接入 `ArticleParser` / `ArticleRenderer` / `ArticleDom`（沿用 992 px 导出基准宽与 2× PNG 栅格化）。
+    - 20 组样本（`basic`、`controlled`、`title-annotations`、`asymptotes-interval`、`derivative-secant`、`parametric-polar`、`implicit`、`points-vector-text`、`log-invert-attr`、混 `$x$` 的 `fallback` 及 10 组空数据/非法宽高/JS 回调/语法错误）各测严格与宽松模式：19 组纯样本网页数 1 → 0，`fallback` 正常回退 1 页；全部 10 组有效图逻辑尺寸与 2× PNG 尺寸和 Web 逐像素一致（`992×400`、`640×360`、`600×360`、`560×360`、`480×360`、`560×340`，零像素偏差），目视核对曲线、渐近线、封闭填充、标注、切/割线、隐函数圆、散点、向量箭头及文字一致（`log-invert-attr` 原生正常绘制反转纵轴虚线，而上游 `function-plot` 在 `polyline + invert` 存在裁切缺陷）；全部 6 组 `plot.js` 受控校验错误文案与 Web 逐字一致，4 组 JS 回调/JSON5/表达式错误在严格模式阻断且宽松模式输出 `.render-error`。过滤、缓存、离线帮助（含 `markdown-syntax.md` 与 `diagrams-and-plotting.md` 中的真实 `function-plot`）、导出组 3/3 与常规 clang-tidy `qsnote` 构建均通过。`function-plot.js`、`json5.min.js` 与 `plot.js` 仍保留供正式版 WebEngine 阅读与混排回退。[改前基线与失败、实测数据和日志](tests/perf/results/F06a-274c185-linux/)。
+  - [ ] **F06b**　就地卡片。
+  - [ ] **F06c**　交互阅读。
 - [ ] **F07 Flowchart**　对照 flow 和 flowchart 的节点、方向、条件分支、连线、主题与错误输入。
 - [ ] **F08 WaveDrom**　对照 wave 和 wavedrom 的时序、标签、样式和同页多图。
 - [ ] **F09 数学公式**　按 KaTeX 样本验证 C++ 候选库的语法、字体、行内基线、块级、矩阵、对齐环境、mathjax 围栏、颜色与错误处理。按语法记录可替换范围。
@@ -598,6 +603,10 @@ F05a 需 Pillow，运行 `python3 -B tests/perf/plot_export.py build-perf/result
 F05b 需 Pillow，运行 `python3 -B tests/perf/plot_cards.py build-perf/results/plot-cards-$(date +%Y%m%d-%H%M%S)`，实窗另加 `--platform xcb`（可用 `--compare` 核对改前 Web 基线目录）。
 
 F05c 需 Pillow，运行 `python3 -B tests/perf/plot_reading.py build-perf/results/plot-reading-$(date +%Y%m%d-%H%M%S)`，2× 另加 `QT_SCALE_FACTOR=2`，实窗另加 `--platform xcb`。对照强制 Web（`simple-plot.js` + `plot.js`）与原生 `ReadingView`。
+
+### function-plot · F06
+
+F06a 需 Pillow，运行 `python3 -B tests/perf/function_plot_export.py build-perf/results/function-plot-export-$(date +%Y%m%d-%H%M%S)`。对照强制 Web（`function-plot.js` + `json5.min.js` + `plot.js`）与原生 `FunctionPlotRenderer` 的 20 组严格/宽松导出样本（含 JSON5、受控字段、JS 回调拦截与全部图类）。
 
 ### 回归组
 

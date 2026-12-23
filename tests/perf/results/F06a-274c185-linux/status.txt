@@ -1,0 +1,11 @@
+ M src/CMakeLists.txt
+ M src/core/ArticleDom.cpp
+ M src/core/ArticleParser.cpp
+ M src/core/ArticleParser.h
+ M src/core/ArticleRenderer.cpp
+ M src/core/ArticleRenderer.h
+ M tasks.md
+?? src/core/FunctionPlotRenderer.cpp
+?? src/core/FunctionPlotRenderer.h
+?? tests/perf/function_plot_export.py
+?? tests/perf/results/F06a-274c185-linux/
