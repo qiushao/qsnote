@@ -3,6 +3,8 @@
 #include "../../third_party/vtextedit/src/markdowneditor/cmarkadapter.h"
 
 #include <QDir>
+#include <QFont>
+#include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -104,5 +106,53 @@ int probeArticles(bool filters) {
         result[name] = QJsonObject{{"cmark", inspect(bytes, source)}, {"web", document.toString(-1)}, {"parsed", parsed(source)}};
     }
     printf("%s\n", QJsonDocument(result).toJson(QJsonDocument::Compact).constData());
+    return 0;
+}
+
+int probeArticleCache() {
+    const QString source = "```mermaid\nnot a diagram\n```";
+    QJsonArray results;
+    ArticleRenderer renderer(QDir::currentPath(), "cache-test");
+    auto render = [&](ArticleRenderer &target, const QString &text, bool strict) {
+        QDomDocument doc;
+        QString error;
+        target.setStrict(strict);
+        const bool ok = target.render(text, "same", QDir::currentPath(), doc, &error);
+        results.append(QJsonObject{{"source", text}, {"strict", strict}, {"ok", ok},
+                                   {"output", ok ? doc.toString(-1) : error}});
+    };
+    const auto path = renderer.cachePath("same");
+    QDir().mkpath(QFileInfo(path).path());
+    if (!QFile::copy("legacy.bin", path)) qFatal("Missing article-v4 fixture");
+    for (bool strict : {false, true, false, true}) render(renderer, source, strict);
+
+    // A synthetic native entry must never satisfy a Web request with the same source.
+    renderer.setStrict(false);
+    QFile cache(path);
+    if (!cache.open(QIODevice::WriteOnly)) qFatal("Cannot seed cache");
+    cache.write(renderer.cacheKey(source, true) + "<article>native-marker</article>");
+    cache.close();
+    render(renderer, source, false);
+    render(renderer, source, false);
+
+    const QString body = "# Title\n\n**普通正文**";
+    render(renderer, body, true);
+    render(renderer, body, true);
+    const auto original = QGuiApplication::font();
+    auto changed = original;
+    changed.setPixelSize(31);
+    QGuiApplication::setFont(changed);
+    render(renderer, body, true);
+    QGuiApplication::setFont(original);
+    render(renderer, body, true);
+    ArticleRenderer dark(QDir::currentPath(), "cache-test", "#eee");
+    render(dark, body, true);
+    render(dark, body, true);
+    render(renderer, body, true);
+    for (const auto &text : {QString("plantuml"), QString("puml"), QString("pyplot")}) {
+        render(renderer, text, true);
+        render(renderer, text, true);
+    }
+    printf("%s\n", QJsonDocument(results).toJson(QJsonDocument::Compact).constData());
     return 0;
 }

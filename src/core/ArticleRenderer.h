@@ -22,6 +22,10 @@ public:
     static QString html(const QDomDocument &document);
 
 private:
+#ifdef QSNOTE_BUILD_PERF
+    friend int probeArticleCache();
+#endif
+    [[nodiscard]] QByteArray cacheKey(const QString &markdown, bool native) const;
     [[nodiscard]] QString cachePath(const QString &documentId) const;
     bool renderUncached(const QString &markdown, const QString &directory, QDomDocument &document, QString *error, bool &cacheable);
     QFile logFile_;

@@ -5,11 +5,14 @@
 #include "WebTranslations.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QDataStream>
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
 #include <QEventLoop>
 #include <QFile>
+#include <QFont>
+#include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPointer>
@@ -77,6 +80,7 @@ QByteArray rendererFingerprint() {
         QStringList paths;
         QDirIterator files(":/web", QDir::Files, QDirIterator::Subdirectories);
         while (files.hasNext()) paths.append(files.next());
+        paths.append(":/emoji.json");
         paths.sort();
         for (const auto &path: paths) {
             QFile file(path);
@@ -170,13 +174,25 @@ QString ArticleRenderer::html(const QDomDocument &document) {
     return markup;
 }
 
+QByteArray ArticleRenderer::cacheKey(const QString &markdown, bool native) const {
+    QByteArray style;
+    QDataStream stream(&style, QIODevice::WriteOnly);
+    stream.setVersion(QDataStream::Qt_6_0);
+    stream << QByteArrayLiteral("article-v5") << QByteArray(APP_VERSION) << native << rendererFingerprint()
+           << QGuiApplication::font() << foreground_ << strict_;
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    hash.addData(style);
+    hash.addData(markdown.toUtf8());
+    return hash.result().toHex() + '\n';
+}
+
 bool ArticleRenderer::render(const QString &markdown, const QString &documentId, const QString &directory, QDomDocument &document, QString *error) {
     writeRenderLog(logFile_, "Article begin: " + documentId + " characters=" + QString::number(markdown.size()));
     // Cache before callers resolve links, number chapters or package authored images.
     // PlantUML and Python can read external files, so those articles must be rendered again.
     bool cacheable = !markdown.contains("plantuml", Qt::CaseInsensitive) && !markdown.contains("puml", Qt::CaseInsensitive) && !markdown.contains("pyplot", Qt::CaseInsensitive);
     const auto path = cachePath(documentId);
-    const auto key = QCryptographicHash::hash("article-v4\n" + rendererFingerprint() + foreground_.toUtf8() + markdown.toUtf8(), QCryptographicHash::Sha256).toHex() + '\n';
+    const auto key = cacheKey(markdown, false);
     QFile cache(path);
     if (cacheable && cache.open(QIODevice::ReadOnly)) {
         const auto data = cache.readAll();

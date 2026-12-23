@@ -1,0 +1,229 @@
+{
+  "runs": [
+    {
+      "ok": true,
+      "output": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><pre><code class=\"language-mermaid\">not a diagram\n</code></pre><p class=\"render-error\">图表渲染失败：No diagram type detected matching given configuration for text: not a diagram\n</p>\n</article>",
+      "source": "```mermaid\nnot a diagram\n```",
+      "strict": false
+    },
+    {
+      "ok": false,
+      "output": "Mermaid 图表渲染失败：No diagram type detected matching given configuration for text: not a diagram\n\n渲染日志：/tmp/qsnote-cache-q55oj5yh/cache/qsnote-test/qsnote-perf/render-logs/cache-test-a7bb81ae65113eb18a6506ebb6ee32252b5d49fee5b44568a35656e8edf599bc.log",
+      "source": "```mermaid\nnot a diagram\n```",
+      "strict": true
+    },
+    {
+      "ok": true,
+      "output": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><pre><code class=\"language-mermaid\">not a diagram\n</code></pre><p class=\"render-error\">图表渲染失败：No diagram type detected matching given configuration for text: not a diagram\n</p>\n</article>",
+      "source": "```mermaid\nnot a diagram\n```",
+      "strict": false
+    },
+    {
+      "ok": false,
+      "output": "Mermaid 图表渲染失败：No diagram type detected matching given configuration for text: not a diagram\n\n渲染日志：/tmp/qsnote-cache-q55oj5yh/cache/qsnote-test/qsnote-perf/render-logs/cache-test-a7bb81ae65113eb18a6506ebb6ee32252b5d49fee5b44568a35656e8edf599bc.log",
+      "source": "```mermaid\nnot a diagram\n```",
+      "strict": true
+    },
+    {
+      "ok": true,
+      "output": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><pre><code class=\"language-mermaid\">not a diagram\n</code></pre><p class=\"render-error\">图表渲染失败：No diagram type detected matching given configuration for text: not a diagram\n</p>\n</article>",
+      "source": "```mermaid\nnot a diagram\n```",
+      "strict": false
+    },
+    {
+      "ok": true,
+      "output": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><pre><code class=\"language-mermaid\">not a diagram\n</code></pre><p class=\"render-error\">图表渲染失败：No diagram type detected matching given configuration for text: not a diagram\n</p>\n</article>",
+      "source": "```mermaid\nnot a diagram\n```",
+      "strict": false
+    },
+    {
+      "ok": true,
+      "output": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><h1 id=\"title\">Title</h1>\n<p><strong>普通正文</strong></p>\n</article>",
+      "source": "# Title\n\n**普通正文**",
+      "strict": true
+    },
+    {
+      "ok": true,
+      "output": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><h1 id=\"title\">Title</h1>\n<p><strong>普通正文</strong></p>\n</article>",
+      "source": "# Title\n\n**普通正文**",
+      "strict": true
+    },
+    {
+      "ok": true,
+      "output": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><h1 id=\"title\">Title</h1>\n<p><strong>普通正文</strong></p>\n</article>",
+      "source": "# Title\n\n**普通正文**",
+      "strict": true
+    },
+    {
+      "ok": true,
+      "output": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><h1 id=\"title\">Title</h1>\n<p><strong>普通正文</strong></p>\n</article>",
+      "source": "# Title\n\n**普通正文**",
+      "strict": true
+    },
+    {
+      "ok": true,
+      "output": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><h1 id=\"title\">Title</h1>\n<p><strong>普通正文</strong></p>\n</article>",
+      "source": "# Title\n\n**普通正文**",
+      "strict": true
+    },
+    {
+      "ok": true,
+      "output": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><h1 id=\"title\">Title</h1>\n<p><strong>普通正文</strong></p>\n</article>",
+      "source": "# Title\n\n**普通正文**",
+      "strict": true
+    },
+    {
+      "ok": true,
+      "output": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><h1 id=\"title\">Title</h1>\n<p><strong>普通正文</strong></p>\n</article>",
+      "source": "# Title\n\n**普通正文**",
+      "strict": true
+    },
+    {
+      "ok": true,
+      "output": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><p>plantuml</p>\n</article>",
+      "source": "plantuml",
+      "strict": true
+    },
+    {
+      "ok": true,
+      "output": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><p>plantuml</p>\n</article>",
+      "source": "plantuml",
+      "strict": true
+    },
+    {
+      "ok": true,
+      "output": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><p>puml</p>\n</article>",
+      "source": "puml",
+      "strict": true
+    },
+    {
+      "ok": true,
+      "output": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><p>puml</p>\n</article>",
+      "source": "puml",
+      "strict": true
+    },
+    {
+      "ok": true,
+      "output": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><p>pyplot</p>\n</article>",
+      "source": "pyplot",
+      "strict": true
+    },
+    {
+      "ok": true,
+      "output": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><p>pyplot</p>\n</article>",
+      "source": "pyplot",
+      "strict": true
+    }
+  ],
+  "log": [
+    "2026-12-23T00:38:20.580Z Renderer started: notebook=/tmp/qsnote-cache-q55oj5yh group=cache-test Qt=6.4.2",
+    "2026-12-23T00:38:20.583Z Article begin: same characters=28",
+    "2026-12-23T00:38:20.660Z Cache miss; rendering article",
+    "2026-12-23T00:38:20.660Z Loading renderer resources",
+    "2026-12-23T00:38:21.112Z Preparing Markdown",
+    "2026-12-23T00:38:21.112Z JavaScript level=0 qrc:/web/article-export.js:16 Export: Markdown parse begin",
+    "2026-12-23T00:38:21.120Z JavaScript level=0 qrc:/web/article-export.js:33 Export: graphs begin",
+    "2026-12-23T00:38:21.120Z JavaScript level=0 qrc:/web/article-export.js:41 Export graph: {\"id\":\"diagram-1\",\"language\":\"mermaid\",\"sourceLine\":\"0\",\"source\":\"not a diagram\\n\"}",
+    "2026-12-23T00:38:21.383Z JavaScript level=0 qrc:/web/article-export.js:45 Export: graphs completed; rasterization begin",
+    "2026-12-23T00:38:21.383Z JavaScript level=0 qrc:/web/article-export.js:112 Export: serialization completed",
+    "2026-12-23T00:38:21.383Z Article completed: same",
+    "2026-12-23T00:38:21.401Z Article begin: same characters=28",
+    "2026-12-23T00:38:21.401Z Cache miss; rendering article",
+    "2026-12-23T00:38:21.401Z Preparing Markdown",
+    "2026-12-23T00:38:21.402Z JavaScript level=0 qrc:/web/article-export.js:16 Export: Markdown parse begin",
+    "2026-12-23T00:38:21.406Z JavaScript level=0 qrc:/web/article-export.js:33 Export: graphs begin",
+    "2026-12-23T00:38:21.406Z JavaScript level=0 qrc:/web/article-export.js:41 Export graph: {\"id\":\"diagram-2\",\"language\":\"mermaid\",\"sourceLine\":\"0\",\"source\":\"not a diagram\\n\"}",
+    "2026-12-23T00:38:21.410Z JavaScript level=2 qrc:/web/article-export.js:114 Export failed at 图表: Error: Mermaid 图表渲染失败：No diagram type detected matching given configuration for text: not a diagram",
+    "",
+    "    at Object.graphs (qrc:/web/article.js:273:43)",
+    "    at async Object.finish (qrc:/web/article-export.js:39:13)",
+    "2026-12-23T00:38:21.410Z Article failed: same error=Mermaid 图表渲染失败：No diagram type detected matching given configuration for text: not a diagram",
+    "",
+    "2026-12-23T00:38:21.410Z Article begin: same characters=28",
+    "2026-12-23T00:38:21.410Z Cache hit: same",
+    "2026-12-23T00:38:21.410Z Article begin: same characters=28",
+    "2026-12-23T00:38:21.410Z Cache miss; rendering article",
+    "2026-12-23T00:38:21.410Z Preparing Markdown",
+    "2026-12-23T00:38:21.411Z JavaScript level=0 qrc:/web/article-export.js:16 Export: Markdown parse begin",
+    "2026-12-23T00:38:21.413Z JavaScript level=0 qrc:/web/article-export.js:33 Export: graphs begin",
+    "2026-12-23T00:38:21.413Z JavaScript level=0 qrc:/web/article-export.js:41 Export graph: {\"id\":\"diagram-3\",\"language\":\"mermaid\",\"sourceLine\":\"0\",\"source\":\"not a diagram\\n\"}",
+    "2026-12-23T00:38:21.417Z JavaScript level=2 qrc:/web/article-export.js:114 Export failed at 图表: Error: Mermaid 图表渲染失败：No diagram type detected matching given configuration for text: not a diagram",
+    "",
+    "    at Object.graphs (qrc:/web/article.js:273:43)",
+    "    at async Object.finish (qrc:/web/article-export.js:39:13)",
+    "2026-12-23T00:38:21.417Z Article failed: same error=Mermaid 图表渲染失败：No diagram type detected matching given configuration for text: not a diagram",
+    "",
+    "2026-12-23T00:38:21.417Z Article begin: same characters=28",
+    "2026-12-23T00:38:21.417Z Cache miss; rendering article",
+    "2026-12-23T00:38:21.417Z Preparing Markdown",
+    "2026-12-23T00:38:21.417Z JavaScript level=0 qrc:/web/article-export.js:16 Export: Markdown parse begin",
+    "2026-12-23T00:38:21.419Z JavaScript level=0 qrc:/web/article-export.js:33 Export: graphs begin",
+    "2026-12-23T00:38:21.419Z JavaScript level=0 qrc:/web/article-export.js:41 Export graph: {\"id\":\"diagram-4\",\"language\":\"mermaid\",\"sourceLine\":\"0\",\"source\":\"not a diagram\\n\"}",
+    "2026-12-23T00:38:21.424Z JavaScript level=0 qrc:/web/article-export.js:45 Export: graphs completed; rasterization begin",
+    "2026-12-23T00:38:21.424Z JavaScript level=0 qrc:/web/article-export.js:112 Export: serialization completed",
+    "2026-12-23T00:38:21.424Z Article completed: same",
+    "2026-12-23T00:38:21.427Z Article begin: same characters=28",
+    "2026-12-23T00:38:21.427Z Cache hit: same",
+    "2026-12-23T00:38:21.428Z Article begin: same characters=17",
+    "2026-12-23T00:38:21.428Z Cache miss; rendering article",
+    "2026-12-23T00:38:21.428Z Preparing Markdown",
+    "2026-12-23T00:38:21.428Z JavaScript level=0 qrc:/web/article-export.js:16 Export: Markdown parse begin",
+    "2026-12-23T00:38:21.444Z Article completed: same",
+    "2026-12-23T00:38:21.447Z Article begin: same characters=17",
+    "2026-12-23T00:38:21.447Z Cache hit: same",
+    "2026-12-23T00:38:21.447Z Article begin: same characters=17",
+    "2026-12-23T00:38:21.447Z Cache miss; rendering article",
+    "2026-12-23T00:38:21.447Z Preparing Markdown",
+    "2026-12-23T00:38:21.447Z JavaScript level=0 qrc:/web/article-export.js:16 Export: Markdown parse begin",
+    "2026-12-23T00:38:21.451Z Article completed: same",
+    "2026-12-23T00:38:21.454Z Article begin: same characters=17",
+    "2026-12-23T00:38:21.454Z Cache miss; rendering article",
+    "2026-12-23T00:38:21.454Z Preparing Markdown",
+    "2026-12-23T00:38:21.454Z JavaScript level=0 qrc:/web/article-export.js:16 Export: Markdown parse begin",
+    "2026-12-23T00:38:21.457Z Article completed: same",
+    "2026-12-23T00:38:21.460Z Renderer started: notebook=/tmp/qsnote-cache-q55oj5yh group=cache-test Qt=6.4.2",
+    "2026-12-23T00:38:21.460Z Article begin: same characters=17",
+    "2026-12-23T00:38:21.460Z Cache miss; rendering article",
+    "2026-12-23T00:38:21.460Z Loading renderer resources",
+    "2026-12-23T00:38:21.823Z Preparing Markdown",
+    "2026-12-23T00:38:21.823Z JavaScript level=0 qrc:/web/article-export.js:16 Export: Markdown parse begin",
+    "2026-12-23T00:38:21.852Z Article completed: same",
+    "2026-12-23T00:38:21.869Z Article begin: same characters=17",
+    "2026-12-23T00:38:21.869Z Cache hit: same",
+    "2026-12-23T00:38:21.869Z Article begin: same characters=17",
+    "2026-12-23T00:38:21.869Z Cache miss; rendering article",
+    "2026-12-23T00:38:21.869Z Preparing Markdown",
+    "2026-12-23T00:38:21.870Z JavaScript level=0 qrc:/web/article-export.js:16 Export: Markdown parse begin",
+    "2026-12-23T00:38:21.873Z Article completed: same",
+    "2026-12-23T00:38:21.876Z Article begin: same characters=8",
+    "2026-12-23T00:38:21.876Z Cache miss; rendering article",
+    "2026-12-23T00:38:21.876Z Preparing Markdown",
+    "2026-12-23T00:38:21.877Z JavaScript level=0 qrc:/web/article-export.js:16 Export: Markdown parse begin",
+    "2026-12-23T00:38:21.882Z Article completed: same",
+    "2026-12-23T00:38:21.882Z Article begin: same characters=8",
+    "2026-12-23T00:38:21.882Z Cache miss; rendering article",
+    "2026-12-23T00:38:21.882Z Preparing Markdown",
+    "2026-12-23T00:38:21.883Z JavaScript level=0 qrc:/web/article-export.js:16 Export: Markdown parse begin",
+    "2026-12-23T00:38:21.887Z Article completed: same",
+    "2026-12-23T00:38:21.887Z Article begin: same characters=4",
+    "2026-12-23T00:38:21.887Z Cache miss; rendering article",
+    "2026-12-23T00:38:21.887Z Preparing Markdown",
+    "2026-12-23T00:38:21.887Z JavaScript level=0 qrc:/web/article-export.js:16 Export: Markdown parse begin",
+    "2026-12-23T00:38:21.891Z Article completed: same",
+    "2026-12-23T00:38:21.891Z Article begin: same characters=4",
+    "2026-12-23T00:38:21.891Z Cache miss; rendering article",
+    "2026-12-23T00:38:21.891Z Preparing Markdown",
+    "2026-12-23T00:38:21.891Z JavaScript level=0 qrc:/web/article-export.js:16 Export: Markdown parse begin",
+    "2026-12-23T00:38:21.897Z Article completed: same",
+    "2026-12-23T00:38:21.897Z Article begin: same characters=6",
+    "2026-12-23T00:38:21.897Z Cache miss; rendering article",
+    "2026-12-23T00:38:21.897Z Preparing Markdown",
+    "2026-12-23T00:38:21.897Z JavaScript level=0 qrc:/web/article-export.js:16 Export: Markdown parse begin",
+    "2026-12-23T00:38:21.902Z Article completed: same",
+    "2026-12-23T00:38:21.902Z Article begin: same characters=6",
+    "2026-12-23T00:38:21.902Z Cache miss; rendering article",
+    "2026-12-23T00:38:21.902Z Preparing Markdown",
+    "2026-12-23T00:38:21.902Z JavaScript level=0 qrc:/web/article-export.js:16 Export: Markdown parse begin",
+    "2026-12-23T00:38:21.906Z Article completed: same"
+  ]
+}

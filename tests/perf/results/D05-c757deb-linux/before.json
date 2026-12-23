@@ -1,0 +1,47 @@
+{
+  "runs": [
+    {
+      "ok": true,
+      "output": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><pre><code class=\"language-mermaid\">not a diagram\n</code></pre><p class=\"render-error\">图表渲染失败：No diagram type detected matching given configuration for text: not a diagram\n</p>\n</article>",
+      "source": "```mermaid\nnot a diagram\n```",
+      "strict": false
+    },
+    {
+      "ok": true,
+      "output": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><pre><code class=\"language-mermaid\">not a diagram\n</code></pre><p class=\"render-error\">图表渲染失败：No diagram type detected matching given configuration for text: not a diagram\n</p>\n</article>",
+      "source": "```mermaid\nnot a diagram\n```",
+      "strict": true
+    },
+    {
+      "ok": true,
+      "output": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><pre><code class=\"language-mermaid\">not a diagram\n</code></pre><p class=\"render-error\">图表渲染失败：No diagram type detected matching given configuration for text: not a diagram\n</p>\n</article>",
+      "source": "```mermaid\nnot a diagram\n```",
+      "strict": false
+    },
+    {
+      "ok": true,
+      "output": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><pre><code class=\"language-mermaid\">not a diagram\n</code></pre><p class=\"render-error\">图表渲染失败：No diagram type detected matching given configuration for text: not a diagram\n</p>\n</article>",
+      "source": "```mermaid\nnot a diagram\n```",
+      "strict": true
+    }
+  ],
+  "log": [
+    "2026-12-23T00:37:26.922Z Renderer started: notebook=/tmp/qsnote-cache-urnabg14 group=cache-test Qt=6.4.2",
+    "2026-12-23T00:37:26.922Z Article begin: same characters=28",
+    "2026-12-23T00:37:26.999Z Cache miss; rendering article",
+    "2026-12-23T00:37:26.999Z Loading renderer resources",
+    "2026-12-23T00:37:27.420Z Preparing Markdown",
+    "2026-12-23T00:37:27.420Z JavaScript level=0 qrc:/web/article-export.js:16 Export: Markdown parse begin",
+    "2026-12-23T00:37:27.427Z JavaScript level=0 qrc:/web/article-export.js:33 Export: graphs begin",
+    "2026-12-23T00:37:27.428Z JavaScript level=0 qrc:/web/article-export.js:41 Export graph: {\"id\":\"diagram-1\",\"language\":\"mermaid\",\"sourceLine\":\"0\",\"source\":\"not a diagram\\n\"}",
+    "2026-12-23T00:37:27.679Z JavaScript level=0 qrc:/web/article-export.js:45 Export: graphs completed; rasterization begin",
+    "2026-12-23T00:37:27.679Z JavaScript level=0 qrc:/web/article-export.js:112 Export: serialization completed",
+    "2026-12-23T00:37:27.679Z Article completed: same",
+    "2026-12-23T00:37:27.697Z Article begin: same characters=28",
+    "2026-12-23T00:37:27.697Z Cache hit: same",
+    "2026-12-23T00:37:27.697Z Article begin: same characters=28",
+    "2026-12-23T00:37:27.697Z Cache hit: same",
+    "2026-12-23T00:37:27.697Z Article begin: same characters=28",
+    "2026-12-23T00:37:27.697Z Cache hit: same"
+  ]
+}
