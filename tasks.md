@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　E02，画出可选择的正文。
-- **下一项**　E03，源行与导航。
-- **最近通过**　2026-12-23，E01 完成旧视图隔离。预览与三标签 8/8，界面对照与 D06 一致。
+- **当前任务**　E02b，核对标题、多段间距与阅读设置。
+- **下一项**　E02c，核对结构块和图片。
+- **最近通过**　2026-12-23，E02a 混排段落测试 12/12，预览回归 5/5。正式版阅读仍为 WebEngine。
 - **阻塞项**　M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。B 阶段可继续。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -216,6 +216,11 @@
   - 2026-12-23 | `b347d1f` + QWidget 容器 | Linux Qt 6.4.2 Release，仍用 WebEngine。新增焦点与实际右键菜单检查，改前预览组 5/5。测试通过公共 rendered 信号等待当前版本，单独获取 WebEngine 子控件检查 DOM、视口、进程及脚本。首轮子控件检查误要求关完标签后仍可见，改为核对父子可见性一致、显示时占满视口，继续断言关闭时正文清空。
   - 预览组和普通、C++、公式三标签 8/8。离屏与 X11 实窗各 40 轮切换，菜单、焦点、查找、全屏和关闭通过，pending / stale 均为 0。A05 76/78，与 D06 比 78/78 一致。A07 对照、正式程序与帮助构建通过。macOS 全屏过渡沿焦点代理链查找原绘制控件，未在 macOS 实测。[改前、首次失败、复测与截图](tests/perf/results/E01-b347d1f-linux/)。
 - [ ] **E02 画出可选择的正文**　依赖 E01。测试构建可强制选择实际后端。用 `QTextDocument` 和显式格式对齐文字、行距、块距、表格、代码、图片和阅读设置。比较浅、深、暖色，中英文，窄分屏与宽阅读区，1× 和 2×。核对换行、缺字、裁切、选区与复制。
+  - [x] **E02a**　按后端独立采集混排段落，核对换行、行距、字体回退、行内代码与复制。
+    - 2026-12-23 | `286cab1` + PERF 独立候选 | Linux Qt 6.4.2 Release。先用 QTextDocument::setMarkdown 重现 A07，复制正确但 🌱 缺失 1 个字形。改用 ArticleParser、显式字符格式与 Noto Color Emoji 回退。按实际字体的升降部计算行内基线，行内代码用字距留白，复制无附加空格。
+    - 460 / 900 像素、1× / 2×、浅深暖三色共 12 对独立进程，逐行断点（3 / 2 行）、选区和系统剪贴板一致，缺字 0，每行文字四边偏差 ≤ 1 逻辑像素，预览组 5/5。仅验证固定窗口单段，行内代码底色一致但边缘和圆角仍有差异，需在 E02c 一并复核。尚未接入工作区。[失败原图、调整过程、最终截图与逐行数据](tests/perf/results/E02a-286cab1-linux/)。
+  - [ ] **E02b**　标题、多段间距与阅读设置。
+  - [ ] **E02c**　列表、引用、表格、代码块与本地图片。整体验收后再接入工作区。
   - A07 的 [mixed.md](tests/perf/risk/mixed.md) 在 460 px 宽、左右 16 px 时两版均为 3 行。QTextDocument 的行距较紧，🌱 显示缺字符号，行内代码的背景和颜色丢失。需核对字体回退、行距和行内格式。
 - [ ] **E03 源行与导航**　依赖 E02。建立源行、布局矩形与可见文本偏移的双向映射。核对 40 次双向滚动、标题导航、锚点、折叠、字号和图片尺寸改变后的阅读位置。
 - [ ] **E04 查找与交互**　依赖 E03。沿用只读查找，验证跨样式匹配、展开折叠、排除按钮及重复公式文本。核对任务回写行、撤销、复制代码、图片放大、链接、图表另存、全屏与返回编辑。
@@ -438,6 +443,10 @@ profile=$(mktemp -d)
 (cd "$profile" && HOME="$profile" XDG_CONFIG_HOME="$profile/config" XDG_DATA_HOME="$profile/data" XDG_CACHE_HOME="$profile/cache" QT_QPA_PLATFORM=xcb QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu "$OLDPWD/build-perf/src/qsnote_perf" cycles)
 rm -rf -- "$profile"
 ```
+
+### 可选正文 · E02a 起
+
+先构建 `qsnote_perf`，运行 `python3 -B tests/perf/reading.py build-perf/results/reading-$(date +%Y%m%d-%H%M%S)`，标准输出为逐组 JSON。脚本在独立配置中用 `reading web` 和 `reading native` 指定实际视图。使用 A07 的 mixed.md、Pillow 10.2 和本机 Noto Sans CJK SC、Noto Color Emoji、Liberation Mono。以截图和底色的亮度差大于 28 的像素统计逐行文字范围，另查代码底色。
 
 ### 回归组
 

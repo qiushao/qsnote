@@ -1158,6 +1158,7 @@ int captureSnapshots(const QString &name);
 int previewCycles();
 int previewTabs(const QString &kind, int count, const QElapsedTimer &startup);
 int probeArticleCache();
+int probeReading(const QString &backend, const QString &theme, int width);
 int probeArticles(bool filters);
 int benchmarkExport(const QString &format);
 int benchmarkReader(const QString &format);
@@ -1175,6 +1176,7 @@ int main(int argc, char **argv) {
     QSettings().setValue("General/checkUpdatesOnStartup", false);
     const auto mode = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString();
     if (mode == "pdf" || mode == "chm" || mode == "epub-reader") return benchmarkReader(mode.section('-', 0, 0));
+    if (mode == "reading" && argc == 5) return probeReading(argv[2], argv[3], QString::fromLatin1(argv[4]).toInt());
     if (mode == "article-cache") return probeArticleCache();
     if (mode == "article-probe" || mode == "article-filter") return probeArticles(mode == "article-filter");
     if (mode == "chm-export") return benchmarkExport("chm");
