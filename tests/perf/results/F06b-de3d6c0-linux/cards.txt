@@ -1,0 +1,24 @@
+=== offscreen ===
+basic 1596x600 logical 798x300 webReq 0 pages 1
+cached-edit 1596x600 logical 798x300 webReq 0 pages 1
+zoom 1864x700 logical 798x299 webReq 0 pages 1
+unzoom 1596x600 logical 798x300 webReq 0 pages 1
+narrow 1116x600 logical 558x300 webReq 0 pages 1
+error-js 0x0 logical -1x-1 webReq 0 pages 1
+error-empty 0x0 logical -1x-1 webReq 0 pages 1
+recovered 1596x600 logical 798x300 webReq 0 pages 1
+implicit 960x640 logical 480x320 webReq 0 pages 1
+annotations 1596x640 logical 798x320 webReq 0 pages 1
+default-height 1596x800 logical 798x400 webReq 0 pages 1
+=== xcb ===
+basic 1912x719 logical 798x300 webReq 0 pages 1
+cached-edit 1912x719 logical 798x300 webReq 0 pages 1
+zoom 2233x839 logical 798x299 webReq 0 pages 1
+unzoom 1912x719 logical 798x300 webReq 0 pages 1
+narrow 1337x719 logical 558x300 webReq 0 pages 1
+error-js 0x0 logical -1x-1 webReq 0 pages 1
+error-empty 0x0 logical -1x-1 webReq 0 pages 1
+recovered 1912x719 logical 798x300 webReq 0 pages 1
+implicit 1150x767 logical 480x320 webReq 0 pages 1
+annotations 1912x767 logical 798x320 webReq 0 pages 1
+default-height 1912x959 logical 798x400 webReq 0 pages 1

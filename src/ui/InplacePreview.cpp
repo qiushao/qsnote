@@ -2,6 +2,7 @@
 #include "MarkdownEditor.h"
 #include "Theme.h"
 #include "core/DiagramRuntime.h"
+#include "core/FunctionPlotRenderer.h"
 #include "core/GraphvizRenderer.h"
 #include "core/LayerArchRenderer.h"
 #include "core/MathStylesheet.h"
@@ -611,7 +612,7 @@ void InplacePreview::renderNext() {
     const bool localGraphviz = GraphvizRenderer::isGraphvizLanguage(request.language)
         && (request.language == "sfdp" || !DiagramRuntime::graphviz().isEmpty());
     runningLocal_ = request.language == "pyplot" || localGraphviz
-        || request.language == "layer-arch" || request.language == "plot"
+        || request.language == "layer-arch" || request.language == "plot" || request.language == "function-plot"
         || request.language == "plantuml" || request.language == "puml";
     if (!runningLocal_) {
         ensurePage();
@@ -650,6 +651,15 @@ void InplacePreview::renderNext() {
         const qreal scale = renderStyle_.value("scale").toDouble(1.0);
         const qreal zoom = renderStyle_.value("zoom").toDouble(1.0);
         const auto result = PlotRenderer::renderSimplePlot(request.text, available, scale * 2.0, zoom);
+        rendered(generation_, next_, QString::fromLatin1(result.png.toBase64()),
+                 result.logicalSize.width(), result.logicalSize.height(), result.error);
+        return;
+    }
+    if (request.language == "function-plot") {
+        const qreal available = renderStyle_.value("graphWidth").toDouble(800.0);
+        const qreal scale = renderStyle_.value("scale").toDouble(1.0);
+        const qreal zoom = renderStyle_.value("zoom").toDouble(1.0);
+        const auto result = FunctionPlotRenderer::render(request.text, available, false, scale * 2.0, zoom);
         rendered(generation_, next_, QString::fromLatin1(result.png.toBase64()),
                  result.logicalSize.width(), result.logicalSize.height(), result.error);
         return;

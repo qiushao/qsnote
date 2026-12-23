@@ -381,7 +381,7 @@ int benchmarkInplace() {
         || libraries[3].toInt()) qFatal("Unneeded resources loaded for source highlighting");
     auto card = [&](const QString &lang, const QString &body, bool valid = true) {
         const int previous = requests;
-        const bool local = lang == "layer-arch" || lang == "plot"
+        const bool local = lang == "layer-arch" || lang == "plot" || lang == "function-plot"
             || (GraphvizRenderer::isGraphvizLanguage(lang) && !DiagramRuntime::graphviz().isEmpty());
         const int expectedRequests = local ? 0 : 1;
         clock.restart();

@@ -715,6 +715,125 @@ static int checkPlotCards(bool expectWeb) {
     return 0;
 }
 
+static int checkFunctionPlotCards(bool expectWeb) {
+    MarkdownEditor editor;
+    editor.resize(840, 620);
+    editor.setLivePreviewMode(true);
+    editor.setRenderingActive(true);
+    editor.show();
+    auto *preview = editor.findChild<InplacePreview *>();
+    int webRequests = 0;
+    QObject::connect(preview, &InplacePreview::renderRequested, &editor, [&] { ++webRequests; });
+
+    auto capture = [&](const QString &name, bool expectCard, bool expectCached = false) {
+        settle(450);
+        for (int i = 0; i < 400 && preview->isBusy(); ++i) settle(20);
+        if (preview->isBusy()) qFatal("FunctionPlot card stayed busy on %s", qPrintable(name));
+        const int wantReq = (expectWeb && !expectCached) ? 1 : 0;
+        if (webRequests != wantReq) qFatal("Unexpected webRequests=%d (want=%d) on %s", webRequests, wantReq, qPrintable(name));
+        QImage card;
+        QSize size;
+        for (auto block = editor.document()->begin(); block.isValid(); block = block.next()) {
+            const auto data = vte::BlockPreviewData::get(block);
+            if (!data) continue;
+            for (const auto *item : data->getPreviewData()) {
+                const auto *image = item->getImageData();
+                if (!image) continue;
+                const auto *pixmap = editor.findImageFromDocumentResourceMgr(image->m_imageName);
+                if (!pixmap || !card.isNull()) qFatal("Missing or duplicate FunctionPlot card on %s", qPrintable(name));
+                card = pixmap->toImage();
+                size = image->m_imageSize;
+            }
+        }
+        if (card.isNull() == expectCard) qFatal("Wrong card presence on %s", qPrintable(name));
+        if (expectCard) {
+            if (!card.save(name + ".png")) qFatal("Cannot save %s.png", qPrintable(name));
+        }
+        if (!editor.grab().save(name + "-view.png")) qFatal("Cannot save %s-view.png", qPrintable(name));
+        printf("%s %dx%d logical %dx%d webReq %d pages %lld\n", qPrintable(name),
+               card.width(), card.height(), size.width(), size.height(), webRequests,
+               qlonglong(preview->findChildren<QWebEnginePage *>().size()));
+        fflush(stdout);
+        return std::make_pair(card, size);
+    };
+
+    const QString basicDoc =
+        "```function-plot\n"
+        "{\n"
+        "  // JSON5 + stripped controlled fields\n"
+        "  target: '#ignored',\n"
+        "  disableZoom: false,\n"
+        "  height: 300,\n"
+        "  grid: true,\n"
+        "  xAxis: { label: 'x', domain: [-6, 6] },\n"
+        "  yAxis: { label: 'y', domain: [-2, 2] },\n"
+        "  data: [{ fn: 'sin(x)' }, { fn: 'cos(x)' }],\n"
+        "},\n"
+        "```\n";
+    const QString defaultHeightDoc =
+        "```function-plot\n"
+        "{ grid: true, data: [{ fn: 'cos(x)' }] }\n"
+        "```\n";
+    const QString implicitDoc =
+        "```function-plot\n"
+        "{ width: 480, height: 320, grid: true, xAxis: { domain: [-3, 3] }, yAxis: { domain: [-2, 2] }, data: [{ fn: 'x^2 + y^2 - 2.25', fnType: 'implicit' }] }\n"
+        "```\n";
+    const QString annotationsDoc =
+        "```function-plot\n"
+        "{ title: 'Area & Tangent', height: 320, grid: true, xAxis: { domain: [-3, 3] }, yAxis: { domain: [-1, 5] }, annotations: [{ x: 1, text: 'x=1' }], data: [{ fn: 'x^2', closed: true, range: [-2, 2], derivative: { fn: '2*x', x0: 1 } }] }\n"
+        "```\n";
+
+    webRequests = 0;
+    editor.setText(basicDoc);
+    const auto basicCard = capture("basic", true);
+
+    webRequests = 0;
+    editor.setText(basicDoc + "\nProse line.\n");
+    if (capture("cached-edit", true, true) != basicCard) qFatal("FunctionPlot cache missed on prose edit");
+
+    webRequests = 0;
+    editor.zoom(2);
+    const auto zoomed = capture("zoom", true);
+    if (zoomed.first.width() <= basicCard.first.width() || zoomed.first.height() <= basicCard.first.height())
+        qFatal("FunctionPlot zoom did not increase pixel resolution");
+
+    webRequests = 0;
+    editor.zoom(0);
+    if (capture("unzoom", true, true) != basicCard) qFatal("FunctionPlot unzoom mismatch");
+
+    webRequests = 0;
+    editor.resize(600, 620);
+    const auto narrow = capture("narrow", true);
+    if (narrow.second.width() >= basicCard.second.width()) qFatal("FunctionPlot did not adapt to narrower editor");
+    editor.resize(840, 620);
+    settle(200);
+
+    webRequests = 0;
+    editor.setText("```function-plot\n{ data: [{ fn: (s) => s.x }] }\n```\n");
+    capture("error-js", false);
+
+    webRequests = 0;
+    editor.setText("```function-plot\n{ data: [] }\n```\n");
+    capture("error-empty", false);
+
+    webRequests = 0;
+    editor.setText(basicDoc);
+    if (capture("recovered", true, true) != basicCard) qFatal("FunctionPlot recovery mismatch");
+
+    webRequests = 0;
+    editor.setText(implicitDoc);
+    capture("implicit", true);
+
+    webRequests = 0;
+    editor.setText(annotationsDoc);
+    capture("annotations", true);
+
+    webRequests = 0;
+    editor.setText(defaultHeightDoc);
+    capture("default-height", true);
+    return 0;
+}
+
 static int checkCardCache() {
     QSettings settings;
     settings.setValue("Appearance/mode", "light");
@@ -1881,6 +2000,7 @@ int main(int argc, char **argv) {
     if (mode == "graphviz-cards" && argc == 3) return checkGraphvizCards(QString::fromLocal8Bit(argv[2]));
     if (mode == "layer-arch-cards") return checkLayerArchCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "plot-cards") return checkPlotCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
+    if (mode == "function-plot-cards") return checkFunctionPlotCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "card-cache") return checkCardCache();
     if (mode == "article-cards" && argc == 4) return checkArticleCards(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[3]) == "web");
     if (mode == "code-cards" && argc == 3) return checkCodeCards(QString::fromLocal8Bit(argv[2]));
