@@ -34,9 +34,16 @@ static void padAfter(QTextCursor cursor) {
     cursor.mergeCharFormat(padding);
 }
 
+enum BlockProperty { ListNumber = QTextFormat::UserProperty, QuoteBorder };
+
 class ReadingView : public QTextEdit {
 public:
-    QList<QPair<int, int>> inlineCode;
+    struct Decoration {
+        int start;
+        int end;
+        QColor underline;
+    };
+    QList<Decoration> decorations;
 
 protected:
     void paintEvent(QPaintEvent *event) override {
@@ -46,7 +53,7 @@ protected:
         const QColor code(Theme::isDark() ? "#282c34" : "#fcfaf2");
         const qreal scale = devicePixelRatioF();
         auto snap = [scale](qreal value) { return qRound(value * scale) / scale; };
-        for (auto [start, end] : inlineCode) {
+        for (auto [start, end, underline] : decorations) {
             const auto block = document()->findBlock(start);
             const auto origin = document()->documentLayout()->blockBoundingRect(block).topLeft();
             start -= block.position();
@@ -58,6 +65,12 @@ protected:
                 const int from = qMax(start, line.textStart());
                 int to = qMin(end, line.textStart() + line.textLength());
                 while (to > from && block.text().at(to - 1).isSpace()) --to;
+                if (underline.isValid()) {
+                    const auto left = line.cursorToX(from);
+                    const auto baseline = line.y() + line.ascent();
+                    painter.fillRect(QRectF(origin + QPointF(left, qRound(baseline) + 1), QSizeF(line.cursorToX(to) - left, 1)), underline);
+                    continue;
+                }
                 const auto runs = line.glyphRuns(from, to - from);
                 if (runs.isEmpty()) continue;
                 const auto face = runs.first().rawFont();
@@ -77,10 +90,33 @@ protected:
         painter.setRenderHint(QPainter::Antialiasing, false);
         const QColor border(Theme::isDark() ? "#485463" : "#e3e5e8");
         for (auto block = document()->begin(); block.isValid(); block = block.next()) {
-            const int level = block.blockFormat().headingLevel();
-            if (level != 1 && level != 2) continue;
+            const auto style = block.blockFormat();
             const auto rect = document()->documentLayout()->blockBoundingRect(block);
-            const auto bottom = rect.top() + block.lineCount() * block.blockFormat().lineHeight();
+            const auto height = block.layout()->lineCount() * style.lineHeight();
+            if (style.hasProperty(QuoteBorder)) {
+                painter.fillRect(QRectF(rect.x() + style.leftMargin() - 20, rect.y(), 4, height), QColor(Theme::isDark() ? "#485463" : "#d8dce2"));
+            }
+            if (style.hasProperty(ListNumber)) {
+                const int number = style.intProperty(ListNumber);
+                const auto line = block.layout()->lineAt(0);
+                const QPointF baseline(rect.x() + style.leftMargin(), rect.y() + line.y() + line.ascent());
+                const auto color = palette().color(QPalette::Text);
+                painter.setPen(color);
+                if (number >= 0) {
+                    const auto label = QString::number(number) + ". ";
+                    painter.drawText(baseline - QPointF(QFontMetricsF(font()).horizontalAdvance(label), 0), label);
+                } else {
+                    painter.setRenderHint(QPainter::Antialiasing);
+                    painter.setBrush(number == -1 ? QBrush(color) : Qt::NoBrush);
+                    painter.setPen(number == -1 ? QPen(Qt::NoPen) : QPen(color, 1 / scale));
+                    // Chromium leaves a seven-device-pixel gap in addition to the marker width.
+                    const auto radius = font().pixelSize() * 3. / 16;
+                    painter.drawEllipse(baseline - QPointF(3 * radius + 7 / scale, 2 * radius), radius, radius);
+                    painter.setRenderHint(QPainter::Antialiasing, false);
+                }
+            }
+            if (style.headingLevel() != 1 && style.headingLevel() != 2) continue;
+            const auto bottom = rect.top() + height;
             painter.fillRect(QRectF(rect.x(), bottom + .25 * font().pixelSize() * 1.5, rect.width(), 1), border);
         }
         painter.end();
@@ -112,22 +148,54 @@ static void setArticle(ReadingView &view, const QString &source) {
     frame.setRightMargin(padding);
     qreal previousMargin = 0;
     bool previousHeading = false;
+    int previousList = -1;
     const auto article = parseArticleMarkdown(source);
     // The Linux WebEngine sample advances Noto Color Emoji by 20 px at 16 px body size.
     static const QRegularExpression pictograph(R"((?=\p{Extended_Pictographic})\X)");
     QList<QTextCharFormat> formats(article.nodes.size());
+    QList<int> parents(article.nodes.size(), -1);
     for (int i = 0; i < article.nodes.size(); ++i) {
         const auto &node = article.nodes.at(i);
         auto format = formats.at(i);
         switch (node.type) {
-        case CMARK_NODE_DOCUMENT: break;
+        case CMARK_NODE_DOCUMENT:
+        case CMARK_NODE_BLOCK_QUOTE:
+        case CMARK_NODE_LIST:
+        case CMARK_NODE_ITEM: break;
+        case CMARK_NODE_LINK:
+            format.setAnchor(true);
+            format.setAnchorHref(node.url);
+            format.setForeground(QColor(Theme::isDark() ? "#8cb4ff" : "#3567c7"));
+            break;
         case CMARK_NODE_HEADING:
         case CMARK_NODE_PARAGRAPH: {
             const bool heading = node.type == CMARK_NODE_HEADING;
             if (heading && node.level > 2) qFatal("Unsupported heading level");
             const auto size = font.pixelSize() * (heading ? 1.5 : 1.);
-            const auto gap = qMax(previousMargin, size * (heading ? 1.2 : 1.));
             QTextBlockFormat block;
+            int list = -1;
+            int depth = 0;
+            for (int j = parents[i]; j >= 0; j = parents[j]) {
+                const auto &ancestor = article.nodes.at(j);
+                if (ancestor.type == CMARK_NODE_BLOCK_QUOTE) {
+                    block.setProperty(QuoteBorder, true);
+                    block.setLeftMargin(20);
+                    block.setRightMargin(40);
+                    format.setForeground(QColor(Theme::isDark() ? "#aab6c4" : "#656d76"));
+                }
+                if (ancestor.type == CMARK_NODE_ITEM) {
+                    list = parents[j];
+                    const auto &items = article.nodes.at(list);
+                    if (!depth && ancestor.children.first() == i) {
+                        const int index = items.children.indexOf(j);
+                        block.setProperty(ListNumber, items.listStart < 0 ? -1 : items.listStart + index);
+                    }
+                    ++depth;
+                }
+            }
+            if (depth && block.intProperty(ListNumber) < 0) block.setProperty(ListNumber, -depth);
+            block.setLeftMargin(block.leftMargin() + depth * 40);
+            const auto gap = list >= 0 && list == previousList ? 0 : qMax(previousMargin, size * (heading ? 1.2 : 1.));
             block.setLineHeight(size * (heading ? 1.35 : spacing), QTextBlockFormat::FixedHeight);
             if (heading) {
                 block.setHeadingLevel(node.level);
@@ -141,6 +209,8 @@ static void setArticle(ReadingView &view, const QString &source) {
             } else {
                 if (previousHeading) {
                     block.setTopMargin(gap + .25 * font.pixelSize() * 1.5 + 1);
+                } else if (previousList >= 0) {
+                    block.setTopMargin(gap);
                 } else {
                     // Paragraphs contribute a blank line to WebEngine plain-text selections.
                     QTextBlockFormat separator;
@@ -151,6 +221,7 @@ static void setArticle(ReadingView &view, const QString &source) {
             }
             previousMargin = size * (heading ? .6 : 1.);
             previousHeading = heading;
+            previousList = list;
             break;
         }
         case CMARK_NODE_STRONG: format.setFontWeight(QFont::Bold); break;
@@ -158,11 +229,14 @@ static void setArticle(ReadingView &view, const QString &source) {
             padAfter(cursor);
             format.setFontFamilies({"Liberation Mono", "monospace"});
             format.setForeground(QColor(Theme::isDark() ? "#d05a6e" : "#cb1b45"));
-            view.inlineCode.append({cursor.position(), cursor.position() + int(node.text.size())});
+            view.decorations.append({cursor.position(), cursor.position() + int(node.text.size()), {}});
             cursor.insertText(node.text, format);
             padAfter(cursor);
             break;
         case CMARK_NODE_TEXT: {
+            if (format.isAnchor()) {
+                view.decorations.append({cursor.position(), cursor.position() + int(node.text.size()), format.foreground().color()});
+            }
             auto matches = pictograph.globalMatch(node.text);
             qsizetype start = 0;
             while (matches.hasNext()) {
@@ -182,7 +256,10 @@ static void setArticle(ReadingView &view, const QString &source) {
         }
         default: qFatal("Unsupported reading node %d", node.type);
         }
-        for (int child : node.children) formats[child] = format;
+        for (int child : node.children) {
+            parents[child] = i;
+            formats[child] = format;
+        }
     }
 }
 

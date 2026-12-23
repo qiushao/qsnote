@@ -70,6 +70,20 @@ def capture(binary, output, backend, theme, width, scale, sample):
                     rgb.paste(result["surface"], row)
                 assert len(rules) == 2 * scale, rules
                 result["rules"] = rules
+            if sample == "lists":
+                inset = (16 if width == 460 else 20) * scale
+                border = (72, 84, 99) if theme == "dark" else (216, 220, 226)
+                rows = [y for y in range(rgb.height) if rgb.getpixel((inset, y)) == border]
+                assert rows, "Missing quote border"
+                box = (inset, rows[0], inset + 4 * scale, rows[-1] + 1)
+                assert rgb.crop(box).getcolors(1) == [(4 * scale * len(rows), border)]
+                result["quote"] = [v / scale for v in box]
+                # The local link spans four ideographs at the default 16 px size.
+                link = (140, 180, 255) if theme == "dark" else (53, 103, 199)
+                underline = [y for y in rows if list(rgb.crop((0, y, rgb.width, y + 1)).getdata()).count(link) >= 62 * scale]
+                assert underline, "Missing link underline"
+                result["underline"] = [underline[0] / scale, (underline[-1] + 1) / scale]
+                rgb.paste(result["surface"], box)
             result["ink"] = ink_bounds(rgb, scale)
             if sample == "mixed":
                 colors = {color for count, color in rgb.getcolors(rgb.width * rgb.height) if count > 100}
@@ -83,7 +97,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
-    parser.add_argument("--sample", choices=("mixed", "paragraphs"), default="mixed")
+    parser.add_argument("--sample", choices=("mixed", "paragraphs", "lists"), default="mixed")
     args = parser.parse_args()
     args.output.mkdir(parents=True)
     binary = args.build.resolve() / "src/qsnote_perf"
@@ -95,6 +109,9 @@ if __name__ == "__main__":
                 assert web["selected"] and web["selected"] == web["clipboard"] == native["selected"] == native["clipboard"]
                 assert web["lines"] == native["lines"] and not native["missing"]
                 assert web["surface"] == native["surface"]
+                if args.sample == "lists":
+                    assert web["quote"] == native["quote"]
+                    assert max(abs(x - y) for x, y in zip(web["underline"], native["underline"])) <= 1
                 if args.sample == "paragraphs":
                     assert "Noto Serif CJK SC" in native["fonts"]
                     assert max(abs(x - y) for x, y in zip(web["rules"], native["rules"])) <= 1
