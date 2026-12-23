@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　D03d，Emoji。
-- **下一项**　D03e，图注与尺寸。
-- **最近通过**　2026-12-23，D03c 验证通过，C01 的严格像素差异仍在。
+- **当前任务**　D03e，图注与尺寸。
+- **下一项**　D03f，Front Matter 和摘要。
+- **最近通过**　2026-12-23，D03d 验证通过，C01 的严格像素差异仍在。
 - **阻塞项**　M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。B 阶段可继续。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -182,7 +182,8 @@
     - 2026-12-23 | `d7b4af4` + 本项改动 | Linux Qt 6.4.2 Release，原 Web 导出与共享解析。自动链接 4 组与导出 href 及源码标签一致，支持 ASCII HTTP(S)、FTP、邮箱，排除裸域名、行内代码和显式链接内部。国际域名、转义与实体、复杂 URL 和标点仍需整篇回退。 导出 1/1，A05 77/78，唯一差异与 C01 相同。[原始数据](tests/perf/results/D03b-d7b4af4-linux/)。
   - [x] **D03c 上下标与标记**　核对分隔符、空白和代码。
     - 2026-12-23 | `ae67811` + 本项改动 | Linux Qt 6.4.2 Release，原 Web 导出与共享解析。上下标、转义空格、标记嵌套加粗、删除线、代码反例以及标题共 5 例。额外标题测试发现 ID 漏了上下标，已由 ho-x 修正到 h2o-x2。未覆盖跨行、实体、链接文字内的上下标。 导出 1/1，A05 77/78，唯一差异与 C01 相同。[原始数据](tests/perf/results/D03c-ae67811-linux/)。
-  - [ ] **D03d Emoji**　对照别名、短码与原文。
+  - [x] **D03d Emoji**　对照别名、短码与原文。
+    - 2026-12-23 | `917e211` + 本项改动 | Linux Qt 6.4.2 Release，原 Web 导出与共享解析。从仓库 markdown-it-emoji 1.4.0（MIT）提取离线词典。3 例含标题、代码、网址和未知短码，逐一对照 1549 项独立写法通过。首测漏掉 x-)、X-)、8-)、B-) 已修复。连续输入 `:$ :-$` 误命中公式，D04 须回退，保留 initial.tar.gz。 导出 1/1，A05 77/78，唯一差异与 C01 相同。[原始数据](tests/perf/results/D03d-917e211-linux/)。
   - [ ] **D03e 图注与尺寸**　区分独立图片和行内图片。
   - [ ] **D03f Front Matter 和摘要**　对照文首边界与 `<!-- more -->`。
   - [ ] **D03g 提示框和步骤**　核对两种提示框及有序步骤。
@@ -393,6 +394,9 @@ B03 起，`replay` 在新公式提交时注入上一页的返回值，并验证�
 
 ```bash
 python3 -B tests/perf/articles.py --build build-perf > articles.json
+python3 -B tests/perf/emoji.py > dictionary.json
+# D03d 词典更新核对，只有从仓库的 markdown-it-emoji 1.4.0（MIT）重新提取时用 Node
+node scripts/extract-emoji.js | cmp - src/resources/emoji.json
 ```
 
 脚本在隔离目录中保存原始换行，输出输入、UTF-8 行列、UTF-16 半开区间、源码切片和实际导出 DOM。

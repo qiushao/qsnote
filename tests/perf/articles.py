@@ -8,6 +8,8 @@ from xml.etree import ElementTree
 
 from run import launch
 
+EMOJI = json.loads((Path(__file__).resolve().parents[2] / "src/resources/emoji.json").read_text())
+
 
 COMMON = """# 标题😀
 
@@ -74,6 +76,11 @@ SAMPLES.update({"scripts": "H~2~O x^2^ ==重点==\n",
                 "scripts-esc": "a^b\\ c^ d~e\\ f~\n"})
 
 
+SAMPLES.update({"emoji": ":smile: :+1: :heart: :tada: :cn: :)\n",
+                "emoji-no": ":not_an_emoji: :SMILE: `:smile:` http://qt.io/:smile:\n",
+                "emoji-mix": "# A :smile: B\n\n🌱 **:wave:** x:smile:y :grinning: :-D\n"})
+
+
 def run(binary, samples):
     with tempfile.TemporaryDirectory(prefix="qsnote-articles-") as home:
         root = Path(home)
@@ -133,7 +140,9 @@ def check_shared(result, source):
         assert 0 <= start <= end <= len(raw) // 2
         text = raw[start * 2:end * 2].decode("utf-16-le")
         assert not text.endswith("\r")
-        if node.get("text") in ("中", "😀", "列一", "列二", "链接"):
+        if node.get("emoji"):
+            assert EMOJI[text] == node["text"]
+        elif node.get("text") in ("中", "😀", "列一", "列二", "链接"):
             assert text == node["text"], node
     headings = [nodes[i] for i in parsed["headings"]]
     assert [(n["level"], n["id"]) for n in headings] == [
@@ -201,3 +210,8 @@ if __name__ == "__main__":
             (el.tag, el.text) for el in root.iter() if el.tag in ("sub", "sup")], name
         assert [n["marked"] for n in nodes if n.get("marked")] == [True for el in root.iter("mark")]
         assert "".join(n.get("text", "") for n in nodes) == "".join("".join(p.itertext()) for p in root.iter("p"))
+    for name in ("emoji", "emoji-no", "emoji-mix"):
+        sample = results[name + ".md"]
+        nodes = sample["parsed"]["nodes"]
+        native = "".join(n.get("text", "") for n in nodes if "level" not in n)
+        assert native == "".join("".join(el.itertext()) for el in dom(sample)), name

@@ -1,7 +1,10 @@
 #include "ArticleParser.h"
 #include "../../third_party/vtextedit/src/markdowneditor/cmarkadapter.h"
 
+#include <QFile>
 #include <QHash>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QSet>
 
@@ -36,17 +39,31 @@ void setRange(ArticleNode &item, cmark_node *node, const LineOffsetTable &offset
 
 void expandInlineText(ParsedArticle &article, cmark_node *node, int parent, const QString &source) {
     const auto &text = article.nodes.constLast();
-    if (!text.text.contains("://") && !text.text.contains('@') && !text.text.contains('^') && !text.text.contains('~')) return;
+    static const QRegularExpression trigger("[:;@^~<)]");
+    if (!text.text.contains(trigger)) return;
     const auto raw = source.mid(text.start, text.end - text.start);
     auto unescape = [](QString value) { return value.replace("\\^", "^").replace("\\~", "~"); };
     if (raw != text.text && unescape(raw) != text.text) return;
     for (auto *p = cmark_node_parent(node); p; p = cmark_node_parent(p)) {
         if (cmark_node_get_type(p) == CMARK_NODE_LINK || cmark_node_get_type(p) == CMARK_NODE_IMAGE) return;
     }
-    static const QRegularExpression pattern(
-        R"((?:^|(?<=[\s(]))((?:https?|ftp)://[a-z0-9.-]+(?::[0-9]+)?(?:[/?#][a-z0-9._~%+&=?#/:-]*)?|[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,})(?=$|[\s),.!?]))"
-        R"(|(?<![\\^])\^((?:\\ |[^\s^\\])+)\^(?!\^)|(?<![\\~])~((?:\\ |[^\s~\\])+)~(?!~))",
-        QRegularExpression::CaseInsensitiveOption);
+    static const auto emoji = [] {
+        QFile file(":/emoji.json");
+        file.open(QIODevice::ReadOnly);
+        return QJsonDocument::fromJson(file.readAll()).object();
+    }();
+    static const QRegularExpression pattern = [] {
+        QStringList shortcuts;
+        for (const auto &key : emoji.keys()) {
+            if (!key.endsWith(':')) shortcuts.append(QRegularExpression::escape(key));
+        }
+        shortcuts.sort();
+        std::reverse(shortcuts.begin(), shortcuts.end());
+        return QRegularExpression(QStringLiteral(
+        R"((?:^|(?<=[\s(]))((?i:https?|ftp)://[a-zA-Z0-9.-]+(?::[0-9]+)?(?:[/?#][a-zA-Z0-9._~%+&=?#/:-]*)?|[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})(?=$|[\s),.!?]))"
+        R"(|(?<![\\^])\^((?:\\ |[^\s^\\])+)\^(?!\^)|(?<![\\~])~((?:\\ |[^\s~\\])+)~(?!~))"
+        R"(|(:[a-z0-9_+-]+:|(?<![^\p{P}\p{Z}\p{Cc}])(?:%1)(?![^\p{P}\p{Z}\p{Cc}])))").arg(shortcuts.join('|')));
+    }();
     auto matches = pattern.globalMatch(raw);
     if (!matches.hasNext()) return;
 
@@ -68,6 +85,13 @@ void expandInlineText(ParsedArticle &article, cmark_node *node, int parent, cons
         const int start = int(match.capturedStart());
         int end = int(match.capturedEnd());
         if (cursor < start) append(parent, cursor, start, CMARK_NODE_TEXT);
+        if (match.capturedStart(4) >= 0) {
+            const auto glyph = emoji.value(match.captured(4)).toString();
+            if (glyph.isEmpty()) append(parent, start, end, CMARK_NODE_TEXT);
+            else article.nodes[append(parent, start, end, CMARK_NODE_CUSTOM_INLINE)].text = glyph;
+            cursor = end;
+            continue;
+        }
         if (match.capturedStart(1) < 0) {
             const bool sup = match.capturedStart(2) >= 0;
             auto &script = article.nodes[append(parent, start, end, CMARK_NODE_CUSTOM_INLINE)];

@@ -1,0 +1,8 @@
+ M src/core/ArticleParser.cpp
+ M src/resources/ui.qrc
+ M tasks.md
+ M tests/perf/ArticleProbe.cpp
+ M tests/perf/articles.py
+?? scripts/extract-emoji.js
+?? src/resources/emoji.json
+?? tests/perf/emoji.py
