@@ -82,7 +82,7 @@ void tableCells(const ParsedArticle &article, const ArticleNode &table, const QD
 }
 }
 
-QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const QJsonObject &plantUml) {
+QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const QJsonObject &plantUml, const QJsonObject &pyplot) {
     QDomDocument document;
     auto root = document.createElement("article");
     root.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
@@ -94,6 +94,7 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
     const auto &nodes = article.nodes;
     QList<QDomElement> parents(nodes.size());
     QList<int> owners(nodes.size(), 0);
+    int pyplotIndex = 0;
     for (int child : nodes.first().children) parents[child] = root;
     for (int i = 1; i < nodes.size(); ++i) {
         auto parent = parents.at(i);
@@ -146,6 +147,14 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
         case CMARK_NODE_CODE_BLOCK: {
             // article.js allocates an ID for every fence, including plain code.
             ++diagramId_;
+            if (node.isPyplot()) {
+                auto diagram = add(parent, "div", "diagram");
+                diagram.setAttribute("id", "diagram-" + QString::number(diagramId_));
+                auto image = add(diagram, "img");
+                image.setAttribute("alt", "Python / matplotlib");
+                image.setAttribute("src", "data:image/png;base64," + pyplot.value(QString::number(pyplotIndex++)).toString());
+                break;
+            }
             if (!node.isPlantUml()) {
                 codeBlock(parent, node);
                 break;

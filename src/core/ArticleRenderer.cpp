@@ -194,16 +194,27 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
     bool cacheable = !markdown.contains("plantuml", Qt::CaseInsensitive) && !markdown.contains("puml", Qt::CaseInsensitive) && !markdown.contains("pyplot", Qt::CaseInsensitive);
     const auto path = cachePath(documentId);
     const auto article = parseArticleMarkdown(markdown);
-    bool native = canRenderArticle(markdown, article, true);
+    bool native = canRenderArticle(markdown, article, true, true);
 #ifdef QSNOTE_BUILD_PERF
     if (forceWeb_) native = false;
 #endif
     QVariantList sources;
+    QVariantList pyplotBlocks;
     if (native) {
+        int pyplotIndex = 0;
         for (const auto &node : article.nodes) {
-            if (node.isPlantUml()) sources.append(node.text);
+            if (node.isPlantUml()) {
+                sources.append(node.text);
+            } else if (node.isPyplot()) {
+                const int line = node.start > 0 ? static_cast<int>(QStringView(markdown).left(node.start).count(QLatin1Char('\n'))) : 0;
+                pyplotBlocks.append(QVariantMap{{"source", node.text}, {"line", line}, {"index", QString::number(pyplotIndex++)}});
+            }
         }
-        if (!sources.isEmpty()) cacheable = false;
+        if (!sources.isEmpty() || !pyplotBlocks.isEmpty()) cacheable = false;
+        // Disabled or out-of-notebook pyplot in loose mode needs Prism Python highlighting.
+        if (!pyplotBlocks.isEmpty() && !strict_ && !PyplotEnvironment::executionError(notebookRoot_, directory).isEmpty()) {
+            native = false;
+        }
     }
     const auto key = cacheKey(markdown, native);
     QFile cache(path);
@@ -219,8 +230,18 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
     if (native) {
         writeRenderLog(logFile_, "Rendering native article");
         QJsonObject plantUml;
-        rendered = renderPlantUml(sources, plantUml, error);
-        if (rendered) document = renderNative(article, plantUml);
+        QJsonObject pyplot;
+        bool pyplotError = false;
+        rendered = renderPlantUml(sources, plantUml, error)
+            && renderPyplot(pyplotBlocks, directory, pyplot, error, &pyplotError);
+        if (rendered) {
+            if (pyplotError) {
+                // Reuse already-computed graphics so fallback does not re-execute Python or PlantUML.
+                rendered = renderUncached(markdown, directory, document, error, cacheable, &plantUml, &pyplot);
+            } else {
+                document = renderNative(article, plantUml, pyplot);
+            }
+        }
     } else {
         rendered = renderUncached(markdown, directory, document, error, cacheable);
     }
@@ -269,7 +290,37 @@ bool ArticleRenderer::renderPlantUml(const QVariantList &sources, QJsonObject &p
     return true;
 }
 
-bool ArticleRenderer::renderUncached(const QString &markdown, const QString &directory, QDomDocument &document, QString *error, bool &cacheable) {
+bool ArticleRenderer::renderPyplot(const QVariantList &blocks, const QString &directory, QJsonObject &pyplot, QString *error, bool *hadError) {
+    if (hadError) *hadError = false;
+    for (const auto &value: blocks) {
+        const auto block = value.toMap();
+        const auto source = block.value("source").toString();
+        PyplotRenderer renderer;
+        QEventLoop loop;
+        QByteArray png;
+        QString message;
+        QObject::connect(&renderer, &PyplotRenderer::finished, &loop, [&](const QByteArray &data, const QString &failure) {
+            png = data; message = failure; loop.quit();
+        });
+        QTimer::singleShot(0, &renderer, [&] { renderer.render(source, notebookRoot_, directory, false); });
+        loop.exec(QEventLoop::ExcludeUserInputEvents);
+        if (!message.isEmpty()) {
+            if (strict_) {
+                *error = QCoreApplication::translate("ArticleRenderer", "pyplot 代码块（行 %1）：%2").arg(block.value("line").toInt() + 1).arg(message);
+                return false;
+            }
+            if (hadError) *hadError = true;
+            writeRenderLog(logFile_, "Pyplot fallback: " + message);
+            pyplot[block.value("index").toString()] = QJsonObject{{"error", message}};
+            continue;
+        }
+        pyplot[block.value("index").toString()] = QString::fromLatin1(png.toBase64());
+    }
+    return true;
+}
+
+bool ArticleRenderer::renderUncached(const QString &markdown, const QString &directory, QDomDocument &document, QString *error, bool &cacheable,
+                                     const QJsonObject *precomputedPlantUml, const QJsonObject *precomputedPyplot) {
     if (!browser_) {
         writeRenderLog(logFile_, "Loading renderer resources");
         browser_ = std::make_unique<ExportPage>(logFile_);
@@ -308,31 +359,11 @@ bool ArticleRenderer::renderUncached(const QString &markdown, const QString &dir
     // HTML code elements may spell the language using character entities.
     if (!prepared.value("pyplot").toList().isEmpty() || !prepared.value("plantUml").toList().isEmpty()) cacheable = false;
     QJsonObject plantUml;
-    if (!renderPlantUml(prepared.value("plantUml").toList(), plantUml, error)) return false;
+    if (precomputedPlantUml) plantUml = *precomputedPlantUml;
+    else if (!renderPlantUml(prepared.value("plantUml").toList(), plantUml, error)) return false;
     QJsonObject pyplot;
-    for (const auto &value: prepared.value("pyplot").toList()) {
-        const auto block = value.toMap();
-        const auto source = block.value("source").toString();
-        PyplotRenderer renderer;
-        QEventLoop loop;
-        QByteArray png;
-        QString message;
-        QObject::connect(&renderer, &PyplotRenderer::finished, &loop, [&](const QByteArray &data, const QString &failure) {
-            png = data; message = failure; loop.quit();
-        });
-        QTimer::singleShot(0, &renderer, [&] { renderer.render(source, notebookRoot_, directory, false); });
-        loop.exec(QEventLoop::ExcludeUserInputEvents);
-        if (!message.isEmpty()) {
-            if (strict_) {
-                *error = QCoreApplication::translate("ArticleRenderer", "pyplot 代码块（行 %1）：%2").arg(block.value("line").toInt() + 1).arg(message);
-                return false;
-            }
-            writeRenderLog(logFile_, "Pyplot fallback: " + message);
-            pyplot[block.value("index").toString()] = QJsonObject{{"error", message}};
-            continue;
-        }
-        pyplot[block.value("index").toString()] = QString::fromLatin1(png.toBase64());
-    }
+    if (precomputedPyplot) pyplot = *precomputedPyplot;
+    else if (!renderPyplot(prepared.value("pyplot").toList(), directory, pyplot, error)) return false;
     QString mathCss;
     if (prepared.value("math").toBool()) {
         writeRenderLog(logFile_, "Loading math styles and fonts");

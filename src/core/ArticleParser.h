@@ -26,6 +26,9 @@ struct ArticleNode {
     [[nodiscard]] bool isPlantUml() const {
         return type == CMARK_NODE_CODE_BLOCK && (language == "plantuml" || language == "puml");
     }
+    [[nodiscard]] bool isPyplot() const {
+        return type == CMARK_NODE_CODE_BLOCK && language == "pyplot";
+    }
 };
 
 struct ArticleImage {
@@ -59,4 +62,4 @@ struct ParsedArticle {
 };
 
 ParsedArticle parseArticleMarkdown(const QString &source);
-bool canRenderArticle(const QString &source, const ParsedArticle &article, bool allowPlantUml = false);
+bool canRenderArticle(const QString &source, const ParsedArticle &article, bool allowPlantUml = false, bool allowPyplot = false);

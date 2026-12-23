@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　F02，Pyplot。
-- **下一项**　F03，Graphviz。
-- **最近通过**　2026-12-23，F01c PlantUML 交互阅读（F01 全部通过），离屏 1×/2× 布局偏差 ≤ 0.20 px，PNG 逐字节一致，预览 5/5。正式版阅读仍为 WebEngine。
+- **当前任务**　F02b，Pyplot 就地卡片。
+- **下一项**　F02c，Pyplot 交互阅读。
+- **最近通过**　2026-12-23，F02a Pyplot 静态导出，13/13 与 WebEngine 一致且无重复执行，导出组 3/3。正式版阅读仍为 WebEngine。
 - **阻塞项**　E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -279,6 +279,11 @@
     - 离屏 1× 与 2× 对照 WebEngine 均全部通过：别名与显式定界符（118 × 134）、窄视口 300 px 等比缩放（268 × 73.19）、浅/深色主题、语法错误源码块与红字回显、查找（成功时不命中源码、失败时命中源码与错误信息）、左键放大关闭、右键复制与另存（PNG 逐字节等于 PlantUML 原图，无额外 2× 栅格化）、外部 `!include` 刷新、取消（PID 消失且无 `QProcess` 销毁警告）、真实 30 秒超时（29.53 / 30.05 s）及恢复。1× / 2× 图表与错误块边界偏差均 ≤ 0.20 px（错误块 ≤ 0.02 px）。同篇重复围栏调用次数 Web 2 → 原生 1，混有 `$x$` 时回退 WebEngine 且仅执行 1 次（无重复执行）。
     - X11 实窗（`xcb`，本机分数缩放 1.2×、`839 × 623`）全部功能与交互通过，图表边界偏差 ≤ 0.54 px，仅错误源码块 3 行累计高差 2.51 px（111.30 vs 113.81，属分数缩放下等宽行高取整差异，未放宽断言）。预览组 5/5、原生阅读任务/交互/模式/查找/定位/标题/滚动 7 项回归、常规 clang-tidy `qsnote` 构建均通过。正式版阅读仍为 WebEngine。[改前失败、实测数据和日志](tests/perf/results/F01c-eb8f249-linux/)。
 - [ ] **F02 Pyplot**　复用 `PyplotRenderer`。核对执行开关、笔记本与目录限制、禁用时源码展示、解释器变化、缓存和回退不重复执行。
+  - [x] **F02a**　静态导出。
+    - 2026-12-23 | `6962dc5` + ArticleRenderer | Linux Qt 6.4.2 Release，Python 3.12.3、matplotlib 3.6.3、PlantUML 1.2020.02。改前纯 `pyplot` 文章全部创建网页。现抽出 `ArticleRenderer::renderPyplot`，整篇可原生渲染时复用 `PyplotRenderer`（`useCache = false`）并直接生成 `div.diagram > img[alt="Python / matplotlib"]`；严格模式禁用、越界目录、缺解释器或脚本异常直接按“pyplot 代码块（行 N）：…”报错且不建网页；宽松模式禁用/越界直接走 WebEngine（0 次 Python 执行）保留 Prism Python 着色源码，运行期报错回退 WebEngine 时复用已计算结果，不重复执行 Python 或 PlantUML。
+    - 13 组对照全部与强制 Web 规范化 XML、PNG 字节及错误正文一致：有效严/宽导出、修改外部 `data.txt` 刷新（300 × 225，7,901 → 7,567 B，无缓存串用）、切换解释器与缺失解释器、禁用严/宽、笔记本外目录严/宽、第 3 行脚本异常严/宽、混有 `$x$` 及混有 PlantUML+异常 pyplot。8 组无需 Prism/数学的用例网页数 1 → 0，其余 5 组回退且调用次数均为预期 0/1 次（`mixed-plant-err` 的 Python 和 PlantUML 各仅执行 1 次）。过滤、缓存、PlantUML 导出、离线帮助、导出组 3/3 与常规 clang-tidy 构建均通过。[改前、实测数据和日志](tests/perf/results/F02a-6962dc5-linux/)。
+  - [ ] **F02b**　就地卡片。
+  - [ ] **F02c**　交互阅读。
 - [ ] **F03 Graphviz**　由就地 sfdp 的本地路径逐个扩展 dot、graphviz、neato、twopi、circo、fdp、osage、patchwork。对照 Viz.js 字体、节点、箭头和透明背景。无本地工具时保留离线输出能力。
 - [ ] **F04 LayerArch**　按 [语法规范](docs/user/reference/layer-arch-syntax-spec.md) 和 `layer-arch.js` 移植解析、布局与绘制。验证跨列、继承、E001～E009 和行号。
 - [ ] **F05 plot**　对齐 `simple-plot.js` 的表达式、限制、隐式乘法、采样、渐近线和纵轴范围，再核对 `plot.js` 的刻度、渐变和发光。
@@ -531,6 +536,10 @@ F01a 在 PATH 中提供 PlantUML，运行 `python3 -B tests/perf/plantuml_export
 F01b 用 `python3 -B tests/perf/plantuml_cards.py build-perf/results/plant-cards-$(date +%Y%m%d-%H%M%S)`，实窗另加 `--platform xcb`。需 Linux /proc、PlantUML、Pillow。只在隔离进程取消和超时测试中使用临时 PATH。
 
 F01c 用 `python3 -B tests/perf/plantuml_reading.py build-perf/results/plant-reading-$(date +%Y%m%d-%H%M%S)`，2× 另加 `QT_SCALE_FACTOR=2`，实窗另加 `--platform xcb`。需 Linux /proc、PlantUML、Pillow。只在隔离进程取消、超时与调用计数测试中使用临时 PATH。
+
+### Pyplot · F02
+
+F02a 需 Python 3、matplotlib、PlantUML 与 Pillow，运行 `python3 -B tests/perf/pyplot_export.py build-perf/results/pyplot-export-$(date +%Y%m%d-%H%M%S)`。用独立笔记本、子目录与外部目录分别核对强制 Web 与原生导出的 13 组用例。
 
 ### 回归组
 

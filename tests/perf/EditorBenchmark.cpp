@@ -1258,6 +1258,7 @@ int probeReadingScroll(const QString &backend);
 int probeReadingWorkspace(const QString &backend);
 int probeReading(const QString &backend, const QString &theme, int width, const QString &sample);
 int probeArticles(bool filters, bool forceWeb);
+int probePyplotExport(bool forceWeb);
 int benchmarkExport(const QString &format);
 int benchmarkReader(const QString &format);
 int benchmarkWindow(const QString &path, bool paged);
@@ -1290,6 +1291,7 @@ int main(int argc, char **argv) {
     if (mode == "article-cache") return probeArticleCache();
     if (mode == "article-probe") return probeArticles(false, true);
     if (mode == "article-filter" || mode == "article-filter-web") return probeArticles(true, mode == "article-filter-web");
+    if (mode == "pyplot-export" || mode == "pyplot-export-web") return probePyplotExport(mode == "pyplot-export-web");
     if (mode == "chm-export") return benchmarkExport("chm");
     if (mode == "site" || mode == "html" || mode == "epub") return benchmarkExport(mode);
     if (argc == 3 && QString::fromLocal8Bit(argv[2]).startsWith("prototype"))

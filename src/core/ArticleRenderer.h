@@ -27,14 +27,17 @@ private:
 #ifdef QSNOTE_BUILD_PERF
     friend int probeArticleCache();
     friend int probeArticles(bool filters, bool forceWeb);
+    friend int probePyplotExport(bool forceWeb);
     bool forceWeb_ = false;
 #endif
     [[nodiscard]] QByteArray cacheKey(const QString &markdown, bool native) const;
     [[nodiscard]] QString cachePath(const QString &documentId) const;
     bool renderPlantUml(const QVariantList &sources, QJsonObject &plantUml, QString *error);
-    QDomDocument renderNative(const ParsedArticle &article, const QJsonObject &plantUml);
+    bool renderPyplot(const QVariantList &blocks, const QString &directory, QJsonObject &pyplot, QString *error, bool *hadError = nullptr);
+    QDomDocument renderNative(const ParsedArticle &article, const QJsonObject &plantUml, const QJsonObject &pyplot = {});
     int diagramId_ = 0;
-    bool renderUncached(const QString &markdown, const QString &directory, QDomDocument &document, QString *error, bool &cacheable);
+    bool renderUncached(const QString &markdown, const QString &directory, QDomDocument &document, QString *error, bool &cacheable,
+                        const QJsonObject *precomputedPlantUml = nullptr, const QJsonObject *precomputedPyplot = nullptr);
     QFile logFile_;
     QString notebookRoot_;
     QString cacheDirectory_;

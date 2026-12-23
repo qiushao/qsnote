@@ -1,5 +1,6 @@
 #include "core/ArticleParser.h"
 #include "core/ArticleRenderer.h"
+#include "core/PyplotRenderer.h"
 #include "../../third_party/vtextedit/src/markdowneditor/cmarkadapter.h"
 
 #include <QDir>
@@ -162,6 +163,53 @@ int probeArticleCache() {
     for (bool web : {true, false, true, false, false}) {
         renderer.forceWeb_ = web;
         render(renderer, body, true);
+    }
+    printf("%s\n", QJsonDocument(results).toJson(QJsonDocument::Compact).constData());
+    return 0;
+}
+
+int probePyplotExport(bool forceWeb) {
+    QFile specFile("spec.json");
+    if (!specFile.open(QIODevice::ReadOnly)) qFatal("Cannot open spec.json");
+    const auto cases = QJsonDocument::fromJson(specFile.readAll()).array();
+    QJsonObject results;
+    for (const auto &value : cases) {
+        const auto item = value.toObject();
+        const auto name = item["name"].toString();
+        const auto notebook = item["notebook"].toString();
+        const auto directory = item["directory"].toString();
+        const auto source = item["source"].toString();
+        PyplotEnvironment::instance().setEnabled(item["enabled"].toBool());
+        PyplotEnvironment::instance().setInterpreter(item["interpreter"].toString());
+        if (item.contains("writeFile")) {
+            const auto update = item["writeFile"].toObject();
+            QFile data(update["path"].toString());
+            if (!data.open(QIODevice::WriteOnly)) qFatal("Cannot write fixture file");
+            data.write(update["content"].toString().toUtf8());
+        }
+        const auto callLog = item["callLog"].toString();
+        if (!callLog.isEmpty()) QFile::remove(callLog);
+        const auto plantLog = item["plantLog"].toString();
+        if (!plantLog.isEmpty()) QFile::remove(plantLog);
+        ArticleRenderer renderer(notebook, "probe-" + name);
+        renderer.forceWeb_ = forceWeb;
+        renderer.setStrict(item["strict"].toBool(true));
+        QDomDocument document;
+        QString error;
+        const bool ok = renderer.render(source, item["docId"].toString(name), directory, document, &error);
+        auto countLines = [](const QString &path) {
+            if (path.isEmpty()) return 0;
+            QFile f(path);
+            if (!f.open(QIODevice::ReadOnly)) return 0;
+            return int(f.readAll().split('\n').size()) - 1;
+        };
+        results[name] = QJsonObject{
+            {"page", bool(renderer.browser_)},
+            {"ok", ok},
+            {"output", ok ? document.toString(-1) : error},
+            {"pythonCalls", countLines(callLog)},
+            {"plantCalls", countLines(plantLog)}
+        };
     }
     printf("%s\n", QJsonDocument(results).toJson(QJsonDocument::Compact).constData());
     return 0;
