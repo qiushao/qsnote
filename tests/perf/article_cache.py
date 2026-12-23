@@ -15,8 +15,8 @@ with tempfile.TemporaryDirectory(prefix="qsnote-cache-") as home:
     lines = log.read_text().splitlines()
     print(json.dumps({"runs": results, "log": lines}, ensure_ascii=False, indent=2), flush=True)
     assert [sample["ok"] for sample in results[:4]] == [True, False, True, False]
-    assert len(results) == 19 and all(r["ok"] for r in results[4:])
+    assert len(results) == 24 and all(r["ok"] for r in results[4:])
     assert all("native-marker" not in r["output"] for r in results)
     decisions = ["hit" if "Cache hit:" in line else "miss" for line in lines if "Cache hit:" in line or "Cache miss;" in line]
-    assert [i for i, decision in enumerate(decisions) if decision == "hit"] == [2, 5, 7, 11], decisions
+    assert [i for i, decision in enumerate(decisions) if decision == "hit"] == [2, 5, 7, 11, 23], decisions
     assert len(decisions) == len(results)

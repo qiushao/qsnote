@@ -80,6 +80,7 @@ add_executable(qsnote WIN32 MACOSX_BUNDLE
         core/TextEncoding.h
         core/AtomicFile.cpp
         core/AtomicFile.h
+        core/ArticleDom.cpp
         core/ArticleParser.cpp
         core/ArticleParser.h
         core/ArticleRenderer.cpp

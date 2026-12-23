@@ -6,6 +6,7 @@
 #include <memory>
 
 class QWebEnginePage;
+struct ParsedArticle;
 
 // Uses the preview's Markdown, highlighting and graphics implementation.
 class ArticleRenderer {
@@ -24,9 +25,12 @@ public:
 private:
 #ifdef QSNOTE_BUILD_PERF
     friend int probeArticleCache();
+    friend int probeArticles(bool filters);
+    bool forceWeb_ = false;
 #endif
     [[nodiscard]] QByteArray cacheKey(const QString &markdown, bool native) const;
     [[nodiscard]] QString cachePath(const QString &documentId) const;
+    static QDomDocument renderNative(const ParsedArticle &article);
     bool renderUncached(const QString &markdown, const QString &directory, QDomDocument &document, QString *error, bool &cacheable);
     QFile logFile_;
     QString notebookRoot_;

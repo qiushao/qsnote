@@ -80,6 +80,7 @@ static QJsonObject parsed(const QString &source) {
 
 int probeArticles(bool filters) {
     ArticleRenderer renderer(QDir::currentPath(), "probe");
+    renderer.forceWeb_ = !filters;
     QJsonObject result;
     for (const auto &name : QDir().entryList({"*.md"}, QDir::Files)) {
         QFile file(name);
@@ -103,7 +104,12 @@ int probeArticles(bool filters) {
             continue;
         }
         if (!renderer.render(source, name, QDir::currentPath(), document, &error)) qFatal("%s", qPrintable(error));
-        result[name] = QJsonObject{{"cmark", inspect(bytes, source)}, {"web", document.toString(-1)}, {"parsed", parsed(source)}};
+        QJsonObject sample{{"cmark", inspect(bytes, source)}, {"web", document.toString(-1)}, {"parsed", parsed(source)}};
+        ArticleRenderer candidate(QDir::currentPath(), "candidate");
+        if (!candidate.render(source, name, QDir::currentPath(), document, &error)) qFatal("%s", qPrintable(error));
+        sample["page"] = bool(candidate.browser_);
+        sample["actual"] = document.toString(-1);
+        result[name] = sample;
     }
     printf("%s\n", QJsonDocument(result).toJson(QJsonDocument::Compact).constData());
     return 0;
@@ -152,6 +158,10 @@ int probeArticleCache() {
     for (const auto &text : {QString("plantuml"), QString("puml"), QString("pyplot")}) {
         render(renderer, text, true);
         render(renderer, text, true);
+    }
+    for (bool web : {true, false, true, false, false}) {
+        renderer.forceWeb_ = web;
+        render(renderer, body, true);
     }
     printf("%s\n", QJsonDocument(results).toJson(QJsonDocument::Compact).constData());
     return 0;

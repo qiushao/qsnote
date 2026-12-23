@@ -1,0 +1,182 @@
+#include "ArticleRenderer.h"
+#include "ArticleParser.h"
+
+#include <QCoreApplication>
+
+namespace {
+QDomElement add(QDomNode parent, const QString &tag, const QString &style = {}) {
+    auto element = parent.ownerDocument().createElement(tag);
+    if (!style.isEmpty()) element.setAttribute("class", style);
+    parent.appendChild(element);
+    return element;
+}
+
+void text(QDomNode parent, const QString &value) {
+    if (!value.isEmpty()) parent.appendChild(parent.ownerDocument().createTextNode(value));
+}
+
+void codeBlock(QDomElement parent, const ArticleNode &node) {
+    const auto language = node.language;
+    if (!language.isEmpty()) parent = add(parent, "div", "code-toolbar");
+    auto figure = add(parent, "figure", "code-block");
+    auto copy = add(figure, "button", "code-copy");
+    copy.setAttribute("type", "button");
+    text(copy, QCoreApplication::translate("Web", "复制"));
+    auto pre = add(figure, "pre");
+    auto code = add(pre, "code");
+    if (!language.isEmpty()) {
+        figure.setAttribute("data-language", language);
+        pre.setAttribute("tabindex", "0");
+        pre.setAttribute("class", "language-" + language);
+        code.setAttribute("class", "language-" + language);
+    }
+    text(code, node.text);
+}
+
+void imageElement(const QDomElement &parent, const ArticleNode &node, const ArticleImage &image) {
+    auto element = add(parent, "img");
+    element.setAttribute("src", node.url);
+    element.setAttribute("alt", image.figure ? QString() : image.label);
+    if (!node.title.isEmpty()) element.setAttribute("title", node.title);
+    QStringList styles;
+    auto dimension = [&](const QString &name, const QString &value) {
+        if (value.isEmpty()) return;
+        element.setAttribute(name, value);
+        styles.append(name + ": " + value + (value.endsWith('%') ? ";" : "px;"));
+    };
+    dimension("width", image.width);
+    dimension("height", image.height);
+    if (!styles.isEmpty()) element.setAttribute("style", styles.join(' '));
+    if (image.figure && !image.label.isEmpty()) text(add(parent, "figcaption"), image.label);
+}
+
+void tableCells(const ParsedArticle &article, const ArticleNode &table, const QDomElement &element,
+                QList<QDomElement> &parents) {
+    const auto &nodes = article.nodes;
+    const auto &divider = nodes.at(table.children.at(1));
+    text(element, "\n");
+    QDomElement group;
+    for (int i = 0; i < table.children.size(); ++i) {
+        if (i == 1) continue;
+        if (i == 0 || i == 2) {
+            group = add(element, i == 0 ? "thead" : "tbody");
+            text(element, "\n");
+            text(group, "\n");
+        }
+        auto row = add(group, "tr");
+        text(group, "\n");
+        text(row, "\n");
+        const auto &cells = nodes.at(table.children.at(i)).children;
+        for (int j = 0; j < divider.children.size(); ++j) {
+            auto cell = add(row, i == 0 ? "th" : "td");
+            text(row, "\n");
+            const auto marker = nodes.at(divider.children.at(j)).text.trimmed();
+            const bool left = marker.startsWith(':');
+            const bool right = marker.endsWith(':');
+            if (left || right) cell.setAttribute("style", left && right ? "text-align:center" : left ? "text-align:left" : "text-align:right");
+            if (j < cells.size()) {
+                for (int child : nodes.at(cells.at(j)).children) parents[child] = cell;
+            }
+        }
+    }
+}
+}
+
+QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article) {
+    QDomDocument document;
+    auto root = document.createElement("article");
+    root.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
+    root.setAttribute("class", "qsnote-article");
+    document.appendChild(root);
+
+    // The flat tree is in source order. Assign each child its output parent
+    // before visiting it, including cells and tight-list paragraphs without wrappers.
+    const auto &nodes = article.nodes;
+    QList<QDomElement> parents(nodes.size());
+    QList<int> owners(nodes.size(), 0);
+    for (int child : nodes.first().children) parents[child] = root;
+    for (int i = 1; i < nodes.size(); ++i) {
+        auto parent = parents.at(i);
+        if (parent.isNull()) continue;
+        const auto &node = nodes.at(i);
+        const auto &owner = nodes.at(owners.at(i));
+        QDomElement element;
+        bool newline = node.type < CMARK_NODE_FIRST_INLINE;
+        if (owner.type == CMARK_NODE_ITEM && node.type != CMARK_NODE_PARAGRAPH
+            && !parent.lastChild().nodeValue().endsWith('\n')) text(parent, "\n");
+        switch (node.type) {
+        case CMARK_NODE_HEADING:
+            element = add(parent, "h" + QString::number(node.level));
+            element.setAttribute("id", node.id);
+            break;
+        case CMARK_NODE_BLOCK_QUOTE:
+            element = add(parent, "blockquote");
+            text(element, "\n");
+            break;
+        case CMARK_NODE_LIST:
+            element = add(parent, node.listStart < 0 ? "ul" : "ol");
+            if (node.listStart >= 0 && node.listStart != 1) element.setAttribute("start", node.listStart);
+            text(element, "\n");
+            break;
+        case CMARK_NODE_ITEM:
+            element = add(parent, "li");
+            if (!owner.tight) text(element, "\n");
+            if (node.checked) {
+                parent.setAttribute("class", "contains-task-list");
+                element.setAttribute("class", "task-list-item enabled");
+            }
+            break;
+        case CMARK_NODE_PARAGRAPH:
+            if (owner.type == CMARK_NODE_ITEM && nodes.at(owners.at(owners.at(i))).tight) {
+                element = parent;
+                newline = false;
+            } else {
+                const bool figure = node.children.size() == 1 && article.images.value(node.children.first()).figure;
+                element = add(parent, figure ? "figure" : "p");
+            }
+            if (owner.checked && owner.children.first() == i) {
+                auto box = add(element, "input", "task-list-item-checkbox");
+                box.setAttribute("type", "checkbox");
+                box.setAttribute("disabled", "");
+                if (*owner.checked) box.setAttribute("checked", "");
+            }
+            break;
+        case CMARK_NODE_TABLE: tableCells(article, node, add(parent, "table"), parents); break;
+        case CMARK_NODE_THEMATIC_BREAK: add(parent, "hr"); break;
+        case CMARK_NODE_CODE_BLOCK: codeBlock(parent, node); break;
+        case CMARK_NODE_HTML_INLINE:
+        case CMARK_NODE_HTML_BLOCK:
+            // The only author comment admitted by canRenderArticle().
+            parent.appendChild(document.createComment(" more "));
+            newline = false;
+            break;
+        case CMARK_NODE_TEXT: text(parent, node.text); break;
+        case CMARK_NODE_SOFTBREAK: text(parent, "\n"); break;
+        case CMARK_NODE_LINEBREAK: add(parent, "br"); text(parent, "\n"); break;
+        case CMARK_NODE_CODE: text(add(parent, "code"), node.text); break;
+        case CMARK_NODE_STRONG: element = add(parent, "strong"); break;
+        case CMARK_NODE_EMPH: element = add(parent, "em"); break;
+        case CMARK_NODE_STRIKETHROUGH: element = add(parent, "s"); break;
+        case CMARK_NODE_MARK: element = add(parent, "mark"); break;
+        case CMARK_NODE_CUSTOM_INLINE:
+            if (node.script == ArticleNode::Script::Normal) text(parent, node.text);
+            else text(add(parent, node.script == ArticleNode::Script::Superscript ? "sup" : "sub"), node.text);
+            break;
+        case CMARK_NODE_LINK:
+            element = add(parent, "a");
+            element.setAttribute("href", node.url);
+            if (!node.title.isEmpty()) element.setAttribute("title", node.title);
+            break;
+        case CMARK_NODE_IMAGE: imageElement(parent, node, article.images.value(i)); break;
+        default: Q_UNREACHABLE();
+        }
+        if (newline) text(parent, "\n");
+        if (!element.isNull()) {
+            for (int child : node.children) {
+                parents[child] = element;
+                owners[child] = i;
+            }
+        }
+    }
+    return document;
+}

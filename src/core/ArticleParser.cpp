@@ -90,7 +90,7 @@ void setRange(ArticleNode &item, cmark_node *node, const LineOffsetTable &offset
     if (item.type == CMARK_NODE_TEXT && !cmark_node_previous(node)
         && cmark_node_get_type(cmark_node_parent(node)) == CMARK_NODE_TABLE_CELL) {
         while (item.start < item.end && source.at(item.start).isSpace()) ++item.start;
-        item.text = item.text.trimmed();
+        while (!item.text.isEmpty() && item.text.front().isSpace()) item.text.remove(0, 1);
     }
     if (item.type >= CMARK_NODE_FIRST_INLINE && line + 1 == cmark_node_get_end_line(node)) {
         const int start = offsets.lineStartQCharOffset(line);
@@ -321,9 +321,12 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
     QHash<QString, int> suffixes;
     for (int index : std::as_const(article.headings)) {
         auto &heading = article.nodes[index];
+        int imageEnd = -1;
         for (int i = index + 1; i < article.nodes.size(); ++i) {
             const auto &child = article.nodes.at(i);
             if (child.type < CMARK_NODE_FIRST_INLINE) break;
+            if (child.type == CMARK_NODE_IMAGE) imageEnd = child.end;
+            if (child.start < imageEnd) continue;
             if (child.type == CMARK_NODE_TEXT || child.type == CMARK_NODE_CODE || child.script != ArticleNode::Script::Normal) heading.text += child.text;
         }
         const auto base = heading.text.simplified().toLower().replace(' ', '-');
@@ -363,14 +366,22 @@ bool canRenderArticle(const QString &source, const ParsedArticle &article) {
         case CMARK_NODE_TEXT:
             if (node.text.contains("://") || node.text.contains('@') || node.text.contains("](")) return false;
             break;
+        case CMARK_NODE_TABLE:
+            if (node.children.size() < 2) return false;
+            break;
+        case CMARK_NODE_HEADING:
+            if (QStringView(source).mid(node.start, node.end - node.start).contains(u"![")) return false;
+            break;
+        case CMARK_NODE_PARAGRAPH: {
+            const auto paragraph = QStringView(source).mid(node.start, node.end - node.start);
+            if (paragraph.contains(u"[![") || (paragraph.contains('|') && paragraph.contains('\n'))) return false;
+            break;
+        }
         case CMARK_NODE_DOCUMENT:
         case CMARK_NODE_BLOCK_QUOTE:
         case CMARK_NODE_LIST:
         case CMARK_NODE_ITEM:
-        case CMARK_NODE_PARAGRAPH:
-        case CMARK_NODE_HEADING:
         case CMARK_NODE_THEMATIC_BREAK:
-        case CMARK_NODE_TABLE:
         case CMARK_NODE_TABLE_ROW:
         case CMARK_NODE_TABLE_CELL:
         case CMARK_NODE_SOFTBREAK:

@@ -1,0 +1,3491 @@
+{
+  "inputs": {
+    "table-style": "| A | B |\n| --- | --- |\n| **粗体** and *italic* | `xy` |\n",
+    "table-blank": "a | b\n--|--\n1\n2|3|4\n",
+    "table-end": "| A | B |\n| --- | --- |\n",
+    "blockquote": "- > 段落\n  > \n  > 2\n- 第二个\n",
+    "image-link": "[![图](icon.png)](a.md)\n",
+    "image-mark": "前 ![**图**](icon.png) 后\n",
+    "title-image": "# Title ![图](a.png)\n",
+    "task-list": "- [x] 未完成\n  - [ ] 完成\n  - 普通\n",
+    "inline": "前 **强调** [链接](#id) \n",
+    "code": "```text\n\n \n```\n",
+    "nested-lists": "1. a\n   - b\n   - c\n2. d\n",
+    "headings": "# Same\n\n# same\n\n# same-1\n",
+    "ref": "链接 [说明][a]\n\n[a]: a.md \"说明\"\n",
+    "literal": "&amp; &lt; &gt; &nbsp;\n",
+    "tight": "- 开始\n\n- 末尾\n"
+  },
+  "results": {
+    "blockquote.md": {
+      "actual": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><ul>\n<li><blockquote>\n<p>段落</p>\n<p>2</p>\n</blockquote>\n</li>\n<li>第二个</li>\n</ul>\n</article>",
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            4,
+            11
+          ],
+          "range": [
+            0,
+            23
+          ],
+          "slice": "- > 段落\n  > \n  > 2\n- 第二个",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            4,
+            11
+          ],
+          "range": [
+            0,
+            23
+          ],
+          "slice": "- > 段落\n  > \n  > 2\n- 第二个",
+          "type": "list"
+        },
+        {
+          "position": [
+            1,
+            1,
+            3,
+            5
+          ],
+          "range": [
+            0,
+            17
+          ],
+          "slice": "- > 段落\n  > \n  > 2",
+          "type": "item"
+        },
+        {
+          "position": [
+            1,
+            3,
+            3,
+            5
+          ],
+          "range": [
+            2,
+            17
+          ],
+          "slice": "> 段落\n  > \n  > 2",
+          "type": "block_quote"
+        },
+        {
+          "position": [
+            1,
+            5,
+            1,
+            10
+          ],
+          "range": [
+            4,
+            6
+          ],
+          "slice": "段落",
+          "type": "paragraph"
+        },
+        {
+          "literal": "段落",
+          "position": [
+            1,
+            5,
+            1,
+            10
+          ],
+          "range": [
+            4,
+            6
+          ],
+          "slice": "段落",
+          "type": "text"
+        },
+        {
+          "position": [
+            3,
+            5,
+            3,
+            5
+          ],
+          "range": [
+            16,
+            17
+          ],
+          "slice": "2",
+          "type": "paragraph"
+        },
+        {
+          "literal": "2",
+          "position": [
+            3,
+            5,
+            3,
+            5
+          ],
+          "range": [
+            16,
+            17
+          ],
+          "slice": "2",
+          "type": "text"
+        },
+        {
+          "position": [
+            4,
+            1,
+            4,
+            11
+          ],
+          "range": [
+            18,
+            23
+          ],
+          "slice": "- 第二个",
+          "type": "item"
+        },
+        {
+          "position": [
+            4,
+            3,
+            4,
+            11
+          ],
+          "range": [
+            20,
+            23
+          ],
+          "slice": "第二个",
+          "type": "paragraph"
+        },
+        {
+          "literal": "第二个",
+          "position": [
+            4,
+            3,
+            4,
+            11
+          ],
+          "range": [
+            20,
+            23
+          ],
+          "slice": "第二个",
+          "type": "text"
+        }
+      ],
+      "page": false,
+      "parsed": {
+        "containers": [],
+        "contents": [],
+        "excerpt": false,
+        "footnotes": [],
+        "headings": [],
+        "keySteps": [],
+        "markers": [],
+        "metadata": "",
+        "nodes": [
+          {
+            "children": [
+              1
+            ],
+            "range": [
+              0,
+              23
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2,
+              8
+            ],
+            "range": [
+              0,
+              23
+            ],
+            "start": -1,
+            "tight": true,
+            "type": 3
+          },
+          {
+            "children": [
+              3
+            ],
+            "range": [
+              0,
+              17
+            ],
+            "type": 4
+          },
+          {
+            "children": [
+              4,
+              6
+            ],
+            "range": [
+              2,
+              17
+            ],
+            "type": 2
+          },
+          {
+            "children": [
+              5
+            ],
+            "range": [
+              4,
+              6
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              4,
+              6
+            ],
+            "text": "段落",
+            "type": 17
+          },
+          {
+            "children": [
+              7
+            ],
+            "range": [
+              16,
+              17
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              16,
+              17
+            ],
+            "text": "2",
+            "type": 17
+          },
+          {
+            "children": [
+              9
+            ],
+            "range": [
+              18,
+              23
+            ],
+            "type": 4
+          },
+          {
+            "children": [
+              10
+            ],
+            "range": [
+              20,
+              23
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              20,
+              23
+            ],
+            "text": "第二个",
+            "type": 17
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><ul>\n<li>\n<blockquote>\n<p>段落</p>\n<p>2</p>\n</blockquote>\n</li>\n<li>第二个</li>\n</ul>\n</article>"
+    },
+    "code.md": {
+      "actual": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><div class=\"code-toolbar\"><figure data-language=\"text\" class=\"code-block\"><button type=\"button\" class=\"code-copy\">复制</button><pre tabindex=\"0\" class=\"language-text\"><code class=\"language-text\">\n \n</code></pre></figure></div>\n</article>",
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            4,
+            3
+          ],
+          "range": [
+            0,
+            14
+          ],
+          "slice": "```text\n\n \n```",
+          "type": "document"
+        },
+        {
+          "literal": "\n \n",
+          "position": [
+            1,
+            1,
+            4,
+            3
+          ],
+          "range": [
+            0,
+            14
+          ],
+          "slice": "```text\n\n \n```",
+          "type": "code_block"
+        }
+      ],
+      "page": false,
+      "parsed": {
+        "containers": [],
+        "contents": [],
+        "excerpt": false,
+        "footnotes": [],
+        "headings": [],
+        "keySteps": [],
+        "markers": [],
+        "metadata": "",
+        "nodes": [
+          {
+            "children": [
+              1
+            ],
+            "range": [
+              0,
+              14
+            ],
+            "type": 1
+          },
+          {
+            "children": [],
+            "language": "text",
+            "range": [
+              0,
+              14
+            ],
+            "text": "\n \n",
+            "type": 5
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><div class=\"code-toolbar\"><figure data-language=\"text\" class=\"code-block\"><button type=\"button\" class=\"code-copy\">复制</button><pre tabindex=\"0\" class=\"language-text\"><code class=\"language-text\">\n \n</code></pre></figure></div>\n</article>"
+    },
+    "headings.md": {
+      "actual": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><h1 id=\"same\">Same</h1>\n<h1 id=\"same-1\">same</h1>\n<h1 id=\"same-1-1\">same-1</h1>\n</article>",
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            5,
+            8
+          ],
+          "range": [
+            0,
+            24
+          ],
+          "slice": "# Same\n\n# same\n\n# same-1",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            6
+          ],
+          "range": [
+            0,
+            6
+          ],
+          "slice": "# Same",
+          "type": "heading"
+        },
+        {
+          "literal": "Same",
+          "position": [
+            1,
+            3,
+            1,
+            6
+          ],
+          "range": [
+            2,
+            6
+          ],
+          "slice": "Same",
+          "type": "text"
+        },
+        {
+          "position": [
+            3,
+            1,
+            3,
+            6
+          ],
+          "range": [
+            8,
+            14
+          ],
+          "slice": "# same",
+          "type": "heading"
+        },
+        {
+          "literal": "same",
+          "position": [
+            3,
+            3,
+            3,
+            6
+          ],
+          "range": [
+            10,
+            14
+          ],
+          "slice": "same",
+          "type": "text"
+        },
+        {
+          "position": [
+            5,
+            1,
+            5,
+            8
+          ],
+          "range": [
+            16,
+            24
+          ],
+          "slice": "# same-1",
+          "type": "heading"
+        },
+        {
+          "literal": "same-1",
+          "position": [
+            5,
+            3,
+            5,
+            8
+          ],
+          "range": [
+            18,
+            24
+          ],
+          "slice": "same-1",
+          "type": "text"
+        }
+      ],
+      "page": false,
+      "parsed": {
+        "containers": [],
+        "contents": [],
+        "excerpt": false,
+        "footnotes": [],
+        "headings": [
+          1,
+          3,
+          5
+        ],
+        "keySteps": [],
+        "markers": [],
+        "metadata": "",
+        "nodes": [
+          {
+            "children": [
+              1,
+              3,
+              5
+            ],
+            "range": [
+              0,
+              24
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2
+            ],
+            "id": "same",
+            "level": 1,
+            "range": [
+              0,
+              6
+            ],
+            "text": "Same",
+            "type": 9
+          },
+          {
+            "children": [],
+            "range": [
+              2,
+              6
+            ],
+            "text": "Same",
+            "type": 17
+          },
+          {
+            "children": [
+              4
+            ],
+            "id": "same-1",
+            "level": 1,
+            "range": [
+              8,
+              14
+            ],
+            "text": "same",
+            "type": 9
+          },
+          {
+            "children": [],
+            "range": [
+              10,
+              14
+            ],
+            "text": "same",
+            "type": 17
+          },
+          {
+            "children": [
+              6
+            ],
+            "id": "same-1-1",
+            "level": 1,
+            "range": [
+              16,
+              24
+            ],
+            "text": "same-1",
+            "type": 9
+          },
+          {
+            "children": [],
+            "range": [
+              18,
+              24
+            ],
+            "text": "same-1",
+            "type": 17
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><h1 id=\"same\">Same</h1>\n<h1 id=\"same-1\">same</h1>\n<h1 id=\"same-1-1\">same-1</h1>\n</article>"
+    },
+    "image-link.md": {
+      "actual": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p><a href=\"a.md\"><img src=\"icon.png\" alt=\"图\"/></a></p>\n</article>",
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            1,
+            24
+          ],
+          "range": [
+            0,
+            22
+          ],
+          "slice": "[![图](icon.png)](a.md)",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            24
+          ],
+          "range": [
+            0,
+            22
+          ],
+          "slice": "[![图](icon.png)](a.md)",
+          "type": "paragraph"
+        },
+        {
+          "destination": "a.md",
+          "position": [
+            1,
+            1,
+            1,
+            24
+          ],
+          "range": [
+            0,
+            22
+          ],
+          "slice": "[![图](icon.png)](a.md)",
+          "type": "link",
+          "url": "a.md"
+        },
+        {
+          "destination": "icon.png",
+          "position": [
+            1,
+            2,
+            1,
+            17
+          ],
+          "range": [
+            1,
+            15
+          ],
+          "slice": "![图](icon.png)",
+          "type": "image",
+          "url": "icon.png"
+        },
+        {
+          "literal": "图",
+          "position": [
+            1,
+            4,
+            1,
+            6
+          ],
+          "range": [
+            3,
+            4
+          ],
+          "slice": "图",
+          "type": "text"
+        }
+      ],
+      "page": false,
+      "parsed": {
+        "containers": [],
+        "contents": [],
+        "excerpt": false,
+        "footnotes": [],
+        "headings": [],
+        "keySteps": [],
+        "markers": [],
+        "metadata": "",
+        "nodes": [
+          {
+            "children": [
+              1
+            ],
+            "range": [
+              0,
+              22
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2
+            ],
+            "range": [
+              0,
+              22
+            ],
+            "type": 8
+          },
+          {
+            "children": [
+              3
+            ],
+            "range": [
+              0,
+              22
+            ],
+            "type": 28,
+            "url": "a.md"
+          },
+          {
+            "children": [
+              4
+            ],
+            "image": {
+              "figure": false,
+              "height": "",
+              "label": "图",
+              "width": ""
+            },
+            "range": [
+              1,
+              15
+            ],
+            "type": 29,
+            "url": "icon.png"
+          },
+          {
+            "children": [],
+            "range": [
+              3,
+              4
+            ],
+            "text": "图",
+            "type": 17
+          }
+        ],
+        "resources": [
+          2,
+          3
+        ]
+      },
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><figure><a href=\"a.md\"><img src=\"icon.png\" alt=\"\"/></a><figcaption>图</figcaption></figure>\n</article>"
+    },
+    "image-mark.md": {
+      "actual": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>前 <img src=\"icon.png\" alt=\"**图**\"/> 后</p>\n</article>",
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            1,
+            28
+          ],
+          "range": [
+            0,
+            22
+          ],
+          "slice": "前 ![**图**](icon.png) 后",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            28
+          ],
+          "range": [
+            0,
+            22
+          ],
+          "slice": "前 ![**图**](icon.png) 后",
+          "type": "paragraph"
+        },
+        {
+          "literal": "前 ",
+          "position": [
+            1,
+            1,
+            1,
+            4
+          ],
+          "range": [
+            0,
+            2
+          ],
+          "slice": "前 ",
+          "type": "text"
+        },
+        {
+          "destination": "icon.png",
+          "position": [
+            1,
+            5,
+            1,
+            24
+          ],
+          "range": [
+            2,
+            20
+          ],
+          "slice": "![**图**](icon.png)",
+          "type": "image",
+          "url": "icon.png"
+        },
+        {
+          "position": [
+            1,
+            7,
+            1,
+            13
+          ],
+          "range": [
+            4,
+            9
+          ],
+          "slice": "**图**",
+          "type": "strong"
+        },
+        {
+          "literal": "图",
+          "position": [
+            1,
+            9,
+            1,
+            11
+          ],
+          "range": [
+            6,
+            7
+          ],
+          "slice": "图",
+          "type": "text"
+        },
+        {
+          "literal": " 后",
+          "position": [
+            1,
+            25,
+            1,
+            28
+          ],
+          "range": [
+            20,
+            22
+          ],
+          "slice": " 后",
+          "type": "text"
+        }
+      ],
+      "page": false,
+      "parsed": {
+        "containers": [],
+        "contents": [],
+        "excerpt": false,
+        "footnotes": [],
+        "headings": [],
+        "keySteps": [],
+        "markers": [],
+        "metadata": "",
+        "nodes": [
+          {
+            "children": [
+              1
+            ],
+            "range": [
+              0,
+              22
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2,
+              3,
+              6
+            ],
+            "range": [
+              0,
+              22
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              0,
+              2
+            ],
+            "text": "前 ",
+            "type": 17
+          },
+          {
+            "children": [
+              4
+            ],
+            "image": {
+              "figure": false,
+              "height": "",
+              "label": "**图**",
+              "width": ""
+            },
+            "range": [
+              2,
+              20
+            ],
+            "type": 29,
+            "url": "icon.png"
+          },
+          {
+            "children": [
+              5
+            ],
+            "range": [
+              4,
+              9
+            ],
+            "type": 24
+          },
+          {
+            "children": [],
+            "range": [
+              6,
+              7
+            ],
+            "text": "图",
+            "type": 17
+          },
+          {
+            "children": [],
+            "range": [
+              20,
+              22
+            ],
+            "text": " 后",
+            "type": 17
+          }
+        ],
+        "resources": [
+          3
+        ]
+      },
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>前 <img src=\"icon.png\" alt=\"**图**\"/> 后</p>\n</article>"
+    },
+    "inline.md": {
+      "actual": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>前 <strong>强调</strong> <a href=\"#id\">链接</a></p>\n</article>",
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            1,
+            29
+          ],
+          "range": [
+            0,
+            19
+          ],
+          "slice": "前 **强调** [链接](#id) ",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            29
+          ],
+          "range": [
+            0,
+            19
+          ],
+          "slice": "前 **强调** [链接](#id) ",
+          "type": "paragraph"
+        },
+        {
+          "literal": "前 ",
+          "position": [
+            1,
+            1,
+            1,
+            4
+          ],
+          "range": [
+            0,
+            2
+          ],
+          "slice": "前 ",
+          "type": "text"
+        },
+        {
+          "position": [
+            1,
+            5,
+            1,
+            14
+          ],
+          "range": [
+            2,
+            8
+          ],
+          "slice": "**强调**",
+          "type": "strong"
+        },
+        {
+          "literal": "强调",
+          "position": [
+            1,
+            7,
+            1,
+            12
+          ],
+          "range": [
+            4,
+            6
+          ],
+          "slice": "强调",
+          "type": "text"
+        },
+        {
+          "literal": " ",
+          "position": [
+            1,
+            15,
+            1,
+            15
+          ],
+          "range": [
+            8,
+            9
+          ],
+          "slice": " ",
+          "type": "text"
+        },
+        {
+          "destination": "#id",
+          "position": [
+            1,
+            16,
+            1,
+            28
+          ],
+          "range": [
+            9,
+            18
+          ],
+          "slice": "[链接](#id)",
+          "type": "link",
+          "url": "#id"
+        },
+        {
+          "literal": "链接",
+          "position": [
+            1,
+            17,
+            1,
+            22
+          ],
+          "range": [
+            10,
+            12
+          ],
+          "slice": "链接",
+          "type": "text"
+        }
+      ],
+      "page": false,
+      "parsed": {
+        "containers": [],
+        "contents": [],
+        "excerpt": false,
+        "footnotes": [],
+        "headings": [],
+        "keySteps": [],
+        "markers": [],
+        "metadata": "",
+        "nodes": [
+          {
+            "children": [
+              1
+            ],
+            "range": [
+              0,
+              19
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2,
+              3,
+              5,
+              6
+            ],
+            "range": [
+              0,
+              19
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              0,
+              2
+            ],
+            "text": "前 ",
+            "type": 17
+          },
+          {
+            "children": [
+              4
+            ],
+            "range": [
+              2,
+              8
+            ],
+            "type": 24
+          },
+          {
+            "children": [],
+            "range": [
+              4,
+              6
+            ],
+            "text": "强调",
+            "type": 17
+          },
+          {
+            "children": [],
+            "range": [
+              8,
+              9
+            ],
+            "text": " ",
+            "type": 17
+          },
+          {
+            "children": [
+              7
+            ],
+            "range": [
+              9,
+              18
+            ],
+            "type": 28,
+            "url": "#id"
+          },
+          {
+            "children": [],
+            "range": [
+              10,
+              12
+            ],
+            "text": "链接",
+            "type": 17
+          }
+        ],
+        "resources": [
+          6
+        ]
+      },
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>前 <strong>强调</strong> <a href=\"#id\">链接</a></p>\n</article>"
+    },
+    "literal.md": {
+      "actual": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>&amp; &lt; >  </p>\n</article>",
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            1,
+            22
+          ],
+          "range": [
+            0,
+            22
+          ],
+          "slice": "&amp; &lt; &gt; &nbsp;",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            22
+          ],
+          "range": [
+            0,
+            22
+          ],
+          "slice": "&amp; &lt; &gt; &nbsp;",
+          "type": "paragraph"
+        },
+        {
+          "literal": "& < >  ",
+          "position": [
+            1,
+            1,
+            1,
+            22
+          ],
+          "range": [
+            0,
+            22
+          ],
+          "slice": "&amp; &lt; &gt; &nbsp;",
+          "type": "text"
+        }
+      ],
+      "page": false,
+      "parsed": {
+        "containers": [],
+        "contents": [],
+        "excerpt": false,
+        "footnotes": [],
+        "headings": [],
+        "keySteps": [],
+        "markers": [],
+        "metadata": "",
+        "nodes": [
+          {
+            "children": [
+              1
+            ],
+            "range": [
+              0,
+              22
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2
+            ],
+            "range": [
+              0,
+              22
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              0,
+              22
+            ],
+            "text": "& < >  ",
+            "type": 17
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>&amp; &lt; >  </p>\n</article>"
+    },
+    "nested-lists.md": {
+      "actual": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><ol>\n<li>a\n<ul>\n<li>b</li>\n<li>c</li>\n</ul>\n</li>\n<li>d</li>\n</ol>\n</article>",
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            4,
+            4
+          ],
+          "range": [
+            0,
+            23
+          ],
+          "slice": "1. a\n   - b\n   - c\n2. d",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            4,
+            4
+          ],
+          "range": [
+            0,
+            23
+          ],
+          "slice": "1. a\n   - b\n   - c\n2. d",
+          "type": "list"
+        },
+        {
+          "position": [
+            1,
+            1,
+            3,
+            6
+          ],
+          "range": [
+            0,
+            18
+          ],
+          "slice": "1. a\n   - b\n   - c",
+          "type": "item"
+        },
+        {
+          "position": [
+            1,
+            4,
+            1,
+            4
+          ],
+          "range": [
+            3,
+            4
+          ],
+          "slice": "a",
+          "type": "paragraph"
+        },
+        {
+          "literal": "a",
+          "position": [
+            1,
+            4,
+            1,
+            4
+          ],
+          "range": [
+            3,
+            4
+          ],
+          "slice": "a",
+          "type": "text"
+        },
+        {
+          "position": [
+            2,
+            4,
+            3,
+            6
+          ],
+          "range": [
+            8,
+            18
+          ],
+          "slice": "- b\n   - c",
+          "type": "list"
+        },
+        {
+          "position": [
+            2,
+            4,
+            2,
+            6
+          ],
+          "range": [
+            8,
+            11
+          ],
+          "slice": "- b",
+          "type": "item"
+        },
+        {
+          "position": [
+            2,
+            6,
+            2,
+            6
+          ],
+          "range": [
+            10,
+            11
+          ],
+          "slice": "b",
+          "type": "paragraph"
+        },
+        {
+          "literal": "b",
+          "position": [
+            2,
+            6,
+            2,
+            6
+          ],
+          "range": [
+            10,
+            11
+          ],
+          "slice": "b",
+          "type": "text"
+        },
+        {
+          "position": [
+            3,
+            4,
+            3,
+            6
+          ],
+          "range": [
+            15,
+            18
+          ],
+          "slice": "- c",
+          "type": "item"
+        },
+        {
+          "position": [
+            3,
+            6,
+            3,
+            6
+          ],
+          "range": [
+            17,
+            18
+          ],
+          "slice": "c",
+          "type": "paragraph"
+        },
+        {
+          "literal": "c",
+          "position": [
+            3,
+            6,
+            3,
+            6
+          ],
+          "range": [
+            17,
+            18
+          ],
+          "slice": "c",
+          "type": "text"
+        },
+        {
+          "position": [
+            4,
+            1,
+            4,
+            4
+          ],
+          "range": [
+            19,
+            23
+          ],
+          "slice": "2. d",
+          "type": "item"
+        },
+        {
+          "position": [
+            4,
+            4,
+            4,
+            4
+          ],
+          "range": [
+            22,
+            23
+          ],
+          "slice": "d",
+          "type": "paragraph"
+        },
+        {
+          "literal": "d",
+          "position": [
+            4,
+            4,
+            4,
+            4
+          ],
+          "range": [
+            22,
+            23
+          ],
+          "slice": "d",
+          "type": "text"
+        }
+      ],
+      "page": false,
+      "parsed": {
+        "containers": [],
+        "contents": [],
+        "excerpt": false,
+        "footnotes": [],
+        "headings": [],
+        "keySteps": [],
+        "markers": [],
+        "metadata": "",
+        "nodes": [
+          {
+            "children": [
+              1
+            ],
+            "range": [
+              0,
+              23
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2,
+              12
+            ],
+            "range": [
+              0,
+              23
+            ],
+            "start": 1,
+            "tight": true,
+            "type": 3
+          },
+          {
+            "children": [
+              3,
+              5
+            ],
+            "range": [
+              0,
+              18
+            ],
+            "type": 4
+          },
+          {
+            "children": [
+              4
+            ],
+            "range": [
+              3,
+              4
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              3,
+              4
+            ],
+            "text": "a",
+            "type": 17
+          },
+          {
+            "children": [
+              6,
+              9
+            ],
+            "range": [
+              8,
+              18
+            ],
+            "start": -1,
+            "tight": true,
+            "type": 3
+          },
+          {
+            "children": [
+              7
+            ],
+            "range": [
+              8,
+              11
+            ],
+            "type": 4
+          },
+          {
+            "children": [
+              8
+            ],
+            "range": [
+              10,
+              11
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              10,
+              11
+            ],
+            "text": "b",
+            "type": 17
+          },
+          {
+            "children": [
+              10
+            ],
+            "range": [
+              15,
+              18
+            ],
+            "type": 4
+          },
+          {
+            "children": [
+              11
+            ],
+            "range": [
+              17,
+              18
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              17,
+              18
+            ],
+            "text": "c",
+            "type": 17
+          },
+          {
+            "children": [
+              13
+            ],
+            "range": [
+              19,
+              23
+            ],
+            "type": 4
+          },
+          {
+            "children": [
+              14
+            ],
+            "range": [
+              22,
+              23
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              22,
+              23
+            ],
+            "text": "d",
+            "type": 17
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><ol>\n<li>a\n<ul>\n<li>b</li>\n<li>c</li>\n</ul>\n</li>\n<li>d</li>\n</ol>\n</article>"
+    },
+    "ref.md": {
+      "actual": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>链接 <a title=\"说明\" href=\"a.md\">说明</a></p>\n</article>",
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            3,
+            18
+          ],
+          "range": [
+            0,
+            26
+          ],
+          "slice": "链接 [说明][a]\n\n[a]: a.md \"说明\"",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            18
+          ],
+          "range": [
+            0,
+            10
+          ],
+          "slice": "链接 [说明][a]",
+          "type": "paragraph"
+        },
+        {
+          "literal": "链接 ",
+          "position": [
+            1,
+            1,
+            1,
+            7
+          ],
+          "range": [
+            0,
+            3
+          ],
+          "slice": "链接 ",
+          "type": "text"
+        },
+        {
+          "position": [
+            1,
+            8,
+            1,
+            18
+          ],
+          "range": [
+            3,
+            10
+          ],
+          "slice": "[说明][a]",
+          "type": "link",
+          "url": "a.md"
+        },
+        {
+          "literal": "说明",
+          "position": [
+            1,
+            9,
+            1,
+            14
+          ],
+          "range": [
+            4,
+            6
+          ],
+          "slice": "说明",
+          "type": "text"
+        }
+      ],
+      "page": false,
+      "parsed": {
+        "containers": [],
+        "contents": [],
+        "excerpt": false,
+        "footnotes": [],
+        "headings": [],
+        "keySteps": [],
+        "markers": [],
+        "metadata": "",
+        "nodes": [
+          {
+            "children": [
+              1
+            ],
+            "range": [
+              0,
+              26
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2,
+              3
+            ],
+            "range": [
+              0,
+              10
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              0,
+              3
+            ],
+            "text": "链接 ",
+            "type": 17
+          },
+          {
+            "children": [
+              4
+            ],
+            "range": [
+              3,
+              10
+            ],
+            "title": "说明",
+            "type": 28,
+            "url": "a.md"
+          },
+          {
+            "children": [],
+            "range": [
+              4,
+              6
+            ],
+            "text": "说明",
+            "type": 17
+          }
+        ],
+        "resources": [
+          3
+        ]
+      },
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>链接 <a title=\"说明\" href=\"a.md\">说明</a></p>\n</article>"
+    },
+    "table-blank.md": {
+      "actual": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>a | b\n--|--\n1\n2|3|4</p>\n</article>",
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            4,
+            5
+          ],
+          "range": [
+            0,
+            19
+          ],
+          "slice": "a | b\n--|--\n1\n2|3|4",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            4,
+            5
+          ],
+          "range": [
+            0,
+            19
+          ],
+          "slice": "a | b\n--|--\n1\n2|3|4",
+          "type": "paragraph"
+        },
+        {
+          "literal": "a | b",
+          "position": [
+            1,
+            1,
+            1,
+            5
+          ],
+          "range": [
+            0,
+            5
+          ],
+          "slice": "a | b",
+          "type": "text"
+        },
+        {
+          "position": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "type": "softbreak"
+        },
+        {
+          "literal": "--|--",
+          "position": [
+            2,
+            1,
+            2,
+            5
+          ],
+          "range": [
+            6,
+            11
+          ],
+          "slice": "--|--",
+          "type": "text"
+        },
+        {
+          "position": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "type": "softbreak"
+        },
+        {
+          "literal": "1",
+          "position": [
+            3,
+            1,
+            3,
+            1
+          ],
+          "range": [
+            12,
+            13
+          ],
+          "slice": "1",
+          "type": "text"
+        },
+        {
+          "position": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "type": "softbreak"
+        },
+        {
+          "literal": "2|3|4",
+          "position": [
+            4,
+            1,
+            4,
+            5
+          ],
+          "range": [
+            14,
+            19
+          ],
+          "slice": "2|3|4",
+          "type": "text"
+        }
+      ],
+      "page": false,
+      "parsed": {
+        "containers": [],
+        "contents": [],
+        "excerpt": false,
+        "footnotes": [],
+        "headings": [],
+        "keySteps": [],
+        "markers": [],
+        "metadata": "",
+        "nodes": [
+          {
+            "children": [
+              1
+            ],
+            "range": [
+              0,
+              19
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ],
+            "range": [
+              0,
+              19
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              0,
+              5
+            ],
+            "text": "a | b",
+            "type": 17
+          },
+          {
+            "children": [],
+            "range": [
+              -1,
+              -1
+            ],
+            "type": 18
+          },
+          {
+            "children": [],
+            "range": [
+              6,
+              11
+            ],
+            "text": "--|--",
+            "type": 17
+          },
+          {
+            "children": [],
+            "range": [
+              -1,
+              -1
+            ],
+            "type": 18
+          },
+          {
+            "children": [],
+            "range": [
+              12,
+              13
+            ],
+            "text": "1",
+            "type": 17
+          },
+          {
+            "children": [],
+            "range": [
+              -1,
+              -1
+            ],
+            "type": 18
+          },
+          {
+            "children": [],
+            "range": [
+              14,
+              19
+            ],
+            "text": "2|3|4",
+            "type": 17
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><table>\n<thead>\n<tr>\n<th>a</th>\n<th>b</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>1</td>\n<td/>\n</tr>\n<tr>\n<td>2</td>\n<td>3</td>\n</tr>\n</tbody>\n</table>\n</article>"
+    },
+    "table-end.md": {
+      "actual": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><table>\n<thead>\n<tr>\n<th>A</th>\n<th>B</th>\n</tr>\n</thead>\n</table>\n</article>",
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            2,
+            13
+          ],
+          "range": [
+            0,
+            23
+          ],
+          "slice": "| A | B |\n| --- | --- |",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            2,
+            13
+          ],
+          "range": [
+            0,
+            23
+          ],
+          "slice": "| A | B |\n| --- | --- |",
+          "type": "table"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            9
+          ],
+          "range": [
+            0,
+            9
+          ],
+          "slice": "| A | B |",
+          "type": "table_row"
+        },
+        {
+          "literal": "",
+          "position": [
+            1,
+            2,
+            1,
+            4
+          ],
+          "range": [
+            1,
+            4
+          ],
+          "slice": " A ",
+          "type": "table_cell"
+        },
+        {
+          "literal": " A",
+          "position": [
+            1,
+            2,
+            1,
+            3
+          ],
+          "range": [
+            1,
+            3
+          ],
+          "slice": " A",
+          "type": "text"
+        },
+        {
+          "literal": "",
+          "position": [
+            1,
+            6,
+            1,
+            8
+          ],
+          "range": [
+            5,
+            8
+          ],
+          "slice": " B ",
+          "type": "table_cell"
+        },
+        {
+          "literal": " B",
+          "position": [
+            1,
+            6,
+            1,
+            7
+          ],
+          "range": [
+            5,
+            7
+          ],
+          "slice": " B",
+          "type": "text"
+        },
+        {
+          "position": [
+            2,
+            1,
+            2,
+            13
+          ],
+          "range": [
+            10,
+            23
+          ],
+          "slice": "| --- | --- |",
+          "type": "table_row"
+        },
+        {
+          "literal": " --- ",
+          "position": [
+            2,
+            2,
+            2,
+            6
+          ],
+          "range": [
+            11,
+            16
+          ],
+          "slice": " --- ",
+          "type": "table_cell"
+        },
+        {
+          "literal": " --- ",
+          "position": [
+            2,
+            8,
+            2,
+            12
+          ],
+          "range": [
+            17,
+            22
+          ],
+          "slice": " --- ",
+          "type": "table_cell"
+        }
+      ],
+      "page": false,
+      "parsed": {
+        "containers": [],
+        "contents": [],
+        "excerpt": false,
+        "footnotes": [],
+        "headings": [],
+        "keySteps": [],
+        "markers": [],
+        "metadata": "",
+        "nodes": [
+          {
+            "children": [
+              1
+            ],
+            "range": [
+              0,
+              23
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2,
+              7
+            ],
+            "range": [
+              0,
+              23
+            ],
+            "type": 13
+          },
+          {
+            "children": [
+              3,
+              5
+            ],
+            "range": [
+              0,
+              9
+            ],
+            "type": 14
+          },
+          {
+            "children": [
+              4
+            ],
+            "range": [
+              1,
+              4
+            ],
+            "type": 15
+          },
+          {
+            "children": [],
+            "range": [
+              2,
+              3
+            ],
+            "text": "A",
+            "type": 17
+          },
+          {
+            "children": [
+              6
+            ],
+            "range": [
+              5,
+              8
+            ],
+            "type": 15
+          },
+          {
+            "children": [],
+            "range": [
+              6,
+              7
+            ],
+            "text": "B",
+            "type": 17
+          },
+          {
+            "children": [
+              8,
+              9
+            ],
+            "range": [
+              10,
+              23
+            ],
+            "type": 14
+          },
+          {
+            "children": [],
+            "range": [
+              11,
+              16
+            ],
+            "text": " --- ",
+            "type": 15
+          },
+          {
+            "children": [],
+            "range": [
+              17,
+              22
+            ],
+            "text": " --- ",
+            "type": 15
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><table>\n<thead>\n<tr>\n<th>A</th>\n<th>B</th>\n</tr>\n</thead>\n</table>\n</article>"
+    },
+    "table-style.md": {
+      "actual": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><table>\n<thead>\n<tr>\n<th>A</th>\n<th>B</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td><strong>粗体</strong> and <em>italic</em></td>\n<td><code>xy</code></td>\n</tr>\n</tbody>\n</table>\n</article>",
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            3,
+            34
+          ],
+          "range": [
+            0,
+            54
+          ],
+          "slice": "| A | B |\n| --- | --- |\n| **粗体** and *italic* | `xy` |",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            3,
+            34
+          ],
+          "range": [
+            0,
+            54
+          ],
+          "slice": "| A | B |\n| --- | --- |\n| **粗体** and *italic* | `xy` |",
+          "type": "table"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            9
+          ],
+          "range": [
+            0,
+            9
+          ],
+          "slice": "| A | B |",
+          "type": "table_row"
+        },
+        {
+          "literal": "",
+          "position": [
+            1,
+            2,
+            1,
+            4
+          ],
+          "range": [
+            1,
+            4
+          ],
+          "slice": " A ",
+          "type": "table_cell"
+        },
+        {
+          "literal": " A",
+          "position": [
+            1,
+            2,
+            1,
+            3
+          ],
+          "range": [
+            1,
+            3
+          ],
+          "slice": " A",
+          "type": "text"
+        },
+        {
+          "literal": "",
+          "position": [
+            1,
+            6,
+            1,
+            8
+          ],
+          "range": [
+            5,
+            8
+          ],
+          "slice": " B ",
+          "type": "table_cell"
+        },
+        {
+          "literal": " B",
+          "position": [
+            1,
+            6,
+            1,
+            7
+          ],
+          "range": [
+            5,
+            7
+          ],
+          "slice": " B",
+          "type": "text"
+        },
+        {
+          "position": [
+            2,
+            1,
+            2,
+            13
+          ],
+          "range": [
+            10,
+            23
+          ],
+          "slice": "| --- | --- |",
+          "type": "table_row"
+        },
+        {
+          "literal": " --- ",
+          "position": [
+            2,
+            2,
+            2,
+            6
+          ],
+          "range": [
+            11,
+            16
+          ],
+          "slice": " --- ",
+          "type": "table_cell"
+        },
+        {
+          "literal": " --- ",
+          "position": [
+            2,
+            8,
+            2,
+            12
+          ],
+          "range": [
+            17,
+            22
+          ],
+          "slice": " --- ",
+          "type": "table_cell"
+        },
+        {
+          "position": [
+            3,
+            1,
+            3,
+            34
+          ],
+          "range": [
+            24,
+            54
+          ],
+          "slice": "| **粗体** and *italic* | `xy` |",
+          "type": "table_row"
+        },
+        {
+          "literal": "",
+          "position": [
+            3,
+            2,
+            3,
+            26
+          ],
+          "range": [
+            25,
+            46
+          ],
+          "slice": " **粗体** and *italic* ",
+          "type": "table_cell"
+        },
+        {
+          "literal": " ",
+          "position": [
+            3,
+            2,
+            3,
+            2
+          ],
+          "range": [
+            25,
+            26
+          ],
+          "slice": " ",
+          "type": "text"
+        },
+        {
+          "position": [
+            3,
+            3,
+            3,
+            12
+          ],
+          "range": [
+            26,
+            32
+          ],
+          "slice": "**粗体**",
+          "type": "strong"
+        },
+        {
+          "literal": "粗体",
+          "position": [
+            3,
+            5,
+            3,
+            10
+          ],
+          "range": [
+            28,
+            30
+          ],
+          "slice": "粗体",
+          "type": "text"
+        },
+        {
+          "literal": " and ",
+          "position": [
+            3,
+            13,
+            3,
+            17
+          ],
+          "range": [
+            32,
+            37
+          ],
+          "slice": " and ",
+          "type": "text"
+        },
+        {
+          "position": [
+            3,
+            18,
+            3,
+            25
+          ],
+          "range": [
+            37,
+            45
+          ],
+          "slice": "*italic*",
+          "type": "emph"
+        },
+        {
+          "literal": "italic",
+          "position": [
+            3,
+            19,
+            3,
+            24
+          ],
+          "range": [
+            38,
+            44
+          ],
+          "slice": "italic",
+          "type": "text"
+        },
+        {
+          "literal": "",
+          "position": [
+            3,
+            28,
+            3,
+            33
+          ],
+          "range": [
+            47,
+            53
+          ],
+          "slice": " `xy` ",
+          "type": "table_cell"
+        },
+        {
+          "literal": " ",
+          "position": [
+            3,
+            28,
+            3,
+            28
+          ],
+          "range": [
+            47,
+            48
+          ],
+          "slice": " ",
+          "type": "text"
+        },
+        {
+          "literal": "xy",
+          "position": [
+            3,
+            29,
+            3,
+            32
+          ],
+          "range": [
+            48,
+            52
+          ],
+          "slice": "`xy`",
+          "type": "code"
+        }
+      ],
+      "page": false,
+      "parsed": {
+        "containers": [],
+        "contents": [],
+        "excerpt": false,
+        "footnotes": [],
+        "headings": [],
+        "keySteps": [],
+        "markers": [],
+        "metadata": "",
+        "nodes": [
+          {
+            "children": [
+              1
+            ],
+            "range": [
+              0,
+              54
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2,
+              7,
+              10
+            ],
+            "range": [
+              0,
+              54
+            ],
+            "type": 13
+          },
+          {
+            "children": [
+              3,
+              5
+            ],
+            "range": [
+              0,
+              9
+            ],
+            "type": 14
+          },
+          {
+            "children": [
+              4
+            ],
+            "range": [
+              1,
+              4
+            ],
+            "type": 15
+          },
+          {
+            "children": [],
+            "range": [
+              2,
+              3
+            ],
+            "text": "A",
+            "type": 17
+          },
+          {
+            "children": [
+              6
+            ],
+            "range": [
+              5,
+              8
+            ],
+            "type": 15
+          },
+          {
+            "children": [],
+            "range": [
+              6,
+              7
+            ],
+            "text": "B",
+            "type": 17
+          },
+          {
+            "children": [
+              8,
+              9
+            ],
+            "range": [
+              10,
+              23
+            ],
+            "type": 14
+          },
+          {
+            "children": [],
+            "range": [
+              11,
+              16
+            ],
+            "text": " --- ",
+            "type": 15
+          },
+          {
+            "children": [],
+            "range": [
+              17,
+              22
+            ],
+            "text": " --- ",
+            "type": 15
+          },
+          {
+            "children": [
+              11,
+              18
+            ],
+            "range": [
+              24,
+              54
+            ],
+            "type": 14
+          },
+          {
+            "children": [
+              12,
+              13,
+              15,
+              16
+            ],
+            "range": [
+              25,
+              46
+            ],
+            "type": 15
+          },
+          {
+            "children": [],
+            "range": [
+              26,
+              26
+            ],
+            "type": 17
+          },
+          {
+            "children": [
+              14
+            ],
+            "range": [
+              26,
+              32
+            ],
+            "type": 24
+          },
+          {
+            "children": [],
+            "range": [
+              28,
+              30
+            ],
+            "text": "粗体",
+            "type": 17
+          },
+          {
+            "children": [],
+            "range": [
+              32,
+              37
+            ],
+            "text": " and ",
+            "type": 17
+          },
+          {
+            "children": [
+              17
+            ],
+            "range": [
+              37,
+              45
+            ],
+            "type": 23
+          },
+          {
+            "children": [],
+            "range": [
+              38,
+              44
+            ],
+            "text": "italic",
+            "type": 17
+          },
+          {
+            "children": [
+              19,
+              20
+            ],
+            "range": [
+              47,
+              53
+            ],
+            "type": 15
+          },
+          {
+            "children": [],
+            "range": [
+              48,
+              48
+            ],
+            "type": 17
+          },
+          {
+            "children": [],
+            "range": [
+              48,
+              52
+            ],
+            "text": "xy",
+            "type": 20
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><table>\n<thead>\n<tr>\n<th>A</th>\n<th>B</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td><strong>粗体</strong> and <em>italic</em></td>\n<td><code>xy</code></td>\n</tr>\n</tbody>\n</table>\n</article>"
+    },
+    "task-list.md": {
+      "actual": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><ul class=\"contains-task-list\">\n<li class=\"task-list-item enabled\"><input disabled=\"\" checked=\"\" type=\"checkbox\" class=\"task-list-item-checkbox\"/> 未完成\n<ul class=\"contains-task-list\">\n<li class=\"task-list-item enabled\"><input disabled=\"\" type=\"checkbox\" class=\"task-list-item-checkbox\"/> 完成</li>\n<li>普通</li>\n</ul>\n</li>\n</ul>\n</article>",
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            3,
+            10
+          ],
+          "range": [
+            0,
+            27
+          ],
+          "slice": "- [x] 未完成\n  - [ ] 完成\n  - 普通",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            3,
+            10
+          ],
+          "range": [
+            0,
+            27
+          ],
+          "slice": "- [x] 未完成\n  - [ ] 完成\n  - 普通",
+          "type": "list"
+        },
+        {
+          "position": [
+            1,
+            1,
+            3,
+            10
+          ],
+          "range": [
+            0,
+            27
+          ],
+          "slice": "- [x] 未完成\n  - [ ] 完成\n  - 普通",
+          "type": "item"
+        },
+        {
+          "position": [
+            1,
+            3,
+            1,
+            15
+          ],
+          "range": [
+            2,
+            9
+          ],
+          "slice": "[x] 未完成",
+          "type": "paragraph"
+        },
+        {
+          "literal": "[x] 未完成",
+          "position": [
+            1,
+            3,
+            1,
+            15
+          ],
+          "range": [
+            2,
+            9
+          ],
+          "slice": "[x] 未完成",
+          "type": "text"
+        },
+        {
+          "position": [
+            2,
+            3,
+            3,
+            10
+          ],
+          "range": [
+            12,
+            27
+          ],
+          "slice": "- [ ] 完成\n  - 普通",
+          "type": "list"
+        },
+        {
+          "position": [
+            2,
+            3,
+            2,
+            14
+          ],
+          "range": [
+            12,
+            20
+          ],
+          "slice": "- [ ] 完成",
+          "type": "item"
+        },
+        {
+          "position": [
+            2,
+            5,
+            2,
+            14
+          ],
+          "range": [
+            14,
+            20
+          ],
+          "slice": "[ ] 完成",
+          "type": "paragraph"
+        },
+        {
+          "literal": "[ ] 完成",
+          "position": [
+            2,
+            5,
+            2,
+            14
+          ],
+          "range": [
+            14,
+            20
+          ],
+          "slice": "[ ] 完成",
+          "type": "text"
+        },
+        {
+          "position": [
+            3,
+            3,
+            3,
+            10
+          ],
+          "range": [
+            23,
+            27
+          ],
+          "slice": "- 普通",
+          "type": "item"
+        },
+        {
+          "position": [
+            3,
+            5,
+            3,
+            10
+          ],
+          "range": [
+            25,
+            27
+          ],
+          "slice": "普通",
+          "type": "paragraph"
+        },
+        {
+          "literal": "普通",
+          "position": [
+            3,
+            5,
+            3,
+            10
+          ],
+          "range": [
+            25,
+            27
+          ],
+          "slice": "普通",
+          "type": "text"
+        }
+      ],
+      "page": false,
+      "parsed": {
+        "containers": [],
+        "contents": [],
+        "excerpt": false,
+        "footnotes": [],
+        "headings": [],
+        "keySteps": [],
+        "markers": [],
+        "metadata": "",
+        "nodes": [
+          {
+            "children": [
+              1
+            ],
+            "range": [
+              0,
+              27
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2
+            ],
+            "range": [
+              0,
+              27
+            ],
+            "start": -1,
+            "tight": true,
+            "type": 3
+          },
+          {
+            "checked": true,
+            "children": [
+              3,
+              5
+            ],
+            "range": [
+              0,
+              27
+            ],
+            "type": 4
+          },
+          {
+            "children": [
+              4
+            ],
+            "range": [
+              2,
+              9
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              5,
+              9
+            ],
+            "text": " 未完成",
+            "type": 17
+          },
+          {
+            "children": [
+              6,
+              9
+            ],
+            "range": [
+              12,
+              27
+            ],
+            "start": -1,
+            "tight": true,
+            "type": 3
+          },
+          {
+            "checked": false,
+            "children": [
+              7
+            ],
+            "range": [
+              12,
+              20
+            ],
+            "type": 4
+          },
+          {
+            "children": [
+              8
+            ],
+            "range": [
+              14,
+              20
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              17,
+              20
+            ],
+            "text": " 完成",
+            "type": 17
+          },
+          {
+            "children": [
+              10
+            ],
+            "range": [
+              23,
+              27
+            ],
+            "type": 4
+          },
+          {
+            "children": [
+              11
+            ],
+            "range": [
+              25,
+              27
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              25,
+              27
+            ],
+            "text": "普通",
+            "type": 17
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><ul class=\"contains-task-list\">\n<li class=\"task-list-item enabled\"><input disabled=\"\" checked=\"\" type=\"checkbox\" class=\"task-list-item-checkbox\"/> 未完成\n<ul class=\"contains-task-list\">\n<li class=\"task-list-item enabled\"><input disabled=\"\" type=\"checkbox\" class=\"task-list-item-checkbox\"/> 完成</li>\n<li>普通</li>\n</ul>\n</li>\n</ul>\n</article>"
+    },
+    "tight.md": {
+      "actual": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><ul>\n<li>\n<p>开始</p>\n</li>\n<li>\n<p>末尾</p>\n</li>\n</ul>\n</article>",
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            3,
+            8
+          ],
+          "range": [
+            0,
+            10
+          ],
+          "slice": "- 开始\n\n- 末尾",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            3,
+            8
+          ],
+          "range": [
+            0,
+            10
+          ],
+          "slice": "- 开始\n\n- 末尾",
+          "type": "list"
+        },
+        {
+          "position": [
+            1,
+            1,
+            2,
+            0
+          ],
+          "range": [
+            0,
+            6
+          ],
+          "slice": "- 开始\n\n",
+          "type": "item"
+        },
+        {
+          "position": [
+            1,
+            3,
+            1,
+            8
+          ],
+          "range": [
+            2,
+            4
+          ],
+          "slice": "开始",
+          "type": "paragraph"
+        },
+        {
+          "literal": "开始",
+          "position": [
+            1,
+            3,
+            1,
+            8
+          ],
+          "range": [
+            2,
+            4
+          ],
+          "slice": "开始",
+          "type": "text"
+        },
+        {
+          "position": [
+            3,
+            1,
+            3,
+            8
+          ],
+          "range": [
+            6,
+            10
+          ],
+          "slice": "- 末尾",
+          "type": "item"
+        },
+        {
+          "position": [
+            3,
+            3,
+            3,
+            8
+          ],
+          "range": [
+            8,
+            10
+          ],
+          "slice": "末尾",
+          "type": "paragraph"
+        },
+        {
+          "literal": "末尾",
+          "position": [
+            3,
+            3,
+            3,
+            8
+          ],
+          "range": [
+            8,
+            10
+          ],
+          "slice": "末尾",
+          "type": "text"
+        }
+      ],
+      "page": false,
+      "parsed": {
+        "containers": [],
+        "contents": [],
+        "excerpt": false,
+        "footnotes": [],
+        "headings": [],
+        "keySteps": [],
+        "markers": [],
+        "metadata": "",
+        "nodes": [
+          {
+            "children": [
+              1
+            ],
+            "range": [
+              0,
+              10
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2,
+              5
+            ],
+            "range": [
+              0,
+              10
+            ],
+            "start": -1,
+            "tight": false,
+            "type": 3
+          },
+          {
+            "children": [
+              3
+            ],
+            "range": [
+              0,
+              5
+            ],
+            "type": 4
+          },
+          {
+            "children": [
+              4
+            ],
+            "range": [
+              2,
+              4
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              2,
+              4
+            ],
+            "text": "开始",
+            "type": 17
+          },
+          {
+            "children": [
+              6
+            ],
+            "range": [
+              6,
+              10
+            ],
+            "type": 4
+          },
+          {
+            "children": [
+              7
+            ],
+            "range": [
+              8,
+              10
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              8,
+              10
+            ],
+            "text": "末尾",
+            "type": 17
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><ul>\n<li>\n<p>开始</p>\n</li>\n<li>\n<p>末尾</p>\n</li>\n</ul>\n</article>"
+    },
+    "title-image.md": {
+      "actual": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><h1 id=\"title-图\">Title <img src=\"a.png\" alt=\"图\"/></h1>\n</article>",
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            1,
+            21
+          ],
+          "range": [
+            0,
+            19
+          ],
+          "slice": "# Title ![图](a.png)",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            21
+          ],
+          "range": [
+            0,
+            19
+          ],
+          "slice": "# Title ![图](a.png)",
+          "type": "heading"
+        },
+        {
+          "literal": "Title ",
+          "position": [
+            1,
+            3,
+            1,
+            8
+          ],
+          "range": [
+            2,
+            8
+          ],
+          "slice": "Title ",
+          "type": "text"
+        },
+        {
+          "destination": "a.png",
+          "position": [
+            1,
+            9,
+            1,
+            21
+          ],
+          "range": [
+            8,
+            19
+          ],
+          "slice": "![图](a.png)",
+          "type": "image",
+          "url": "a.png"
+        },
+        {
+          "literal": "图",
+          "position": [
+            1,
+            11,
+            1,
+            13
+          ],
+          "range": [
+            10,
+            11
+          ],
+          "slice": "图",
+          "type": "text"
+        }
+      ],
+      "page": false,
+      "parsed": {
+        "containers": [],
+        "contents": [],
+        "excerpt": false,
+        "footnotes": [],
+        "headings": [
+          1
+        ],
+        "keySteps": [],
+        "markers": [],
+        "metadata": "",
+        "nodes": [
+          {
+            "children": [
+              1
+            ],
+            "range": [
+              0,
+              19
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2,
+              3
+            ],
+            "id": "title-图",
+            "level": 1,
+            "range": [
+              0,
+              19
+            ],
+            "text": "Title 图",
+            "type": 9
+          },
+          {
+            "children": [],
+            "range": [
+              2,
+              8
+            ],
+            "text": "Title ",
+            "type": 17
+          },
+          {
+            "children": [
+              4
+            ],
+            "image": {
+              "figure": false,
+              "height": "",
+              "label": "图",
+              "width": ""
+            },
+            "range": [
+              8,
+              19
+            ],
+            "type": 29,
+            "url": "a.png"
+          },
+          {
+            "children": [],
+            "range": [
+              10,
+              11
+            ],
+            "text": "图",
+            "type": 17
+          }
+        ],
+        "resources": [
+          3
+        ]
+      },
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><h1 id=\"title\">Title <img src=\"a.png\" alt=\"图\"/></h1>\n</article>"
+    }
+  }
+}

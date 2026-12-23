@@ -103,6 +103,26 @@ SAMPLES.update({"key": "::: steps\n1. **★重点**\n   说明\n2. **下一步**
                 "containers": "::: alert-tip\n**小贴士**\n:::\n\n::: steps\n3. 一\n   - 子项\n4. 二\n:::\n\n> [!caution]\n> 注意\n"})
 
 
+SAMPLES.update({"ordinary":"# 中英文 Notes\n\n## Notes\n\n## Notes\n\n普通 *斜体* **粗体** ~~删除~~ `字 面`\n下一行  \n硬换行\n\n> 引用\n\n---\n\n3. 三\n4. 四\n\n- [x] done\n- [ ] open\n\n[章节](Article%201.md#head-1)\n\n![图](icon.png =20x30)\n\n| A | B |\n|:-:|---|\n| 中 | 2 |\n\n```\n  a\tb\n\n next \n```\n","loose-list":"- [x] 已完成\n\n  更多\n\n- [ ] 待办\n","empty":"", "empty-code":"```\n```\n","footer":"# 章节\n\n\tcode  \n\n<!-- more -->\n\n后文"})
+
+
+SAMPLES.update({"table-style":"| A | B |\n| --- | --- |\n| **粗体** and *italic* | `xy` |\n",
+"table-blank":"a | b\n--|--\n1\n2|3|4\n",
+"table-end":"| A | B |\n| --- | --- |\n",
+"blockquote":"- > 段落\n  > \n  > 2\n- 第二个\n",
+"image-link":"[![图](icon.png)](a.md)\n",
+"image-mark":"前 ![**图**](icon.png) 后\n",
+"title-image":"# Title ![图](a.png)\n",
+"task-list":"- [x] 未完成\n  - [ ] 完成\n  - 普通\n",
+"inline":"前 **强调** [链接](#id) \n",
+"code":"```text\n\n \n```\n",
+"nested-lists":"1. a\n   - b\n   - c\n2. d\n",
+"headings":"# Same\n\n# same\n\n# same-1\n",
+"ref":"链接 [说明][a]\n\n[a]: a.md \"说明\"\n",
+"literal":"&amp; &lt; &gt; &nbsp;\n",
+"tight":"- 开始\n\n- 末尾\n"})
+
+
 def run(binary, samples, mode="article-probe"):
     with tempfile.TemporaryDirectory(prefix="qsnote-articles-") as home:
         root = Path(home)
@@ -280,3 +300,11 @@ if __name__ == "__main__":
                     if "text" not in title:
                         title = parsed["nodes"][title["children"][0]]
                     assert title["text"].removeprefix("★") == "".join(li.find("p").itertext())
+    assert set(results) == {name + ".md" for name in SAMPLES}
+    for name, sample in results.items():
+        if name[:-3] in ("ordinary", "loose-list", "empty", "empty-code", "footer", "lf", "crlf", "task", "task-mix"):
+            assert not sample["page"], name
+        if name[:-3] in ("containers", "cross", "front", "nested", "image-link", "title-image", "table-blank"):
+            assert sample["page"], name
+        assert ElementTree.canonicalize(sample["web"], with_comments=True) == ElementTree.canonicalize(
+            sample["actual"], with_comments=True), name

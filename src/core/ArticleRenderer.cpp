@@ -1,4 +1,5 @@
 #include "ArticleRenderer.h"
+#include "ArticleParser.h"
 #include "MathStylesheet.h"
 #include "PlantUmlRenderer.h"
 #include "PyplotRenderer.h"
@@ -192,7 +193,12 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
     // PlantUML and Python can read external files, so those articles must be rendered again.
     bool cacheable = !markdown.contains("plantuml", Qt::CaseInsensitive) && !markdown.contains("puml", Qt::CaseInsensitive) && !markdown.contains("pyplot", Qt::CaseInsensitive);
     const auto path = cachePath(documentId);
-    const auto key = cacheKey(markdown, false);
+    const auto article = parseArticleMarkdown(markdown);
+    bool native = canRenderArticle(markdown, article);
+#ifdef QSNOTE_BUILD_PERF
+    if (forceWeb_) native = false;
+#endif
+    const auto key = cacheKey(markdown, native);
     QFile cache(path);
     if (cacheable && cache.open(QIODevice::ReadOnly)) {
         const auto data = cache.readAll();
@@ -202,7 +208,10 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
         if (cached) { writeRenderLog(logFile_, "Cache hit: " + documentId); return true; }
     }
     writeRenderLog(logFile_, "Cache miss; rendering article");
-    if (!renderUncached(markdown, directory, document, error, cacheable)) {
+    if (native) {
+        writeRenderLog(logFile_, "Rendering native article");
+        document = renderNative(article);
+    } else if (!renderUncached(markdown, directory, document, error, cacheable)) {
         writeRenderLog(logFile_, "Article failed: " + documentId + " error=" + *error);
         if (logFile_.isOpen() && logFile_.error() == QFileDevice::NoError) {
             *error += '\n' + QCoreApplication::translate("ArticleRenderer", "渲染日志：%1").arg(logFile_.fileName());
