@@ -87,6 +87,7 @@ private:
     QJsonObject renderStyle_;
     QVector<Request> requests_;
     quint64 revision_ = 0;
+    quint64 refreshId_ = 0;
     int generation_ = 0;
     int next_ = 0;
     int graphWidth_ = 0;

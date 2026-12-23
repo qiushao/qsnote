@@ -73,6 +73,94 @@ static void settle(int milliseconds) {
     loop.exec();
 }
 
+static int checkPlantCards() {
+    MarkdownEditor editor;
+    editor.resize(840, 620);
+    editor.setLivePreviewMode(true);
+    editor.setRenderingActive(true);
+    editor.show();
+    auto *preview = editor.findChild<InplacePreview *>();
+    int webRequests = 0;
+    QObject::connect(preview, &InplacePreview::renderRequested, &editor, [&] { ++webRequests; });
+    auto capture = [&](const QString &name, bool valid = true) {
+        settle(500);
+        for (int i = 0; i < 500 && preview->isBusy(); ++i) settle(20);
+        if (preview->isBusy() || webRequests) qFatal("Unexpected renderer or pending work");
+        QImage card;
+        QSize size;
+        for (auto block = editor.document()->begin(); block.isValid(); block = block.next()) {
+            const auto data = vte::BlockPreviewData::get(block);
+            if (!data) continue;
+            for (const auto *item : data->getPreviewData()) {
+                const auto *image = item->getImageData();
+                if (!image) continue;
+                const auto *pixmap = editor.findImageFromDocumentResourceMgr(image->m_imageName);
+                if (!pixmap || !card.isNull()) qFatal("Missing or duplicate PlantUML image");
+                card = pixmap->toImage();
+                size = image->m_imageSize;
+            }
+        }
+        if (valid && size != card.size() * (double(editor.editorFontPointSize()) / editor.baseEditorFontPointSize()))
+            qFatal("Wrong zoom on %s", qPrintable(name));
+        if (card.isNull() == valid || (valid && !card.save(name + ".png")) || !editor.grab().save(name + "-view.png"))
+            qFatal("Wrong PlantUML card %s", qPrintable(name));
+        printf("%s %dx%d logical %dx%d webRequests %d pages %lld\n", qPrintable(name), card.width(), card.height(),
+               size.width(), size.height(), webRequests, qlonglong(preview->findChildren<QWebEnginePage *>().size()));
+        fflush(stdout);
+        return card;
+    };
+    auto include = [](const QByteArray &text) {
+        QFile file("body.inc");
+        if (!file.open(QIODevice::WriteOnly) || file.write(text) != text.size()) qFatal("Cannot write include");
+    };
+    const QString body = "Alice -> Bob: Hi";
+    editor.setText("```plantuml\n" + body + "\n```\n");
+    const auto original = capture("auto");
+    editor.setText("```puml\n@startuml\n" + body + "\n@enduml\n```\n");
+    if (capture("explicit") != original) qFatal("PlantUML alias mismatch");
+    include("Alice -> Bob: Before\n");
+    editor.setText("```puml\n!include body.inc\n```\n");
+    const auto before = capture("before");
+    include("Alice -> Bob: After\n");
+    preview->refresh();
+    if (capture("after") == before) qFatal("Stale PlantUML include");
+    editor.zoom(1);
+    if (capture("zoom") == before) qFatal("Stale zoomed diagram");
+    editor.zoom(0);
+    editor.setText("```plantuml\ninvalid ???\n```\n");
+    capture("invalid", false);
+    editor.setText("```plantuml\n" + body + "\n```\n");
+    if (capture("recovered") != original) qFatal("Missing PlantUML recovery");
+
+    // Only the isolated runner supplies a sleeping substitute for the process tests.
+    const auto path = qgetenv("PATH");
+    if (!QFile::exists("slow/plantuml")) qFatal("Missing slow test executable");
+    qputenv("PATH", QDir::current().absoluteFilePath("slow").toLocal8Bit() + ':' + path);
+    editor.setText("```plantuml\nAlice -> Bob: cancel\n```\n");
+    QFile pid("process.pid");
+    for (int i = 0; !pid.exists() && i < 200; ++i) settle(10);
+    if (!pid.open(QIODevice::ReadOnly)) qFatal("No PlantUML process to cancel");
+    const auto process = "/proc/" + QString::fromLocal8Bit(pid.readAll().trimmed());
+    if (!QFileInfo::exists(process)) qFatal("Missing active process");
+    editor.setRenderingActive(false);
+    settle(300);
+    if (QFileInfo::exists(process) || preview->isBusy()) qFatal("Cancel failed");
+    printf("cancelled, pending 0\n");
+    editor.setText("```puml\nAlice -> Bob: timeout\n```\n");
+    QElapsedTimer clock;
+    clock.start();
+    editor.setRenderingActive(true);
+    settle(600);
+    while (preview->isBusy() && clock.elapsed() < 36000) settle(100);
+    if (clock.elapsed() < 28000 || preview->isBusy()) qFatal("Unexpected timeout duration");
+    printf("timeout %lld ms\n", clock.elapsed());
+    capture("timeout", false);
+    qputenv("PATH", path);
+    editor.setText("```puml\n" + body + "\n```\n");
+    if (capture("final") != original) qFatal("Stale result after timeout");
+    return 0;
+}
+
 static int checkCardCache() {
     QSettings settings;
     settings.setValue("Appearance/mode", "light");
@@ -1216,6 +1304,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (mode == "snapshots" && argc == 3) return captureSnapshots(QString::fromLocal8Bit(argv[2]));
+    if (mode == "plant-cards") return checkPlantCards();
     if (mode == "card-cache") return checkCardCache();
     if (mode == "article-cards" && argc == 4) return checkArticleCards(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[3]) == "web");
     if (mode == "code-cards" && argc == 3) return checkCodeCards(QString::fromLocal8Bit(argv[2]));

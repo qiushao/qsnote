@@ -10,6 +10,7 @@ class PlantUmlRenderer : public QObject {
 public:
     explicit PlantUmlRenderer(QObject *parent = nullptr);
     void render(const QString &source);
+    [[nodiscard]] bool isRunning() const { return process_.state() != QProcess::NotRunning; }
     void cancel() { cancelled_ = true; process_.kill(); }
 signals:
     void finished(const QByteArray &png, const QString &error);

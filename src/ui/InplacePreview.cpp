@@ -144,6 +144,7 @@ void InplacePreview::setRenderingActive(bool active, bool split) {
 }
 
 void InplacePreview::refresh() {
+    ++refreshId_;
     invalidate();
     QSettings settings;
     const bool live = editor_->isLivePreviewMode();
@@ -324,6 +325,9 @@ void InplacePreview::update(const QVector<QSharedPointer<const vte::Preview>> &p
         identity.insert("text", request.text);
         identity.insert("display", request.display);
         if (request.language == "frontmatter") identity.insert("label", QCoreApplication::translate("Web", "文档元数据"));
+        // PlantUML can read external files. Keep unchanged cards during edits,
+        // but do not reuse the previous PNG on an explicit refresh.
+        if (request.language == "plantuml" || request.language == "puml") identity.insert("refresh", qint64(refreshId_));
         if (request.language == "pyplot") {
             identity.insert("directory", directory_);
             identity.insert("interpreter", PyplotEnvironment::interpreter());
@@ -606,16 +610,13 @@ void InplacePreview::renderNext() {
     }
     runningGeneration_ = generation_;
     runningIndex_ = next_;
-    const auto trackRenderer = [this](auto *renderer) {
+    if (request.language == "pyplot") {
+        auto *renderer = new PyplotRenderer(this);
         cancelRender_ = [this, renderer] {
             renderer->disconnect(this);
             renderer->cancel();
             renderer->deleteLater();
         };
-    };
-    if (request.language == "pyplot") {
-        auto *renderer = new PyplotRenderer(this);
-        trackRenderer(renderer);
         connect(renderer, &PyplotRenderer::finished, this,
                 [this, renderer, generation = generation_, index = next_](const QByteArray &png, const QString &error) {
                     const auto image = QImage::fromData(png);
@@ -674,7 +675,13 @@ void InplacePreview::renderNext() {
     }
     if (request.language == "plantuml" || request.language == "puml") {
         auto *renderer = new PlantUmlRenderer(this);
-        trackRenderer(renderer);
+        cancelRender_ = [this, renderer] {
+            renderer->disconnect(this);
+            renderer->cancel();
+            // kill() is asynchronous. Retire the renderer after QProcess has reaped the child.
+            if (renderer->isRunning()) connect(renderer, &PlantUmlRenderer::finished, renderer, &QObject::deleteLater);
+            else renderer->deleteLater();
+        };
         connect(renderer, &PlantUmlRenderer::finished, this,
                 [this, renderer, generation = generation_, index = next_](const QByteArray &png, const QString &error) {
                     const auto image = QImage::fromData(png);

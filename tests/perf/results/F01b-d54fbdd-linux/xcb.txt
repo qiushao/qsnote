@@ -1,0 +1,11 @@
+auto 118x134 logical 118x134 webRequests 0 pages 1
+explicit 118x134 logical 118x134 webRequests 0 pages 1
+before 124x134 logical 124x134 webRequests 0 pages 1
+after 118x134 logical 118x134 webRequests 0 pages 1
+zoom 118x134 logical 128x145 webRequests 0 pages 1
+invalid 0x0 logical -1x-1 webRequests 0 pages 1
+recovered 118x134 logical 118x134 webRequests 0 pages 1
+cancelled, pending 0
+timeout 30483 ms
+timeout 0x0 logical -1x-1 webRequests 0 pages 1
+final 118x134 logical 118x134 webRequests 0 pages 1
