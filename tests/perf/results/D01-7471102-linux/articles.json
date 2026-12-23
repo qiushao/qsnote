@@ -1,0 +1,1530 @@
+{
+  "inputs": {
+    "lf": "# 标题😀\n\n中文😀\t[链接](note.md#abc) 和 **强调** 及 `a b`。\n\n> 引用\n\n1. 一\n2. 二\n\n- item\n\n![图](icon.png)\n\n~~~text\n  code\t😀\n~~~\n\n\tindented\n\n| 列一 | 列二 |\n| :--- | ---: |\n| 中 | 😀 |\n",
+    "crlf": "# 标题😀\r\n\r\n中文😀\t[链接](note.md#abc) 和 **强调** 及 `a b`。\r\n\r\n> 引用\r\n\r\n1. 一\r\n2. 二\r\n\r\n- item\r\n\r\n![图](icon.png)\r\n\r\n~~~text\r\n  code\t😀\r\n~~~\r\n\r\n\tindented\r\n\r\n| 列一 | 列二 |\r\n| :--- | ---: |\r\n| 中 | 😀 |\r\n",
+    "continuation": "- 文字\n\t[链接](a.md)\n",
+    "automatic": "https://example.org www.example.org\n"
+  },
+  "results": {
+    "automatic.md": {
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            1,
+            35
+          ],
+          "range": [
+            0,
+            35
+          ],
+          "slice": "https://example.org www.example.org",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            35
+          ],
+          "range": [
+            0,
+            35
+          ],
+          "slice": "https://example.org www.example.org",
+          "type": "paragraph"
+        },
+        {
+          "literal": "https://example.org www.example.org",
+          "position": [
+            1,
+            1,
+            1,
+            35
+          ],
+          "range": [
+            0,
+            35
+          ],
+          "slice": "https://example.org www.example.org",
+          "type": "text"
+        }
+      ],
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p><a href=\"https://example.org\">https://example.org</a> www.example.org</p>\n</article>"
+    },
+    "continuation.md": {
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            2,
+            15
+          ],
+          "range": [
+            0,
+            16
+          ],
+          "slice": "- 文字\n\t[链接](a.md)",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            2,
+            15
+          ],
+          "range": [
+            0,
+            16
+          ],
+          "slice": "- 文字\n\t[链接](a.md)",
+          "type": "list"
+        },
+        {
+          "position": [
+            1,
+            1,
+            2,
+            15
+          ],
+          "range": [
+            0,
+            16
+          ],
+          "slice": "- 文字\n\t[链接](a.md)",
+          "type": "item"
+        },
+        {
+          "position": [
+            1,
+            3,
+            2,
+            15
+          ],
+          "range": [
+            2,
+            16
+          ],
+          "slice": "文字\n\t[链接](a.md)",
+          "type": "paragraph"
+        },
+        {
+          "literal": "文字",
+          "position": [
+            1,
+            3,
+            1,
+            8
+          ],
+          "range": [
+            2,
+            4
+          ],
+          "slice": "文字",
+          "type": "text"
+        },
+        {
+          "position": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "type": "softbreak"
+        },
+        {
+          "destination": "(a.m",
+          "position": [
+            2,
+            3,
+            2,
+            16
+          ],
+          "range": [
+            5,
+            15
+          ],
+          "slice": "\t[链接](a.md",
+          "type": "link",
+          "url": "a.md"
+        },
+        {
+          "literal": "链接",
+          "position": [
+            2,
+            4,
+            2,
+            9
+          ],
+          "range": [
+            6,
+            9
+          ],
+          "slice": "[链接",
+          "type": "text"
+        }
+      ],
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><ul>\n<li>文字\n<a href=\"a.md\">链接</a></li>\n</ul>\n</article>"
+    },
+    "crlf.md": {
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            22,
+            14
+          ],
+          "range": [
+            0,
+            184
+          ],
+          "slice": "# 标题😀\r\n\r\n中文😀\t[链接](note.md#abc) 和 **强调** 及 `a b`。\r\n\r\n> 引用\r\n\r\n1. 一\r\n2. 二\r\n\r\n- item\r\n\r\n![图](icon.png)\r\n\r\n~~~text\r\n  code\t😀\r\n~~~\r\n\r\n\tindented\r\n\r\n| 列一 | 列二 |\r\n| :--- | ---: |\r\n| 中 | 😀 |",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            12
+          ],
+          "range": [
+            0,
+            6
+          ],
+          "slice": "# 标题😀",
+          "type": "heading"
+        },
+        {
+          "literal": "标题😀",
+          "position": [
+            1,
+            3,
+            1,
+            12
+          ],
+          "range": [
+            2,
+            6
+          ],
+          "slice": "标题😀",
+          "type": "text"
+        },
+        {
+          "position": [
+            3,
+            1,
+            3,
+            60
+          ],
+          "range": [
+            10,
+            50
+          ],
+          "slice": "中文😀\t[链接](note.md#abc) 和 **强调** 及 `a b`。",
+          "type": "paragraph"
+        },
+        {
+          "literal": "中文😀\t",
+          "position": [
+            3,
+            1,
+            3,
+            11
+          ],
+          "range": [
+            10,
+            15
+          ],
+          "slice": "中文😀\t",
+          "type": "text"
+        },
+        {
+          "destination": "note.md#abc",
+          "position": [
+            3,
+            12,
+            3,
+            32
+          ],
+          "range": [
+            15,
+            32
+          ],
+          "slice": "[链接](note.md#abc)",
+          "type": "link",
+          "url": "note.md#abc"
+        },
+        {
+          "literal": "链接",
+          "position": [
+            3,
+            13,
+            3,
+            18
+          ],
+          "range": [
+            16,
+            18
+          ],
+          "slice": "链接",
+          "type": "text"
+        },
+        {
+          "literal": " 和 ",
+          "position": [
+            3,
+            33,
+            3,
+            37
+          ],
+          "range": [
+            32,
+            35
+          ],
+          "slice": " 和 ",
+          "type": "text"
+        },
+        {
+          "position": [
+            3,
+            38,
+            3,
+            47
+          ],
+          "range": [
+            35,
+            41
+          ],
+          "slice": "**强调**",
+          "type": "strong"
+        },
+        {
+          "literal": "强调",
+          "position": [
+            3,
+            40,
+            3,
+            45
+          ],
+          "range": [
+            37,
+            39
+          ],
+          "slice": "强调",
+          "type": "text"
+        },
+        {
+          "literal": " 及 ",
+          "position": [
+            3,
+            48,
+            3,
+            52
+          ],
+          "range": [
+            41,
+            44
+          ],
+          "slice": " 及 ",
+          "type": "text"
+        },
+        {
+          "literal": "a b",
+          "position": [
+            3,
+            53,
+            3,
+            57
+          ],
+          "range": [
+            44,
+            49
+          ],
+          "slice": "`a b`",
+          "type": "code"
+        },
+        {
+          "literal": "。",
+          "position": [
+            3,
+            58,
+            3,
+            60
+          ],
+          "range": [
+            49,
+            50
+          ],
+          "slice": "。",
+          "type": "text"
+        },
+        {
+          "position": [
+            5,
+            1,
+            5,
+            8
+          ],
+          "range": [
+            54,
+            58
+          ],
+          "slice": "> 引用",
+          "type": "block_quote"
+        },
+        {
+          "position": [
+            5,
+            3,
+            5,
+            8
+          ],
+          "range": [
+            56,
+            58
+          ],
+          "slice": "引用",
+          "type": "paragraph"
+        },
+        {
+          "literal": "引用",
+          "position": [
+            5,
+            3,
+            5,
+            8
+          ],
+          "range": [
+            56,
+            58
+          ],
+          "slice": "引用",
+          "type": "text"
+        },
+        {
+          "position": [
+            7,
+            1,
+            9,
+            0
+          ],
+          "range": [
+            62,
+            75
+          ],
+          "slice": "1. 一\r\n2. 二\r\n\r",
+          "type": "list"
+        },
+        {
+          "position": [
+            7,
+            1,
+            7,
+            6
+          ],
+          "range": [
+            62,
+            66
+          ],
+          "slice": "1. 一",
+          "type": "item"
+        },
+        {
+          "position": [
+            7,
+            4,
+            7,
+            6
+          ],
+          "range": [
+            65,
+            66
+          ],
+          "slice": "一",
+          "type": "paragraph"
+        },
+        {
+          "literal": "一",
+          "position": [
+            7,
+            4,
+            7,
+            6
+          ],
+          "range": [
+            65,
+            66
+          ],
+          "slice": "一",
+          "type": "text"
+        },
+        {
+          "position": [
+            8,
+            1,
+            9,
+            0
+          ],
+          "range": [
+            68,
+            75
+          ],
+          "slice": "2. 二\r\n\r",
+          "type": "item"
+        },
+        {
+          "position": [
+            8,
+            4,
+            8,
+            6
+          ],
+          "range": [
+            71,
+            72
+          ],
+          "slice": "二",
+          "type": "paragraph"
+        },
+        {
+          "literal": "二",
+          "position": [
+            8,
+            4,
+            8,
+            6
+          ],
+          "range": [
+            71,
+            72
+          ],
+          "slice": "二",
+          "type": "text"
+        },
+        {
+          "position": [
+            10,
+            1,
+            11,
+            0
+          ],
+          "range": [
+            76,
+            85
+          ],
+          "slice": "- item\r\n\r",
+          "type": "list"
+        },
+        {
+          "position": [
+            10,
+            1,
+            11,
+            0
+          ],
+          "range": [
+            76,
+            85
+          ],
+          "slice": "- item\r\n\r",
+          "type": "item"
+        },
+        {
+          "position": [
+            10,
+            3,
+            10,
+            6
+          ],
+          "range": [
+            78,
+            82
+          ],
+          "slice": "item",
+          "type": "paragraph"
+        },
+        {
+          "literal": "item",
+          "position": [
+            10,
+            3,
+            10,
+            6
+          ],
+          "range": [
+            78,
+            82
+          ],
+          "slice": "item",
+          "type": "text"
+        },
+        {
+          "position": [
+            12,
+            1,
+            12,
+            16
+          ],
+          "range": [
+            86,
+            100
+          ],
+          "slice": "![图](icon.png)",
+          "type": "paragraph"
+        },
+        {
+          "destination": "icon.png",
+          "position": [
+            12,
+            1,
+            12,
+            16
+          ],
+          "range": [
+            86,
+            100
+          ],
+          "slice": "![图](icon.png)",
+          "type": "image",
+          "url": "icon.png"
+        },
+        {
+          "literal": "图",
+          "position": [
+            12,
+            3,
+            12,
+            5
+          ],
+          "range": [
+            88,
+            89
+          ],
+          "slice": "图",
+          "type": "text"
+        },
+        {
+          "literal": "  code\t😀\n",
+          "position": [
+            14,
+            1,
+            16,
+            3
+          ],
+          "range": [
+            104,
+            127
+          ],
+          "slice": "~~~text\r\n  code\t😀\r\n~~~",
+          "type": "code_block"
+        },
+        {
+          "literal": "indented\n",
+          "position": [
+            18,
+            2,
+            19,
+            0
+          ],
+          "range": [
+            132,
+            143
+          ],
+          "slice": "indented\r\n\r",
+          "type": "code_block"
+        },
+        {
+          "position": [
+            20,
+            1,
+            22,
+            14
+          ],
+          "range": [
+            144,
+            184
+          ],
+          "slice": "| 列一 | 列二 |\r\n| :--- | ---: |\r\n| 中 | 😀 |",
+          "type": "table"
+        },
+        {
+          "position": [
+            20,
+            1,
+            20,
+            19
+          ],
+          "range": [
+            144,
+            155
+          ],
+          "slice": "| 列一 | 列二 |",
+          "type": "table_row"
+        },
+        {
+          "literal": "",
+          "position": [
+            20,
+            2,
+            20,
+            9
+          ],
+          "range": [
+            145,
+            149
+          ],
+          "slice": " 列一 ",
+          "type": "table_cell"
+        },
+        {
+          "literal": " 列一",
+          "position": [
+            20,
+            2,
+            20,
+            8
+          ],
+          "range": [
+            145,
+            148
+          ],
+          "slice": " 列一",
+          "type": "text"
+        },
+        {
+          "literal": "",
+          "position": [
+            20,
+            11,
+            20,
+            18
+          ],
+          "range": [
+            150,
+            154
+          ],
+          "slice": " 列二 ",
+          "type": "table_cell"
+        },
+        {
+          "literal": " 列二",
+          "position": [
+            20,
+            11,
+            20,
+            17
+          ],
+          "range": [
+            150,
+            153
+          ],
+          "slice": " 列二",
+          "type": "text"
+        },
+        {
+          "position": [
+            21,
+            1,
+            21,
+            15
+          ],
+          "range": [
+            157,
+            172
+          ],
+          "slice": "| :--- | ---: |",
+          "type": "table_row"
+        },
+        {
+          "literal": " :--- ",
+          "position": [
+            21,
+            2,
+            21,
+            7
+          ],
+          "range": [
+            158,
+            164
+          ],
+          "slice": " :--- ",
+          "type": "table_cell"
+        },
+        {
+          "literal": " ---: ",
+          "position": [
+            21,
+            9,
+            21,
+            14
+          ],
+          "range": [
+            165,
+            171
+          ],
+          "slice": " ---: ",
+          "type": "table_cell"
+        },
+        {
+          "position": [
+            22,
+            1,
+            22,
+            14
+          ],
+          "range": [
+            174,
+            184
+          ],
+          "slice": "| 中 | 😀 |",
+          "type": "table_row"
+        },
+        {
+          "literal": "",
+          "position": [
+            22,
+            2,
+            22,
+            6
+          ],
+          "range": [
+            175,
+            178
+          ],
+          "slice": " 中 ",
+          "type": "table_cell"
+        },
+        {
+          "literal": " 中",
+          "position": [
+            22,
+            2,
+            22,
+            5
+          ],
+          "range": [
+            175,
+            177
+          ],
+          "slice": " 中",
+          "type": "text"
+        },
+        {
+          "literal": "",
+          "position": [
+            22,
+            8,
+            22,
+            13
+          ],
+          "range": [
+            179,
+            183
+          ],
+          "slice": " 😀 ",
+          "type": "table_cell"
+        },
+        {
+          "literal": " 😀",
+          "position": [
+            22,
+            8,
+            22,
+            12
+          ],
+          "range": [
+            179,
+            182
+          ],
+          "slice": " 😀",
+          "type": "text"
+        }
+      ],
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><h1 id=\"标题😀\">标题😀</h1>\n<p>中文😀\t<a href=\"note.md#abc\">链接</a> 和 <strong>强调</strong> 及 <code>a b</code>。</p>\n<blockquote>\n<p>引用</p>\n</blockquote>\n<ol>\n<li>一</li>\n<li>二</li>\n</ol>\n<ul>\n<li>item</li>\n</ul>\n<figure><img alt=\"\" src=\"icon.png\"/><figcaption>图</figcaption></figure>\n<div class=\"code-toolbar\"><figure data-language=\"text\" class=\"code-block\"><button type=\"button\" class=\"code-copy\">复制</button><pre class=\"language-text\" tabindex=\"0\"><code class=\"language-text\">  code\t😀\n</code></pre></figure></div>\n<figure class=\"code-block\"><button type=\"button\" class=\"code-copy\">复制</button><pre><code>indented\n</code></pre></figure>\n<table>\n<thead>\n<tr>\n<th style=\"text-align:left\">列一</th>\n<th style=\"text-align:right\">列二</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td style=\"text-align:left\">中</td>\n<td style=\"text-align:right\">😀</td>\n</tr>\n</tbody>\n</table>\n</article>"
+    },
+    "lf.md": {
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            22,
+            14
+          ],
+          "range": [
+            0,
+            163
+          ],
+          "slice": "# 标题😀\n\n中文😀\t[链接](note.md#abc) 和 **强调** 及 `a b`。\n\n> 引用\n\n1. 一\n2. 二\n\n- item\n\n![图](icon.png)\n\n~~~text\n  code\t😀\n~~~\n\n\tindented\n\n| 列一 | 列二 |\n| :--- | ---: |\n| 中 | 😀 |",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            12
+          ],
+          "range": [
+            0,
+            6
+          ],
+          "slice": "# 标题😀",
+          "type": "heading"
+        },
+        {
+          "literal": "标题😀",
+          "position": [
+            1,
+            3,
+            1,
+            12
+          ],
+          "range": [
+            2,
+            6
+          ],
+          "slice": "标题😀",
+          "type": "text"
+        },
+        {
+          "position": [
+            3,
+            1,
+            3,
+            60
+          ],
+          "range": [
+            8,
+            48
+          ],
+          "slice": "中文😀\t[链接](note.md#abc) 和 **强调** 及 `a b`。",
+          "type": "paragraph"
+        },
+        {
+          "literal": "中文😀\t",
+          "position": [
+            3,
+            1,
+            3,
+            11
+          ],
+          "range": [
+            8,
+            13
+          ],
+          "slice": "中文😀\t",
+          "type": "text"
+        },
+        {
+          "destination": "note.md#abc",
+          "position": [
+            3,
+            12,
+            3,
+            32
+          ],
+          "range": [
+            13,
+            30
+          ],
+          "slice": "[链接](note.md#abc)",
+          "type": "link",
+          "url": "note.md#abc"
+        },
+        {
+          "literal": "链接",
+          "position": [
+            3,
+            13,
+            3,
+            18
+          ],
+          "range": [
+            14,
+            16
+          ],
+          "slice": "链接",
+          "type": "text"
+        },
+        {
+          "literal": " 和 ",
+          "position": [
+            3,
+            33,
+            3,
+            37
+          ],
+          "range": [
+            30,
+            33
+          ],
+          "slice": " 和 ",
+          "type": "text"
+        },
+        {
+          "position": [
+            3,
+            38,
+            3,
+            47
+          ],
+          "range": [
+            33,
+            39
+          ],
+          "slice": "**强调**",
+          "type": "strong"
+        },
+        {
+          "literal": "强调",
+          "position": [
+            3,
+            40,
+            3,
+            45
+          ],
+          "range": [
+            35,
+            37
+          ],
+          "slice": "强调",
+          "type": "text"
+        },
+        {
+          "literal": " 及 ",
+          "position": [
+            3,
+            48,
+            3,
+            52
+          ],
+          "range": [
+            39,
+            42
+          ],
+          "slice": " 及 ",
+          "type": "text"
+        },
+        {
+          "literal": "a b",
+          "position": [
+            3,
+            53,
+            3,
+            57
+          ],
+          "range": [
+            42,
+            47
+          ],
+          "slice": "`a b`",
+          "type": "code"
+        },
+        {
+          "literal": "。",
+          "position": [
+            3,
+            58,
+            3,
+            60
+          ],
+          "range": [
+            47,
+            48
+          ],
+          "slice": "。",
+          "type": "text"
+        },
+        {
+          "position": [
+            5,
+            1,
+            5,
+            8
+          ],
+          "range": [
+            50,
+            54
+          ],
+          "slice": "> 引用",
+          "type": "block_quote"
+        },
+        {
+          "position": [
+            5,
+            3,
+            5,
+            8
+          ],
+          "range": [
+            52,
+            54
+          ],
+          "slice": "引用",
+          "type": "paragraph"
+        },
+        {
+          "literal": "引用",
+          "position": [
+            5,
+            3,
+            5,
+            8
+          ],
+          "range": [
+            52,
+            54
+          ],
+          "slice": "引用",
+          "type": "text"
+        },
+        {
+          "position": [
+            7,
+            1,
+            9,
+            0
+          ],
+          "range": [
+            56,
+            67
+          ],
+          "slice": "1. 一\n2. 二\n\n",
+          "type": "list"
+        },
+        {
+          "position": [
+            7,
+            1,
+            7,
+            6
+          ],
+          "range": [
+            56,
+            60
+          ],
+          "slice": "1. 一",
+          "type": "item"
+        },
+        {
+          "position": [
+            7,
+            4,
+            7,
+            6
+          ],
+          "range": [
+            59,
+            60
+          ],
+          "slice": "一",
+          "type": "paragraph"
+        },
+        {
+          "literal": "一",
+          "position": [
+            7,
+            4,
+            7,
+            6
+          ],
+          "range": [
+            59,
+            60
+          ],
+          "slice": "一",
+          "type": "text"
+        },
+        {
+          "position": [
+            8,
+            1,
+            9,
+            0
+          ],
+          "range": [
+            61,
+            67
+          ],
+          "slice": "2. 二\n\n",
+          "type": "item"
+        },
+        {
+          "position": [
+            8,
+            4,
+            8,
+            6
+          ],
+          "range": [
+            64,
+            65
+          ],
+          "slice": "二",
+          "type": "paragraph"
+        },
+        {
+          "literal": "二",
+          "position": [
+            8,
+            4,
+            8,
+            6
+          ],
+          "range": [
+            64,
+            65
+          ],
+          "slice": "二",
+          "type": "text"
+        },
+        {
+          "position": [
+            10,
+            1,
+            11,
+            0
+          ],
+          "range": [
+            67,
+            75
+          ],
+          "slice": "- item\n\n",
+          "type": "list"
+        },
+        {
+          "position": [
+            10,
+            1,
+            11,
+            0
+          ],
+          "range": [
+            67,
+            75
+          ],
+          "slice": "- item\n\n",
+          "type": "item"
+        },
+        {
+          "position": [
+            10,
+            3,
+            10,
+            6
+          ],
+          "range": [
+            69,
+            73
+          ],
+          "slice": "item",
+          "type": "paragraph"
+        },
+        {
+          "literal": "item",
+          "position": [
+            10,
+            3,
+            10,
+            6
+          ],
+          "range": [
+            69,
+            73
+          ],
+          "slice": "item",
+          "type": "text"
+        },
+        {
+          "position": [
+            12,
+            1,
+            12,
+            16
+          ],
+          "range": [
+            75,
+            89
+          ],
+          "slice": "![图](icon.png)",
+          "type": "paragraph"
+        },
+        {
+          "destination": "icon.png",
+          "position": [
+            12,
+            1,
+            12,
+            16
+          ],
+          "range": [
+            75,
+            89
+          ],
+          "slice": "![图](icon.png)",
+          "type": "image",
+          "url": "icon.png"
+        },
+        {
+          "literal": "图",
+          "position": [
+            12,
+            3,
+            12,
+            5
+          ],
+          "range": [
+            77,
+            78
+          ],
+          "slice": "图",
+          "type": "text"
+        },
+        {
+          "literal": "  code\t😀\n",
+          "position": [
+            14,
+            1,
+            16,
+            3
+          ],
+          "range": [
+            91,
+            112
+          ],
+          "slice": "~~~text\n  code\t😀\n~~~",
+          "type": "code_block"
+        },
+        {
+          "literal": "indented\n",
+          "position": [
+            18,
+            2,
+            19,
+            0
+          ],
+          "range": [
+            115,
+            125
+          ],
+          "slice": "indented\n\n",
+          "type": "code_block"
+        },
+        {
+          "position": [
+            20,
+            1,
+            22,
+            14
+          ],
+          "range": [
+            125,
+            163
+          ],
+          "slice": "| 列一 | 列二 |\n| :--- | ---: |\n| 中 | 😀 |",
+          "type": "table"
+        },
+        {
+          "position": [
+            20,
+            1,
+            20,
+            19
+          ],
+          "range": [
+            125,
+            136
+          ],
+          "slice": "| 列一 | 列二 |",
+          "type": "table_row"
+        },
+        {
+          "literal": "",
+          "position": [
+            20,
+            2,
+            20,
+            9
+          ],
+          "range": [
+            126,
+            130
+          ],
+          "slice": " 列一 ",
+          "type": "table_cell"
+        },
+        {
+          "literal": " 列一",
+          "position": [
+            20,
+            2,
+            20,
+            8
+          ],
+          "range": [
+            126,
+            129
+          ],
+          "slice": " 列一",
+          "type": "text"
+        },
+        {
+          "literal": "",
+          "position": [
+            20,
+            11,
+            20,
+            18
+          ],
+          "range": [
+            131,
+            135
+          ],
+          "slice": " 列二 ",
+          "type": "table_cell"
+        },
+        {
+          "literal": " 列二",
+          "position": [
+            20,
+            11,
+            20,
+            17
+          ],
+          "range": [
+            131,
+            134
+          ],
+          "slice": " 列二",
+          "type": "text"
+        },
+        {
+          "position": [
+            21,
+            1,
+            21,
+            15
+          ],
+          "range": [
+            137,
+            152
+          ],
+          "slice": "| :--- | ---: |",
+          "type": "table_row"
+        },
+        {
+          "literal": " :--- ",
+          "position": [
+            21,
+            2,
+            21,
+            7
+          ],
+          "range": [
+            138,
+            144
+          ],
+          "slice": " :--- ",
+          "type": "table_cell"
+        },
+        {
+          "literal": " ---: ",
+          "position": [
+            21,
+            9,
+            21,
+            14
+          ],
+          "range": [
+            145,
+            151
+          ],
+          "slice": " ---: ",
+          "type": "table_cell"
+        },
+        {
+          "position": [
+            22,
+            1,
+            22,
+            14
+          ],
+          "range": [
+            153,
+            163
+          ],
+          "slice": "| 中 | 😀 |",
+          "type": "table_row"
+        },
+        {
+          "literal": "",
+          "position": [
+            22,
+            2,
+            22,
+            6
+          ],
+          "range": [
+            154,
+            157
+          ],
+          "slice": " 中 ",
+          "type": "table_cell"
+        },
+        {
+          "literal": " 中",
+          "position": [
+            22,
+            2,
+            22,
+            5
+          ],
+          "range": [
+            154,
+            156
+          ],
+          "slice": " 中",
+          "type": "text"
+        },
+        {
+          "literal": "",
+          "position": [
+            22,
+            8,
+            22,
+            13
+          ],
+          "range": [
+            158,
+            162
+          ],
+          "slice": " 😀 ",
+          "type": "table_cell"
+        },
+        {
+          "literal": " 😀",
+          "position": [
+            22,
+            8,
+            22,
+            12
+          ],
+          "range": [
+            158,
+            161
+          ],
+          "slice": " 😀",
+          "type": "text"
+        }
+      ],
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><h1 id=\"标题😀\">标题😀</h1>\n<p>中文😀\t<a href=\"note.md#abc\">链接</a> 和 <strong>强调</strong> 及 <code>a b</code>。</p>\n<blockquote>\n<p>引用</p>\n</blockquote>\n<ol>\n<li>一</li>\n<li>二</li>\n</ol>\n<ul>\n<li>item</li>\n</ul>\n<figure><img alt=\"\" src=\"icon.png\"/><figcaption>图</figcaption></figure>\n<div class=\"code-toolbar\"><figure data-language=\"text\" class=\"code-block\"><button type=\"button\" class=\"code-copy\">复制</button><pre class=\"language-text\" tabindex=\"0\"><code class=\"language-text\">  code\t😀\n</code></pre></figure></div>\n<figure class=\"code-block\"><button type=\"button\" class=\"code-copy\">复制</button><pre><code>indented\n</code></pre></figure>\n<table>\n<thead>\n<tr>\n<th style=\"text-align:left\">列一</th>\n<th style=\"text-align:right\">列二</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td style=\"text-align:left\">中</td>\n<td style=\"text-align:right\">😀</td>\n</tr>\n</tbody>\n</table>\n</article>"
+    }
+  }
+}

@@ -1,6 +1,8 @@
 find_package(Qt6 REQUIRED COMPONENTS Test)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 target_sources(qsnote_perf PRIVATE RiskBenchmark.cpp)
+target_sources(qsnote_perf PRIVATE ArticleProbe.cpp)
+target_link_libraries(qsnote_perf PRIVATE cmark)
 set(vte_tests "${PROJECT_SOURCE_DIR}/third_party/vtextedit/tests")
 foreach(suite IN ITEMS test_textfolding test_markdownfolding test_markdownparser test_markdowneditor test_previewscrollstability)
     add_subdirectory("${vte_tests}/${suite}" ${suite})
