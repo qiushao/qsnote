@@ -2,6 +2,7 @@
 
 #include <QDomDocument>
 #include <QFile>
+#include <QJsonObject>
 #include <QString>
 #include <memory>
 
@@ -25,12 +26,14 @@ public:
 private:
 #ifdef QSNOTE_BUILD_PERF
     friend int probeArticleCache();
-    friend int probeArticles(bool filters);
+    friend int probeArticles(bool filters, bool forceWeb);
     bool forceWeb_ = false;
 #endif
     [[nodiscard]] QByteArray cacheKey(const QString &markdown, bool native) const;
     [[nodiscard]] QString cachePath(const QString &documentId) const;
-    static QDomDocument renderNative(const ParsedArticle &article);
+    bool renderPlantUml(const QVariantList &sources, QJsonObject &plantUml, QString *error);
+    QDomDocument renderNative(const ParsedArticle &article, const QJsonObject &plantUml);
+    int diagramId_ = 0;
     bool renderUncached(const QString &markdown, const QString &directory, QDomDocument &document, QString *error, bool &cacheable);
     QFile logFile_;
     QString notebookRoot_;

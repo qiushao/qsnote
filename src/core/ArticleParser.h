@@ -22,6 +22,10 @@ struct ArticleNode {
     int listStart = -1;
     bool tight = false;
     std::optional<bool> checked;
+
+    [[nodiscard]] bool isPlantUml() const {
+        return type == CMARK_NODE_CODE_BLOCK && (language == "plantuml" || language == "puml");
+    }
 };
 
 struct ArticleImage {
@@ -55,4 +59,4 @@ struct ParsedArticle {
 };
 
 ParsedArticle parseArticleMarkdown(const QString &source);
-bool canRenderArticle(const QString &source, const ParsedArticle &article);
+bool canRenderArticle(const QString &source, const ParsedArticle &article, bool allowPlantUml = false);

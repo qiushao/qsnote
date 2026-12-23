@@ -1,0 +1,10 @@
+ M src/core/ArticleDom.cpp
+ M src/core/ArticleParser.cpp
+ M src/core/ArticleParser.h
+ M src/core/ArticleRenderer.cpp
+ M src/core/ArticleRenderer.h
+ M tasks.md
+ M tests/perf/ArticleProbe.cpp
+ M tests/perf/EditorBenchmark.cpp
+?? tests/perf/plantuml_export.py
+?? tests/perf/results/F01a-bf37a50-linux/

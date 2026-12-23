@@ -82,7 +82,7 @@ void tableCells(const ParsedArticle &article, const ArticleNode &table, const QD
 }
 }
 
-QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article) {
+QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const QJsonObject &plantUml) {
     QDomDocument document;
     auto root = document.createElement("article");
     root.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
@@ -143,7 +143,27 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article) {
             break;
         case CMARK_NODE_TABLE: tableCells(article, node, add(parent, "table"), parents); break;
         case CMARK_NODE_THEMATIC_BREAK: add(parent, "hr"); break;
-        case CMARK_NODE_CODE_BLOCK: codeBlock(parent, node); break;
+        case CMARK_NODE_CODE_BLOCK: {
+            // article.js allocates an ID for every fence, including plain code.
+            ++diagramId_;
+            if (!node.isPlantUml()) {
+                codeBlock(parent, node);
+                break;
+            }
+            const auto result = plantUml.value(node.text);
+            if (result.isObject()) {
+                text(add(add(parent, "pre"), "code", "language-" + node.language), node.text);
+                text(add(parent, "p", "render-error"), QCoreApplication::translate("Web", "图表渲染失败：")
+                     + result.toObject().value("error").toString());
+            } else {
+                auto diagram = add(parent, "div", "diagram");
+                diagram.setAttribute("id", "diagram-" + QString::number(diagramId_));
+                auto image = add(diagram, "img");
+                image.setAttribute("alt", QCoreApplication::translate("Web", "PlantUML 图表"));
+                image.setAttribute("src", "data:image/png;base64," + result.toString());
+            }
+            break;
+        }
         case CMARK_NODE_HTML_INLINE:
         case CMARK_NODE_HTML_BLOCK:
             // The only author comment admitted by canRenderArticle().

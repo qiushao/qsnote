@@ -194,10 +194,17 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
     bool cacheable = !markdown.contains("plantuml", Qt::CaseInsensitive) && !markdown.contains("puml", Qt::CaseInsensitive) && !markdown.contains("pyplot", Qt::CaseInsensitive);
     const auto path = cachePath(documentId);
     const auto article = parseArticleMarkdown(markdown);
-    bool native = canRenderArticle(markdown, article);
+    bool native = canRenderArticle(markdown, article, true);
 #ifdef QSNOTE_BUILD_PERF
     if (forceWeb_) native = false;
 #endif
+    QVariantList sources;
+    if (native) {
+        for (const auto &node : article.nodes) {
+            if (node.isPlantUml()) sources.append(node.text);
+        }
+        if (!sources.isEmpty()) cacheable = false;
+    }
     const auto key = cacheKey(markdown, native);
     QFile cache(path);
     if (cacheable && cache.open(QIODevice::ReadOnly)) {
@@ -208,10 +215,16 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
         if (cached) { writeRenderLog(logFile_, "Cache hit: " + documentId); return true; }
     }
     writeRenderLog(logFile_, "Cache miss; rendering article");
+    bool rendered = false;
     if (native) {
         writeRenderLog(logFile_, "Rendering native article");
-        document = renderNative(article);
-    } else if (!renderUncached(markdown, directory, document, error, cacheable)) {
+        QJsonObject plantUml;
+        rendered = renderPlantUml(sources, plantUml, error);
+        if (rendered) document = renderNative(article, plantUml);
+    } else {
+        rendered = renderUncached(markdown, directory, document, error, cacheable);
+    }
+    if (!rendered) {
         writeRenderLog(logFile_, "Article failed: " + documentId + " error=" + *error);
         if (logFile_.isOpen() && logFile_.error() == QFileDevice::NoError) {
             *error += '\n' + QCoreApplication::translate("ArticleRenderer", "渲染日志：%1").arg(logFile_.fileName());
@@ -226,6 +239,32 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
         QSaveFile output(path);
         const auto data = key + document.toByteArray(-1);
         if (output.open(QIODevice::WriteOnly) && output.write(data) == data.size()) output.commit();
+    }
+    return true;
+}
+
+bool ArticleRenderer::renderPlantUml(const QVariantList &sources, QJsonObject &plantUml, QString *error) {
+    for (const auto &value: sources) {
+        const auto source = value.toString();
+        if (plantUml.contains(source)) continue;
+        writeRenderLog(logFile_, "PlantUML begin: " + source);
+        PlantUmlRenderer renderer;
+        QEventLoop loop;
+        QByteArray png;
+        QString message;
+        QObject::connect(&renderer, &PlantUmlRenderer::finished, &loop, [&](const QByteArray &data, const QString &failure) {
+            png = data; message = failure; loop.quit();
+        });
+        QTimer::singleShot(0, &renderer, [&] { renderer.render(source); });
+        loop.exec(QEventLoop::ExcludeUserInputEvents);
+        if (!message.isEmpty()) {
+            if (strict_) { *error = "PlantUML：" + message; return false; }
+            writeRenderLog(logFile_, "PlantUML fallback: " + message);
+            plantUml[source] = QJsonObject{{"error", message}};
+            continue;
+        }
+        writeRenderLog(logFile_, "PlantUML completed: bytes=" + QString::number(png.size()));
+        plantUml[source] = QString::fromLatin1(png.toBase64());
     }
     return true;
 }
@@ -269,28 +308,7 @@ bool ArticleRenderer::renderUncached(const QString &markdown, const QString &dir
     // HTML code elements may spell the language using character entities.
     if (!prepared.value("pyplot").toList().isEmpty() || !prepared.value("plantUml").toList().isEmpty()) cacheable = false;
     QJsonObject plantUml;
-    for (const auto &value: prepared.value("plantUml").toList()) {
-        const auto source = value.toString();
-        if (plantUml.contains(source)) continue;
-        writeRenderLog(logFile_, "PlantUML begin: " + source);
-        PlantUmlRenderer renderer;
-        QEventLoop loop;
-        QByteArray png;
-        QString message;
-        QObject::connect(&renderer, &PlantUmlRenderer::finished, &loop, [&](const QByteArray &data, const QString &failure) {
-            png = data; message = failure; loop.quit();
-        });
-        QTimer::singleShot(0, &renderer, [&] { renderer.render(source); });
-        loop.exec(QEventLoop::ExcludeUserInputEvents);
-        if (!message.isEmpty()) {
-            if (strict_) { *error = "PlantUML：" + message; return false; }
-            writeRenderLog(logFile_, "PlantUML fallback: " + message);
-            plantUml[source] = QJsonObject{{"error", message}};
-            continue;
-        }
-        writeRenderLog(logFile_, "PlantUML completed: bytes=" + QString::number(png.size()));
-        plantUml[source] = QString::fromLatin1(png.toBase64());
-    }
+    if (!renderPlantUml(prepared.value("plantUml").toList(), plantUml, error)) return false;
     QJsonObject pyplot;
     for (const auto &value: prepared.value("pyplot").toList()) {
         const auto block = value.toMap();
