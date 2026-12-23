@@ -2,6 +2,7 @@
 #ifdef QSNOTE_BUILD_PERF
 #include "ReadingView.h"
 #include "core/ArticleParser.h"
+#include <algorithm>
 #endif
 #include "FindReplaceDialog.h"
 #include "Theme.h"
@@ -104,15 +105,40 @@ void PreviewBridge::setPyplotContext(const QString &root, const QString &directo
     revision_ = revision;
     notebookRoot_ = root;
     directory_ = directory;
+#ifdef QSNOTE_BUILD_PERF
+    if (revision != precomputedRevision_) {
+        precomputedRevision_ = -1;
+        precomputedPlantUml_.clear();
+        precomputedPyplot_.clear();
+    }
+#endif
     if (pyplot_) pyplot_->cancel();
     if (plantUml_) plantUml_->cancel();
 }
+
+#ifdef QSNOTE_BUILD_PERF
+void PreviewBridge::setPrecomputedGraphics(int revision, const QHash<QString, QPair<QByteArray, QString>> &plantUml,
+                                           const QList<QPair<QByteArray, QString>> &pyplot) {
+    precomputedRevision_ = revision;
+    precomputedPlantUml_ = plantUml;
+    precomputedPyplot_ = pyplot;
+}
+#endif
 
 void PreviewBridge::renderPyplot(const QString &source, int revision, int id) {
     if (revision != revision_) {
         emit pyplotRendered(revision, id, {}, tr("Python 绘图已取消。"));
         return;
     }
+#ifdef QSNOTE_BUILD_PERF
+    if (revision == precomputedRevision_ && !precomputedPyplot_.isEmpty()) {
+        const auto entry = precomputedPyplot_.takeFirst();
+        QTimer::singleShot(0, this, [this, revision, id, data = QString::fromLatin1(entry.first.toBase64()), error = entry.second] {
+            emit pyplotRendered(revision, id, data, error);
+        });
+        return;
+    }
+#endif
     if (pyplot_) pyplot_->cancel();
     if (plantUml_) plantUml_->cancel();
     auto *renderer = new PyplotRenderer(this);
@@ -130,6 +156,15 @@ void PreviewBridge::renderPlantUml(const QString &source, int revision, int id) 
         emit plantUmlRendered(revision, id, {}, {});
         return;
     }
+#ifdef QSNOTE_BUILD_PERF
+    if (revision == precomputedRevision_ && precomputedPlantUml_.contains(source)) {
+        const auto entry = precomputedPlantUml_.value(source);
+        QTimer::singleShot(0, this, [this, revision, id, data = QString::fromLatin1(entry.first.toBase64()), error = entry.second] {
+            emit plantUmlRendered(revision, id, data, error);
+        });
+        return;
+    }
+#endif
     auto *renderer = new PlantUmlRenderer(this);
     plantUml_ = renderer;
     connect(renderer, &PlantUmlRenderer::finished, this, [this, renderer, revision, id](const QByteArray &png, const QString &error) {
@@ -164,6 +199,15 @@ MarkdownPreview::MarkdownPreview(QWidget *parent) : QWidget(parent), bridge_(new
             if (pendingFind_ || (findDialog_ && findDialog_->isVisible())) loadFindText();
             emit rendered(revision);
         });
+        connect(reader_, &ReadingView::pyplotFallbackRequested, this,
+                [this](int revision, const QHash<QString, QPair<QByteArray, QString>> &plantUml,
+                       const QList<QPair<QByteArray, QString>> &pyplot) {
+            if (revision != revision_ || !reader_) return;
+            bridge_->setPrecomputedGraphics(revision_, plantUml, pyplot);
+            fallbackToWebView();
+            loading_ = true;
+            webView_->load(QUrl("qrc:/web/preview.html"));
+        });
         connect(reader_, &ReadingView::localLinkActivated, this, &MarkdownPreview::localLinkActivated);
         connect(reader_, &ReadingView::taskToggled, this, &MarkdownPreview::taskToggled);
         connect(reader_, &ReadingView::sourceLineChanged, this, &MarkdownPreview::sourceLineChanged);
@@ -178,6 +222,21 @@ MarkdownPreview::MarkdownPreview(QWidget *parent) : QWidget(parent), bridge_(new
 #endif
     createWebView();
 }
+
+#ifdef QSNOTE_BUILD_PERF
+void MarkdownPreview::fallbackToWebView() {
+    if (!reader_) return;
+    const bool focused = reader_->hasFocus();
+    reader_->cancelGraphics();
+    reader_->hide();
+    reader_->setParent(nullptr);
+    reader_->deleteLater();
+    reader_ = nullptr;
+    loading_ = false;
+    createWebView();
+    if (focused) webView_->setFocus();
+}
+#endif
 
 void MarkdownPreview::createWebView() {
     webView_ = new QWebEngineView(this);
@@ -566,18 +625,18 @@ void MarkdownPreview::setMarkdown(const QString &markdown, const QString &docume
     bridge_->setPyplotContext(notebookRoot_, directory_, revision_);
     if (findDialog_) findCursor_.document()->clear();
 #ifdef QSNOTE_BUILD_PERF
-    // Do not send unsupported formulas or diagram fences through the native test renderer.
-    if (reader_ && !canRenderArticle(markdown_, parseArticleMarkdown(markdown_), true)) {
-        const bool focused = reader_->hasFocus();
-        delete reader_;
-        reader_ = nullptr;
-        loading_ = false;
-        createWebView();
-        if (focused) webView_->setFocus();
+    // Do not send unsupported formulas, diagrams, or disabled pyplot blocks through the native test renderer.
+    if (reader_) {
+        const auto article = parseArticleMarkdown(markdown_);
+        const bool hasPyplot = std::any_of(article.nodes.cbegin(), article.nodes.cend(),
+                                           [](const ArticleNode &node) { return node.isPyplot(); });
+        const bool nativeOk = canRenderArticle(markdown_, article, true, true)
+            && (!hasPyplot || PyplotEnvironment::executionError(notebookRoot_, directory_).isEmpty());
+        if (!nativeOk) fallbackToWebView();
     }
     if (reader_) {
         loading_ = true;
-        reader_->setSource(markdown_, directory_, reset, revision_);
+        reader_->setSource(markdown_, directory_, reset, revision_, notebookRoot_);
         return;
     }
 #endif
@@ -646,7 +705,17 @@ void MarkdownPreview::invalidatePyplot() {
     bridge_->setPyplotContext(notebookRoot_, directory_, revision_);
 #ifdef QSNOTE_BUILD_PERF
     if (reader_) {
-        if (loading_) reader_->setSource(markdown_, directory_, false, revision_);
+        if (!loading_) return;
+        const auto article = parseArticleMarkdown(markdown_);
+        const bool hasPyplot = std::any_of(article.nodes.cbegin(), article.nodes.cend(),
+                                           [](const ArticleNode &node) { return node.isPyplot(); });
+        if (hasPyplot && !PyplotEnvironment::executionError(notebookRoot_, directory_).isEmpty()) {
+            fallbackToWebView();
+            loading_ = true;
+            webView_->load(QUrl("qrc:/web/preview.html"));
+            return;
+        }
+        reader_->setSource(markdown_, directory_, false, revision_, notebookRoot_);
         return;
     }
 #endif
@@ -658,6 +727,6 @@ void MarkdownPreview::cancelPyplot() {
     ++revision_;
     bridge_->setPyplotContext({}, {}, revision_);
 #ifdef QSNOTE_BUILD_PERF
-    if (reader_) reader_->cancelPlantUml();
+    if (reader_) reader_->cancelGraphics();
 #endif
 }

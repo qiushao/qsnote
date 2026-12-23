@@ -19,12 +19,21 @@ class PreviewBridge : public QObject {
 public:
     using QObject::QObject;
     void setPyplotContext(const QString &root, const QString &directory, int revision);
+#ifdef QSNOTE_BUILD_PERF
+    void setPrecomputedGraphics(int revision, const QHash<QString, QPair<QByteArray, QString>> &plantUml,
+                                const QList<QPair<QByteArray, QString>> &pyplot);
+#endif
 private:
     QString notebookRoot_;
     QString directory_;
     int revision_ = 0;
     QPointer<PyplotRenderer> pyplot_;
     QPointer<PlantUmlRenderer> plantUml_;
+#ifdef QSNOTE_BUILD_PERF
+    int precomputedRevision_ = -1;
+    QHash<QString, QPair<QByteArray, QString>> precomputedPlantUml_;
+    QList<QPair<QByteArray, QString>> precomputedPyplot_;
+#endif
 public:
 public slots:
     void ready() { emit readyReceived(); }
@@ -91,6 +100,7 @@ private:
     void saveDiagram(const QString &diagramId);
     void captureDiagram(const QString &diagramId, Capture mode, const QString &path = {});
 #ifdef QSNOTE_BUILD_PERF
+    void fallbackToWebView();
     class ReadingView *reader_ = nullptr;
 #endif
     QWebEngineView *webView_ = nullptr;

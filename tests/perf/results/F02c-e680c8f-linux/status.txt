@@ -1,0 +1,9 @@
+ M src/ui/MarkdownPreview.cpp
+ M src/ui/MarkdownPreview.h
+ M src/ui/ReadingView.cpp
+ M src/ui/ReadingView.h
+ M tasks.md
+ M tests/perf/EditorBenchmark.cpp
+ M tests/perf/PreviewBenchmark.cpp
+?? tests/perf/pyplot_reading.py
+?? tests/perf/results/F02c-e680c8f-linux/

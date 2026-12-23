@@ -9,6 +9,7 @@
 #include <QTimer>
 
 class PlantUmlRenderer;
+class PyplotRenderer;
 
 enum BlockProperty { ListNumber = QTextFormat::UserProperty, QuoteBorder, FigureImage, FigureRect, DiagramId, RawCodeHeight, TableGrid, TableHeader, CodeLanguage, CodeText, CodeHeight, CodeControl, CodeLine, SourceLine, HeadingId, TaskChecked };
 
@@ -23,8 +24,8 @@ public:
     QList<Decoration> decorations;
     explicit ReadingView(QWidget *parent = nullptr);
     ~ReadingView() override;
-    void setSource(const QString &source, const QString &directory, bool reset = true, int revision = 0);
-    void cancelPlantUml();
+    void setSource(const QString &source, const QString &directory, bool reset = true, int revision = 0, const QString &notebookRoot = {});
+    void cancelGraphics();
     [[nodiscard]] bool isRendering() const { return rendering_; }
     [[nodiscard]] QString diagramIdAt(const QPoint &pos) const;
     [[nodiscard]] QByteArray diagramPng(const QString &id) const;
@@ -44,6 +45,8 @@ public:
 
 signals:
     void rendered(int revision);
+    void pyplotFallbackRequested(int revision, const QHash<QString, QPair<QByteArray, QString>> &plantUml,
+                                 const QList<QPair<QByteArray, QString>> &pyplot);
     void sourceLineChanged(int line);
     void taskToggled(int line, bool checked);
     void localLinkActivated(const QUrl &url);
@@ -56,7 +59,7 @@ protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
-    struct PlantUmlResult {
+    struct GraphicResult {
         QByteArray png;
         QImage image;
         QString error;
@@ -70,13 +73,16 @@ private:
     QList<int> searchStarts_;
     QList<QTextBlock> headings_;
     QSet<QString> collapsed_;
-    QHash<QString, PlantUmlResult> plantUml_;
+    QHash<QString, GraphicResult> plantUml_;
+    QList<GraphicResult> pyplotResults_;
     QHash<QString, QByteArray> diagrams_;
     QStringList plantUmlPending_;
+    QStringList pyplotPending_;
     QPointer<PlantUmlRenderer> plantUmlRenderer_;
+    QPointer<PyplotRenderer> pyplotRenderer_;
     bool folding_ = false;
     void reveal(int line);
-    void renderNextPlantUml();
+    void renderNextGraphic();
     void finishRender();
     QRectF taskRect(const QTextBlock &block) const;
     QRectF toggleRect(const QTextBlock &block) const;
@@ -88,6 +94,7 @@ private:
     int currentLine() const;
     QString source_;
     QString directory_;
+    QString notebookRoot_;
     int anchoredLine_ = -1;
     bool centered_ = false;
     int layoutWidth_ = 0;
@@ -96,4 +103,5 @@ private:
     int renderRevision_ = 0;
     bool pendingReset_ = false;
     bool rendering_ = false;
+    bool pyplotHadError_ = false;
 };

@@ -1,5 +1,6 @@
 #include "ui/MainWindow.h"
 #include "core/EbookExporter.h"
+#include "core/PyplotRenderer.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QAbstractTextDocumentLayout>
@@ -1146,6 +1147,322 @@ int probeReadingPlantUml(const QString &backend) {
     const int fallbackCalls = readCalls();
     printf("calls dup %d fallback %d\n", dupCalls, fallbackCalls);
     if (fallbackCalls != 1) qFatal("Duplicate PlantUML execution on fallback: %d", fallbackCalls);
+    return 0;
+}
+
+int probeReadingPyplot(const QString &backend) {
+    if (backend != "native" && backend != "web") qFatal("Unknown reading backend");
+    const bool native = backend == "native";
+    QSettings().setValue("Appearance/mode", "light");
+    qApp->setProperty("nativeReading", native);
+
+    const auto notebook = QDir::current().absoluteFilePath("notebook");
+    const auto subdir = QDir::current().absoluteFilePath("notebook/sub");
+    const auto outside = QDir::current().absoluteFilePath("outside");
+    const auto interpA = QDir::current().absoluteFilePath("bin/python-a");
+    const auto interpB = QDir::current().absoluteFilePath("bin/python-b");
+    const auto slowPy = QDir::current().absoluteFilePath("slow/python");
+    const auto logA = QDir::current().absoluteFilePath("py-a.log");
+    const auto logB = QDir::current().absoluteFilePath("py-b.log");
+    const auto slowLog = QDir::current().absoluteFilePath("slow.log");
+    const auto plantLog = QDir::current().absoluteFilePath("plant.log");
+    auto countLines = [](const QString &path) {
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly)) return 0;
+        return int(f.readAll().split('\n').size()) - 1;
+    };
+    auto resetLogs = [&] {
+        QFile::remove(logA);
+        QFile::remove(logB);
+        QFile::remove(slowLog);
+        QFile::remove(plantLog);
+    };
+    auto writeData = [&](const QByteArray &text) {
+        QFile f(subdir + "/data.txt");
+        if (!f.open(QIODevice::WriteOnly) || f.write(text) != text.size()) qFatal("Cannot write data.txt");
+    };
+    auto renderDoc = [](MarkdownPreview &view, const QString &text, const QString &id, const QString &dir, const QString &root, int timeoutMs = 30000) {
+        QEventLoop loop;
+        int completed = -1;
+        QObject::connect(&view, &MarkdownPreview::rendered, &loop, [&](int revision) {
+            completed = revision;
+            loop.quit();
+        });
+        QTimer::singleShot(timeoutMs, &loop, &QEventLoop::quit);
+        view.setMarkdown(text, id, dir, root);
+        loop.exec();
+        if (completed != view.revision()) qFatal("Unexpected pyplot preview revision %d (expected %d)", completed, view.revision());
+    };
+    auto waitNextRendered = [](MarkdownPreview &view, int timeoutMs = 30000) {
+        QEventLoop loop;
+        int completed = -1;
+        QObject::connect(&view, &MarkdownPreview::rendered, &loop, [&](int revision) {
+            completed = revision;
+            loop.quit();
+        });
+        QTimer::singleShot(timeoutMs, &loop, &QEventLoop::quit);
+        loop.exec();
+        if (completed != view.revision()) qFatal("Unexpected refreshed revision %d", completed);
+    };
+
+    writeData("1.0\n");
+    PyplotEnvironment::instance().setEnabled(true);
+    PyplotEnvironment::instance().setInterpreter(interpA);
+
+    const QString plotCode =
+        "import matplotlib.pyplot as plt\n"
+        "with open('data.txt', encoding='utf-8') as f:\n"
+        "    v = float(f.read().strip())\n"
+        "plt.figure(figsize=(2, 1.5))\n"
+        "plt.plot([0, 1], [0, v])\n";
+    const QString plotDoc = "# Pyplot\n\n```pyplot\n" + plotCode + "```\n";
+
+    {
+    MarkdownPreview preview;
+    preview.resize(700, 520);
+    preview.show();
+    preview.setFocus();
+
+    resetLogs();
+    renderDoc(preview, plotDoc, "plot", subdir, notebook);
+    auto *reader = preview.findChild<ReadingView *>();
+    if (bool(reader) != native || bool(preview.findChild<QWebEngineView *>()) == native) qFatal("Wrong backend after Pyplot");
+    auto *web = native ? nullptr : &webView(preview);
+    waitForEvents(180);
+    if (!preview.grab().save("light.png")) qFatal("Cannot capture light");
+    if (countLines(logA) != 1) qFatal("Expected 1 python call on initial render, got %d", countLines(logA));
+
+    auto diagramRects = [&] {
+        QList<QRectF> rects;
+        if (native) {
+            const int scroll = reader->verticalScrollBar()->value();
+            for (auto block = reader->document()->begin(); block.isValid(); block = block.next()) {
+                const auto style = block.blockFormat();
+                if (!style.hasProperty(FigureImage)) continue;
+                const auto rect = reader->document()->documentLayout()->blockBoundingRect(block);
+                rects.append(style.property(FigureRect).toRectF().translated(rect.topLeft() - QPointF(0, scroll)));
+            }
+        } else {
+            const auto list = evaluate(*web, R"JS([...document.querySelectorAll('.diagram img')].map(img => {
+                const r = img.getBoundingClientRect();
+                return [r.x, r.y, r.width, r.height];
+            }))JS").toList();
+            for (const auto &entry : list) {
+                const auto values = entry.toList();
+                rects.append({values[0].toDouble(), values[1].toDouble(), values[2].toDouble(), values[3].toDouble()});
+            }
+        }
+        return rects;
+    };
+
+    const auto rects = diagramRects();
+    if (rects.size() != 1) qFatal("Expected 1 Pyplot diagram");
+    printf("plot %.2f %.2f %.2f %.2f\n", rects[0].x(), rects[0].y(), rects[0].width(), rects[0].height());
+    fflush(stdout);
+
+    // Search must not match rendered pyplot source.
+    preview.showFind();
+    if (web) evaluate(*web, "true");
+    auto *dialog = preview.findChild<FindReplaceDialog *>();
+    auto *query = dialog->findChild<QComboBox *>("findText");
+    auto *resultLabel = dialog->findChild<QLabel *>("findResult");
+    auto countMatches = [&](const QString &term) {
+        query->setEditText(term);
+        dialog->findChild<QPushButton *>("findAction2")->click();
+        return resultLabel->text();
+    };
+    if (!countMatches("matplotlib").startsWith("0 ")) qFatal("Search matched pyplot source");
+    if (!countMatches("Pyplot").startsWith("1 ")) qFatal("Search missed heading");
+    dialog->close();
+
+    // Zoom open/close.
+    auto clickLeft = [&](const QPoint &pos, const QString &selector) {
+        if (native) {
+            auto *surface = reader->viewport()->childAt(pos);
+            if (!surface) surface = reader->viewport();
+            const auto point = surface->mapFrom(&preview, pos);
+            for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type, point, surface->mapToGlobal(point), Qt::LeftButton,
+                                  type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+                QApplication::sendEvent(surface, &event);
+            }
+        } else {
+            evaluate(*web, "document.querySelector('" + selector + "').click(); true");
+        }
+        waitForEvents(180);
+    };
+    auto nativeZoomOpen = [&] {
+        auto *viewer = reader->viewport()->findChild<QAbstractButton *>();
+        return viewer && viewer->isVisible();
+    };
+    clickLeft(rects[0].center().toPoint(), ".diagram img");
+    if (!(native ? nativeZoomOpen() : evaluate(*web, "!!document.querySelector('dialog.image-viewer[open] img')").toBool()))
+        qFatal("Pyplot zoom did not open");
+    clickLeft(preview.rect().center(), "dialog.image-viewer img");
+    if (native ? nativeZoomOpen() : evaluate(*web, "!!document.querySelector('dialog.image-viewer[open]')").toBool())
+        qFatal("Pyplot zoom did not close");
+
+    // Copy & Save Image via context menu.
+    auto triggerMenu = [&](const QPoint &pos, const QString &actionText, const QString &savePath = {}) {
+        QTimer timer;
+        bool triggered = false;
+        bool saved = savePath.isEmpty();
+        QObject::connect(&timer, &QTimer::timeout, [&] {
+            if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+                for (auto *action : menu->actions()) {
+                    if (action->text() == actionText) {
+                        action->trigger();
+                        triggered = true;
+                        menu->close();
+                        if (saved) timer.stop();
+                        return;
+                    }
+                }
+                qFatal("Missing context menu action: %s", qPrintable(actionText));
+            }
+            if (!savePath.isEmpty()) {
+                if (auto *file = qobject_cast<QFileDialog *>(QApplication::activeModalWidget())) {
+                    file->findChild<QLineEdit *>("fileNameEdit")->setText(savePath);
+                    static_cast<QDialog *>(file)->accept();
+                    saved = true;
+                    timer.stop();
+                }
+            }
+        });
+        timer.start(25);
+        preview.setFocus();
+        if (native) {
+            QContextMenuEvent event(QContextMenuEvent::Mouse, pos, reader->viewport()->mapToGlobal(pos));
+            QApplication::sendEvent(reader->viewport(), &event);
+        } else {
+            auto *surface = web->focusProxy();
+            for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent click(type, pos, surface->mapToGlobal(pos), Qt::RightButton,
+                                  type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
+                QApplication::sendEvent(surface, &click);
+            }
+        }
+        for (int i = 0; i < 250 && (!triggered || !saved); ++i) waitForEvents(20);
+        timer.stop();
+        if (!triggered || !saved) qFatal("Context menu action timed out: %s", qPrintable(actionText));
+    };
+
+    QApplication::clipboard()->clear();
+    triggerMenu(rects[0].center().toPoint(), "复制图片");
+    for (int i = 0; i < 200 && QApplication::clipboard()->image().isNull(); ++i) waitForEvents(15);
+    const auto copied = QApplication::clipboard()->image();
+    if (copied.isNull() || !copied.save("copied.png")) qFatal("Missing copied pyplot image");
+
+    const auto savedPath = QDir::current().absoluteFilePath("saved.png");
+    triggerMenu(rects[0].center().toPoint(), "保存图片…", savedPath);
+    for (int i = 0; i < 200 && !QFileInfo::exists(savedPath); ++i) waitForEvents(15);
+    printf("copied %dx%d saved %dx%d\n", copied.width(), copied.height(), QImage(savedPath).width(), QImage(savedPath).height());
+
+    // Narrow viewport scaling (300x225 -> 228x171 at width 260, padding 16).
+    resetLogs();
+    preview.resize(260, 520);
+    waitForEvents(180);
+    const auto narrowRects = diagramRects();
+    if (narrowRects.size() != 1 || countLines(logA) != 0) qFatal("Unexpected narrow scaling or re-execution");
+    printf("narrow %.2f %.2f %.2f %.2f\n", narrowRects[0].x(), narrowRects[0].y(), narrowRects[0].width(), narrowRects[0].height());
+    preview.resize(700, 520);
+    waitForEvents(120);
+
+    // Dark theme without re-running Python.
+    QSettings().setValue("Appearance/mode", "dark");
+    preview.applyReaderSettings();
+    waitForEvents(180);
+    if (countLines(logA) != 0 || !preview.grab().save("dark.png")) qFatal("Dark theme re-executed Python");
+    QSettings().setValue("Appearance/mode", "light");
+    preview.applyReaderSettings();
+    waitForEvents(120);
+
+    // Unrelated edit hits PyplotEnvironment cache (0 Python calls).
+    resetLogs();
+    renderDoc(preview, plotDoc + "\nNote.\n", "plot", subdir, notebook);
+    if (countLines(logA) != 0) qFatal("Pyplot cache missed on prose edit: %d", countLines(logA));
+
+    // Refresh after external data change re-runs Python and updates PNG.
+    resetLogs();
+    writeData("5.0\n");
+    QTimer::singleShot(0, [] { PyplotEnvironment::instance().refresh(); });
+    waitNextRendered(preview);
+    waitForEvents(180);
+    if (countLines(logA) != 1) qFatal("Expected 1 python call on refresh");
+    const auto refreshedPath = QDir::current().absoluteFilePath("refreshed.png");
+    triggerMenu(diagramRects()[0].center().toPoint(), "保存图片…", refreshedPath);
+    for (int i = 0; i < 200 && !QFileInfo::exists(refreshedPath); ++i) waitForEvents(15);
+
+    // Interpreter switch re-runs with interpB, stays native.
+    resetLogs();
+    QTimer::singleShot(0, [&] { PyplotEnvironment::instance().setInterpreter(interpB); });
+    waitNextRendered(preview);
+    if (bool(preview.findChild<ReadingView *>()) != native || countLines(logA) != 0 || countLines(logB) != 1)
+        qFatal("Interpreter switch failed: pyA=%d pyB=%d", countLines(logA), countLines(logB));
+    printf("cache-edit 0 refresh 1 interpB %d/%d\n", countLines(logA), countLines(logB));
+    fflush(stdout);
+
+    // Cancel running pyplot process.
+    PyplotEnvironment::instance().setInterpreter(slowPy);
+    QFile::remove("process.pid");
+    preview.setMarkdown("```pyplot\n# cancel\n```\n", "cancel", subdir, notebook);
+    QFile pidFile("process.pid");
+    for (int i = 0; !pidFile.exists() && i < 300; ++i) waitForEvents(10);
+    if (!pidFile.open(QIODevice::ReadOnly)) qFatal("No pyplot process to cancel");
+    const auto procDir = "/proc/" + QString::fromLocal8Bit(pidFile.readAll().trimmed());
+    pidFile.close();
+    if (!QFileInfo::exists(procDir)) qFatal("Missing active pyplot process");
+    renderDoc(preview, "# Cancelled\n", "after-cancel", subdir, notebook);
+    waitForEvents(300);
+    if (QFileInfo::exists(procDir)) qFatal("Pyplot process survived cancel");
+    printf("cancelled OK\n");
+    fflush(stdout);
+
+    // Real 30 s timeout: must execute slow/python ONCE (no duplicate execution on fallback!).
+    resetLogs();
+    QFile::remove("process.pid");
+    QElapsedTimer clock;
+    clock.start();
+    renderDoc(preview, "```pyplot\n# timeout\n```\n", "timeout", subdir, notebook, 42000);
+    const auto timeoutMs = clock.elapsed();
+    if (timeoutMs < 28000 || countLines(slowLog) != 1) qFatal("Bad timeout: %lld ms, calls=%d", timeoutMs, countLines(slowLog));
+    waitForEvents(180);
+    if (!evaluate(webView(preview), "document.querySelector('p.render-error')?.textContent || ''").toString().contains("超时"))
+        qFatal("Missing timeout error text");
+    printf("timeout %lld ms calls %d\n", timeoutMs, countLines(slowLog));
+    fflush(stdout);
+    }
+
+    // Isolated fallback scenarios: disabled, outside notebook, runtime error, mixed math, mixed PlantUML + failing pyplot.
+    auto checkFallback = [&](const QString &name, const QString &doc, const QString &dir, bool enabled,
+                             int expectPy, int expectPlant, const QString &expectText, bool expectDiagram = false) {
+        resetLogs();
+        PyplotEnvironment::instance().setEnabled(enabled);
+        PyplotEnvironment::instance().setInterpreter(interpA);
+        MarkdownPreview view;
+        view.resize(700, 520);
+        view.show();
+        renderDoc(view, doc, name, dir, notebook);
+        if (view.findChild<ReadingView *>() || !view.findChild<QWebEngineView *>()) qFatal("%s did not use WebEngine", qPrintable(name));
+        auto &w = webView(view);
+        waitForEvents(180);
+        const int py = countLines(logA);
+        const int pl = countLines(plantLog);
+        const auto text = evaluate(w, "document.getElementById('content').innerText").toString();
+        const int diagrams = evaluate(w, "document.querySelectorAll('.diagram img').length").toInt();
+        const bool highlighted = evaluate(w, "!!document.querySelector('figure.code-block[data-language=\"pyplot\"] code.language-python .token')").toBool();
+        if (py != expectPy || pl != expectPlant || !text.contains(expectText)
+            || (expectDiagram && diagrams < 1) || (!expectDiagram && !highlighted))
+            qFatal("%s mismatch: py=%d plant=%d diagrams=%d highlighted=%d", qPrintable(name), py, pl, diagrams, highlighted);
+        printf("fallback %s py %d plant %d diagrams %d highlighted %d\n", qPrintable(name), py, pl, diagrams, highlighted);
+        fflush(stdout);
+    };
+    checkFallback("disabled", plotDoc, subdir, false, 0, 0, "请先在“设置 → Python 绘图”中启用 Python 绘图。");
+    checkFallback("outside", plotDoc, outside, true, 0, 0, "Python 绘图仅支持已登记笔记本内的笔记。");
+    checkFallback("runtime", "```pyplot\nraise ValueError('boom')\n```\n", subdir, true, 1, 0, "ValueError: boom");
+    checkFallback("mixed-math", "$x$\n\n" + plotDoc, subdir, true, 1, 0, "Pyplot", true);
+    checkFallback("mixed-plant-err", "```puml\nAlice -> Bob: Hi\n```\n\n```pyplot\nraise ValueError('boom')\n```\n",
+                  subdir, true, 1, 1, "ValueError: boom", true);
     return 0;
 }
 
