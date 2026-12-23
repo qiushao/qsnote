@@ -34,7 +34,7 @@ static void padAfter(QTextCursor cursor) {
     cursor.mergeCharFormat(padding);
 }
 
-enum BlockProperty { ListNumber = QTextFormat::UserProperty, QuoteBorder, FigureImage, FigureRect };
+enum BlockProperty { ListNumber = QTextFormat::UserProperty, QuoteBorder, FigureImage, FigureRect, TableGrid, TableHeader };
 
 class ReadingView : public QTextEdit {
 public:
@@ -93,6 +93,17 @@ protected:
             const auto style = block.blockFormat();
             const auto rect = document()->documentLayout()->blockBoundingRect(block);
             const auto height = block.layout()->lineCount() * style.lineHeight();
+            if (style.hasProperty(TableGrid)) {
+                const auto grid = style.property(TableGrid).toList();
+                const auto width = grid.last().toDouble() + 1;
+                const QColor rule(Theme::isDark() ? "#485463" : "#d8dce2");
+                if (style.boolProperty(TableHeader)) {
+                    painter.fillRect(QRectF(rect.topLeft(), QSizeF(width, height)), QColor(Theme::isDark() ? "#242c36" : "#f6f7f9"));
+                }
+                for (auto x : grid) painter.fillRect(QRectF(rect.x() + x.toDouble(), rect.y(), 1, height), rule);
+                painter.fillRect(QRectF(rect.x(), rect.y(), width, 1), rule);
+                painter.fillRect(QRectF(rect.x(), rect.y() + height, width, 1), rule);
+            }
             if (style.hasProperty(FigureImage)) {
                 const auto box = style.property(FigureRect).toRectF().translated(rect.topLeft());
                 painter.drawImage(box, style.property(FigureImage).value<QImage>());
@@ -128,6 +139,51 @@ protected:
     }
 };
 
+// One selectable block per row preserves WebEngine's plain-text column and row separators.
+static void layoutTable(QTextBlock first, const ParsedArticle &article, const ArticleNode &table) {
+    const auto &markers = article.nodes.at(table.children.at(1)).children;
+    QList<qreal> widths(markers.size(), 0);
+    QList<QList<qreal>> rows;
+    auto block = first;
+    for (int i = 0; i < table.children.size() - 1; ++i, block = block.next()) {
+        QList<qreal> row(markers.size(), 0);
+        int column = 0;
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const auto fragment = it.fragment();
+            const QFontMetricsF metrics(fragment.charFormat().font());
+            const auto parts = fragment.text().split('\t');
+            for (int j = 0; j < parts.size(); ++j) {
+                if (j) ++column;
+                if (column >= markers.size()) qFatal("Tabs inside table cells are unsupported");
+                row[column] += metrics.horizontalAdvance(parts.at(j));
+                widths[column] = qMax(widths[column], row[column]);
+            }
+        }
+        rows.append(row);
+    }
+    QVariantList grid{0};
+    for (auto width : widths) grid.append(grid.last().toDouble() + width + 25);
+    block = first;
+    for (int i = 0; i < rows.size(); ++i, block = block.next()) {
+        auto style = block.blockFormat();
+        style.setProperty(TableGrid, grid);
+        style.setProperty(TableHeader, i == 0);
+        QList<QTextOption::Tab> tabs;
+        for (int j = 0; j < markers.size(); ++j) {
+            const auto marker = article.nodes.at(markers.at(j)).text.trimmed();
+            const bool left = marker.startsWith(':');
+            const bool right = marker.endsWith(':');
+            const bool centered = (left && right) || (!left && !right && i == 0);
+            const auto align = centered ? .5 : (right ? 1. : 0.);
+            const auto x = grid.at(j).toDouble() + 13 + align * (widths[j] - rows[i][j]);
+            if (!j) style.setLeftMargin(x);
+            else tabs.append(QTextOption::Tab(x - style.leftMargin(), QTextOption::LeftTab));
+        }
+        style.setTabPositions(tabs);
+        QTextCursor(block).setBlockFormat(style);
+    }
+}
+
 static void setArticle(ReadingView &view, const QString &source, int viewportWidth) {
     view.clear();
     view.decorations.clear();
@@ -155,9 +211,10 @@ static void setArticle(ReadingView &view, const QString &source, int viewportWid
     frame.setBottomMargin(font.pixelSize() + (view.width() <= 500 ? 16 : 60));
     qreal previousMargin = 0;
     bool previousHeading = false;
-    bool previousFigure = false;
+    bool singleBreak = false;
     int previousList = -1;
     const auto article = parseArticleMarkdown(source);
+    QHash<int, QTextBlock> tables;
     // The Linux WebEngine sample advances Noto Color Emoji by 20 px at 16 px body size.
     static const QRegularExpression pictograph(R"((?=\p{Extended_Pictographic})\X)");
     QList<QTextCharFormat> formats(article.nodes.size());
@@ -175,6 +232,28 @@ static void setArticle(ReadingView &view, const QString &source, int viewportWid
             format.setAnchorHref(node.url);
             format.setForeground(QColor(Theme::isDark() ? "#8cb4ff" : "#3567c7"));
             break;
+        case CMARK_NODE_TABLE_ROW: {
+            const auto &table = article.nodes.at(parents[i]);
+            if (table.children.at(1) == i) {
+                // The delimiter row supplies alignment only.
+                while (!article.nodes.at(i).children.isEmpty()) i = article.nodes.at(i).children.last();
+                continue;
+            }
+            if (node.children.size() != article.nodes.at(table.children.at(1)).children.size()) qFatal("Uneven table rows");
+            if (table.children.first() == i) {
+                format.setFontWeight(QFont::Bold);
+                if (Theme::isDark()) format.setForeground(QColor("#e6edf3"));
+            } else {
+                QTextBlockFormat row;
+                row.setLineHeight(cursor.blockFormat().lineHeight(), QTextBlockFormat::FixedHeight);
+                cursor.insertBlock(row, format);
+            }
+            break;
+        }
+        case CMARK_NODE_TABLE_CELL:
+            if (article.nodes.at(parents[i]).children.first() != i) cursor.insertText("\t", format);
+            break;
+        case CMARK_NODE_TABLE:
         case CMARK_NODE_HEADING:
         case CMARK_NODE_PARAGRAPH: {
             const bool heading = node.type == CMARK_NODE_HEADING;
@@ -217,7 +296,7 @@ static void setArticle(ReadingView &view, const QString &source, int viewportWid
             } else {
                 if (previousHeading) {
                     block.setTopMargin(gap + .25 * font.pixelSize() * 1.5 + 1);
-                } else if (previousList >= 0 || previousFigure) {
+                } else if (previousList >= 0 || singleBreak) {
                     block.setTopMargin(gap);
                 } else {
                     // Paragraphs contribute a blank line to WebEngine plain-text selections.
@@ -229,7 +308,13 @@ static void setArticle(ReadingView &view, const QString &source, int viewportWid
             }
             previousMargin = size * (heading ? .6 : 1.);
             previousHeading = heading;
-            previousFigure = false;
+            singleBreak = node.type == CMARK_NODE_TABLE;
+            if (singleBreak) {
+                block.setLineHeight(size * spacing + 13, QTextBlockFormat::FixedHeight);
+                cursor.setBlockFormat(block);
+                tables.insert(i, cursor.block());
+                previousMargin += 1;
+            }
             previousList = list;
             break;
         }
@@ -265,7 +350,7 @@ static void setArticle(ReadingView &view, const QString &source, int viewportWid
                 cursor.insertBlock(caption, format);
                 if (node.children.isEmpty()) cursor.insertText(info.label, format);
             }
-            previousFigure = true;
+            singleBreak = true;
             break;
         }
         case CMARK_NODE_STRONG: format.setFontWeight(QFont::Bold); break;
@@ -305,13 +390,15 @@ static void setArticle(ReadingView &view, const QString &source, int viewportWid
             formats[child] = format;
         }
     }
+    for (auto it = tables.cbegin(); it != tables.cend(); ++it) layoutTable(it.value(), article, article.nodes.at(it.key()));
 }
 
 // CSS centers the extra line spacing separately for each font on a shared baseline.
 static void positionLines(const QTextBlock &block) {
     auto *layout = block.layout();
     const auto height = block.blockFormat().lineHeight();
-    qreal y = 0;
+    // Collapsed table borders are centered on the cell edges.
+    qreal y = block.blockFormat().hasProperty(TableGrid) ? .5 : 0;
     for (int i = 0; i < layout->lineCount(); ++i) {
         auto line = layout->lineAt(i);
         qreal above = 0;
@@ -379,10 +466,13 @@ static QJsonObject webParagraph(const QString &source, int width) {
         const range = new Range();
         const lines = [];
         const halfLine = parseFloat(getComputedStyle(p).lineHeight) / 2;
-        let top;
+        let top, previousCell;
         while (walker.nextNode()) {
             const node = walker.currentNode;
-            if (node.parentNode === p) continue;
+            if (node.parentNode === p || node.parentElement.matches('table,thead,tbody,tr')) continue;
+            const cell = node.parentElement.closest('th,td');
+            if (cell && cell.cellIndex && cell !== previousCell) lines[lines.length - 1] += '\t';
+            previousCell = cell;
             for (let i = 0; i < node.length; ++i) {
                 range.setStart(node, i);
                 range.setEnd(node, i + 1);
@@ -395,7 +485,7 @@ static QJsonObject webParagraph(const QString &source, int width) {
             }
         }
         getSelection().selectAllChildren(p);
-        return {blocks:[...p.querySelectorAll("p,figure,img,figcaption")].map(el => {
+        return {blocks:[...p.querySelectorAll("p,figure,img,figcaption,th,td")].map(el => {
             const r = el.getBoundingClientRect();
             return [el.tagName, r.x, r.y, r.width, r.height];
         }), lines: lines.map(line => line.trim()), selected: getSelection().toString()};

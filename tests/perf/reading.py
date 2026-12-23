@@ -44,6 +44,33 @@ def code_bounds(image, color, scale):
     return bounds
 
 
+def table_bounds(image, scale, theme, inset):
+    border = (72, 84, 99) if theme == "dark" else (216, 220, 226)
+    header = (36, 44, 54) if theme == "dark" else (246, 247, 249)
+    top = next(y for y in range(image.height) if image.getpixel((inset, y)) == border)
+    xs = [x for x in range(image.width) if image.getpixel((x, top + 3 * scale)) == border]
+    ys = [y for y in range(image.height) if image.getpixel((inset + 3 * scale, y)) == border]
+    assert len(xs) == 4 * scale and len(ys) == 5 * scale, (xs, ys)
+    for x in xs:
+        assert image.crop((x, top, x + 1, ys[-1] + 1)).getcolors(1) == [(ys[-1] + 1 - top, border)]
+    for y in ys:
+        assert image.crop((inset, y, xs[-1] + 1, y + 1)).getcolors(1) == [(xs[-1] + 1 - inset, border)]
+    cells = []
+    for y, bottom in zip(ys[::scale], ys[scale::scale]):
+        for x, right in zip(xs[::scale], xs[scale::scale]):
+            box = (x + scale, y + scale, right, bottom)
+            cell = image.crop(box)
+            assert cell.getpixel((0, 0)) == (header if y == top else image.getpixel((0, 0)))
+            [ink] = ink_bounds(cell, scale)
+            cells.append([x / scale, y / scale, right / scale, bottom / scale, *ink])
+    # Remove grid lines before counting text rows.
+    for y in ys:
+        image.paste(image.getpixel((0, 0)), (inset, y, xs[-1] + 1, y + 1))
+    for x in xs:
+        image.paste(image.getpixel((0, 0)), (x, top, x + 1, ys[-1] + 1))
+    return cells
+
+
 def capture(binary, output, backend, theme, width, scale, sample):
     os.environ.update(QT_SCALE_FACTOR=str(scale), QT_FONT_DPI="96", QT_STYLE_OVERRIDE="Fusion")
     with tempfile.TemporaryDirectory(prefix="qsnote-reading-") as home:
@@ -70,6 +97,8 @@ def capture(binary, output, backend, theme, width, scale, sample):
                     rgb.paste(result["surface"], row)
                 assert len(rules) == 2 * scale, rules
                 result["rules"] = rules
+            if sample == "reading-table":
+                result["table"] = table_bounds(rgb, scale, theme, (16 if width == 460 else 20) * scale)
             if sample == "lists":
                 inset = (16 if width == 460 else 20) * scale
                 border = (72, 84, 99) if theme == "dark" else (216, 220, 226)
@@ -113,7 +142,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
-    parser.add_argument("--sample", choices=("mixed", "paragraphs", "lists", "images"), default="mixed")
+    parser.add_argument("--sample", choices=("mixed", "paragraphs", "lists", "images", "reading-table"), default="mixed")
     args = parser.parse_args()
     args.output.mkdir(parents=True)
     binary = args.build.resolve() / "src/qsnote_perf"
@@ -135,6 +164,10 @@ if __name__ == "__main__":
                     assert [right - left for left, _, right, _ in web["figures"]] == expected
                     assert len(web["figures"]) == len(native["figures"]) == 4
                     for a, b in zip(web["figures"], native["figures"]):
+                        assert max(abs(x - y) for x, y in zip(a, b)) <= 1, (a, b)
+                if args.sample == "reading-table":
+                    assert web["clipboard"].count("\t") == 8
+                    for a, b in zip(web["table"], native["table"]):
                         assert max(abs(x - y) for x, y in zip(a, b)) <= 1, (a, b)
                 if args.sample == "lists":
                     assert web["quote"] == native["quote"]
