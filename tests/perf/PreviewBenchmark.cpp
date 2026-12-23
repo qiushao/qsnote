@@ -676,6 +676,75 @@ int probeReadingActions(const QString &backend) {
     return 0;
 }
 
+int probeReadingModes(const QString &backend) {
+    if (backend != "native" && backend != "web") qFatal("Unknown reading backend");
+    const bool native = backend == "native";
+    qApp->setProperty("nativeReading", native);
+    const auto source = QString("## 标题\n\nTest **word**\n\n").repeated(60);
+    saveFixture("modes.md", source);
+    MainWindow window;
+    window.resize(1200, 760);
+    window.show();
+    auto *workspace = window.findChild<EditorWorkspace *>();
+    workspace->openExternalFile(QDir::current().absoluteFilePath("modes.md"));
+    auto *preview = workspace->findChild<MarkdownPreview *>();
+    auto *editor = workspace->findChild<QTextEdit *>("editor");
+    auto *markdown = workspace->findChild<MarkdownEditor *>();
+    if (bool(preview->findChild<ReadingView *>()) != native || bool(preview->findChild<QWebEngineView *>()) == native)
+        qFatal("Wrong backend");
+    int last = -1;
+    QObject::connect(preview, &MarkdownPreview::rendered, &window, [&](int revision) { last = revision; });
+    waitForPreview(*preview, last, 0);
+    auto mode = [&](const char *button) {
+        workspace->findChild<QPushButton *>(button)->click();
+        waitForEvents(300);
+        if (preview->isVisible()) waitForPreview(*preview, last, 1);
+    };
+    mode("editMode");
+    QTextCursor cursor(editor->document()->findBlockByNumber(82));
+    cursor.insertText("保留选区 ");
+    cursor.movePosition(QTextCursor::PreviousCharacter, QTextCursor::KeepAnchor, 5);
+    editor->setTextCursor(cursor);
+    const auto edited = editor->toPlainText();
+    auto checkEdit = [&] {
+        if (editor->toPlainText() != edited || editor->textCursor().selectedText() != "保留选区 " || !editor->document()->isUndoAvailable())
+            qFatal("Lost edit or selection: %s", qPrintable(editor->textCursor().selectedText()));
+    };
+    mode("splitMode");
+    checkEdit();
+    mode("previewMode");
+    preview->scrollToLine(80);
+    auto check = [&](const QString &phase, bool full) {
+        waitForEvents(250);
+        int line = -1;
+        if (!preview->querySyncLine(false, [&](int value) { line = value; })) qFatal("No sync line");
+        for (int i = 0; i < 100 && line < 0; ++i) waitForEvents(10);
+        if (line != 80 || full != window.isFullScreen() || !preview->isVisible() || editor->isVisible()
+            || full != window.findChild<QPushButton *>("fullScreenOutline")->isVisible())
+            qFatal("Unexpected %s line %d full %d", qPrintable(phase), line, window.isFullScreen());
+        checkEdit();
+        if (!window.grab().save(phase + ".png")) qFatal("Cannot capture modes");
+        printf("%s %s %dx%d line %d\n", qPrintable(backend), qPrintable(phase), preview->width(), preview->height(), line);
+    };
+    check("reading", false);
+    const auto size = preview->size();
+    mode("fullScreenPreview");
+    check("full", true);
+    if (!QApplication::focusWidget() || !preview->isAncestorOf(QApplication::focusWidget())) qFatal("Missing full-screen focus");
+    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QApplication::sendEvent(QApplication::focusWidget(), &escape);
+    check("restored", false);
+    if (preview->size() != size) qFatal("Preview size changed after full screen");
+    mode("editMode");
+    checkEdit();
+    if (preview->isVisible() || !editor->isVisible() || qAbs(markdown->topSourceLine() - 80) > 1)
+        qFatal("Editor returned to line %d", markdown->topSourceLine());
+    editor->undo();
+    if (editor->toPlainText() != source) qFatal("Undo failed after full screen");
+    printf("Editor line %d, selection, source and undo OK\n", markdown->topSourceLine());
+    return 0;
+}
+
 int probeReadingFind(const QString &backend) {
     if (backend != "native" && backend != "web") qFatal("Unknown reading backend");
     const bool native = backend == "native";

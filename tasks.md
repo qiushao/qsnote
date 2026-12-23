@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　E04d，全屏、返回编辑与模式切换。
-- **下一项**　E04e，公式去重、图表另存与后端核对。
-- **最近通过**　2026-12-23，E04c 阅读区复制、查看本地图和链接，预览 5/5。正式版阅读仍为 WebEngine。
+- **当前任务**　E04e，公式去重、图表另存与后端核对。
+- **下一项**　E05，增量更新，待 E04 验收。
+- **最近通过**　2026-12-23，E04d 双后端全屏和编辑恢复，预览 5/5。正式版阅读仍为 WebEngine。
 - **阻塞项**　M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。B 阶段可继续。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -257,7 +257,8 @@
     - 2026-12-23 | `a9567c4` + PERF ReadingView | Linux Qt 6.4.2 Release。改前任务画成普通列表，点击不回写。采用解析器的勾选状态及源行，通过现有工作区修改。初测父项文字右缘偏 2 px，修正复选框边距与标题表情大小。离屏、X11 的 Web 与原生分别勾选第 4 行、取消第 5 行并两次撤销。各步完整源码一致，恰好两个信号，磁盘未改。离屏五组截图文字和复选框整体边界差 ≤ 1 px，勾选状态一致，预览 5/5。[改前、实测数据和日志](tests/perf/results/E04b-a9567c4-linux/)。
   - [x] **E04c**　复制代码、图片放大与链接。
     - 2026-12-23 | `fb32e55` + PERF ReadingView | Linux Qt 6.4.2 Release。改前原生点击链接无信号。Web 脚本点击未写入剪贴板，改用实际鼠标事件点击可见按钮。离屏、X11 各测两后端，无标记和 text 代码均复制 16 个 UTF-16 单元，缩进、空行、中文、末尾换行均保留。查看器按网页行为保留指定宽度，180 × 54 和原尺寸 600 × 180 图的居中范围完全一致。链接解码文件名空格、保留片段，内部锚点定位第 50 行。未实际唤起外部浏览器。独立图片、代码 24/24，预览 5/5。[改前、实测数据和日志](tests/perf/results/E04c-fb32e55-linux/)。
-  - [ ] **E04d**　全屏、返回编辑与模式切换。
+  - [x] **E04d**　全屏、返回编辑与模式切换。
+    - 2026-12-23 | `0ef606c` + PERF ReadingView | Linux Qt 6.4.2 Release。沿用现有工作区，新增对照，无需改业务代码。离屏与 X11 分别以 Web 与原生打开 60 节文档，编辑器第 82 行插入文字并选中，转分屏、阅读、定位第 80 行，全屏并向焦点控件发送 Esc，回编辑撤销。X11 阅读区 702 × 554 → 2327 × 1440 → 702 × 554，离屏全屏为 567 × 800。四组均保留第 80 行、选区与源码，撤销恢复全文，预览 5/5。未测 macOS 和 Windows。[改前、实测数据和日志](tests/perf/results/E04d-0ef606c-linux/)。
   - [ ] **E04e**　公式去重、图表另存与后端核对。
 - [ ] **E05 增量更新**　依赖 E04。先与完整重排比较，再复用稳定块。标题编号、脚注、引用变更时重算关联内容。改动中段后未改图表重绘 0 次。快速输入、换文档、加入再删除不支持语法后，旧结果不覆盖新版本，选区和位置可恢复。
 - [ ] **M2 验收**　依赖 M1、B05、C02～C04、D07、E05。固定普通样本文档，包含中英文标题、段落、列表、引用、链接、本地图片、表格和已对齐代码。用新进程跑四种模式与正文导出，断言全程 0 个 Web 页面、0 个 WebEngine 子进程。再跑混合样本确认确实触发回退。比较 1,500 标题改段、3,000 和 10,000 标题输入、40 轮切换。改段 P95 初始优化目标降 30%，单列未达项。
@@ -508,6 +509,8 @@ E04a 用 `python3 -B tests/perf/run.py reading-find-web` 和 `python3 -B tests/p
 E04b 用 `python3 -B tests/perf/run.py reading-tasks-web` 和 `python3 -B tests/perf/run.py reading-tasks-native`。X11 按 E01 隔离配置运行 `reading-tasks web` 或 `reading-tasks native`。解包本项 logs.tar.gz 后在仓库根目录运行 `PYTHONPATH=tests/perf python3 -B 解包目录/compare.py` 核对图片。
 
 E04c 用 `python3 -B tests/perf/run.py reading-actions-web` 和 `python3 -B tests/perf/run.py reading-actions-native`。X11 按 E01 隔离配置运行 `reading-actions web` 或 `reading-actions native`，解包后运行 `python3 -B 解包目录/compare.py` 比较图片范围。
+
+E04d 用 `python3 -B tests/perf/run.py reading-modes-web` 和 `python3 -B tests/perf/run.py reading-modes-native`。X11 按 E01 隔离配置运行 `reading-modes web` 或 `reading-modes native`。
 
 ### 回归组
 

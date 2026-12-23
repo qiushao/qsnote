@@ -30,6 +30,7 @@ PREVIEW_CASES = {"card-cache": ("card-cache",), "inplace": ("inplace",), "previe
 for backend in ("native", "web"):
     PREVIEW_CASES[f"reading-tasks-{backend}"] = ("reading-tasks", backend)
     PREVIEW_CASES[f"reading-actions-{backend}"] = ("reading-actions", backend)
+    PREVIEW_CASES[f"reading-modes-{backend}"] = ("reading-modes", backend)
     PREVIEW_CASES[f"reading-find-{backend}"] = ("reading-find", backend)
 for kind in ("plain", "cpp", "math"):
     for count in ("1", "3", "8"):
