@@ -17,6 +17,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QContextMenuEvent>
 #include <QMouseEvent>
 #include <QProcess>
 #include <QPushButton>
@@ -78,20 +79,24 @@ static void checkEmptyWebPreview(MarkdownPreview &view) {
         qFatal("Stale WebEngine content after closing");
 }
 
-double render(MarkdownPreview &view, const QString &text, const QString &id) {
+static double renderTimeout(MarkdownPreview &view, const QString &text, const QString &id, int timeoutMs) {
     QEventLoop loop;
     int completed = -1;
     QObject::connect(&view, &MarkdownPreview::rendered, &loop, [&](int revision) {
         completed = revision;
         loop.quit();
     });
-    QTimer::singleShot(30000, &loop, &QEventLoop::quit);
+    QTimer::singleShot(timeoutMs, &loop, &QEventLoop::quit);
     QElapsedTimer timer;
     timer.start();
     view.setMarkdown(text, id, QDir::currentPath());
     loop.exec();
     if (completed != view.revision()) qFatal("Unexpected preview revision %d", completed);
     return timer.nsecsElapsed() / 1e6;
+}
+
+double render(MarkdownPreview &view, const QString &text, const QString &id) {
+    return renderTimeout(view, text, id, 30000);
 }
 
 static QList<int> scrollPairs(MarkdownPreview &view) {
@@ -810,6 +815,337 @@ int probeReadingGraphics(const QString &backend) {
     if (!requested || saved.isNull() || saved.size() != QSize(data[4].toInt(), data[5].toInt()))
         qFatal("Invalid saved diagram %dx%d", saved.width(), saved.height());
     printf("requested %s actual WebEngine formula 1 saved %dx%d\n", qPrintable(backend), saved.width(), saved.height());
+    return 0;
+}
+
+int probeReadingPlantUml(const QString &backend) {
+    if (backend != "native" && backend != "web") qFatal("Unknown reading backend");
+    const bool native = backend == "native";
+    QSettings().setValue("Appearance/mode", "light");
+    qApp->setProperty("nativeReading", native);
+    MarkdownPreview preview;
+    preview.resize(700, 520);
+    preview.show();
+    preview.setFocus();
+
+    const QString body = "Alice -> Bob: Hi";
+    const QString aliasDoc = "# PlantUML\n\n```puml\n" + body + "\n```\n\n```plantuml\n@startuml\n" + body + "\n@enduml\n```\n";
+    render(preview, aliasDoc, "alias");
+    auto *reader = preview.findChild<ReadingView *>();
+    if (bool(reader) != native || bool(preview.findChild<QWebEngineView *>()) == native) qFatal("Wrong backend after PlantUML");
+    auto *web = native ? nullptr : &webView(preview);
+    waitForEvents(180);
+    if (!preview.grab().save("light.png")) qFatal("Cannot capture light");
+
+    auto diagramRects = [&] {
+        QList<QRectF> rects;
+        if (native) {
+            const int scroll = reader->verticalScrollBar()->value();
+            for (auto block = reader->document()->begin(); block.isValid(); block = block.next()) {
+                const auto style = block.blockFormat();
+                if (!style.hasProperty(FigureImage)) continue;
+                const auto rect = reader->document()->documentLayout()->blockBoundingRect(block);
+                rects.append(style.property(FigureRect).toRectF().translated(rect.topLeft() - QPointF(0, scroll)));
+            }
+        } else {
+            const auto list = evaluate(*web, R"JS([...document.querySelectorAll('.diagram img')].map(img => {
+                const r = img.getBoundingClientRect();
+                return [r.x, r.y, r.width, r.height];
+            }))JS").toList();
+            for (const auto &entry : list) {
+                const auto values = entry.toList();
+                rects.append({values[0].toDouble(), values[1].toDouble(), values[2].toDouble(), values[3].toDouble()});
+            }
+        }
+        return rects;
+    };
+
+    const auto rects = diagramRects();
+    if (rects.size() != 2) qFatal("Expected 2 PlantUML diagrams, got %lld", qlonglong(rects.size()));
+    for (int i = 0; i < rects.size(); ++i) {
+        printf("alias %d %.2f %.2f %.2f %.2f\n", i, rects[i].x(), rects[i].y(), rects[i].width(), rects[i].height());
+    }
+    fflush(stdout);
+
+    // Search must not match rendered PlantUML source, only visible text.
+    preview.showFind();
+    if (web) evaluate(*web, "true");
+    auto *dialog = preview.findChild<FindReplaceDialog *>();
+    auto *query = dialog->findChild<QComboBox *>("findText");
+    auto *resultLabel = dialog->findChild<QLabel *>("findResult");
+    auto countMatches = [&](const QString &term) {
+        query->setEditText(term);
+        dialog->findChild<QPushButton *>("findAction2")->click();
+        return resultLabel->text();
+    };
+    if (!countMatches("Alice").startsWith("0 ")) qFatal("Search matched PlantUML source: %s", qPrintable(resultLabel->text()));
+    if (!countMatches("PlantUML").startsWith("1 ")) qFatal("Search missed heading: %s", qPrintable(resultLabel->text()));
+    dialog->close();
+
+    // Left-click zoom open and close.
+    auto clickLeft = [&](const QPoint &pos, const QString &selector) {
+        if (native) {
+            auto *surface = reader->viewport()->childAt(pos);
+            if (!surface) surface = reader->viewport();
+            const auto point = surface->mapFrom(&preview, pos);
+            for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type, point, surface->mapToGlobal(point), Qt::LeftButton,
+                                  type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+                QApplication::sendEvent(surface, &event);
+            }
+        } else {
+            evaluate(*web, "document.querySelector('" + selector + "').click(); true");
+        }
+        waitForEvents(180);
+    };
+    clickLeft(rects[0].center().toPoint(), ".diagram img");
+    if (!preview.grab().save("zoom.png")) qFatal("Cannot capture zoom");
+    auto nativeZoomOpen = [&] {
+        auto *viewer = reader->viewport()->findChild<QAbstractButton *>();
+        return viewer && viewer->isVisible();
+    };
+    const bool zoomOpen = native ? nativeZoomOpen()
+                                 : evaluate(*web, "!!document.querySelector('dialog.image-viewer[open] img')").toBool();
+    if (!zoomOpen) qFatal("PlantUML zoom viewer did not open");
+    clickLeft(preview.rect().center(), "dialog.image-viewer img");
+    const bool zoomClosed = native ? !nativeZoomOpen()
+                                   : evaluate(*web, "!document.querySelector('dialog.image-viewer[open]')").toBool();
+    if (!zoomClosed) qFatal("PlantUML zoom viewer did not close");
+
+    // Right-click menu helper for Copy Image and Save Image.
+    auto triggerMenu = [&](const QPoint &pos, const QString &actionText, const QString &savePath = {}) {
+        QTimer timer;
+        bool triggered = false;
+        bool saved = savePath.isEmpty();
+        QObject::connect(&timer, &QTimer::timeout, [&] {
+            if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+                for (auto *action : menu->actions()) {
+                    if (action->text() == actionText) {
+                        action->trigger();
+                        triggered = true;
+                        menu->close();
+                        if (saved) timer.stop();
+                        return;
+                    }
+                }
+                QStringList names;
+                for (auto *action : menu->actions()) names << action->text();
+                qFatal("Missing context menu action: %s (got: %s, diagramId=%s)", qPrintable(actionText), qPrintable(names.join(", ")),
+                       native ? qPrintable(reader->diagramIdAt(pos)) : "web");
+            }
+            if (!savePath.isEmpty()) {
+                if (auto *file = qobject_cast<QFileDialog *>(QApplication::activeModalWidget())) {
+                    file->findChild<QLineEdit *>("fileNameEdit")->setText(savePath);
+                    static_cast<QDialog *>(file)->accept();
+                    saved = true;
+                    timer.stop();
+                }
+            }
+        });
+        timer.start(25);
+        preview.setFocus();
+        if (native) {
+            QContextMenuEvent event(QContextMenuEvent::Mouse, pos, reader->viewport()->mapToGlobal(pos));
+            QApplication::sendEvent(reader->viewport(), &event);
+        } else {
+            auto *surface = web->focusProxy();
+            for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent click(type, pos, surface->mapToGlobal(pos), Qt::RightButton,
+                                  type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
+                QApplication::sendEvent(surface, &click);
+            }
+        }
+        for (int i = 0; i < 250 && (!triggered || !saved); ++i) waitForEvents(20);
+        timer.stop();
+        if (!triggered || !saved) qFatal("Context menu action timed out: %s", qPrintable(actionText));
+    };
+
+    QApplication::clipboard()->clear();
+    triggerMenu(rects[0].center().toPoint(), "复制图片");
+    for (int i = 0; i < 200 && QApplication::clipboard()->image().isNull(); ++i) waitForEvents(15);
+    const auto copied = QApplication::clipboard()->image();
+    if (copied.isNull() || !copied.save("copied.png")) qFatal("Missing copied PlantUML image");
+    printf("copied %dx%d\n", copied.width(), copied.height());
+
+    const auto savedPath = QDir::current().absoluteFilePath("saved.png");
+    triggerMenu(rects[1].center().toPoint(), "保存图片…", savedPath);
+    for (int i = 0; i < 200 && !QFileInfo::exists(savedPath); ++i) waitForEvents(15);
+    const QImage savedImage(savedPath);
+    if (savedImage.isNull()) qFatal("Missing saved PlantUML image");
+    printf("saved %dx%d\n", savedImage.width(), savedImage.height());
+
+    // Narrow viewport scaling.
+    const QString wideDoc = "```plantuml\nAlice -> Bob: First long message across participants\n"
+                            "Bob -> Charlie: Second long message across participants\n"
+                            "Charlie -> Dave: Third long message\n```\n";
+    preview.resize(300, 520);
+    render(preview, wideDoc, "narrow");
+    waitForEvents(180);
+    const auto narrowRects = diagramRects();
+    if (narrowRects.size() != 1 || narrowRects[0].width() > 270) qFatal("Wide PlantUML did not scale in narrow viewport");
+    if (!preview.grab().save("narrow.png")) qFatal("Cannot capture narrow");
+    printf("narrow %.2f %.2f %.2f %.2f\n", narrowRects[0].x(), narrowRects[0].y(), narrowRects[0].width(), narrowRects[0].height());
+    preview.resize(700, 520);
+    waitForEvents(120);
+
+    // Dark theme without re-running PlantUML, then syntax error in dark and light themes.
+    QSettings().setValue("Appearance/mode", "dark");
+    preview.applyReaderSettings();
+    waitForEvents(180);
+    if (!preview.grab().save("dark.png")) qFatal("Cannot capture dark");
+
+    const QString badDoc = "```puml\n@startuml\ninvalid ???\n@enduml\n```\n";
+    render(preview, badDoc, "bad");
+    waitForEvents(180);
+    if (!preview.grab().save("error-dark.png")) qFatal("Cannot capture error-dark");
+    if (!diagramRects().isEmpty()) qFatal("Unexpected diagram image on error");
+
+    auto printErrorLayout = [&](const char *phase) {
+        if (native) {
+            QRectF errorRect;
+            QString errorText;
+            for (auto block = reader->document()->begin(); block.isValid(); block = block.next()) {
+                const auto style = block.blockFormat();
+                const auto r = reader->document()->documentLayout()->blockBoundingRect(block);
+                if (style.hasProperty(RawCodeHeight)) {
+                    const QRectF panel(r.x() + style.leftMargin() - 16, r.y() - 16, r.width() + 32, style.doubleProperty(RawCodeHeight));
+                    printf("%s PRE %.2f %.2f %.2f %.2f\n", phase, panel.x(), panel.y(), panel.width(), panel.height());
+                } else if (!style.boolProperty(CodeLine) && !block.text().isEmpty()) {
+                    const QRectF line(r.x(), r.y(), r.width(), block.layout()->lineCount() * style.lineHeight());
+                    errorRect = errorRect.isNull() ? line : errorRect.united(line);
+                    if (errorText.isEmpty()) errorText = block.text().left(40);
+                }
+            }
+            if (!errorRect.isNull()) {
+                printf("%s P %.2f %.2f %.2f %.2f\n", phase, errorRect.x(), errorRect.y(), errorRect.width(), errorRect.height());
+            }
+        } else {
+            const auto items = evaluate(*web, R"JS([...document.querySelectorAll('#content article pre, #content article p.render-error')].map(el => {
+                const r = el.getBoundingClientRect();
+                return [el.tagName, r.x, r.y, r.width, r.height];
+            }))JS").toList();
+            for (const auto &entry : items) {
+                const auto v = entry.toList();
+                printf("%s %s %.2f %.2f %.2f %.2f\n", phase, qPrintable(v[0].toString()), v[1].toDouble(), v[2].toDouble(),
+                       v[3].toDouble(), v[4].toDouble());
+            }
+        }
+        fflush(stdout);
+    };
+    printErrorLayout("err-dark");
+
+    preview.showFind();
+    if (web) evaluate(*web, "true");
+    if (!countMatches("invalid ???").startsWith("1 ")) qFatal("Search missed error source: %s", qPrintable(resultLabel->text()));
+    if (!countMatches("图表渲染失败").startsWith("1 ")) qFatal("Search missed error message: %s", qPrintable(resultLabel->text()));
+    if (!countMatches("Syntax Error").startsWith("1 ")) qFatal("Search missed Syntax Error: %s", qPrintable(resultLabel->text()));
+    dialog->close();
+
+    QSettings().setValue("Appearance/mode", "light");
+    preview.applyReaderSettings();
+    waitForEvents(180);
+    if (!preview.grab().save("error-light.png")) qFatal("Cannot capture error-light");
+    printErrorLayout("err-light");
+
+    // Recovery after error.
+    render(preview, "```plantuml\n" + body + "\n```\n", "recovered");
+    waitForEvents(180);
+    const auto recoveredRects = diagramRects();
+    if (recoveredRects.size() != 1) qFatal("Did not recover from PlantUML error");
+    if (!preview.grab().save("recovered.png")) qFatal("Cannot capture recovered");
+
+    // External !include refresh.
+    auto writeInclude = [](const QByteArray &text) {
+        QFile file("body.inc");
+        if (!file.open(QIODevice::WriteOnly) || file.write(text) != text.size()) qFatal("Cannot write body.inc");
+    };
+    const QString includeDoc = "```puml\n!include body.inc\n```\n";
+    writeInclude("Alice -> Bob: Before\n");
+    render(preview, includeDoc, "ext");
+    waitForEvents(180);
+    const auto beforeRects = diagramRects();
+    if (beforeRects.size() != 1) qFatal("Missing include before diagram");
+    const auto beforePath = QDir::current().absoluteFilePath("before.png");
+    triggerMenu(beforeRects[0].center().toPoint(), "保存图片…", beforePath);
+    for (int i = 0; i < 200 && !QFileInfo::exists(beforePath); ++i) waitForEvents(15);
+
+    writeInclude("Alice -> Bob: After\n");
+    preview.cancelPyplot();
+    render(preview, includeDoc, "ext");
+    waitForEvents(180);
+    const auto afterRects = diagramRects();
+    if (afterRects.size() != 1) qFatal("Missing include after diagram");
+    const auto afterPath = QDir::current().absoluteFilePath("after.png");
+    triggerMenu(afterRects[0].center().toPoint(), "保存图片…", afterPath);
+    for (int i = 0; i < 200 && !QFileInfo::exists(afterPath); ++i) waitForEvents(15);
+    printf("include before/after saved\n");
+    fflush(stdout);
+
+    // Cancel and real 30 s timeout using slow/plantuml.
+    const auto originalPath = qgetenv("PATH");
+    if (!QFile::exists("slow/plantuml")) qFatal("Missing slow/plantuml");
+    qputenv("PATH", QDir::current().absoluteFilePath("slow").toLocal8Bit() + ':' + originalPath);
+    QFile::remove("process.pid");
+    preview.setMarkdown("```plantuml\nAlice -> Bob: cancel\n```\n", "cancel", QDir::currentPath());
+    QFile pidFile("process.pid");
+    for (int i = 0; !pidFile.exists() && i < 300; ++i) waitForEvents(10);
+    if (!pidFile.open(QIODevice::ReadOnly)) qFatal("No PlantUML process to cancel");
+    const auto procDir = "/proc/" + QString::fromLocal8Bit(pidFile.readAll().trimmed());
+    pidFile.close();
+    if (!QFileInfo::exists(procDir)) qFatal("Missing active PlantUML process");
+    render(preview, "# Cancelled\n", "after-cancel");
+    waitForEvents(300);
+    if (QFileInfo::exists(procDir)) qFatal("PlantUML process survived cancel");
+    printf("cancelled OK\n");
+    fflush(stdout);
+
+    QFile::remove("process.pid");
+    QElapsedTimer clock;
+    clock.start();
+    renderTimeout(preview, "```puml\nAlice -> Bob: timeout\n```\n", "timeout", 40000);
+    const auto timeoutMs = clock.elapsed();
+    if (timeoutMs < 28000) qFatal("Unexpected timeout duration %lld", timeoutMs);
+    waitForEvents(180);
+    if (!preview.grab().save("timeout.png")) qFatal("Cannot capture timeout");
+    preview.showFind();
+    if (web) evaluate(*web, "true");
+    if (!countMatches("PlantUML 渲染超时").startsWith("1 ")) qFatal("Missing timeout message: %s", qPrintable(resultLabel->text()));
+    dialog->close();
+    printf("timeout %lld ms\n", timeoutMs);
+    fflush(stdout);
+
+    qputenv("PATH", originalPath);
+    render(preview, "```puml\n" + body + "\n```\n", "final");
+    waitForEvents(180);
+    const auto finalRects = diagramRects();
+    if (finalRects.size() != 1) qFatal("Missing final diagram after timeout");
+    const auto finalPath = QDir::current().absoluteFilePath("final.png");
+    triggerMenu(finalRects[0].center().toPoint(), "保存图片…", finalPath);
+    for (int i = 0; i < 200 && !QFileInfo::exists(finalPath); ++i) waitForEvents(15);
+
+    // Count invocations for duplicate fences and mixed fallback without duplicate execution.
+    if (!QFile::exists("count/plantuml")) qFatal("Missing count/plantuml");
+    qputenv("PATH", QDir::current().absoluteFilePath("count").toLocal8Bit() + ':' + originalPath);
+    auto readCalls = [] {
+        QFile log("calls.log");
+        if (!log.open(QIODevice::ReadOnly)) return 0;
+        return int(log.readAll().split('\n').size()) - 1;
+    };
+    QFile::remove("calls.log");
+    render(preview, "```puml\n" + body + "\n```\n\n```plantuml\n" + body + "\n```\n", "dup");
+    if (diagramRects().size() != 2) qFatal("Missing duplicate diagrams");
+    const int dupCalls = readCalls();
+
+    QFile::remove("calls.log");
+    MarkdownPreview mixed;
+    mixed.resize(700, 520);
+    mixed.show();
+    render(mixed, "$x$\n\n```puml\n" + body + "\n```\n", "mixed");
+    if (mixed.findChild<ReadingView *>() || !mixed.findChild<QWebEngineView *>()) qFatal("Mixed document did not fall back to WebEngine");
+    if (evaluate(webView(mixed), "document.querySelectorAll('.diagram img').length").toInt() != 1) qFatal("Missing mixed PlantUML image");
+    const int fallbackCalls = readCalls();
+    printf("calls dup %d fallback %d\n", dupCalls, fallbackCalls);
+    if (fallbackCalls != 1) qFatal("Duplicate PlantUML execution on fallback: %d", fallbackCalls);
     return 0;
 }
 

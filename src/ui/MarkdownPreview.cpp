@@ -152,12 +152,24 @@ MarkdownPreview::MarkdownPreview(QWidget *parent) : QWidget(parent), bridge_(new
     if (qApp->property("nativeReading").toBool()) {
         reader_ = new ReadingView(this);
         layout->addWidget(reader_);
+        connect(reader_, &ReadingView::rendered, this, [this](int revision) {
+            if (revision != revision_) return;
+            renderedRevision_ = revision;
+            if (pendingLine_ >= 0) {
+                const int line = pendingLine_;
+                pendingLine_ = -1;
+                scrollToLine(line, pendingLineCentered_);
+            }
+            if (!pendingAnchor_.isEmpty()) scrollToAnchor(pendingAnchor_);
+            if (pendingFind_ || (findDialog_ && findDialog_->isVisible())) loadFindText();
+            emit rendered(revision);
+        });
         connect(reader_, &ReadingView::localLinkActivated, this, &MarkdownPreview::localLinkActivated);
         connect(reader_, &ReadingView::taskToggled, this, &MarkdownPreview::taskToggled);
         connect(reader_, &ReadingView::sourceLineChanged, this, &MarkdownPreview::sourceLineChanged);
         reader_->setContextMenuPolicy(Qt::CustomContextMenu);
         connect(reader_, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
-            showContextMenu(reader_->viewport()->mapToGlobal(pos), {});
+            showContextMenu(reader_->viewport()->mapToGlobal(pos), reader_->diagramIdAt(pos));
         });
         setFocusProxy(reader_);
         setFocusPolicy(reader_->focusPolicy());
@@ -505,6 +517,20 @@ void MarkdownPreview::saveDiagram(const QString &diagramId) {
 }
 
 void MarkdownPreview::captureDiagram(const QString &diagramId, Capture mode, const QString &path) {
+#ifdef QSNOTE_BUILD_PERF
+    if (reader_) {
+        const QByteArray png = reader_->diagramPng(diagramId);
+        if (png.isEmpty()) return;
+        if (mode == Capture::File) {
+            QFile file(path);
+            if (file.open(QIODevice::WriteOnly)) file.write(png);
+            return;
+        }
+        QImage image;
+        if (image.loadFromData(png, "PNG")) QApplication::clipboard()->setImage(image);
+        return;
+    }
+#endif
     capture_ = mode;
     capturePath_ = path;
     const int requestId = ++captureId_;
@@ -540,8 +566,8 @@ void MarkdownPreview::setMarkdown(const QString &markdown, const QString &docume
     bridge_->setPyplotContext(notebookRoot_, directory_, revision_);
     if (findDialog_) findCursor_.document()->clear();
 #ifdef QSNOTE_BUILD_PERF
-    // Do not send formulas or diagram fences through the text-only test renderer.
-    if (reader_ && !canRenderArticle(markdown_, parseArticleMarkdown(markdown_))) {
+    // Do not send unsupported formulas or diagram fences through the native test renderer.
+    if (reader_ && !canRenderArticle(markdown_, parseArticleMarkdown(markdown_), true)) {
         const bool focused = reader_->hasFocus();
         delete reader_;
         reader_ = nullptr;
@@ -551,14 +577,7 @@ void MarkdownPreview::setMarkdown(const QString &markdown, const QString &docume
     }
     if (reader_) {
         loading_ = true;
-        reader_->setSource(markdown_, directory_, reset);
-        QTimer::singleShot(0, this, [this, revision = revision_] {
-            if (revision != revision_) return;
-            renderedRevision_ = revision;
-            if (!pendingAnchor_.isEmpty()) scrollToAnchor(pendingAnchor_);
-            if (pendingFind_ || (findDialog_ && findDialog_->isVisible())) loadFindText();
-            emit rendered(revision);
-        });
+        reader_->setSource(markdown_, directory_, reset, revision_);
         return;
     }
 #endif
@@ -588,7 +607,12 @@ void MarkdownPreview::scrollToAnchor(const QString &anchor) {
 void MarkdownPreview::scrollToLine(int line, bool center) {
 #ifdef QSNOTE_BUILD_PERF
     if (reader_ && loading_) {
-        reader_->scrollToLine(line, center);
+        if (reader_->isRendering()) {
+            pendingLine_ = qMax(0, line);
+            pendingLineCentered_ = center;
+        } else {
+            reader_->scrollToLine(line, center);
+        }
         return;
     }
 #endif
@@ -602,7 +626,9 @@ void MarkdownPreview::scrollToLine(int line, bool center) {
 bool MarkdownPreview::querySyncLine(bool onlyIfUserScrolled, const std::function<void(int)> &callback) {
 #ifdef QSNOTE_BUILD_PERF
     if (reader_ && loading_) {
-        const int line = reader_->syncLine(onlyIfUserScrolled);
+        const int line = reader_->isRendering()
+            ? (onlyIfUserScrolled ? -1 : pendingLine_)
+            : reader_->syncLine(onlyIfUserScrolled);
         QTimer::singleShot(0, this, [callback, line] { callback(line); });
         return true;
     }
@@ -618,6 +644,12 @@ void MarkdownPreview::invalidatePyplot() {
     if (pyplotCancelled_) return;
     ++revision_;
     bridge_->setPyplotContext(notebookRoot_, directory_, revision_);
+#ifdef QSNOTE_BUILD_PERF
+    if (reader_) {
+        if (loading_) reader_->setSource(markdown_, directory_, false, revision_);
+        return;
+    }
+#endif
     if (ready_) emit bridge_->documentChanged(markdown_, revision_, false, baseUrl_);
 }
 
@@ -625,4 +657,7 @@ void MarkdownPreview::cancelPyplot() {
     pyplotCancelled_ = true;
     ++revision_;
     bridge_->setPyplotContext({}, {}, revision_);
+#ifdef QSNOTE_BUILD_PERF
+    if (reader_) reader_->cancelPlantUml();
+#endif
 }

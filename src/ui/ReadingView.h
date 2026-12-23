@@ -1,11 +1,16 @@
 #pragma once
 
+#include <QHash>
+#include <QImage>
+#include <QPointer>
 #include <QSet>
 #include <QTextBlock>
 #include <QTextEdit>
 #include <QTimer>
 
-enum BlockProperty { ListNumber = QTextFormat::UserProperty, QuoteBorder, FigureImage, FigureRect, TableGrid, TableHeader, CodeLanguage, CodeText, CodeHeight, CodeControl, CodeLine, SourceLine, HeadingId, TaskChecked };
+class PlantUmlRenderer;
+
+enum BlockProperty { ListNumber = QTextFormat::UserProperty, QuoteBorder, FigureImage, FigureRect, DiagramId, RawCodeHeight, TableGrid, TableHeader, CodeLanguage, CodeText, CodeHeight, CodeControl, CodeLine, SourceLine, HeadingId, TaskChecked };
 
 class ReadingView : public QTextEdit {
     Q_OBJECT
@@ -17,7 +22,12 @@ public:
     };
     QList<Decoration> decorations;
     explicit ReadingView(QWidget *parent = nullptr);
-    void setSource(const QString &source, const QString &directory, bool reset = true);
+    ~ReadingView() override;
+    void setSource(const QString &source, const QString &directory, bool reset = true, int revision = 0);
+    void cancelPlantUml();
+    [[nodiscard]] bool isRendering() const { return rendering_; }
+    [[nodiscard]] QString diagramIdAt(const QPoint &pos) const;
+    [[nodiscard]] QByteArray diagramPng(const QString &id) const;
 
     void applyReaderSettings();
     QVariantMap findText();
@@ -33,17 +43,24 @@ public:
     int lineForPosition(int position) const;
 
 signals:
+    void rendered(int revision);
     void sourceLineChanged(int line);
     void taskToggled(int line, bool checked);
     void localLinkActivated(const QUrl &url);
 
 protected:
+    void contextMenuEvent(QContextMenuEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
 
 private:
+    struct PlantUmlResult {
+        QByteArray png;
+        QImage image;
+        QString error;
+    };
     struct Point {
         int line;
         int position;
@@ -53,8 +70,14 @@ private:
     QList<int> searchStarts_;
     QList<QTextBlock> headings_;
     QSet<QString> collapsed_;
+    QHash<QString, PlantUmlResult> plantUml_;
+    QHash<QString, QByteArray> diagrams_;
+    QStringList plantUmlPending_;
+    QPointer<PlantUmlRenderer> plantUmlRenderer_;
     bool folding_ = false;
     void reveal(int line);
+    void renderNextPlantUml();
+    void finishRender();
     QRectF taskRect(const QTextBlock &block) const;
     QRectF toggleRect(const QTextBlock &block) const;
     QTimer scrollTimer_;
@@ -69,4 +92,8 @@ private:
     bool centered_ = false;
     int layoutWidth_ = 0;
     bool layingOut_ = false;
+    int renderGeneration_ = 0;
+    int renderRevision_ = 0;
+    bool pendingReset_ = false;
+    bool rendering_ = false;
 };

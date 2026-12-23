@@ -1,0 +1,28 @@
+=== web ===
+alias 0 291.00 100.19 118.00 134.00
+alias 1 291.00 257.19 118.00 134.00
+copied 118x134
+saved 118x134
+narrow 16.00 32.00 268.00 73.19
+err-dark PRE 20.00 32.00 660.00 114.78
+err-dark P 20.00 162.78 660.00 112.00
+err-light PRE 20.00 32.00 660.00 114.78
+err-light P 20.00 162.78 660.00 112.00
+include before/after saved
+cancelled OK
+timeout 29525 ms
+calls dup 2 fallback 1
+=== native ===
+alias 0 291.00 100.39 118.00 134.00
+alias 1 291.00 257.39 118.00 134.00
+copied 118x134
+saved 118x134
+narrow 16.00 32.00 268.00 73.19
+err-dark PRE 20.00 32.00 660.00 114.80
+err-dark P 20.00 162.78 660.00 112.00
+err-light PRE 20.00 32.00 660.00 114.80
+err-light P 20.00 162.78 660.00 112.00
+include before/after saved
+cancelled OK
+timeout 30047 ms
+calls dup 1 fallback 1

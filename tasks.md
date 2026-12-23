@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　F01c，PlantUML 交互阅读。
-- **下一项**　F02，Pyplot。
-- **最近通过**　2026-12-23，F01b PlantUML 就地卡片、取消与超时，预览 5/5。正式版阅读仍为 WebEngine。
+- **当前任务**　F02，Pyplot。
+- **下一项**　F03，Graphviz。
+- **最近通过**　2026-12-23，F01c PlantUML 交互阅读（F01 全部通过），离屏 1×/2× 布局偏差 ≤ 0.20 px，PNG 逐字节一致，预览 5/5。正式版阅读仍为 WebEngine。
 - **阻塞项**　E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -269,12 +269,15 @@
 
 前置 D06、E02。每项先做最小可行性对照，确认可行再接入。按“静态导出、就地卡片、交互阅读”分三次记录，分别比较旧版对应视图。检查尺寸、主题、错误行、缩放、复制与另存、导出逻辑尺寸和原有 2× 栅格化效果。任何一条仍依赖旧脚本，保留相应资源并标明剩余范围。
 
-- [ ] **F01 PlantUML**　复用 `PlantUmlRenderer`。测 puml 别名、补齐定界符、外部文件刷新、取消、超时和错误回显。
+- [x] **F01 PlantUML**　复用 `PlantUmlRenderer`。测 puml 别名、补齐定界符、外部文件刷新、取消、超时和错误回显。
   - [x] **F01a**　静态导出。
     - 2026-12-23 | `bf37a50` + ArticleRenderer | Linux Qt 6.4.2 Release。改前全部创建网页。抽出已有 PlantUmlRenderer 去重调用，在整篇支持时直接构造图表 DOM。实际本地 PlantUML 1.2020.02，严格与宽松各 6 对。10 对不创建网页，混有公式的 2 对仍走 Web。DOM 与内嵌 PNG 一致。别名、自动补齐、显式定界符均 118 × 134 px，沿用原 PNG 尺寸，未重复放大。外部 include 更新后 124 × 134 → 118 × 134，无缓存命中。每后端共 12 次调用，重复同源围栏未重复执行。严格报错与宽松保留源码及错误一致。正文、过滤、缓存、离线帮助与导出 3/3、常规 clang-tidy 构建通过。取消和超时在 F01b 验证。[改前、实测数据和日志](tests/perf/results/F01a-bf37a50-linux/)。
   - [x] **F01b**　就地卡片。
     - 2026-12-23 | `d54fbdd` + InplacePreview | Linux Qt 6.4.2 Release。旧版显式刷新仍复用旧 include 的图片。刷新时隔离 PlantUML 卡片缓存，连续正文编辑仍可复用不变图。首轮取消时 QProcess 尚未退出就被销毁，现取消后异步等结束再回收。离屏和 X11 对照 PlantUML 1.2020.02 直接输出，别名与定界符、更新外部文件、缩放、错误及恢复通过。原图 118 × 134，放大后逻辑 128 × 145。测试专用 sleep 进程分别用于取消和超时，取消后 PID 消失且无销毁警告，超时约 29.76 / 30.48 秒，恢复后无旧结果。图表网页请求 0，Prism 源码高亮仍创建 1 个网页。预览 5/5，常规 clang-tidy 构建通过。[改前、实测数据和日志](tests/perf/results/F01b-d54fbdd-linux/)。
-  - [ ] **F01c**　交互阅读。
+  - [x] **F01c**　交互阅读。
+    - 2026-12-23 | `eb8f249` + PERF ReadingView | Linux Qt 6.4.2 Release，PlantUML 1.2020.02。改前 `canRenderArticle` 拒绝 `puml`/`plantuml` 并回退至 WebEngine。现仅在整篇可原生渲染时复用 `PlantUmlRenderer` 异步渲染并在单次渲染内按源码去重，保留 `ImageViewer` 放大与右键“复制图片 / 保存图片…”原样 PNG 输出，同时修复 `ReadingView` 视口右键菜单转发、空块命中高度、文档首块为空块覆盖首块及错误源码块宽度少 32 px 等问题。
+    - 离屏 1× 与 2× 对照 WebEngine 均全部通过：别名与显式定界符（118 × 134）、窄视口 300 px 等比缩放（268 × 73.19）、浅/深色主题、语法错误源码块与红字回显、查找（成功时不命中源码、失败时命中源码与错误信息）、左键放大关闭、右键复制与另存（PNG 逐字节等于 PlantUML 原图，无额外 2× 栅格化）、外部 `!include` 刷新、取消（PID 消失且无 `QProcess` 销毁警告）、真实 30 秒超时（29.53 / 30.05 s）及恢复。1× / 2× 图表与错误块边界偏差均 ≤ 0.20 px（错误块 ≤ 0.02 px）。同篇重复围栏调用次数 Web 2 → 原生 1，混有 `$x$` 时回退 WebEngine 且仅执行 1 次（无重复执行）。
+    - X11 实窗（`xcb`，本机分数缩放 1.2×、`839 × 623`）全部功能与交互通过，图表边界偏差 ≤ 0.54 px，仅错误源码块 3 行累计高差 2.51 px（111.30 vs 113.81，属分数缩放下等宽行高取整差异，未放宽断言）。预览组 5/5、原生阅读任务/交互/模式/查找/定位/标题/滚动 7 项回归、常规 clang-tidy `qsnote` 构建均通过。正式版阅读仍为 WebEngine。[改前失败、实测数据和日志](tests/perf/results/F01c-eb8f249-linux/)。
 - [ ] **F02 Pyplot**　复用 `PyplotRenderer`。核对执行开关、笔记本与目录限制、禁用时源码展示、解释器变化、缓存和回退不重复执行。
 - [ ] **F03 Graphviz**　由就地 sfdp 的本地路径逐个扩展 dot、graphviz、neato、twopi、circo、fdp、osage、patchwork。对照 Viz.js 字体、节点、箭头和透明背景。无本地工具时保留离线输出能力。
 - [ ] **F04 LayerArch**　按 [语法规范](docs/user/reference/layer-arch-syntax-spec.md) 和 `layer-arch.js` 移植解析、布局与绘制。验证跨列、继承、E001～E009 和行号。
@@ -526,6 +529,8 @@ E04e 用 `python3 -B tests/perf/run.py reading-graphics-web` 和 `python3 -B tes
 F01a 在 PATH 中提供 PlantUML，运行 `python3 -B tests/perf/plantuml_export.py build-perf/results/plantuml-$(date +%Y%m%d-%H%M%S)`。用强制 Web 和正常导出分别记录严格与宽松模式，每篇使用独立目录。
 
 F01b 用 `python3 -B tests/perf/plantuml_cards.py build-perf/results/plant-cards-$(date +%Y%m%d-%H%M%S)`，实窗另加 `--platform xcb`。需 Linux /proc、PlantUML、Pillow。只在隔离进程取消和超时测试中使用临时 PATH。
+
+F01c 用 `python3 -B tests/perf/plantuml_reading.py build-perf/results/plant-reading-$(date +%Y%m%d-%H%M%S)`，2× 另加 `QT_SCALE_FACTOR=2`，实窗另加 `--platform xcb`。需 Linux /proc、PlantUML、Pillow。只在隔离进程取消、超时与调用计数测试中使用临时 PATH。
 
 ### 回归组
 
