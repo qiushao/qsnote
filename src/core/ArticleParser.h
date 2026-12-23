@@ -34,6 +34,9 @@ struct ArticleNode {
             && (language == "dot" || language == "graphviz" || language == "neato" || language == "twopi"
                 || language == "circo" || language == "fdp" || language == "sfdp" || language == "osage" || language == "patchwork");
     }
+    [[nodiscard]] bool isLayerArch() const {
+        return type == CMARK_NODE_CODE_BLOCK && language == "layer-arch";
+    }
 };
 
 struct ArticleImage {
@@ -67,4 +70,4 @@ struct ParsedArticle {
 };
 
 ParsedArticle parseArticleMarkdown(const QString &source);
-bool canRenderArticle(const QString &source, const ParsedArticle &article, bool allowPlantUml = false, bool allowPyplot = false, bool allowGraphviz = false);
+bool canRenderArticle(const QString &source, const ParsedArticle &article, bool allowPlantUml = false, bool allowPyplot = false, bool allowGraphviz = false, bool allowLayerArch = false);

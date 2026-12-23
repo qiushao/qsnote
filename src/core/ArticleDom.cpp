@@ -156,8 +156,9 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
                 image.setAttribute("src", "data:image/png;base64," + pyplot.value(QString::number(pyplotIndex++)).toString());
                 break;
             }
-            if (node.isGraphviz()) {
-                const auto result = graphviz.value(GraphvizRenderer::engineForLanguage(node.language) + '\n' + node.text).toObject();
+            if (node.isGraphviz() || node.isLayerArch()) {
+                const auto prefix = node.isLayerArch() ? QStringLiteral("layer-arch") : GraphvizRenderer::engineForLanguage(node.language);
+                const auto result = graphviz.value(prefix + '\n' + node.text).toObject();
                 if (result.contains("error")) {
                     text(add(add(parent, "pre"), "code", "language-" + node.language), node.text);
                     text(add(parent, "p", "render-error"), QCoreApplication::translate("Web", "图表渲染失败：")

@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　F04，LayerArch。
-- **下一项**　F05，plot。
-- **最近通过**　2026-12-23，F03c Graphviz 交互阅读（F03 全部通过），离屏与 X11 布局偏差 ≤ 0.87 px、2× PNG 复制/另存与缺 dot 离线回退一致，预览 5/5。正式版阅读仍为 WebEngine。
+- **当前任务**　F04b，LayerArch 就地卡片。
+- **下一项**　F04c，LayerArch 交互阅读。
+- **最近通过**　2026-12-24，F04a LayerArch 静态导出，26 组（含全部 E001～E009 与行号）与 Web 逐像素一致且零网页，导出组 3/3。正式版阅读仍为 WebEngine。
 - **阻塞项**　E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -298,6 +298,11 @@
     - 2026-12-23 | `016c5bd` + PERF ReadingView / MarkdownPreview | Linux Qt 6.4.2 Release，Graphviz `dot` 2.43.0。改前 `canRenderArticle` 拒绝 Graphviz 并回退至 WebEngine（`Wrong backend after Graphviz (expectNative=1, reader=0)`）。现仅在检测到本地 `dot` 且整篇可原生渲染时，由 `ReadingView` 复用 `GraphvizRenderer` 异步渲染（同篇去重，同文档非重置编辑复用已有结果），按 `<svg width/height>` 的 CSS `4/3 × pt` 展示并保存/复制 2× 栅格化 PNG（`ceil(vb)×2`，对齐 `preview.js` 的 `renderDiagramPng`），保留左键 `ImageViewer` 放大、窄视口等比缩放与错误源码/红字回显；无本地 `dot` 或混有未支持语法时自动回退 WebEngine（Viz.js）且 0 次多余 `dot` 调用。
     - 离屏与 X11（`xcb`，本机分数缩放 1.2×）全量通过：`base` 两图（含透明背景）离屏偏差 ≤ 0.21 px、X11 ≤ 0.23 px；`neato`/`twopi`/`circo`/`fdp`/`osage`/`patchwork` 离屏 ≤ 0.01 px、X11 ≤ 0.20 px；`dot`/`chinese`/`html`/`record` 与 `sfdp` 原生展示均正确；复制与另存 2× PNG 均为 `124×232`（不透明 alpha = 255、透明 alpha = 0）；浅/深色切换与无关正文编辑 `dot` 调用 0 次，透明背景在深色模式下正确透出底色；窄视口 300 px 缩放宽度对齐（268 px）；深/浅色语法错误 `<pre>` 与 `.render-error` 顶缘离屏偏差 ≤ 0.01 px、X11 ≤ 0.87 px，查找命中源码与错误且不命中渲染图源码；重复围栏去重（`dup 1`）、混 `$x$` 回退零调用（`mixed 0`）；取消后 PID 消失且无 `QProcess` 销毁警告；真实 30 秒超时（离屏 30.23 s、X11 30.26 s）显示 `Graphviz 渲染超时` 后可恢复；空 `PATH`（`nodot`）自动回退 WebEngine 并与 `web` 完全一致。预览组 5/5、原生阅读回归 4/4 与常规 clang-tidy `qsnote` 构建均通过。正式版阅读仍为 WebEngine，`third_party/vnote-web.qrc` 内 Viz.js 仍保留用于离线回退。[改前基线与失败、实测数据和日志](tests/perf/results/F03c-016c5bd-linux/)。
 - [ ] **F04 LayerArch**　按 [语法规范](docs/user/reference/layer-arch-syntax-spec.md) 和 `layer-arch.js` 移植解析、布局与绘制。验证跨列、继承、E001～E009 和行号。
+  - [x] **F04a**　静态导出。
+    - 2026-12-24 | `2d52940` + LayerArchRenderer / ArticleRenderer | Linux Qt 6.4.2 Release。改前所有 `layer-arch` 文章均创建网页走 `layer-arch.js`（`AssertionError: ('native', 'basic', 'strict', True)`）。按规范与 `layer-arch.js` 新增非递归纯 C++ `LayerArchRenderer`（解析、校验、样式继承、跨列网格布局与 `QPainter` 矢量绘制，绕过 `QSvgRenderer` 缺 `<marker>` 限制并按 UI 字体栈加粗匹配 CSS `font-weight: 600` 在 CJK 字体下的字重），接入 `ArticleParser` / `ArticleRenderer` / `ArticleDom`（沿用导出页 992 px 基准宽与 2× PNG 栅格化）。
+    - 26 组样本（`basic`、`themes-dark`、`themes-light`、规范 §9 `sdk`、§10 `microservices`、混 `$x$` 的 `fallback` 及覆盖全部 `E001`～`E009` 与行号的 20 组错误用例）各测严格与宽松模式：25 组纯 `layer-arch` 样本网页数 1 → 0，`fallback` 正常回退 1 页；全部 6 组有效图逻辑尺寸与 2× PNG 尺寸和 Web 逐像素一致（`992×516`、`992×180`、`992×322`、`992×718`、`1056×606`、`992×162`，零像素偏差），含跨列 `@span(2)`、`@cols`、`@stack`、颜色/填充继承、暗色混合、`#RRGGBB`、虚线/无边框、左右中标签对齐、`\|`/`\@`/`\\` 转义与 `-->` 箭头；全部 20 组 E001～E009 严格报错及宽松 `.render-error` 文案与行号逐字一致。过滤、缓存、离线帮助（含完整 `layer-arch-syntax-spec.md`）、导出组 3/3 与常规 clang-tidy `qsnote` 构建均通过。`src/resources/web/layer-arch.js` 仍保留供正式版 WebEngine 阅读与混排回退。[改前基线、实测数据和日志](tests/perf/results/F04a-2d52940-linux/)。
+  - [ ] **F04b**　就地卡片。
+  - [ ] **F04c**　交互阅读。
 - [ ] **F05 plot**　对齐 `simple-plot.js` 的表达式、限制、隐式乘法、采样、渐近线和纵轴范围，再核对 `plot.js` 的刻度、渐变和发光。
 - [ ] **F06 function-plot**　独立验证 JSON5、受控字段、缩放选项、无效数据与交互。不能执行作者提供的任意脚本。
 - [ ] **F07 Flowchart**　对照 flow 和 flowchart 的节点、方向、条件分支、连线、主题与错误输入。
@@ -564,6 +569,10 @@ F03a 需 Graphviz `dot` 与 Pillow，运行 `python3 -B tests/perf/graphviz_expo
 F03b 需 Linux `/proc`、Graphviz `dot` 与 Pillow，运行 `python3 -B tests/perf/graphviz_cards.py build-perf/results/graphviz-cards-$(date +%Y%m%d-%H%M%S)`，实窗另加 `--platform xcb`。只在隔离进程中使用计数包装与慢进程脚本。
 
 F03c 需 Linux `/proc`、Graphviz `dot` 与 Pillow，运行 `python3 -B tests/perf/graphviz_reading.py build-perf/results/graphviz-reading-$(date +%Y%m%d-%H%M%S)`，实窗另加 `--platform xcb`。对照强制 Web（Viz.js）、原生 `ReadingView` 与空 `PATH`（离线 Viz.js 回退）。
+
+### LayerArch · F04
+
+F04a 需 Pillow，运行 `python3 -B tests/perf/layer_arch_export.py build-perf/results/layer-arch-export-$(date +%Y%m%d-%H%M%S)`。对照强制 Web（`layer-arch.js`）与原生 `LayerArchRenderer` 的 26 组严格/宽松导出样本（含全部 E001～E009 与行号）。
 
 ### 回归组
 

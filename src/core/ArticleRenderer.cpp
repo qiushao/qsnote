@@ -2,6 +2,7 @@
 #include "ArticleParser.h"
 #include "DiagramRuntime.h"
 #include "GraphvizRenderer.h"
+#include "LayerArchRenderer.h"
 #include "MathStylesheet.h"
 #include "PlantUmlRenderer.h"
 #include "PyplotRenderer.h"
@@ -196,13 +197,14 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
     bool cacheable = !markdown.contains("plantuml", Qt::CaseInsensitive) && !markdown.contains("puml", Qt::CaseInsensitive) && !markdown.contains("pyplot", Qt::CaseInsensitive);
     const auto path = cachePath(documentId);
     const auto article = parseArticleMarkdown(markdown);
-    bool native = canRenderArticle(markdown, article, true, true, !DiagramRuntime::graphviz().isEmpty());
+    bool native = canRenderArticle(markdown, article, true, true, !DiagramRuntime::graphviz().isEmpty(), true);
 #ifdef QSNOTE_BUILD_PERF
     if (forceWeb_) native = false;
 #endif
     QVariantList sources;
     QVariantList pyplotBlocks;
     QVariantList graphvizBlocks;
+    QVariantList layerArchBlocks;
     if (native) {
         int pyplotIndex = 0;
         for (const auto &node : article.nodes) {
@@ -213,6 +215,8 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
                 pyplotBlocks.append(QVariantMap{{"source", node.text}, {"line", line}, {"index", QString::number(pyplotIndex++)}});
             } else if (node.isGraphviz()) {
                 graphvizBlocks.append(QVariantMap{{"language", node.language}, {"source", node.text}});
+            } else if (node.isLayerArch()) {
+                layerArchBlocks.append(node.text);
             }
         }
         if (!sources.isEmpty() || !pyplotBlocks.isEmpty()) cacheable = false;
@@ -240,7 +244,8 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
         bool pyplotError = false;
         rendered = renderPlantUml(sources, plantUml, error)
             && renderPyplot(pyplotBlocks, directory, pyplot, error, &pyplotError)
-            && renderGraphviz(graphvizBlocks, graphviz, error);
+            && renderGraphviz(graphvizBlocks, graphviz, error)
+            && renderLayerArch(layerArchBlocks, graphviz, error);
         if (rendered) {
             if (pyplotError) {
                 // Reuse already-computed graphics so fallback does not re-execute Python or PlantUML.
@@ -361,6 +366,31 @@ bool ArticleRenderer::renderGraphviz(const QVariantList &blocks, QJsonObject &gr
         graphviz[key] = QJsonObject{{"png", QString::fromLatin1(rasterized.png.toBase64())},
                                     {"width", rasterized.logicalSize.width()},
                                     {"height", rasterized.logicalSize.height()}};
+    }
+    return true;
+}
+
+bool ArticleRenderer::renderLayerArch(const QVariantList &blocks, QJsonObject &diagrams, QString *error) {
+    for (const auto &value : blocks) {
+        const auto source = value.toString();
+        const auto key = QStringLiteral("layer-arch\n") + source;
+        if (diagrams.contains(key)) continue;
+        writeRenderLog(logFile_, "LayerArch begin");
+        // Match article-export.js: body 1024 px with 16 px horizontal padding -> 992 px.
+        const auto result = LayerArchRenderer::render(source, 992.0, 2.0, 1.0);
+        if (!result.error.isEmpty()) {
+            if (strict_) {
+                *error = QStringLiteral("layer-arch ") + QCoreApplication::translate("Web", "图表渲染失败：") + result.error;
+                return false;
+            }
+            writeRenderLog(logFile_, "LayerArch fallback: " + result.error);
+            diagrams[key] = QJsonObject{{"error", result.error}};
+            continue;
+        }
+        writeRenderLog(logFile_, "LayerArch completed: bytes=" + QString::number(result.png.size()));
+        diagrams[key] = QJsonObject{{"png", QString::fromLatin1(result.png.toBase64())},
+                                    {"width", result.logicalSize.width()},
+                                    {"height", result.logicalSize.height()}};
     }
     return true;
 }
