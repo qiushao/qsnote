@@ -1,0 +1,149 @@
+{
+  "inputs": {
+    "author": "前 <span id=\"tag\" class=\"keep\" data-extra=\"no\" style=\"color:red\">颜色</span> 后\n\n<custom>文字</custom>\n\n<input type=\"checkbox\" checked name=\"no\"/>",
+    "url": "<a href=\"https://example.org\" title=\"title\">站点</a> <a href=\"custom:foo\">其他</a>\n\n<img alt=\"pic\" src=\"icon.png\" style=\"width:30px\" width=\"20\">",
+    "generated": "- [x] 已完成\n\n![图](icon.png =20x30)\n\n<!-- more -->",
+    "mixed": "# 顶部\n\n- [x] task\n\n<b id=\"bold\">正文</b>\n\n# 结尾",
+    "variable": "echo ${VAR} and ${HOME}",
+    "price": "价格 $5 和 $10。",
+    "escaped": "价格 \\$5 和 \\$10，`$x$`。",
+    "math": "$x^2$",
+    "invalid": "$$\\unknowncommand{x}$$",
+    "nested": "~~~~markdown\n```mathjax\n$$bad\n```\n~~~~",
+    "diagram": "```mermaid\nnot a diagram\n```",
+    "emoji-pair": ":$ :-$",
+    "link": "[链接](note.md#abc)\n\n> 引用"
+  },
+  "results": {
+    "author.md": {
+      "loose": {
+        "ok": true,
+        "output": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>前 <span id=\"tag\" class=\"keep\">颜色</span> 后</p>\n<p>&lt;custom>文字&lt;/custom></p>\n<input disabled=\"\" type=\"checkbox\" checked=\"\"/></article>"
+      },
+      "strict": {
+        "ok": true,
+        "output": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>前 <span id=\"tag\" class=\"keep\">颜色</span> 后</p>\n<p>&lt;custom>文字&lt;/custom></p>\n<input disabled=\"\" type=\"checkbox\" checked=\"\"/></article>"
+      }
+    },
+    "diagram.md": {
+      "loose": {
+        "ok": true,
+        "output": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><pre><code class=\"language-mermaid\">not a diagram\n</code></pre><p class=\"render-error\">图表渲染失败：No diagram type detected matching given configuration for text: not a diagram\n</p>\n</article>"
+      },
+      "strict": {
+        "ok": false,
+        "output": "Mermaid 图表渲染失败：No diagram type detected matching given configuration for text: not a diagram\n\n渲染日志：/tmp/qsnote-articles-mea3ba3a/cache/qsnote-test/qsnote-perf/render-logs/probe-d0761eda792f7f11b4a57e3fce6773cf4543291b86605ba5b3a4057d0e2e5630.log"
+      }
+    },
+    "emoji-pair.md": {
+      "loose": {
+        "ok": true,
+        "output": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>😒 😒</p>\n</article>"
+      },
+      "strict": {
+        "ok": true,
+        "output": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>😒 😒</p>\n</article>"
+      }
+    },
+    "escaped.md": {
+      "loose": {
+        "ok": true,
+        "output": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>价格 $5 和 $10，<code>$x$</code>。</p>\n</article>"
+      },
+      "strict": {
+        "ok": true,
+        "output": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>价格 $5 和 $10，<code>$x$</code>。</p>\n</article>"
+      }
+    },
+    "generated.md": {
+      "loose": {
+        "ok": true,
+        "output": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><ul class=\"contains-task-list\">\n<li class=\"task-list-item enabled\"><input disabled=\"\" type=\"checkbox\" checked=\"\" class=\"task-list-item-checkbox\"/> 已完成</li>\n</ul>\n<figure><img alt=\"\" src=\"icon.png\" height=\"30\" width=\"20\" style=\"width: 20px; height: 30px;\"/><figcaption>图</figcaption></figure>\n<!-- more -->\n</article>"
+      },
+      "strict": {
+        "ok": true,
+        "output": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><ul class=\"contains-task-list\">\n<li class=\"task-list-item enabled\"><input disabled=\"\" type=\"checkbox\" checked=\"\" class=\"task-list-item-checkbox\"/> 已完成</li>\n</ul>\n<figure><img alt=\"\" src=\"icon.png\" height=\"30\" width=\"20\" style=\"width: 20px; height: 30px;\"/><figcaption>图</figcaption></figure>\n<!-- more -->\n</article>"
+      }
+    },
+    "invalid.md": {
+      "loose": {
+        "ok": false,
+        "output": "公式 / Markdown：KaTeX parse error: Undefined control sequence: \\unknowncommand at position 1: \\̲u̲n̲k̲n̲o̲w̲n̲c̲o̲m̲m̲a̲n̲d̲{x}\n渲染日志：/tmp/qsnote-articles-mea3ba3a/cache/qsnote-test/qsnote-perf/render-logs/probe-d0761eda792f7f11b4a57e3fce6773cf4543291b86605ba5b3a4057d0e2e5630.log"
+      },
+      "strict": {
+        "ok": false,
+        "output": "公式 / Markdown：KaTeX parse error: Undefined control sequence: \\unknowncommand at position 1: \\̲u̲n̲k̲n̲o̲w̲n̲c̲o̲m̲m̲a̲n̲d̲{x}\n渲染日志：/tmp/qsnote-articles-mea3ba3a/cache/qsnote-test/qsnote-perf/render-logs/probe-d0761eda792f7f11b4a57e3fce6773cf4543291b86605ba5b3a4057d0e2e5630.log"
+      }
+    },
+    "link.md": {
+      "loose": {
+        "ok": true,
+        "output": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p><a href=\"note.md#abc\">链接</a></p>\n<blockquote>\n<p>引用</p>\n</blockquote>\n</article>"
+      },
+      "strict": {
+        "ok": true,
+        "output": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p><a href=\"note.md#abc\">链接</a></p>\n<blockquote>\n<p>引用</p>\n</blockquote>\n</article>"
+      }
+    },
+    "math.md": {
+      "loose": {
+        "ok": true,
+        "output": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p><img alt=\"x^2\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAC4AAABCCAYAAAAoj+QWAAAAAXNSR0IArs4c6QAAAARzQklUCAgICHwIZIgAAAXTSURBVGhD7Zh9bBNlHMd/z11XligxvhsGLLse9LrRnkhCTCSZCeAfisF3ppIgQqKJ8yXAjAT+woToHyKCxoBgSBTlJWLAxLcgasQE/pisLVvbcT0GzCFgCAgbdF3v8XtdZ7pmbW/dUUq8Jctuz8vv+Tzfe34vzzG6QX/YDcpNDni535yj+P9C8RpFub2a3Cvxuh8nxiYR8Uuc6Ag2vyUeCe2wIkLZj4rH0yCTWzxAnH4ng+9kjBmcsUcAvxTPAjbwdZwlm6ijo7/QBsoNLsg+tZW48b0WDa/MBvMoajNjtDHdxul9LRpcVjHgHu+9D0DTgyDr5Zw3x6PhbVlwokcJtEN1L/r7KSlO1LQj5/LBl1Vx2asuJIE+y8C0aZHg9GGq+wIfM2Ivm20G50/p0dBXFQE+eYpfcousDQ45ngx6V4sF3xoO7l/NSHh7sI0v1SKhrRUBbkJMbGi4zZUU7urqDEdzoTxZinODz47HQgcqBryAwwken6rj7NbCOXtooFfSNC1R8eCSEnhWYOyL9Pk2aIkeC35aMVElH4gkSbcI7vEdKPkmcOIfIAm9USwJlTWq5IERZEXdC+h5Bqd1ejS4vBi02X/dwT2KfwMwmvHbEo8G37MCfd3BPd5ACxPYWsMwXtBj4e1D0LI8/c4LYt/Vv2OxSxXnnJLifw7JZivjtECLhfYNi+eKepDx1AYtdnRXRYFLPv8cQO+CIz6jR8L7c+BE2Re4kEqlZh3vbA+OCXyS1zuhilUvF4g/DK+QOLHTxPleI2GsPX786BnTOJJHE+JvCx7r4TjoZ7v6LrnW9PS09mUvLter05HPf0VF+C3ADw31Mc5ERtyNrCqjjll85Z+qm3PnZtsp6pyy1z+fBLYdIBdRcu4B+FlMmgcjMzmn05z1NzKqWgQFV6FtN+D/4IxmmrV2ukSNBJ8YWlCS6iezca7DGHtPISfEhk4iJNaWHMelqYHZcJ4fUDfsTlw+/2J3d/cV05gsy+PIdVMcm6jBIqcAMgnAy1GKrqudMs3nEgWzzvabYxPG1ZpTsVhPep4vsATRY0uxyAGb+wE+tyTwTFI4BtWOxaOuB4lak8NeuaL+CPCMcX4YBdH9mSPzGzYya2gs7x+YEo+3a8VgR9uf96igBH2HM97CWVLRI5FjuYZxIWg3z7PZzrnxEmrrzRnwEwCfnBlvlq4z8GyMFqzY+LzgKHi6GOdBLRqan2skc2c8h+OQnj/AWV1XtK3LfK5TAo+KxJbhdZ9IGGxVd2fwz2IQpfTnBTdrZyEpnu/qaruQaxibehwT9wy28ziOiVzK4mOZUzSqjGRcUtQPBUavDB4T2oRUnb61lPOnJHBZCUQQb5U0qJFC5suf4a7VZkYNPnGqWlMtUveg2pyzAfHuQpfaigHHTXwRfHJbBjwcj4YCI8GZPjLQ6/6rUPYby6YKhEP/08SEpYjVF3k/PiXEQ2fNheCYOzBpwSC4sRFh8LVcAFluqKcqF8Kl0axFwh+NBTDf3BHBZcXfCOhf/puUyYpEM6o8vuQZxOlb08fbMBZml6ND4/FxZxMC5eIk9deeiEROlw3cLO7xNezVoQWRPZtQc+wcHgZNv+Rz9M7QT9lgdYr6EIqx71CIrbd6myllYyMqjkpvPVR93fyihHC3Aef4TRT3d5ArdRi1hhvJZYKZfNC3IvvWIk1VZzGR74PRTkr2NRa6pZcCmz1n5KPiC9wHwEMonM6h0vscgL3AXIL/q1MGbxRF4XlMXI2gchXGNqO9G75g1iqP4e/PPHH5SV3XL44VrtD8vM5Z55s2VyRhDQKeCuVNgb8xEskVut5xctBJA02YbN7GpwEctQhrNcj4RI+GvzT99lpCm7ZHHcevNZBV+w64VaXsGucobpeSVu04iltVyq5xjuJ2KWnVjqO4VaXsGucobpeSVu04iltVyq5xjuJ2KWnVjqO4VaXsGucobpeSVu04iltVyq5xjuJ2KWnVjqO4VaXsGnfDKv4vQVcgYYtDjDgAAAAASUVORK5CYII=\" height=\"33\" width=\"23\" class=\"math-inline\" style=\"width: 23px;\"/></p>\n</article>"
+      },
+      "strict": {
+        "ok": true,
+        "output": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p><img alt=\"x^2\" src=\"data:image/png;base64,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\" height=\"33\" width=\"23\" class=\"math-inline\" style=\"width: 23px;\"/></p>\n</article>"
+      }
+    },
+    "mixed.md": {
+      "loose": {
+        "ok": true,
+        "output": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><h1 id=\"顶部\">顶部</h1>\n<ul class=\"contains-task-list\">\n<li class=\"task-list-item enabled\"><input disabled=\"\" type=\"checkbox\" checked=\"\" class=\"task-list-item-checkbox\"/> task</li>\n</ul>\n<p><b id=\"bold\">正文</b></p>\n<h1 id=\"结尾\">结尾</h1>\n</article>"
+      },
+      "strict": {
+        "ok": true,
+        "output": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><h1 id=\"顶部\">顶部</h1>\n<ul class=\"contains-task-list\">\n<li class=\"task-list-item enabled\"><input disabled=\"\" type=\"checkbox\" checked=\"\" class=\"task-list-item-checkbox\"/> task</li>\n</ul>\n<p><b id=\"bold\">正文</b></p>\n<h1 id=\"结尾\">结尾</h1>\n</article>"
+      }
+    },
+    "nested.md": {
+      "loose": {
+        "ok": true,
+        "output": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><div class=\"code-toolbar\"><figure data-language=\"markdown\" class=\"code-block\"><button type=\"button\" class=\"code-copy\">复制</button><pre tabindex=\"0\" class=\"language-markdown\"><code class=\"language-markdown\"><span class=\"token code\"><span class=\"token punctuation\">```</span><span class=\"token code-language\">mathjax</span>\n<span class=\"token code-block language-mathjax\">$$bad</span>\n<span class=\"token punctuation\">```</span></span>\n</code></pre></figure></div>\n</article>"
+      },
+      "strict": {
+        "ok": true,
+        "output": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><div class=\"code-toolbar\"><figure data-language=\"markdown\" class=\"code-block\"><button type=\"button\" class=\"code-copy\">复制</button><pre tabindex=\"0\" class=\"language-markdown\"><code class=\"language-markdown\"><span class=\"token code\"><span class=\"token punctuation\">```</span><span class=\"token code-language\">mathjax</span>\n<span class=\"token code-block language-mathjax\">$$bad</span>\n<span class=\"token punctuation\">```</span></span>\n</code></pre></figure></div>\n</article>"
+      }
+    },
+    "price.md": {
+      "loose": {
+        "ok": true,
+        "output": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>价格 $5 和 $10。</p>\n</article>"
+      },
+      "strict": {
+        "ok": true,
+        "output": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>价格 $5 和 $10。</p>\n</article>"
+      }
+    },
+    "url.md": {
+      "loose": {
+        "ok": true,
+        "output": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p><a title=\"title\" href=\"https://example.org\">站点</a> <a href=\"\">其他</a></p>\n<img alt=\"pic\" src=\"\" width=\"20\" style=\"width: 20px;\"/></article>"
+      },
+      "strict": {
+        "ok": true,
+        "output": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p><a title=\"title\" href=\"https://example.org\">站点</a> <a href=\"\">其他</a></p>\n<img alt=\"pic\" src=\"\" width=\"20\" style=\"width: 20px;\"/></article>"
+      }
+    },
+    "variable.md": {
+      "loose": {
+        "ok": true,
+        "output": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>echo ${VAR} and ${HOME}</p>\n</article>"
+      },
+      "strict": {
+        "ok": true,
+        "output": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>echo ${VAR} and ${HOME}</p>\n</article>"
+      }
+    }
+  }
+}

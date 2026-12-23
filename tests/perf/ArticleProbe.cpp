@@ -76,7 +76,7 @@ static QJsonObject parsed(const QString &source) {
             {"resources", indices(article.resources)}, {"footnotes", indices(article.footnotes)}};
 }
 
-int probeArticles() {
+int probeArticles(bool filters) {
     ArticleRenderer renderer(QDir::currentPath(), "probe");
     QJsonObject result;
     for (const auto &name : QDir().entryList({"*.md"}, QDir::Files)) {
@@ -86,6 +86,20 @@ int probeArticles() {
         const auto source = QString::fromUtf8(bytes);
         QDomDocument document;
         QString error;
+        if (filters) {
+            QJsonObject sample;
+            sample["eligible"] = canRenderArticle(source, parseArticleMarkdown(source));
+            for (const auto strict : {true, false}) {
+                renderer.setStrict(strict);
+                const QString mode = strict ? "strict" : "loose";
+                document.clear();
+                error.clear();
+                const bool ok = renderer.render(source, mode + name, QDir::currentPath(), document, &error);
+                sample[mode] = QJsonObject{{"ok", ok}, {"output", ok ? document.toString(-1) : error}};
+            }
+            result[name] = sample;
+            continue;
+        }
         if (!renderer.render(source, name, QDir::currentPath(), document, &error)) qFatal("%s", qPrintable(error));
         result[name] = QJsonObject{{"cmark", inspect(bytes, source)}, {"web", document.toString(-1)}, {"parsed", parsed(source)}};
     }

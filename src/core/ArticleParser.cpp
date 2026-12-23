@@ -7,6 +7,7 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QSet>
+#include <QUrl>
 #include <algorithm>
 
 namespace {
@@ -333,4 +334,57 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
     resolveContainers(article, source);
     resolveFootnotes(article, definitions, references);
     return article;
+}
+
+bool canRenderArticle(const QString &source, const ParsedArticle &article) {
+    // Decide for the whole document before running any graphics or external tools.
+    // KaTeX distinguishes ambiguous dollars, and markdown-it also recognizes raw TeX.
+    if (source.contains('$') || source.contains("\\(") || source.contains("\\[") || source.contains(":::")
+        || source.contains(QChar::Null) || !article.containers.isEmpty() || !article.contents.isEmpty()) return false;
+    for (const auto &node : article.nodes) {
+        switch (node.type) {
+        case CMARK_NODE_HTML_INLINE:
+        case CMARK_NODE_HTML_BLOCK:
+            // Authored HTML stays with the existing tag, attribute, CSS and URL filter.
+            if (node.text.trimmed() != "<!-- more -->") return false;
+            break;
+        case CMARK_NODE_LINK:
+        case CMARK_NODE_IMAGE: {
+            const QUrl url(node.url, QUrl::StrictMode);
+            const auto scheme = url.scheme();
+            if (!url.isValid() || (!scheme.isEmpty() && scheme != "https" && scheme != "http"
+                                   && !(node.type == CMARK_NODE_LINK && scheme == "mailto"))) return false;
+            if (url.toEncoded() != node.url.toUtf8()) return false;
+            break;
+        }
+        case CMARK_NODE_CODE_BLOCK:
+            if (!node.language.isEmpty() && node.language != "text") return false;
+            break;
+        case CMARK_NODE_TEXT:
+            if (node.text.contains("://") || node.text.contains('@') || node.text.contains("](")) return false;
+            break;
+        case CMARK_NODE_DOCUMENT:
+        case CMARK_NODE_BLOCK_QUOTE:
+        case CMARK_NODE_LIST:
+        case CMARK_NODE_ITEM:
+        case CMARK_NODE_PARAGRAPH:
+        case CMARK_NODE_HEADING:
+        case CMARK_NODE_THEMATIC_BREAK:
+        case CMARK_NODE_TABLE:
+        case CMARK_NODE_TABLE_ROW:
+        case CMARK_NODE_TABLE_CELL:
+        case CMARK_NODE_SOFTBREAK:
+        case CMARK_NODE_LINEBREAK:
+        case CMARK_NODE_CODE:
+        case CMARK_NODE_EMPH:
+        case CMARK_NODE_STRONG:
+        case CMARK_NODE_STRIKETHROUGH:
+        case CMARK_NODE_MARK:
+        case CMARK_NODE_CUSTOM_INLINE:
+            break;
+        default:
+            return false;
+        }
+    }
+    return true;
 }

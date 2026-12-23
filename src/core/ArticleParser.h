@@ -55,3 +55,4 @@ struct ParsedArticle {
 };
 
 ParsedArticle parseArticleMarkdown(const QString &source);
+bool canRenderArticle(const QString &source, const ParsedArticle &article);

@@ -103,12 +103,12 @@ SAMPLES.update({"key": "::: steps\n1. **★重点**\n   说明\n2. **下一步**
                 "containers": "::: alert-tip\n**小贴士**\n:::\n\n::: steps\n3. 一\n   - 子项\n4. 二\n:::\n\n> [!caution]\n> 注意\n"})
 
 
-def run(binary, samples):
+def run(binary, samples, mode="article-probe"):
     with tempfile.TemporaryDirectory(prefix="qsnote-articles-") as home:
         root = Path(home)
         for name, text in samples.items():
             (root / f"{name}.md").write_bytes(text.encode())
-        return json.loads(launch(binary.resolve(), root, "article-probe"))
+        return json.loads(launch(binary.resolve(), root, mode))
 
 
 def dom(result):
