@@ -1,0 +1,7 @@
+ M src/CMakeLists.txt
+ M src/ui/InplacePreview.cpp
+ M src/ui/InplacePreview.h
+ M tasks.md
+ M tests/perf/EditorBenchmark.cpp
+?? src/ui/ArticleCard.cpp
+?? tests/perf/article_cards.py

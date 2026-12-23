@@ -1,0 +1,208 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" data-theme="light" lang="zh-CN" xml:lang="zh-CN"><head><meta charset="utf-8"/><title>export</title><style>/* Prism token styles from VNote native/highlight.css (PrismJS, MIT). */
+.token.comment,
+.token.prolog,
+.token.doctype,
+.token.cdata {
+    color: slategray;
+}
+
+.token.punctuation {
+    color: #999;
+}
+
+.token.namespace {
+    opacity: .7;
+}
+
+.token.property,
+.token.tag,
+.token.boolean,
+.token.number,
+.token.constant,
+.token.symbol,
+.token.deleted {
+    color: #905;
+}
+
+.token.selector,
+.token.attr-name,
+.token.string,
+.token.char,
+.token.builtin,
+.token.inserted {
+    color: #690;
+}
+
+.token.operator,
+.token.entity,
+.token.url,
+.language-css .token.string,
+.style .token.string {
+    color: #9a6e3a;
+}
+
+.token.atrule,
+.token.attr-value,
+.token.keyword {
+    color: #07a;
+}
+
+.token.function,
+.token.class-name {
+    color: #DD4A68;
+}
+
+.token.regex,
+.token.important,
+.token.variable {
+    color: #e90;
+}
+
+.token.important,
+.token.bold {
+    font-weight: bold;
+}
+.token.italic {
+    font-style: italic;
+}
+
+.token.entity {
+    cursor: help;
+}
+
+
+/* Shared article typography. Repeated class specificity overrides the bundled
+   themes only inside article content, including their nested heading rules. */
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article { display: block; font: 16px/1.75 system-ui, sans-serif; color: #24292f; background: white; overflow-wrap: anywhere; text-align: left; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article :where(*):not(:where(.katex, .katex *, .diagram *, .token, .vx-heading-fold-toggle, .vx-heading-fold-content, .code-toolbar, .toolbar, .toolbar *)) { all: revert; box-sizing: content-box; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article :where(*):not(:where(.katex, .katex *, .diagram *, .token, .vx-heading-fold-toggle, .vx-heading-fold-content, .code-toolbar, .toolbar, .toolbar *))::before,.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article :where(*):not(:where(.katex, .katex *, .diagram *, .token, .vx-heading-fold-toggle, .vx-heading-fold-content, .code-toolbar, .toolbar, .toolbar *))::after { content: normal; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article h1,.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article h2,.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article h3,.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article h4,.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article h5,.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article h6 { line-height: 1.35; margin: 1.2em 0 .6em; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article h1 { font-size: 1.5em; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article h1,.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article h2 { padding-bottom: .25em; border-bottom: 1px solid #e3e5e8; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article a { color: #3567c7; }.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article img,.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article svg { max-width: 100%; }
+/* Code colors keep inline snippets distinct from blocks: inline code uses a warm
+   tint with crimson text, blocks a soft panel with tone-down foreground. */
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article { --qsnote-code-background: #fafafa; --qsnote-code-foreground: #383a42; --qsnote-inline-code-background: #fcfaf2; --qsnote-inline-code-foreground: #cb1b45; --qsnote-code-header: #ececee; --qsnote-code-label: #8b8f99; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article pre { padding: 16px; overflow: auto; background: var(--qsnote-code-background); color: var(--qsnote-code-foreground); border-radius: 6px; line-height: 1.6; }
+/* Match editor preview scrollbars even when a site theme styles them globally. */
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article pre::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article pre::-webkit-scrollbar-thumb { background: var(--qsnote-scrollbar, #d8cccf); border: 0; border-radius: 4px; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article pre::-webkit-scrollbar-thumb:hover { background: var(--qsnote-scrollbar-hover, #bdafb3); }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article pre::-webkit-scrollbar-track,.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article pre::-webkit-scrollbar-track-piece,.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article pre::-webkit-scrollbar-corner { background: transparent; border: 0; box-shadow: none; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article pre::-webkit-scrollbar-button { display: none; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; background: var(--qsnote-inline-code-background); color: var(--qsnote-inline-code-foreground); padding: 2px 4px; border-radius: 3px; }.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article pre code { overflow-wrap: normal; background: none; color: inherit; padding: 0; border-radius: 0; }
+/* Code block chrome from article.js: window dots, language badge and rounded
+   shadowed panel, mirroring the reference blog's figure.highlight. */
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article figure.code-block { position: relative; overflow: hidden; margin: 1em 0; padding-top: 2.4em; border-radius: 8px; background: var(--qsnote-code-header); box-shadow: 0 4px 10px rgba(0, 0, 0, .1), 0 14px 32px rgba(0, 0, 0, .22); }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article figure.code-block::before { content: ''; position: absolute; top: 1em; left: 14px; width: 12px; height: 12px; border-radius: 50%; background: #fc625d; box-shadow: 20px 0 #fdbc40, 40px 0 #35cd4b; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article figure.code-block[data-language]::after { content: attr(data-language); position: absolute; top: 1.05em; left: 50%; transform: translateX(-50%); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: .75em; line-height: 1; color: var(--qsnote-code-label); letter-spacing: .05em; text-transform: uppercase; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article figure.code-block .code-copy { position: absolute; top: .75em; right: 10px; padding: .2em .55em; border: 1px solid #d8dce2; border-radius: 4px; background: white; color: #656d76; font-family: inherit; font-size: .75em; line-height: 1.4; cursor: pointer; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article figure.code-block .code-copy:hover { background: #eef1f6; color: #24292f; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article figure.code-block pre { margin: 0; border-radius: 0; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article blockquote { margin-left: 0; padding-left: 16px; border-left: 4px solid #d8dce2; color: #656d76; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article table { border-collapse: collapse; display: block; overflow-x: auto; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article td,.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article th { padding: 6px 12px; border: 1px solid #d8dce2; }.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article th { background: #f6f7f9; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .task-list-item { list-style: none; }.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article input[type=checkbox] { margin-right: .6em; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article figure { margin: 1em 0; }.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article figcaption { text-align: center; color: #656d76; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article eqn { display: block; overflow-x: auto; }.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside { padding: 12px; border-radius: 8px; background: #eef4ff; border-left: 4px solid #3b6fd4; }
+/* Alert asides from "alert-..." containers and GitHub-style [!NOTE] blockquotes. */
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside .alert-title { font-weight: 600; margin: 0 0 .3em; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside.alert-note { background: #ddf4ff; border-left-color: #0969da; }.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside.alert-note .alert-title { color: #0969da; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside.alert-tip { background: #dafbe1; border-left-color: #1a7f37; }.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside.alert-tip .alert-title { color: #1a7f37; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside.alert-important { background: #fbefff; border-left-color: #8250df; }.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside.alert-important .alert-title { color: #8250df; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside.alert-warning { background: #fff8c5; border-left-color: #9a6700; }.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside.alert-warning .alert-title { color: #9a6700; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside.alert-caution { background: #ffebe9; border-left-color: #cf222e; }.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside.alert-caution .alert-title { color: #cf222e; }
+/* Steps timeline from "steps" containers: counters draw numbered badges riding
+   the vertical rule; the first paragraph is the title, ★ titles mark key steps. */
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .steps > ol { list-style: none; counter-reset: qsnote-step; margin: 14px 0 0; padding: 0; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .steps > ol > li { position: relative; margin-left: 13px; padding: 0 0 26px 42px; counter-increment: qsnote-step; border-left: 1px solid #cfd1c7; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .steps > ol > li:last-child { border-left-color: transparent; padding-bottom: 0; }
+/* border-box keeps the 28px badge centred on the rule; the opaque background
+   masks the line behind it and follows the reader surface in the preview. */
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .steps > ol > li::before { content: counter(qsnote-step, decimal-leading-zero); position: absolute; left: -14px; top: -1px; box-sizing: border-box; width: 28px; height: 28px; background: var(--qsnote-surface, #fff); border: 1px solid #afb3a7; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 9px; line-height: 26px; text-align: center; color: #7c8078; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .steps > ol > li.k::before { border-color: #b93a1c; color: #b93a1c; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .steps .t { margin: 0 0 4px; font-size: .9em; font-weight: 600; line-height: 1.6; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .steps .d { margin: 0; font-size: .85em; line-height: 1.85; color: #4d524c; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article eq .katex-display { display: inline-block; margin: 0; vertical-align: middle; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .diagram { overflow: auto; margin: 16px 0; text-align: center; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .render-error { color: #b42318; white-space: pre-wrap; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .math-inline { vertical-align: middle; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .math-display { display: block; margin: 1em auto; }
+
+/* surface/foreground/scrollbar 由 setReaderStyle 注入应用主题色，缺省值仅用于首帧。 */
+:root { --qsnote-surface: #fdfdfc; --qsnote-foreground: #242424; --qsnote-scrollbar: #d8cccf; --qsnote-scrollbar-hover: #bdafb3; color-scheme: light; font: 16px/1.75 "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif; color: var(--qsnote-foreground); background: var(--qsnote-surface); }
+body { margin: 0; overflow-wrap: anywhere; }
+/* 预览区滚动条与应用内 QScrollBar 使用同一套配色和尺寸。 */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--qsnote-scrollbar); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--qsnote-scrollbar-hover); }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+main { padding: 16px 20px 60px; margin-inline: auto; }
+.vx-heading-fold-toggle { margin-left: .6em; border: 0; border-radius: 3px; background: transparent; color: #656d76; cursor: pointer; font-size: .75em; padding: .15em .4em; }
+.vx-heading-fold-toggle::before { content: '▾'; }
+.vx-heading-fold-toggle[aria-expanded=false]::before { content: '▸'; }
+.vx-heading-fold-toggle:hover,.vx-heading-fold-toggle:focus-visible { background: #e8effc; }
+.code-toolbar { position: relative; }
+.code-toolbar > .toolbar { position: absolute; top: 4px; right: 8px; }
+.toolbar button { border: 1px solid #d8dce2; border-radius: 4px; padding: 2px 8px; background: white; cursor: pointer; }
+.image-viewer { max-width: 95vw; max-height: 95vh; padding: 10px; border: none; }
+.image-viewer img { max-height: 90vh; object-fit: contain; cursor: zoom-out; }
+.image-viewer::backdrop { background: #000b; }
+:root[data-theme=dark] { color-scheme: dark; }
+[data-theme=dark] .vx-heading-fold-toggle { color: #aab6c4; }
+[data-theme=dark] .toolbar button { background: #242c36; color: #e6edf3; border-color: #485463; }
+[data-theme=dark] .vx-heading-fold-toggle:hover,[data-theme=dark] .vx-heading-fold-toggle:focus-visible { background: #344457; }
+@media (max-width: 500px) { main { padding: 16px; } }
+@media print { main { max-width: none; padding: 0; } pre,table,.diagram { break-inside: avoid; } }
+@media print { .vx-heading-fold-toggle,.code-copy { display: none; } .vx-heading-fold-content[hidden] { display: block; } }
+#content > .qsnote-article { font: inherit; color: inherit; background: transparent; }
+.qsnote-article img { cursor: zoom-in; }
+
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article { --qsnote-code-background: #282c34; --qsnote-code-foreground: #abb2bf; --qsnote-inline-code-background: #282c34; --qsnote-inline-code-foreground: #d05a6e; --qsnote-code-header: #21252b; --qsnote-code-label: #9da4b1; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article th { background: #242c36; color: #e6edf3; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article a { color: #8cb4ff; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article blockquote,[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article figcaption { color: #aab6c4; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article td,[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article th,[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article h1,[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article h2,[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article blockquote { border-color: #485463; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside { background: #25364e; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article img { height: auto; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .code-block .code-copy { border-color: #3b4048; background: #21252b; color: #9da4b1; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .code-block .code-copy:hover { background: #2c313a; color: #e6edf3; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .steps > ol > li { border-left-color: #485463; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .steps > ol > li:last-child { border-left-color: transparent; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .steps > ol > li::before { border-color: #566070; color: #9da4b1; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .steps > ol > li.k::before { border-color: #e06c75; color: #e06c75; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .steps .d { color: #aab6c4; }
+
+/* Light token colors from highlight.css are unreadable on the dark code panel. */
+[data-theme=dark] .token.comment,[data-theme=dark] .token.prolog,[data-theme=dark] .token.doctype,[data-theme=dark] .token.cdata { color: #7f8794; }
+[data-theme=dark] .token.punctuation { color: #abb2bf; }
+[data-theme=dark] .token.property,[data-theme=dark] .token.tag,[data-theme=dark] .token.boolean,[data-theme=dark] .token.number,[data-theme=dark] .token.constant,[data-theme=dark] .token.symbol,[data-theme=dark] .token.deleted { color: #d19a66; }
+[data-theme=dark] .token.selector,[data-theme=dark] .token.attr-name,[data-theme=dark] .token.string,[data-theme=dark] .token.char,[data-theme=dark] .token.builtin,[data-theme=dark] .token.inserted { color: #98c379; }
+[data-theme=dark] .token.operator,[data-theme=dark] .token.entity,[data-theme=dark] .token.url { color: #56b6c2; }
+[data-theme=dark] .token.atrule,[data-theme=dark] .token.attr-value,[data-theme=dark] .token.keyword { color: #c678dd; }
+[data-theme=dark] .token.function,[data-theme=dark] .token.class-name { color: #61aeee; }
+[data-theme=dark] .token.regex,[data-theme=dark] .token.important,[data-theme=dark] .token.variable { color: #e06c75; }
+:root{--qsnote-surface:#ffffff;--qsnote-foreground:#0b0f19;--qsnote-scrollbar:#cfd6e0;--qsnote-scrollbar-hover:#b3bfcf;}.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article{color:inherit;background:transparent;}body{margin:32px auto;padding:0 24px;max-width:900px;color:var(--qsnote-foreground);background:var(--qsnote-surface);}.chapter{page-break-before:always;}h1,h2,h3{page-break-after:avoid;}nav ol{list-style:none;}nav a{color:inherit;}@media print{body{margin:0;max-width:none;padding:0;}pre,table,.diagram{break-inside:avoid;}}</style></head><body><nav epub:type="toc"><h2>目录</h2><ol><li><a href="#chapter-1">1 正文</a></li></ol></nav><div class="chapter" id="chapter-1"><h1>1 正文</h1><article xmlns="http://www.w3.org/1999/xhtml" class="qsnote-article"><h1 id="chapter-1-中文笔记-🌱">中文笔记 🌱</h1>
+<nav class="table-of-contents"><ol><li><a href="#chapter-1-%E4%B8%AD%E6%96%87%E7%AC%94%E8%AE%B0-%F0%9F%8C%B1">中文笔记 🌱</a><ol><li><a href="#chapter-1-notes">Notes</a></li><li><a href="#chapter-1-notes-1">Notes</a></li></ol></li></ol></nav><h2 id="chapter-1-notes">Notes</h2>
+<ul class="contains-task-list">
+<li class="task-list-item enabled"><input disabled="" type="checkbox" class="task-list-item-checkbox"/> 编写<strong>正文</strong>
+<ul class="contains-task-list">
+<li class="task-list-item enabled"><input disabled="" checked="" type="checkbox" class="task-list-item-checkbox"/> 准备示例</li>
+<li>子项 <code>code</code></li>
+</ul>
+</li>
+</ul>
+<h2 id="chapter-1-notes-1">Notes</h2>
+<blockquote>
+<p>引用与<a href="#chapter-1-notes">返回</a>，脚注<sup class="footnote-ref"><a href="#chapter-1-fn1" id="chapter-1-fnref1">[1]</a></sup>。</p>
+</blockquote>
+<hr class="footnotes-sep"/>
+<section class="footnotes">
+<ol class="footnotes-list">
+<li id="chapter-1-fn1" class="footnote-item"><p>注释内容 <a href="#chapter-1-fnref1" class="footnote-backref">↩︎</a></p>
+</li>
+</ol>
+</section>
+</article></div></body></html>

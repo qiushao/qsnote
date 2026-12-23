@@ -131,6 +131,60 @@ static int checkCardCache() {
     return 0;
 }
 
+static int checkArticleCards(const QString &theme, bool web) {
+    QSettings().setValue("Appearance/mode", theme);
+    QApplication::setCursorFlashTime(0);
+    MarkdownEditor editor;
+    editor.resize(720, 600);
+    editor.setLivePreviewMode(true);
+    editor.setRenderingActive(true);
+    editor.show();
+    auto *edit = editor.getTextEdit();
+    auto *preview = editor.findChild<InplacePreview *>();
+    int requests = 0;
+    QObject::connect(preview, &InplacePreview::renderRequested, [&] { ++requests; });
+    auto capture = [&](const QString &name, const QString &source, bool fallback = false) {
+        requests = 0;
+        editor.setText(source);
+        edit->moveCursor(QTextCursor::End);
+        settle(400);
+        for (int i = 0; i < 300 && preview->isBusy(); ++i) settle(20);
+        if (preview->isBusy() || edit->toPlainText() != source) qFatal("Unstable card source");
+        const auto pages = editor.findChildren<QWebEnginePage *>().size();
+        int cards = 0;
+        for (auto block = editor.document()->firstBlock(); block.isValid(); block = block.next()) {
+            const auto data = vte::BlockPreviewData::get(block);
+            if (!data) continue;
+            for (const auto &entry : data->getPreviewData()) {
+                const auto *image = entry->getImageData();
+                const auto *pixmap = editor.findImageFromDocumentResourceMgr(image->m_imageName);
+                if (!pixmap || !pixmap->save(name + QString::number(cards) + ".png")) qFatal("Missing card");
+                printf("%s block %d size %dx%d requests %d pages %lld\n", qPrintable(name), block.blockNumber(),
+                       image->m_imageSize.width(), image->m_imageSize.height(), requests, static_cast<qint64>(pages));
+                fflush(stdout);
+                ++cards;
+            }
+        }
+        if (cards != (name == "session" ? 3 : 1) || !edit->grab().save(name + "-view.png"))
+            qFatal("Unexpected cards: %s %d", qPrintable(name), cards);
+        if ((web || fallback) != bool(pages) || (!web && !fallback && requests))
+            qFatal("Wrong card renderer: %s", qPrintable(name));
+    };
+    const QString toc = "[[toc]]\n\n# Notes\n\n## **标题**\n\n# Notes\n\nEnd";
+    const QString alert = "::: alert-info\n检查依赖。\n:::\n\n";
+    const QString steps = "::: steps\n1. **★准备环境**\n\n   检查依赖。\n\n2. **下一步**\n\n   打开预览。\n:::\n\n";
+    capture("toc", toc);
+    capture("changed", QString(toc).replace("标题", "Changed"));
+    capture("alert", alert + "End");
+    capture("github", "> [!WARNING]\n> 检查 **嵌套 *样式***。\n\nEnd");
+    capture("steps", steps + "End");
+    capture("tight", "::: steps\n1. First\n2. Second\n:::\n\nEnd");
+    capture("session", alert + steps + toc);
+    capture("glyph", "[[toc]]\n\n# 中文笔记 🌱\n\n## Notes\n\n## Notes\n\nEnd", true);
+    capture("fallback", "::: alert-note\n[" + QString(151, 'a') + "](https://qt.io)\n:::\n\nEnd", true);
+    return 0;
+}
+
 static int checkCodeCards(const QString &theme) {
     QSettings().setValue("Appearance/mode", theme);
     QApplication::setCursorFlashTime(0);
@@ -1138,6 +1192,7 @@ int main(int argc, char **argv) {
     }
     if (mode == "snapshots" && argc == 3) return captureSnapshots(QString::fromLocal8Bit(argv[2]));
     if (mode == "card-cache") return checkCardCache();
+    if (mode == "article-cards" && argc == 4) return checkArticleCards(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[3]) == "web");
     if (mode == "code-cards" && argc == 3) return checkCodeCards(QString::fromLocal8Bit(argv[2]));
     if (mode == "metadata") return checkMetadata();
     if (mode == "highlight-transition" && argc == 3) return checkHighlightTransition(QString::fromLocal8Bit(argv[2]) == "native");

@@ -333,12 +333,14 @@ void InplacePreview::update(const QVector<QSharedPointer<const vte::Preview>> &p
             const auto previous = previousImages.constFind(key);
             return previous != previousImages.cend() ? &previous.value() : cache_.object(key);
         };
-        const bool card = request.language == "frontmatter" || request.language == "indentedcode" || request.language == "codeblock";
+        const bool article = request.language == "toc" || request.language == "alert" || request.language == "steps";
+        const bool card = article || request.language == "frontmatter" || request.language == "indentedcode" || request.language == "codeblock";
         request.key = (card ? "qt-v1-" : "renderer-v1-") + digest;
         const auto *image = cached(request.key);
         Image painted;
         if (card && !image) {
-            painted = request.language == "frontmatter" ? metadataCard() : codeCard(request);
+            if (article) painted = articleCard(request);
+            else painted = request.language == "frontmatter" ? metadataCard() : codeCard(request);
             if (painted.pixmap.isNull()) {
                 request.key = "web-v1-" + digest;
                 image = cached(request.key);

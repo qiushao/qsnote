@@ -60,6 +60,7 @@ add_executable(qsnote WIN32 MACOSX_BUNDLE
         ui/EbookExportDialog.h
         ui/MarkdownEditor.cpp
         ui/MarkdownEditor.h
+        ui/ArticleCard.cpp
         ui/InplacePreview.cpp
         ui/InplacePreview.h
         ui/MarkdownPreview.cpp

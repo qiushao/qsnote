@@ -1,0 +1,26 @@
+cards/edit.png (18, 491, 604, 543) 665
+[(49, 34), (51, 367), (52, 230), (53, 14), (54, 20)]
+cards/livePreview.png (18, 492, 656, 544) 665
+[(49, 34), (51, 327), (52, 270), (53, 12), (54, 22)]
+outline/livePreview.png (19, 120, 125, 196) 1068
+[(12, 376), (13, 204), (15, 107), (16, 137), (18, 107), (19, 137)]
+dark alert0.png (1356, 124) 1453
+dark changed0.png (1356, 220) 1792
+dark fallback0.png (1356, 236) 0
+dark github0.png (1356, 194) 2855
+dark session0.png (1356, 124) 1453
+dark session1.png (1356, 292) 5354
+dark session2.png (1356, 220) 1331
+dark steps0.png (1356, 292) 5354
+dark tight0.png (1356, 174) 1416
+dark toc0.png (1356, 220) 1331
+light alert0.png (1356, 124) 1431
+light changed0.png (1356, 220) 1942
+light fallback0.png (1356, 236) 0
+light github0.png (1356, 194) 2851
+light session0.png (1356, 124) 1431
+light session1.png (1356, 292) 5313
+light session2.png (1356, 220) 1529
+light steps0.png (1356, 292) 5313
+light tight0.png (1356, 174) 1420
+light toc0.png (1356, 220) 1529
