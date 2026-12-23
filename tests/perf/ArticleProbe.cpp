@@ -66,7 +66,12 @@ static QJsonObject parsed(const QString &source) {
         }
         nodes.append(item);
     }
-    return {{"nodes", nodes}, {"headings", indices(article.headings)}, {"contents", indices(article.contents)},
+    QJsonArray containers;
+    for (const auto &container : article.containers) {
+        containers.append(QJsonObject{{"kind", container.kind}, {"title", container.title}, {"start", container.start},
+                                      {"end", container.end}, {"blocks", indices(container.blocks)}});
+    }
+    return {{"containers", containers}, {"keySteps", indices(article.keySteps)}, {"nodes", nodes}, {"headings", indices(article.headings)}, {"contents", indices(article.contents)},
             {"metadata", article.metadata}, {"markers", indices(article.markers)}, {"excerpt", article.excerptEnd >= 0},
             {"resources", indices(article.resources)}, {"footnotes", indices(article.footnotes)}};
 }

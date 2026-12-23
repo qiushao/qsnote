@@ -31,11 +31,21 @@ struct ArticleImage {
     bool figure = false;
 };
 
+struct ArticleContainer {
+    QString kind;
+    QString title;
+    int start;
+    int end;
+    QList<int> blocks;
+};
+
 struct ParsedArticle {
     // Depth-first order. All indices refer to nodes. Ranges are UTF-16 [start, end).
     QList<ArticleNode> nodes;
     QList<int> headings;
     QList<int> contents;
+    QList<ArticleContainer> containers;
+    QList<int> keySteps;
     QList<int> resources;
     QHash<int, ArticleImage> images;
     QList<int> footnotes;

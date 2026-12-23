@@ -94,6 +94,15 @@ SAMPLES.update({"inline-more": "引言 <!-- more --> 文字", "front-space": "--
                 "more-mix": "引言 <!-- more --> 文字\n\n<!-- more -->\n\n**正文**\n"})
 
 
+SAMPLES["loose"] = "::: steps\n1. **★准备环境**\n\n   检查依赖。\n\n2. **下一步**\n\n   后文\n:::\n"
+
+SAMPLES.update({"key": "::: steps\n1. **★重点**\n   说明\n2. **下一步**\n   更多\n:::\n", "nested": "::: alert-info\n~~~text\n:::\n~~~\n正文\n:::\n","alerts": "> [!NOTE]\n> 提示 **正文**\n\n::: alert-warning\n警告\n:::\n",
+                "alerts-no": "> [!MISSING]\n> 普通引用\n\n> [!TIP] 同一行\n\n::: bad\n普通\n:::\n",
+                "steps": "::: steps\n1. 甲\n2. 乙\n:::\n",
+                "steps-no": "1. 独立\n2. 列表\n\n~~~\n::: steps\n1. 内容\n:::\n~~~\n",
+                "containers": "::: alert-tip\n**小贴士**\n:::\n\n::: steps\n3. 一\n   - 子项\n4. 二\n:::\n\n> [!caution]\n> 注意\n"})
+
+
 def run(binary, samples):
     with tempfile.TemporaryDirectory(prefix="qsnote-articles-") as home:
         root = Path(home)
@@ -249,3 +258,25 @@ if __name__ == "__main__":
             start, end = article["nodes"][i]["range"]
             assert raw[start * 2:end * 2].decode("utf-16-le") == "<!-- more -->"
         assert article["excerpt"] == (name in ("front-mix", "more", "more-mix"))
+    for name in ("alerts", "alerts-no", "steps", "steps-no", "containers", "key", "loose"):
+        sample = results[name + ".md"]
+        root = dom(sample)
+        parsed = sample["parsed"]
+        containers = parsed["containers"]
+        expected = [el for el in root if el.tag == "aside" or el.get("class") == "steps"]
+        assert [c["kind"] for c in containers] == [el.get("class") for el in expected]
+        for c, el in zip(containers, expected):
+            assert c["title"] == el.findtext("p[@class='alert-title']", "")
+            assert c["blocks"] and c["end"] > c["start"]
+            if c["kind"] == "steps":
+                ordered = parsed["nodes"][c["blocks"][0]]
+                assert ordered["start"] == int(el.find("ol").get("start", "1"))
+                assert [i in parsed["keySteps"] for i in ordered["children"]] == [
+                    li.get("class") == "k" for li in el.findall("ol/li")]
+                for i, li in zip(ordered["children"], el.findall("ol/li")):
+                    item = parsed["nodes"][i]
+                    first = parsed["nodes"][item["children"][0]]
+                    title = parsed["nodes"][first["children"][0]]
+                    if "text" not in title:
+                        title = parsed["nodes"][title["children"][0]]
+                    assert title["text"].removeprefix("★") == "".join(li.find("p").itertext())

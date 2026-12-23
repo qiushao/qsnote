@@ -7,8 +7,74 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
 
 namespace {
+// Only consider complete marker lines parsed as text, never fenced code.
+// Blank their bytes for the block pass so lists can start at any ordinal.
+void collectContainers(ParsedArticle &article, cmark_node *root, const LineOffsetTable &offsets, QByteArray &bytes) {
+    static const QRegularExpression marker(R"(^(:{3,})[ \t]*(steps|alert-\w+)?[ \t]*$)");
+    auto *it = cmark_iter_new(root);
+    int opening = -1, width = 0;
+    QString kind;
+    for (auto event = cmark_iter_next(it); event != CMARK_EVENT_DONE; event = cmark_iter_next(it)) {
+        auto *node = cmark_iter_get_node(it);
+        if (event != CMARK_EVENT_ENTER || cmark_node_get_type(node) != CMARK_NODE_TEXT) continue;
+        const int line = cmark_node_get_start_line(node) - 1;
+        int start = 0, length = 0;
+        if (!offsets.lineByteRange(line, start, length) || bytes.at(start) != ':') continue;
+        const auto match = marker.match(QString::fromUtf8(bytes.constData() + start, length));
+        if (!match.hasMatch()) continue;
+        if (!match.captured(2).isEmpty()) {
+            opening = line;
+            width = int(match.capturedLength(1));
+            kind = match.captured(2);
+        } else if (opening >= 0 && match.capturedLength(1) >= width) {
+            article.containers.append({kind, {}, offsets.lineStartQCharOffset(opening), offsets.lineEndQCharOffset(line), {}});
+            for (int fence : {opening, line}) {
+                offsets.lineByteRange(fence, start, length);
+                std::fill_n(bytes.data() + start, length, ' ');
+            }
+            opening = -1;
+        }
+    }
+    cmark_iter_free(it);
+}
+
+void resolveContainers(ParsedArticle &article, const QString &source) {
+    static const QRegularExpression alert(R"(^>\s*\[!(note|tip|important|warning|caution)\][ \t]*(?:\r?\n|$))",
+                                          QRegularExpression::CaseInsensitiveOption);
+    int current = 0;
+    const int count = int(article.containers.size());
+    for (int index : article.nodes.constFirst().children) {
+        const auto &block = article.nodes.at(index);
+        while (current < count && article.containers.at(current).end <= block.start) ++current;
+        if (current < count && article.containers.at(current).start < block.start) {
+            auto &container = article.containers[current];
+            container.blocks.append(index);
+            if (container.kind != "steps" || block.listStart < 0) continue;
+            for (int item : block.children) {
+                const auto &entry = article.nodes.at(item);
+                if (entry.children.isEmpty()) continue;
+                const auto &paragraph = article.nodes.at(entry.children.first());
+                for (int child : paragraph.children) {
+                    const auto &part = article.nodes.at(child);
+                    if (part.type == CMARK_NODE_SOFTBREAK) break;
+                    if (part.type != CMARK_NODE_STRONG || part.children.isEmpty()) continue;
+                    if (article.nodes.at(part.children.first()).text.startsWith(u'★')) article.keySteps.append(item);
+                    break;
+                }
+            }
+        } else if (block.type == CMARK_NODE_BLOCK_QUOTE) {
+            const auto match = alert.match(source.mid(block.start, block.end - block.start));
+            if (!match.hasMatch()) continue;
+            const auto type = match.captured(1).toLower();
+            article.containers.append({"alert-" + type, type.left(1).toUpper() + type.mid(1), block.start, block.end, block.children});
+        }
+    }
+    std::sort(article.containers.begin(), article.containers.end(), [](const auto &a, const auto &b) { return a.start < b.start; });
+}
+
 void setRange(ArticleNode &item, cmark_node *node, const LineOffsetTable &offsets, const QString &source) {
     if (item.type == CMARK_NODE_HTML_BLOCK || item.type == CMARK_NODE_HTML_INLINE) {
         if (!resolveHtmlNodeSpan(source, node, offsets, item.start, item.end)) item.start = item.end = -1;
@@ -150,9 +216,16 @@ void resolveFootnotes(ParsedArticle &article, const QHash<QString, int> &definit
 
 ParsedArticle parseArticleMarkdown(const QString &source) {
     ParsedArticle article;
-    const auto bytes = source.toUtf8();
+    auto bytes = source.toUtf8();
     const LineOffsetTable offsets(bytes);
     auto *root = cmark_parse_document(bytes.constData(), bytes.size(), CMARK_OPT_DEFAULT);
+    if (bytes.contains(":::")) {
+        collectContainers(article, root, offsets, bytes);
+        if (!article.containers.isEmpty()) {
+            cmark_node_free(root);
+            root = cmark_parse_document(bytes.constData(), bytes.size(), CMARK_OPT_DEFAULT);
+        }
+    }
     auto *it = cmark_iter_new(root);
     QHash<cmark_node *, int> indices;
     QHash<QString, int> definitions;
@@ -257,6 +330,7 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
         while (ids.contains(heading.id)) heading.id = base + '-' + QString::number(++suffixes[base]);
         ids.insert(heading.id);
     }
+    resolveContainers(article, source);
     resolveFootnotes(article, definitions, references);
     return article;
 }
