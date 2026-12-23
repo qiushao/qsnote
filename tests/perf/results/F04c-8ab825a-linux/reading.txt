@@ -1,0 +1,63 @@
+=== offscreen 1x web ===
+basic 20.00 100.19 660.00 308.00
+copied 1320x616
+saved-basic 1320x616
+complex 20.00 32.00 660.00 354.00
+saved-complex 1320x708
+err-dark PRE 20.00 32.00 660.00 114.78
+err-dark P 20.00 162.78 660.00 56.00
+err-light PRE 20.00 32.00 660.00 114.78
+err-light P 20.00 162.78 660.00 56.00
+=== offscreen 1x native ===
+basic 20.00 100.39 660.00 308.00
+copied 1320x616
+saved-basic 1320x616
+complex 20.00 32.00 660.00 354.00
+saved-complex 1320x708
+err-dark PRE 20.00 32.00 660.00 114.80
+err-dark P 20.00 162.78 660.00 56.00
+err-light PRE 20.00 32.00 660.00 114.80
+err-light P 20.00 162.78 660.00 56.00
+mixed fallback OK
+=== offscreen 2x web ===
+basic 20.00 100.20 660.00 308.00
+copied 1320x616
+saved-basic 1320x616
+complex 20.00 32.00 660.00 354.00
+saved-complex 1320x708
+err-dark PRE 20.00 32.00 660.00 111.78
+err-dark P 20.00 159.78 660.00 56.00
+err-light PRE 20.00 32.00 660.00 111.78
+err-light P 20.00 159.78 660.00 56.00
+=== offscreen 2x native ===
+basic 20.00 100.39 660.00 308.00
+copied 1320x616
+saved-basic 1320x616
+complex 20.00 32.00 660.00 354.00
+saved-complex 1320x708
+err-dark PRE 20.00 32.00 660.00 111.80
+err-dark P 20.00 159.78 660.00 56.00
+err-light PRE 20.00 32.00 660.00 111.80
+err-light P 20.00 159.78 660.00 56.00
+mixed fallback OK
+=== xcb 1.2x web ===
+basic 20.19 100.17 660.00 308.00
+copied 1320x616
+saved-basic 1320x616
+complex 20.19 31.98 660.00 354.00
+saved-complex 1320x708
+err-dark PRE 20.00 31.98 660.39 111.30
+err-dark P 20.00 159.27 660.39 56.01
+err-light PRE 20.00 31.98 660.39 111.30
+err-light P 20.00 159.27 660.39 56.01
+=== xcb 1.2x native ===
+basic 20.00 100.39 660.00 308.00
+copied 1320x616
+saved-basic 1320x616
+complex 20.00 32.00 660.00 354.00
+saved-complex 1320x708
+err-dark PRE 20.00 32.00 660.00 113.81
+err-dark P 20.00 161.80 660.00 56.00
+err-light PRE 20.00 32.00 660.00 113.81
+err-light P 20.00 161.80 660.00 56.00
+mixed fallback OK

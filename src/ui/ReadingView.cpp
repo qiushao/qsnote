@@ -1,6 +1,7 @@
 #include "ReadingView.h"
 #include "core/ArticleParser.h"
 #include "core/GraphvizRenderer.h"
+#include "core/LayerArchRenderer.h"
 #include "core/PlantUmlRenderer.h"
 #include "core/PyplotRenderer.h"
 #include "Theme.h"
@@ -720,8 +721,12 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
             block.setLeftMargin(block.leftMargin() + depth * 40);
             const bool plantUmlBlock = node.isPlantUml();
             const bool graphvizBlock = node.isGraphviz();
+            const bool layerArchBlock = node.isLayerArch();
             const bool pyplotBlock = node.isPyplot();
             if (node.type == CMARK_NODE_CODE_BLOCK) ++diagramIndex;
+            const qreal baseLeft = block.leftMargin();
+            const qreal baseRight = block.rightMargin();
+            const qreal available = qMax(1., viewportWidth - 2 * padding - baseLeft - baseRight);
             ReadingView::GraphicResult diagramEntry;
             if (plantUmlBlock) {
                 const auto entry = plantUml.value(node.text);
@@ -729,14 +734,16 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
             } else if (graphvizBlock) {
                 const auto key = GraphvizRenderer::engineForLanguage(node.language) + '\n' + node.text;
                 diagramEntry = graphviz.value(key);
+            } else if (layerArchBlock) {
+                const auto arch = LayerArchRenderer::render(node.text, available, 2.0, 1.0);
+                diagramEntry = {arch.png, arch.image, arch.error, arch.naturalSize};
             } else if (pyplotBlock) {
                 const auto entry = pyplot.value(pyplotIndex++);
                 diagramEntry = {entry.first, entry.second.first, entry.second.second, QSizeF(entry.second.first.size())};
             }
-            const bool diagramSuccess = (plantUmlBlock || graphvizBlock || pyplotBlock) && diagramEntry.error.isEmpty() && !diagramEntry.image.isNull();
-            const bool rawError = (plantUmlBlock || graphvizBlock) && !diagramSuccess;
-            const qreal baseLeft = block.leftMargin();
-            const qreal baseRight = block.rightMargin();
+            const bool diagramSuccess = (plantUmlBlock || graphvizBlock || layerArchBlock || pyplotBlock)
+                && diagramEntry.error.isEmpty() && !diagramEntry.image.isNull();
+            const bool rawError = (plantUmlBlock || graphvizBlock || layerArchBlock) && !diagramSuccess;
             const auto gap = list >= 0 && list == previousList ? 0 : qMax(previousMargin, diagramSuccess ? 16. : size * (heading ? 1.2 : 1.));
             block.setLineHeight(size * (heading ? 1.35 : spacing), QTextBlockFormat::FixedHeight);
             if (heading) {
@@ -777,7 +784,6 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
             } else if (diagramSuccess) {
                 const auto &image = diagramEntry.image;
                 const QSizeF natural = diagramEntry.displaySize.isValid() ? diagramEntry.displaySize : QSizeF(image.size());
-                const qreal available = qMax(1., viewportWidth - 2 * padding - baseLeft - baseRight);
                 const qreal ratio = natural.width() / natural.height();
                 const qreal width = qMin(natural.width(), available);
                 const qreal height = width / ratio;

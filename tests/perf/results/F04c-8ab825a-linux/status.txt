@@ -1,0 +1,7 @@
+ M src/ui/MarkdownPreview.cpp
+ M src/ui/ReadingView.cpp
+ M tasks.md
+ M tests/perf/EditorBenchmark.cpp
+ M tests/perf/PreviewBenchmark.cpp
+?? tests/perf/layer_arch_reading.py
+?? tests/perf/results/F04c-8ab825a-linux/
