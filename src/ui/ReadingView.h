@@ -5,7 +5,7 @@
 #include <QTextEdit>
 #include <QTimer>
 
-enum BlockProperty { ListNumber = QTextFormat::UserProperty, QuoteBorder, FigureImage, FigureRect, TableGrid, TableHeader, CodeLanguage, CodeHeight, CodeControl, CodeLine, SourceLine, HeadingId, TaskChecked };
+enum BlockProperty { ListNumber = QTextFormat::UserProperty, QuoteBorder, FigureImage, FigureRect, TableGrid, TableHeader, CodeLanguage, CodeText, CodeHeight, CodeControl, CodeLine, SourceLine, HeadingId, TaskChecked };
 
 class ReadingView : public QTextEdit {
     Q_OBJECT
@@ -35,10 +35,12 @@ public:
 signals:
     void sourceLineChanged(int line);
     void taskToggled(int line, bool checked);
+    void localLinkActivated(const QUrl &url);
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
 
 private:
@@ -56,6 +58,9 @@ private:
     QRectF taskRect(const QTextBlock &block) const;
     QRectF toggleRect(const QTextBlock &block) const;
     QTimer scrollTimer_;
+    QTimer copyTimer_;
+    int copiedLine_ = -1;
+    QString pressedLink_;
     void reflow();
     int currentLine() const;
     QString source_;

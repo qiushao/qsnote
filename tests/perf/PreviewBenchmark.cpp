@@ -603,6 +603,79 @@ int probeReadingTasks(const QString &backend) {
     return 0;
 }
 
+int probeReadingActions(const QString &backend) {
+    if (backend != "native" && backend != "web") qFatal("Unknown reading backend");
+    const bool native = backend == "native";
+    qApp->setProperty("nativeReading", native);
+    MarkdownPreview preview;
+    preview.resize(700, 500);
+    preview.show();
+    preview.setFocus();
+    QImage image(600, 180, QImage::Format_RGB32);
+    image.fill(QColor("#268754"));
+    if (!image.save("sample.png")) qFatal("Cannot create image");
+    const QString code = "  a < b\n\n中文 & C\n";
+    const QString source = "[本地](next%20note.md#part) [跳转](#target)\n\n![图](sample.png =180x)\n\n```text\n" + code
+            + "```\n\n" + QString("段落\n\n").repeated(20) + "## Target\n\n" + QString("End\n\n").repeated(20);
+    render(preview, source, "actions");
+    auto *reader = preview.findChild<ReadingView *>();
+    if (bool(reader) != native || bool(preview.findChild<QWebEngineView *>()) == native) qFatal("Wrong backend");
+    auto *web = native ? nullptr : &webView(preview);
+    auto click = [&](const QPoint &pos, const QString &selector) {
+        if (native || selector == "article .code-copy") {
+            auto *surface = native ? reader->viewport()->childAt(pos) : web->focusProxy();
+            if (!surface) surface = reader->viewport();
+            const auto point = surface->mapFrom(&preview, pos);
+            for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type, point, surface->mapToGlobal(point), Qt::LeftButton,
+                                  type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+                QApplication::sendEvent(surface, &event);
+            }
+        } else {
+            evaluate(*web, "document.querySelector('" + selector + "').click(); true");
+        }
+        waitForEvents(180);
+    };
+    waitForEvents(200);
+    if (!preview.grab().save("initial.png")) qFatal("Cannot capture initial");
+    QUrl local;
+    QObject::connect(&preview, &MarkdownPreview::localLinkActivated, &preview, [&](const QUrl &url) { local = url; });
+    click({32, 46}, "article a");
+    if (local.toLocalFile() != QDir::current().absoluteFilePath("next note.md") || local.fragment() != "part")
+        qFatal("Wrong local URL: %s", qPrintable(local.toString()));
+    click({60, 100}, "article img");
+    if (!preview.grab().save("zoom.png")) qFatal("Cannot capture zoom");
+    auto enlarged = [&] {
+        const auto snapshot = preview.grab().toImage();
+        return snapshot.pixelColor(350, 250) == QColor("#268754");
+    };
+    if (!enlarged()) qFatal("Missing enlarged image");
+    click({350, 250}, "dialog img");
+    if (enlarged()) qFatal("Image viewer remained open");
+    preview.setFocus();
+    waitForEvents(100);
+    QApplication::clipboard()->clear();
+    click({644, 208}, "article .code-copy");
+    if (QApplication::clipboard()->text() != code) qFatal("Wrong code: %s", qPrintable(QApplication::clipboard()->text()));
+    if (!preview.grab().save("copied.png")) qFatal("Cannot capture copy");
+    click({72, 46}, "article a:nth-of-type(2)");
+    int line = -1;
+    preview.querySyncLine(false, [&](int value) { line = value; });
+    for (int i = 0; i < 100 && line < 0; ++i) waitForEvents(10);
+    if (line != source.left(source.indexOf("## Target")).count('\n')) qFatal("Wrong fragment line %d", line);
+    render(preview, "```\n" + code + "```\n\n![图](sample.png)\n", "plain");
+    waitForEvents(180);
+    QApplication::clipboard()->clear();
+    click({644, 52}, "article .code-copy");
+    if (QApplication::clipboard()->text() != code) qFatal("Wrong unlabelled code");
+    click({60, 250}, "article img");
+    if (!preview.grab().save("natural.png")) qFatal("Cannot capture natural image");
+    if (!enlarged()) qFatal("Missing natural image");
+    click({350, 250}, "dialog img");
+    printf("%s local URL and fragment OK, zoom open/close OK, code %d UTF-16 units, anchor line %d\n", qPrintable(backend), int(code.size()), line);
+    return 0;
+}
+
 int probeReadingFind(const QString &backend) {
     if (backend != "native" && backend != "web") qFatal("Unknown reading backend");
     const bool native = backend == "native";

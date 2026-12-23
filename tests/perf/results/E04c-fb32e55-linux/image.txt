@@ -1,0 +1,4 @@
+zoom web2 (256, 220, 436, 274)
+zoom native2 (256, 220, 436, 274)
+natural web2 (50, 157, 650, 337)
+natural native2 (50, 157, 650, 337)

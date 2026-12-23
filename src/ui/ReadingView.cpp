@@ -2,7 +2,12 @@
 #include "core/ArticleParser.h"
 #include "Theme.h"
 #include "UiStyle.h"
+#include <QAbstractButton>
 #include <QAbstractTextDocumentLayout>
+#include <QApplication>
+#include <QClipboard>
+#include <QDesktopServices>
+#include <QShortcut>
 #include <QCoreApplication>
 #include <QDir>
 #include <QMouseEvent>
@@ -26,7 +31,43 @@ static void padAfter(QTextCursor cursor) {
     cursor.mergeCharFormat(padding);
 }
 
-static void paintCodePanel(QPainter &painter, const QRectF &rect, qreal header, const QString &language, QFont font) {
+class ImageViewer : public QAbstractButton {
+public:
+    ImageViewer(QWidget *parent, const QImage &image, const QSizeF &size) : QAbstractButton(parent), image_(image), size_(size) {
+        setGeometry(parent->rect());
+        setAttribute(Qt::WA_DeleteOnClose);
+        setCursor(Qt::PointingHandCursor);
+        connect(this, &QAbstractButton::clicked, this, &QWidget::close);
+        auto *escape = new QShortcut(Qt::Key_Escape, this);
+        escape->setContext(Qt::WidgetShortcut);
+        connect(escape, &QShortcut::activated, this, &QWidget::close);
+        show();
+        setFocus();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter painter(this);
+        painter.fillRect(rect(), QColor(0, 0, 0, 187));
+        const auto scale = qMin(1., qMin(width() * .95 / size_.width(), height() * .9 / size_.height()));
+        QRectF box(QPointF(), size_ * scale);
+        box.moveCenter(QPointF(width() / 2., height() / 2. - 3.5));
+        painter.fillRect(box.adjusted(-10, -10, 10, 17), Theme::isDark() ? Qt::black : Qt::white);
+        painter.drawImage(box, image_);
+    }
+
+private:
+    QImage image_;
+    QSizeF size_;
+};
+
+static QRectF copyRect(const QRectF &rect, const QFont &font, const QString &text, bool toolbar) {
+    const auto width = QFontMetricsF(font).horizontalAdvance(text) + (toolbar ? 18 : font.pixelSize() * 1.1 + 2);
+    return {rect.right() - width - (toolbar ? 8 : 10), rect.y() + (toolbar ? 10 : .75 * font.pixelSize()),
+            width, toolbar ? 21 : font.pixelSize() * 1.8 + 2};
+}
+
+static void paintCodePanel(QPainter &painter, const QRectF &rect, qreal header, const QString &language, QFont font, bool copied) {
     const bool dark = Theme::isDark();
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
@@ -62,15 +103,14 @@ static void paintCodePanel(QPainter &painter, const QRectF &rect, qreal header, 
     }
     for (bool toolbar : {false, true}) {
         if (toolbar && language.isEmpty()) break;
-        const auto copy = toolbar ? QStringLiteral("Copy") : QCoreApplication::translate("Web", "复制");
+        const auto copy = toolbar ? (copied ? QStringLiteral("Copied!") : QStringLiteral("Copy"))
+                                  : (copied ? QCoreApplication::translate("Web", "已复制") : QCoreApplication::translate("Web", "复制"));
         if (toolbar) {
             font.setFamily("Arial");
             font.setPixelSize(13);
         }
         painter.setFont(font);
-        const auto width = QFontMetricsF(font).horizontalAdvance(copy) + (toolbar ? 18 : font.pixelSize() * 1.1 + 2);
-        const QRectF button(rect.right() - width - (toolbar ? 8 : 10), rect.y() + (toolbar ? 10 : .75 * font.pixelSize()),
-                            width, toolbar ? 21 : font.pixelSize() * 1.8 + 2);
+        const auto button = copyRect(rect, font, copy, toolbar);
         painter.setPen(QColor(dark ? (toolbar ? "#485463" : "#3b4048") : "#d8dce2"));
         painter.setBrush(QColor(dark ? (toolbar ? "#242c36" : "#21252b") : "#ffffff"));
         painter.drawRoundedRect(button.adjusted(.5, .5, -.5, -.5), 4, 4);
@@ -84,6 +124,11 @@ ReadingView::ReadingView(QWidget *parent) : QTextEdit(parent) {
     setFrameShape(QFrame::NoFrame);
     setReadOnly(true);
     folding_ = QSettings().value("reader/headingFolding", false).toBool();
+    copyTimer_.setSingleShot(true);
+    connect(&copyTimer_, &QTimer::timeout, this, [this] {
+        copiedLine_ = -1;
+        viewport()->update();
+    });
     scrollTimer_.setSingleShot(true);
     connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
         if (layingOut_) return;
@@ -96,6 +141,8 @@ ReadingView::ReadingView(QWidget *parent) : QTextEdit(parent) {
 
 void ReadingView::setSource(const QString &source, const QString &directory, bool reset) {
     anchoredLine_ = -1;
+    copiedLine_ = -1;
+    pressedLink_.clear();
     if (reset) collapsed_.clear();
     source_ = source;
     directory_ = directory;
@@ -118,6 +165,7 @@ void ReadingView::resizeEvent(QResizeEvent *event) {
     const bool resize = !layingOut_ && !source_.isEmpty();
     QScopedValueRollback guard(layingOut_, true);
     QTextEdit::resizeEvent(event);
+    if (auto *viewer = viewport()->findChild<QAbstractButton *>()) viewer->setGeometry(viewport()->rect());
     if (!resize) return;
     if (viewport()->width() != layoutWidth_) reflow();
     if (anchoredLine_ >= 0) scrollToLine(anchoredLine_, centered_);
@@ -175,7 +223,8 @@ void ReadingView::paintEvent(QPaintEvent *event) {
         const auto height = block.layout()->lineCount() * style.lineHeight();
         if (style.hasProperty(CodeHeight)) {
             paintCodePanel(painter, QRectF(rect.topLeft(), QSizeF(rect.width(), style.doubleProperty(CodeHeight))),
-                           style.lineHeight(), style.stringProperty(CodeLanguage), document()->defaultFont());
+                           style.lineHeight(), style.stringProperty(CodeLanguage), document()->defaultFont(),
+                           copiedLine_ == style.intProperty(SourceLine));
         }
         if (style.hasProperty(TableGrid)) {
             const auto grid = style.property(TableGrid).toList();
@@ -304,6 +353,7 @@ static void insertCode(QTextCursor &cursor, const ArticleNode &node, int size, q
     auto block = cursor.blockFormat();
     block.setLineHeight(header, QTextBlockFormat::FixedHeight);
     block.setProperty(CodeLanguage, node.language);
+    block.setProperty(CodeText, node.text);
     block.setProperty(CodeHeight, header + 32 + (1 + code.count('\n')) * lineHeight);
     block.setProperty(CodeControl, true);
     cursor.setBlockFormat(block);
@@ -778,8 +828,31 @@ QRectF ReadingView::taskRect(const QTextBlock &block) const {
 void ReadingView::mousePressEvent(QMouseEvent *event) {
     if (event->button() == Qt::LeftButton) {
         const auto point = event->position() + QPointF(0, verticalScrollBar()->value());
+        pressedLink_ = anchorAt(event->pos());
         const auto block = cursorForPosition(event->pos()).block();
         const auto style = block.blockFormat();
+        if (style.hasProperty(FigureImage) || style.hasProperty(CodeText)) {
+            const auto rect = document()->documentLayout()->blockBoundingRect(block);
+            const auto box = style.property(FigureRect).toRectF().translated(rect.topLeft());
+            if (box.contains(point)) {
+                new ImageViewer(viewport(), style.property(FigureImage).value<QImage>(), box.size());
+                return;
+            }
+            if (style.hasProperty(CodeText)) {
+                const bool toolbar = !style.stringProperty(CodeLanguage).isEmpty();
+                auto font = document()->defaultFont();
+                if (toolbar) font.setFamily("Arial");
+                font.setPixelSize(toolbar ? 13 : qRound(font.pixelSize() * .75));
+                const auto text = toolbar ? QStringLiteral("Copy") : QCoreApplication::translate("Web", "复制");
+                if (copyRect(rect, font, text, toolbar).contains(point)) {
+                    QApplication::clipboard()->setText(style.stringProperty(CodeText));
+                    copiedLine_ = style.intProperty(SourceLine);
+                    copyTimer_.start(1500);
+                    viewport()->update();
+                    return;
+                }
+            }
+        }
         if (style.hasProperty(TaskChecked) && taskRect(block).contains(point)) {
             emit taskToggled(style.intProperty(SourceLine), !style.boolProperty(TaskChecked));
             return;
@@ -829,4 +902,15 @@ void ReadingView::selectMatch(int start, int end) {
     cursor.setPosition(last, QTextCursor::KeepAnchor);
     setTextCursor(cursor);
     ensureCursorVisible();
+}
+
+void ReadingView::mouseReleaseEvent(QMouseEvent *event) {
+    QTextEdit::mouseReleaseEvent(event);
+    if (event->button() != Qt::LeftButton || textCursor().hasSelection()) return;
+    const auto href = anchorAt(event->pos());
+    if (href.isEmpty() || href != pressedLink_) return;
+    if (href.startsWith('#')) return jumpToAnchor(QUrl(href).fragment(QUrl::FullyDecoded));
+    const auto url = QUrl::fromLocalFile(directory_ + '/').resolved(QUrl(href));
+    if (url.isLocalFile()) emit localLinkActivated(url);
+    else if (url.scheme() == "http" || url.scheme() == "https" || url.scheme() == "mailto") QDesktopServices::openUrl(url);
 }

@@ -1159,6 +1159,7 @@ int previewCycles();
 int previewTabs(const QString &kind, int count, const QElapsedTimer &startup);
 int probeArticleCache();
 int probeReadingTasks(const QString &backend);
+int probeReadingActions(const QString &backend);
 int probeReadingFind(const QString &backend);
 int probeReadingPosition(const QString &backend);
 int probeHeadings(const QString &backend);
@@ -1183,6 +1184,7 @@ int main(int argc, char **argv) {
     const auto mode = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString();
     if (mode == "pdf" || mode == "chm" || mode == "epub-reader") return benchmarkReader(mode.section('-', 0, 0));
     if (mode == "reading-tasks" && argc == 3) return probeReadingTasks(argv[2]);
+    if (mode == "reading-actions" && argc == 3) return probeReadingActions(argv[2]);
     if (mode == "reading-find" && argc == 3) return probeReadingFind(argv[2]);
     if (mode == "reading-position" && argc == 3) return probeReadingPosition(argv[2]);
     if (mode == "reading-headings" && argc == 3) return probeHeadings(argv[2]);
