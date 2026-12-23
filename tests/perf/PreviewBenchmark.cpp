@@ -1,6 +1,7 @@
 #include "ui/MainWindow.h"
 #include "core/EbookExporter.h"
 #include <QApplication>
+#include <QClipboard>
 #include <QAbstractTextDocumentLayout>
 #include <QJsonArray>
 #include <QSettings>
@@ -533,6 +534,70 @@ static void captureEditor(QTextEdit *editor, const QString &mode) {
                               {"selection", QJsonArray{cursor.selectionStart(), cursor.selectionEnd()}},
                               {"font", editor->font().toString()}, {"dpi", editor->logicalDpiY()}};
     saveFixture(mode + ".json", QString::fromUtf8(QJsonDocument(metrics).toJson(QJsonDocument::Compact)));
+}
+
+int probeReadingWorkspace(const QString &backend) {
+    if (backend != "native" && backend != "web") qFatal("Unknown reading backend");
+    const bool native = backend == "native";
+    qApp->setProperty("nativeReading", native);
+    const auto source = readFixture("note/source.md");
+    QImage image(640, 96, QImage::Format_RGB32);
+    image.fill(QColor("#268754"));
+    if (!image.save("note/sample.png")) qFatal("Cannot create image");
+    MainWindow window;
+    window.resize(1200, 760);
+    window.show();
+    auto *workspace = window.findChild<EditorWorkspace *>();
+    workspace->openExternalFile(QDir::current().absoluteFilePath("note/source.md"));
+    auto *preview = workspace->findChild<MarkdownPreview *>();
+    int last = -1;
+    QObject::connect(preview, &MarkdownPreview::rendered, &window, [&](int revision) {
+        if (revision != preview->revision()) qFatal("Obsolete preview");
+        last = revision;
+    });
+    waitForPreview(*preview, last, 0);
+    auto *reader = preview->findChild<QTextEdit *>();
+    auto *web = preview->findChild<QWebEngineView *>();
+    if (bool(reader) != native || bool(web) == native) qFatal("Requested %s, got text=%d web=%d", qPrintable(backend), !!reader, !!web);
+    auto *content = native ? static_cast<QWidget *>(reader) : &webView(*preview);
+    for (const QString &mode : {"previewMode", "splitMode"}) {
+        workspace->findChild<QPushButton *>(mode)->click();
+        waitForEvents(250);
+        waitForPreview(*preview, last, 1);
+        if (!content->isVisible() || content->geometry() != preview->rect() || preview->focusProxy() != content)
+            qFatal("Wrong reading layout or focus");
+        if (!preview->grab().save(mode + ".png")) qFatal("Cannot capture preview");
+        content->setFocus();
+        waitForEvents(50);
+        QApplication::clipboard()->clear();
+        if (reader) {
+            if (!reader->isReadOnly() || !reader->toPlainText().contains("结束段落")) qFatal("Missing native content");
+            auto cursor = reader->document()->find("中文与 English");
+            reader->setTextCursor(cursor);
+            reader->copy();
+        } else {
+            evaluate(*web, R"JS((() => {
+                const p = document.querySelector('#content article p');
+                getSelection().setBaseAndExtent(p.firstChild, 0, p.querySelector('strong').firstChild, 7);
+                return true;
+            })())JS");
+            web->page()->triggerAction(QWebEnginePage::Copy);
+            for (int i = 0; i < 100 && QApplication::clipboard()->text().isEmpty(); ++i) waitForEvents(10);
+        }
+        if (QApplication::clipboard()->text() != "中文与 English") qFatal("Wrong selection: %s", qPrintable(QApplication::clipboard()->text()));
+        if (reader) reader->moveCursor(QTextCursor::Start);
+        else evaluate(*web, "getSelection().removeAllRanges(); true");
+        printf("%s %s %dx%d revision %d copy OK\n", qPrintable(backend), qPrintable(mode), preview->width(), preview->height(), last);
+    }
+    workspace->findChild<QPushButton *>("editMode")->click();
+    waitForEvents(50);
+    if (preview->isVisible() || workspace->findChild<QTextEdit *>("editor")->toPlainText() != source) qFatal("Source changed");
+    auto *tabs = workspace->findChild<QTabBar *>("noteTabs");
+    tabs->tabCloseRequested(tabs->currentIndex());
+    waitForPreview(*preview, last, 2);
+    if (reader && !reader->document()->isEmpty()) qFatal("Stale native content");
+    if (web) checkEmptyWebPreview(*preview);
+    return 0;
 }
 
 int captureSnapshots(const QString &name) {

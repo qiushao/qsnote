@@ -1,4 +1,7 @@
 #include "MarkdownPreview.h"
+#ifdef QSNOTE_BUILD_PERF
+#include "ReadingView.h"
+#endif
 #include "FindReplaceDialog.h"
 #include "Theme.h"
 #include "UiStyle.h"
@@ -136,11 +139,24 @@ void PreviewBridge::renderPlantUml(const QString &source, int revision, int id) 
     renderer->render(source);
 }
 
-MarkdownPreview::MarkdownPreview(QWidget *parent) : QWidget(parent), webView_(new QWebEngineView(this)), bridge_(new PreviewBridge(this)) {
+MarkdownPreview::MarkdownPreview(QWidget *parent) : QWidget(parent), bridge_(new PreviewBridge(this)) {
     connect(&PyplotEnvironment::instance(), &PyplotEnvironment::changed, this, &MarkdownPreview::invalidatePyplot);
     setObjectName("preview");
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
+    auto *headings = new QShortcut(QKeySequence("Ctrl+G"), this);
+    headings->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(headings, &QShortcut::activated, this, &MarkdownPreview::showHeadingNavigation);
+#ifdef QSNOTE_BUILD_PERF
+    if (qApp->property("nativeReading").toBool()) {
+        reader_ = new ReadingView(this);
+        layout->addWidget(reader_);
+        setFocusProxy(reader_);
+        setFocusPolicy(reader_->focusPolicy());
+        return;
+    }
+#endif
+    webView_ = new QWebEngineView(this);
     layout->addWidget(webView_);
     setFocusProxy(webView_);
     setFocusPolicy(webView_->focusPolicy());
@@ -218,12 +234,15 @@ MarkdownPreview::MarkdownPreview(QWidget *parent) : QWidget(parent), webView_(ne
         QImage image;
         if (image.loadFromData(png, "PNG")) QApplication::clipboard()->setImage(image);
     });
-    auto *headings = new QShortcut(QKeySequence("Ctrl+G"), this);
-    headings->setContext(Qt::WidgetWithChildrenShortcut);
-    connect(headings, &QShortcut::activated, this, &MarkdownPreview::showHeadingNavigation);
 }
 
 void MarkdownPreview::applyReaderSettings() {
+#ifdef QSNOTE_BUILD_PERF
+    if (reader_) {
+        reader_->setSource(markdown_, directory_);
+        return;
+    }
+#endif
     webView_->page()->setBackgroundColor(Theme::color("window"));
     if (!ready_) return;
     QSettings settings;
@@ -293,6 +312,7 @@ void MarkdownPreview::showSettings() {
 }
 
 void MarkdownPreview::showHeadingNavigation() {
+    if (!webView_) return;
     if (headingDialog_) {
         headingDialog_->raise();
         headingDialog_->activateWindow();
@@ -359,6 +379,7 @@ void MarkdownPreview::showHeadingNavigation() {
 }
 
 void MarkdownPreview::showFind() {
+    if (!webView_) return;
     pendingFind_ = true;
     if (renderedRevision_ == revision_) loadFindText();
 }
@@ -480,6 +501,18 @@ void MarkdownPreview::setMarkdown(const QString &markdown, const QString &docume
     ++revision_;
     bridge_->setPyplotContext(notebookRoot_, directory_, revision_);
     if (findDialog_) findCursor_.document()->clear();
+#ifdef QSNOTE_BUILD_PERF
+    if (reader_) {
+        loading_ = true;
+        reader_->setSource(markdown_, directory_);
+        QTimer::singleShot(0, this, [this, revision = revision_] {
+            if (revision != revision_) return;
+            renderedRevision_ = revision;
+            emit rendered(revision);
+        });
+        return;
+    }
+#endif
     if (!loading_) {
         loading_ = true;
         webView_->load(QUrl("qrc:/web/preview.html"));
@@ -490,7 +523,7 @@ void MarkdownPreview::setMarkdown(const QString &markdown, const QString &docume
 
 void MarkdownPreview::scrollToAnchor(const QString &anchor) {
     pendingAnchor_ = anchor;
-    if (anchor.isEmpty() || renderedRevision_ != revision_) return;
+    if (!webView_ || anchor.isEmpty() || renderedRevision_ != revision_) return;
     const auto arguments = QJsonDocument(QJsonArray{revision_, anchor}).toJson(QJsonDocument::Compact);
     webView_->page()->runJavaScript("window.qsnotePreview.jumpToAnchor(..." + QString::fromUtf8(arguments) + ")");
     pendingAnchor_.clear();

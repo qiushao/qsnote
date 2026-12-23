@@ -89,7 +89,10 @@ private:
     void showContextMenu(const QPoint &globalPos, const QString &diagramId);
     void saveDiagram(const QString &diagramId);
     void captureDiagram(const QString &diagramId, Capture mode, const QString &path = {});
-    QWebEngineView *webView_;
+#ifdef QSNOTE_BUILD_PERF
+    class ReadingView *reader_ = nullptr;
+#endif
+    QWebEngineView *webView_ = nullptr;
     PreviewBridge *bridge_;
     FindReplaceDialog *findDialog_ = nullptr;
     QTextCursor findCursor_;
