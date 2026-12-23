@@ -1,3 +1,4 @@
+#include "core/ArticleParser.h"
 #include "core/ArticleRenderer.h"
 #include "../../third_party/vtextedit/src/markdowneditor/cmarkadapter.h"
 
@@ -32,6 +33,34 @@ static QJsonArray inspect(const QByteArray &bytes, const QString &source) {
     return result;
 }
 
+static QJsonArray indices(const QList<int> &values) {
+    QJsonArray result;
+    for (int value : values) result.append(value);
+    return result;
+}
+
+static QJsonObject parsed(const QString &source) {
+    const auto article = parseArticleMarkdown(source);
+    QJsonArray nodes;
+    for (const auto &node : article.nodes) {
+        QJsonObject item{{"type", int(node.type)}, {"range", QJsonArray{node.start, node.end}},
+                         {"children", indices(node.children)}};
+        if (!node.text.isEmpty()) item["text"] = node.text;
+        if (!node.url.isEmpty()) item["url"] = node.url;
+        if (!node.title.isEmpty()) item["title"] = node.title;
+        if (!node.id.isEmpty()) item["id"] = node.id;
+        if (node.level) item["level"] = node.level;
+        if (!node.language.isEmpty()) item["language"] = node.language;
+        if (node.type == CMARK_NODE_LIST) {
+            item["start"] = node.listStart;
+            item["tight"] = node.tight;
+        }
+        nodes.append(item);
+    }
+    return {{"nodes", nodes}, {"headings", indices(article.headings)}, {"contents", indices(article.contents)},
+            {"resources", indices(article.resources)}, {"footnotes", indices(article.footnotes)}};
+}
+
 int probeArticles() {
     ArticleRenderer renderer(QDir::currentPath(), "probe");
     QJsonObject result;
@@ -43,7 +72,7 @@ int probeArticles() {
         QDomDocument document;
         QString error;
         if (!renderer.render(source, name, QDir::currentPath(), document, &error)) qFatal("%s", qPrintable(error));
-        result[name] = QJsonObject{{"cmark", inspect(bytes, source)}, {"web", document.toString(-1)}};
+        result[name] = QJsonObject{{"cmark", inspect(bytes, source)}, {"web", document.toString(-1)}, {"parsed", parsed(source)}};
     }
     printf("%s\n", QJsonDocument(result).toJson(QJsonDocument::Compact).constData());
     return 0;

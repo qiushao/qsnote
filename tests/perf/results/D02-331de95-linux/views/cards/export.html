@@ -1,0 +1,206 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" data-theme="light" lang="zh-CN" xml:lang="zh-CN"><head><meta charset="utf-8"/><title>export</title><style>/* Prism token styles from VNote native/highlight.css (PrismJS, MIT). */
+.token.comment,
+.token.prolog,
+.token.doctype,
+.token.cdata {
+    color: slategray;
+}
+
+.token.punctuation {
+    color: #999;
+}
+
+.token.namespace {
+    opacity: .7;
+}
+
+.token.property,
+.token.tag,
+.token.boolean,
+.token.number,
+.token.constant,
+.token.symbol,
+.token.deleted {
+    color: #905;
+}
+
+.token.selector,
+.token.attr-name,
+.token.string,
+.token.char,
+.token.builtin,
+.token.inserted {
+    color: #690;
+}
+
+.token.operator,
+.token.entity,
+.token.url,
+.language-css .token.string,
+.style .token.string {
+    color: #9a6e3a;
+}
+
+.token.atrule,
+.token.attr-value,
+.token.keyword {
+    color: #07a;
+}
+
+.token.function,
+.token.class-name {
+    color: #DD4A68;
+}
+
+.token.regex,
+.token.important,
+.token.variable {
+    color: #e90;
+}
+
+.token.important,
+.token.bold {
+    font-weight: bold;
+}
+.token.italic {
+    font-style: italic;
+}
+
+.token.entity {
+    cursor: help;
+}
+
+
+/* Shared article typography. Repeated class specificity overrides the bundled
+   themes only inside article content, including their nested heading rules. */
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article { display: block; font: 16px/1.75 system-ui, sans-serif; color: #24292f; background: white; overflow-wrap: anywhere; text-align: left; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article :where(*):not(:where(.katex, .katex *, .diagram *, .token, .vx-heading-fold-toggle, .vx-heading-fold-content, .code-toolbar, .toolbar, .toolbar *)) { all: revert; box-sizing: content-box; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article :where(*):not(:where(.katex, .katex *, .diagram *, .token, .vx-heading-fold-toggle, .vx-heading-fold-content, .code-toolbar, .toolbar, .toolbar *))::before,.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article :where(*):not(:where(.katex, .katex *, .diagram *, .token, .vx-heading-fold-toggle, .vx-heading-fold-content, .code-toolbar, .toolbar, .toolbar *))::after { content: normal; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article h1,.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article h2,.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article h3,.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article h4,.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article h5,.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article h6 { line-height: 1.35; margin: 1.2em 0 .6em; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article h1 { font-size: 1.5em; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article h1,.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article h2 { padding-bottom: .25em; border-bottom: 1px solid #e3e5e8; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article a { color: #3567c7; }.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article img,.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article svg { max-width: 100%; }
+/* Code colors keep inline snippets distinct from blocks: inline code uses a warm
+   tint with crimson text, blocks a soft panel with tone-down foreground. */
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article { --qsnote-code-background: #fafafa; --qsnote-code-foreground: #383a42; --qsnote-inline-code-background: #fcfaf2; --qsnote-inline-code-foreground: #cb1b45; --qsnote-code-header: #ececee; --qsnote-code-label: #8b8f99; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article pre { padding: 16px; overflow: auto; background: var(--qsnote-code-background); color: var(--qsnote-code-foreground); border-radius: 6px; line-height: 1.6; }
+/* Match editor preview scrollbars even when a site theme styles them globally. */
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article pre::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article pre::-webkit-scrollbar-thumb { background: var(--qsnote-scrollbar, #d8cccf); border: 0; border-radius: 4px; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article pre::-webkit-scrollbar-thumb:hover { background: var(--qsnote-scrollbar-hover, #bdafb3); }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article pre::-webkit-scrollbar-track,.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article pre::-webkit-scrollbar-track-piece,.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article pre::-webkit-scrollbar-corner { background: transparent; border: 0; box-shadow: none; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article pre::-webkit-scrollbar-button { display: none; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; background: var(--qsnote-inline-code-background); color: var(--qsnote-inline-code-foreground); padding: 2px 4px; border-radius: 3px; }.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article pre code { overflow-wrap: normal; background: none; color: inherit; padding: 0; border-radius: 0; }
+/* Code block chrome from article.js: window dots, language badge and rounded
+   shadowed panel, mirroring the reference blog's figure.highlight. */
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article figure.code-block { position: relative; overflow: hidden; margin: 1em 0; padding-top: 2.4em; border-radius: 8px; background: var(--qsnote-code-header); box-shadow: 0 4px 10px rgba(0, 0, 0, .1), 0 14px 32px rgba(0, 0, 0, .22); }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article figure.code-block::before { content: ''; position: absolute; top: 1em; left: 14px; width: 12px; height: 12px; border-radius: 50%; background: #fc625d; box-shadow: 20px 0 #fdbc40, 40px 0 #35cd4b; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article figure.code-block[data-language]::after { content: attr(data-language); position: absolute; top: 1.05em; left: 50%; transform: translateX(-50%); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: .75em; line-height: 1; color: var(--qsnote-code-label); letter-spacing: .05em; text-transform: uppercase; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article figure.code-block .code-copy { position: absolute; top: .75em; right: 10px; padding: .2em .55em; border: 1px solid #d8dce2; border-radius: 4px; background: white; color: #656d76; font-family: inherit; font-size: .75em; line-height: 1.4; cursor: pointer; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article figure.code-block .code-copy:hover { background: #eef1f6; color: #24292f; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article figure.code-block pre { margin: 0; border-radius: 0; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article blockquote { margin-left: 0; padding-left: 16px; border-left: 4px solid #d8dce2; color: #656d76; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article table { border-collapse: collapse; display: block; overflow-x: auto; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article td,.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article th { padding: 6px 12px; border: 1px solid #d8dce2; }.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article th { background: #f6f7f9; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .task-list-item { list-style: none; }.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article input[type=checkbox] { margin-right: .6em; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article figure { margin: 1em 0; }.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article figcaption { text-align: center; color: #656d76; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article eqn { display: block; overflow-x: auto; }.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside { padding: 12px; border-radius: 8px; background: #eef4ff; border-left: 4px solid #3b6fd4; }
+/* Alert asides from "alert-..." containers and GitHub-style [!NOTE] blockquotes. */
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside .alert-title { font-weight: 600; margin: 0 0 .3em; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside.alert-note { background: #ddf4ff; border-left-color: #0969da; }.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside.alert-note .alert-title { color: #0969da; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside.alert-tip { background: #dafbe1; border-left-color: #1a7f37; }.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside.alert-tip .alert-title { color: #1a7f37; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside.alert-important { background: #fbefff; border-left-color: #8250df; }.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside.alert-important .alert-title { color: #8250df; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside.alert-warning { background: #fff8c5; border-left-color: #9a6700; }.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside.alert-warning .alert-title { color: #9a6700; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside.alert-caution { background: #ffebe9; border-left-color: #cf222e; }.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside.alert-caution .alert-title { color: #cf222e; }
+/* Steps timeline from "steps" containers: counters draw numbered badges riding
+   the vertical rule; the first paragraph is the title, ★ titles mark key steps. */
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .steps > ol { list-style: none; counter-reset: qsnote-step; margin: 14px 0 0; padding: 0; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .steps > ol > li { position: relative; margin-left: 13px; padding: 0 0 26px 42px; counter-increment: qsnote-step; border-left: 1px solid #cfd1c7; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .steps > ol > li:last-child { border-left-color: transparent; padding-bottom: 0; }
+/* border-box keeps the 28px badge centred on the rule; the opaque background
+   masks the line behind it and follows the reader surface in the preview. */
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .steps > ol > li::before { content: counter(qsnote-step, decimal-leading-zero); position: absolute; left: -14px; top: -1px; box-sizing: border-box; width: 28px; height: 28px; background: var(--qsnote-surface, #fff); border: 1px solid #afb3a7; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 9px; line-height: 26px; text-align: center; color: #7c8078; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .steps > ol > li.k::before { border-color: #b93a1c; color: #b93a1c; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .steps .t { margin: 0 0 4px; font-size: .9em; font-weight: 600; line-height: 1.6; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .steps .d { margin: 0; font-size: .85em; line-height: 1.85; color: #4d524c; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article eq .katex-display { display: inline-block; margin: 0; vertical-align: middle; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .diagram { overflow: auto; margin: 16px 0; text-align: center; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .render-error { color: #b42318; white-space: pre-wrap; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .math-inline { vertical-align: middle; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .math-display { display: block; margin: 1em auto; }
+
+/* surface/foreground/scrollbar 由 setReaderStyle 注入应用主题色，缺省值仅用于首帧。 */
+:root { --qsnote-surface: #fdfdfc; --qsnote-foreground: #242424; --qsnote-scrollbar: #d8cccf; --qsnote-scrollbar-hover: #bdafb3; color-scheme: light; font: 16px/1.75 "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif; color: var(--qsnote-foreground); background: var(--qsnote-surface); }
+body { margin: 0; overflow-wrap: anywhere; }
+/* 预览区滚动条与应用内 QScrollBar 使用同一套配色和尺寸。 */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--qsnote-scrollbar); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--qsnote-scrollbar-hover); }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+main { padding: 16px 20px 60px; margin-inline: auto; }
+.vx-heading-fold-toggle { margin-left: .6em; border: 0; border-radius: 3px; background: transparent; color: #656d76; cursor: pointer; font-size: .75em; padding: .15em .4em; }
+.vx-heading-fold-toggle::before { content: '▾'; }
+.vx-heading-fold-toggle[aria-expanded=false]::before { content: '▸'; }
+.vx-heading-fold-toggle:hover,.vx-heading-fold-toggle:focus-visible { background: #e8effc; }
+.code-toolbar { position: relative; }
+.code-toolbar > .toolbar { position: absolute; top: 4px; right: 8px; }
+.toolbar button { border: 1px solid #d8dce2; border-radius: 4px; padding: 2px 8px; background: white; cursor: pointer; }
+.image-viewer { max-width: 95vw; max-height: 95vh; padding: 10px; border: none; }
+.image-viewer img { max-height: 90vh; object-fit: contain; cursor: zoom-out; }
+.image-viewer::backdrop { background: #000b; }
+:root[data-theme=dark] { color-scheme: dark; }
+[data-theme=dark] .vx-heading-fold-toggle { color: #aab6c4; }
+[data-theme=dark] .toolbar button { background: #242c36; color: #e6edf3; border-color: #485463; }
+[data-theme=dark] .vx-heading-fold-toggle:hover,[data-theme=dark] .vx-heading-fold-toggle:focus-visible { background: #344457; }
+@media (max-width: 500px) { main { padding: 16px; } }
+@media print { main { max-width: none; padding: 0; } pre,table,.diagram { break-inside: avoid; } }
+@media print { .vx-heading-fold-toggle,.code-copy { display: none; } .vx-heading-fold-content[hidden] { display: block; } }
+#content > .qsnote-article { font: inherit; color: inherit; background: transparent; }
+.qsnote-article img { cursor: zoom-in; }
+
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article { --qsnote-code-background: #282c34; --qsnote-code-foreground: #abb2bf; --qsnote-inline-code-background: #282c34; --qsnote-inline-code-foreground: #d05a6e; --qsnote-code-header: #21252b; --qsnote-code-label: #9da4b1; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article th { background: #242c36; color: #e6edf3; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article a { color: #8cb4ff; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article blockquote,[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article figcaption { color: #aab6c4; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article td,[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article th,[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article h1,[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article h2,[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article blockquote { border-color: #485463; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article aside { background: #25364e; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article img { height: auto; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .code-block .code-copy { border-color: #3b4048; background: #21252b; color: #9da4b1; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .code-block .code-copy:hover { background: #2c313a; color: #e6edf3; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .steps > ol > li { border-left-color: #485463; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .steps > ol > li:last-child { border-left-color: transparent; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .steps > ol > li::before { border-color: #566070; color: #9da4b1; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .steps > ol > li.k::before { border-color: #e06c75; color: #e06c75; }
+[data-theme=dark] .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .steps .d { color: #aab6c4; }
+
+/* Light token colors from highlight.css are unreadable on the dark code panel. */
+[data-theme=dark] .token.comment,[data-theme=dark] .token.prolog,[data-theme=dark] .token.doctype,[data-theme=dark] .token.cdata { color: #7f8794; }
+[data-theme=dark] .token.punctuation { color: #abb2bf; }
+[data-theme=dark] .token.property,[data-theme=dark] .token.tag,[data-theme=dark] .token.boolean,[data-theme=dark] .token.number,[data-theme=dark] .token.constant,[data-theme=dark] .token.symbol,[data-theme=dark] .token.deleted { color: #d19a66; }
+[data-theme=dark] .token.selector,[data-theme=dark] .token.attr-name,[data-theme=dark] .token.string,[data-theme=dark] .token.char,[data-theme=dark] .token.builtin,[data-theme=dark] .token.inserted { color: #98c379; }
+[data-theme=dark] .token.operator,[data-theme=dark] .token.entity,[data-theme=dark] .token.url { color: #56b6c2; }
+[data-theme=dark] .token.atrule,[data-theme=dark] .token.attr-value,[data-theme=dark] .token.keyword { color: #c678dd; }
+[data-theme=dark] .token.function,[data-theme=dark] .token.class-name { color: #61aeee; }
+[data-theme=dark] .token.regex,[data-theme=dark] .token.important,[data-theme=dark] .token.variable { color: #e06c75; }
+:root{--qsnote-surface:#ffffff;--qsnote-foreground:#0b0f19;--qsnote-scrollbar:#cfd6e0;--qsnote-scrollbar-hover:#b3bfcf;}.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article{color:inherit;background:transparent;}body{margin:32px auto;padding:0 24px;max-width:900px;color:var(--qsnote-foreground);background:var(--qsnote-surface);}.chapter{page-break-before:always;}h1,h2,h3{page-break-after:avoid;}nav ol{list-style:none;}nav a{color:inherit;}@media print{body{margin:0;max-width:none;padding:0;}pre,table,.diagram{break-inside:avoid;}}</style></head><body><nav epub:type="toc"><h2>目录</h2><ol><li><a href="#chapter-1">1 正文</a></li></ol></nav><div class="chapter" id="chapter-1"><h1>1 正文</h1><article class="qsnote-article" xmlns="http://www.w3.org/1999/xhtml"><details><summary>文档元数据</summary><pre>{"title":"语法示例文章","date":"2026-11-17","tags":["Markdown"]}</pre></details>
+<h1 id="chapter-1-示例正文">示例正文</h1>
+<figure><img width="64" alt="" height="64" src="data:image/png;base64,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" style="width: 64px; height: 64px;"/><figcaption>图标</figcaption></figure>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">名称</th>
+<th style="text-align:right">状态</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>项目</strong></td>
+<td style="text-align:right">12</td>
+</tr>
+</tbody>
+</table>
+<aside class="alert-info"><p>检查依赖。</p>
+</aside>
+</article></div></body></html>

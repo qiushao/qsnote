@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 import tempfile
+from urllib.parse import unquote
 from xml.etree import ElementTree
 
 from run import launch
@@ -34,6 +35,25 @@ COMMON = """# 标题😀
 
 SAMPLES = {"lf": COMMON, "crlf": COMMON.replace("\n", "\r\n"),
            "continuation": "- 文字\n\t[链接](a.md)\n", "automatic": "https://example.org www.example.org\n"}
+
+
+SAMPLES.update({"cross": """[[toc]]
+
+# Hello **中** `X`
+
+[前往][tag] 和 ![图][asset] [^b] [^a] [^b] ^[行内]
+
+## Hello 中 X
+
+# Hello 中 X
+
+[tag]: /doc?q=1 "标题"
+[asset]: icon.png
+
+[^a]: 第一段 **加粗**
+[^b]: 第二段
+""", "missing": "# A\n\n[普通][missing] 和 [^none]\n",
+                 "ids": "# X\n\n## x-1\n\n# X\n\n# 中文！  A\n"})
 
 
 def run(binary, samples):
@@ -83,6 +103,35 @@ def check_common(result, source):
     assert [e.get("style") for e in root.findall(".//td")] == ["text-align:left", "text-align:right"]
 
 
+def check_shared(result, source):
+    root = dom(result)
+    parsed = result["parsed"]
+    nodes = parsed["nodes"]
+    raw = source.encode("utf-16-le")
+    for node in nodes:
+        start, end = node["range"]
+        if start < 0:
+            continue
+        assert 0 <= start <= end <= len(raw) // 2
+        text = raw[start * 2:end * 2].decode("utf-16-le")
+        assert not text.endswith("\r")
+        if node.get("text") in ("中", "😀", "列一", "列二", "链接"):
+            assert text == node["text"], node
+    headings = [nodes[i] for i in parsed["headings"]]
+    assert [(n["level"], n["id"]) for n in headings] == [
+        (int(e.tag[1]), e.get("id")) for e in root if e.tag in ("h1", "h2")]
+    if root.find("nav") is not None:
+        assert len(parsed["contents"]) == 1
+        assert [(n["text"], "#" + n["id"]) for n in headings] == [
+            (a.text, unquote(a.get("href"))) for a in root.findall("nav//a")]
+    refs = [(n["id"], n["url"]) for n in nodes if "id" in n and "url" in n]
+    assert refs == [(a.get("id"), a.get("href")) for a in root.findall(".//sup/a")]
+    if refs:
+        bodies = [nodes[nodes[i]["children"][0]] for i in parsed["footnotes"]]
+        texts = [(body["text"] if "text" in body else nodes[body["children"][0]]["text"]).rstrip() for body in bodies]
+        assert texts == [p.text.rstrip() for p in root.findall("section/ol/li/p")] == ["第二段", "第一段", "行内"]
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
@@ -95,3 +144,14 @@ if __name__ == "__main__":
     assert link["url"] == dom(continuation).find("ul/li/a").get("href") == "a.md"
     automatic = results["automatic.md"]
     assert [a.get("href") for a in dom(automatic).iter("a")] == ["https://example.org"]
+    for name, source in SAMPLES.items():
+        check_shared(results[name + ".md"], source)
+    article = results["cross.md"]["parsed"]
+    link, image = [article["nodes"][i] for i in article["resources"]]
+    root = dom(results["cross.md"])
+    assert link["url"] == root.find("p/a").get("href") and link["title"] == root.find("p/a").get("title")
+    assert image["url"] == root.find("p/img").get("src")
+    assert not results["missing.md"]["parsed"]["resources"]
+    parsed = continuation["parsed"]
+    start, end = parsed["nodes"][parsed["resources"][0]]["range"]
+    assert SAMPLES["continuation"][start:end] == "[链接](a.md)"
