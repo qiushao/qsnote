@@ -5,6 +5,7 @@
 #include <QAbstractTextDocumentLayout>
 #include <QJsonArray>
 #include <QSettings>
+#include <QScrollBar>
 #include <QTextBlock>
 #include "ui/InplacePreview.h"
 #include "ui/MarkdownEditor.h"
@@ -23,6 +24,7 @@
 #include <QTreeWidget>
 #include <QWebEngineView>
 #include "ui/MarkdownPreview.h"
+#include "ui/ReadingView.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
@@ -534,6 +536,54 @@ static void captureEditor(QTextEdit *editor, const QString &mode) {
                               {"selection", QJsonArray{cursor.selectionStart(), cursor.selectionEnd()}},
                               {"font", editor->font().toString()}, {"dpi", editor->logicalDpiY()}};
     saveFixture(mode + ".json", QString::fromUtf8(QJsonDocument(metrics).toJson(QJsonDocument::Compact)));
+}
+
+int probeReadingScroll(const QString &backend) {
+    if (backend != "native" && backend != "web") qFatal("Unknown reading backend");
+    const bool native = backend == "native";
+    qApp->setProperty("nativeReading", native);
+    MarkdownPreview preview;
+    preview.resize(900, 500);
+    preview.show();
+    const QString section = "## Heading\n\n中文 🌱 **text** for test.\n\n";
+    render(preview, section.repeated(1500), "scroll");
+    auto *reader = preview.findChild<QTextEdit *>();
+    if (bool(reader) != native || bool(preview.findChild<QWebEngineView *>()) == native) qFatal("Wrong backend");
+    auto *web = native ? nullptr : &webView(preview);
+    waitForEvents(150);
+    if (auto *view = preview.findChild<ReadingView *>()) {
+        for (int line = 0; line < 6000; line += 2) {
+            const int position = view->positionForLine(line);
+            const auto block = view->document()->findBlock(position);
+            if (block.position() != position || view->lineForPosition(position + block.length() - 2) != line
+                || block.text() != (line % 4 ? "中文 🌱 text for test." : "Heading"))
+                qFatal("Wrong source mapping at %d", line);
+        }
+    }
+    int reverse = -1;
+    QObject::connect(&preview, &MarkdownPreview::sourceLineChanged, &preview, [&](int value) { reverse = value; });
+    auto query = [&](bool dirty) {
+        int result = -2;
+        if (!preview.querySyncLine(dirty, [&](int value) { result = value; })) qFatal("No sync line query");
+        for (int i = 0; i < 200 && result == -2; ++i) waitForEvents(5);
+        if (result == -2) qFatal("Missing sync line");
+        return result;
+    };
+    for (int i = 0; i < 40; ++i) {
+        const int target = 137 * (i % 2 ? 40 - i : i);
+        reverse = -1;
+        preview.scrollToLine(target);
+        waitForEvents(100);
+        const int line = query(false);
+        if (qAbs(line - target) > 1 || reverse != -1 || query(true) != -1) qFatal("Forward mismatch %d at %d, echo %d", line, target, reverse);
+        const auto y = native ? reader->verticalScrollBar()->value() : evaluate(*web, "scrollY").toInt();
+        if (native) reader->verticalScrollBar()->setValue(y + 120);
+        else evaluate(*web, "window.scrollBy(0,120); true");
+        for (int j = 0; j < 200 && reverse < 0; ++j) waitForEvents(5);
+        if (qAbs(reverse - target - 4) > 1 || query(false) != reverse) qFatal("Reverse mismatch %d at %d", reverse, target);
+        printf("%d %d %d %d\n", target, y, line, reverse);
+    }
+    return 0;
 }
 
 int probeReadingWorkspace(const QString &backend) {

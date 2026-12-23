@@ -151,6 +151,7 @@ MarkdownPreview::MarkdownPreview(QWidget *parent) : QWidget(parent), bridge_(new
     if (qApp->property("nativeReading").toBool()) {
         reader_ = new ReadingView(this);
         layout->addWidget(reader_);
+        connect(reader_, &ReadingView::sourceLineChanged, this, &MarkdownPreview::sourceLineChanged);
         setFocusProxy(reader_);
         setFocusPolicy(reader_->focusPolicy());
         return;
@@ -530,6 +531,12 @@ void MarkdownPreview::scrollToAnchor(const QString &anchor) {
 }
 
 void MarkdownPreview::scrollToLine(int line, bool center) {
+#ifdef QSNOTE_BUILD_PERF
+    if (reader_ && loading_) {
+        reader_->scrollToLine(line, center);
+        return;
+    }
+#endif
     if (ready_) emit bridge_->scrollRequested(revision_, qMax(0, line), center);
     else {
         pendingLine_ = qMax(0, line);
@@ -538,6 +545,13 @@ void MarkdownPreview::scrollToLine(int line, bool center) {
 }
 
 bool MarkdownPreview::querySyncLine(bool onlyIfUserScrolled, const std::function<void(int)> &callback) {
+#ifdef QSNOTE_BUILD_PERF
+    if (reader_ && loading_) {
+        const int line = reader_->syncLine(onlyIfUserScrolled);
+        QTimer::singleShot(0, this, [callback, line] { callback(line); });
+        return true;
+    }
+#endif
     if (!ready_) return false;
     const int requestId = ++syncLineRequestId_;
     syncLineCallbacks_.insert(requestId, callback);

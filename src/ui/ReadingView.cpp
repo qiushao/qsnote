@@ -14,6 +14,7 @@
 #include <QTextBlock>
 #include <QTextFrame>
 #include <QUrl>
+#include <algorithm>
 
 // Keep padding out of the selected text. Letter spacing adds space after the grapheme.
 static void padAfter(QTextCursor cursor) {
@@ -81,6 +82,11 @@ static void paintCodePanel(QPainter &painter, const QRectF &rect, qreal header, 
 ReadingView::ReadingView(QWidget *parent) : QTextEdit(parent) {
     setFrameShape(QFrame::NoFrame);
     setReadOnly(true);
+    scrollTimer_.setSingleShot(true);
+    connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
+        if (!layingOut_) scrollTimer_.start(80);
+    });
+    connect(&scrollTimer_, &QTimer::timeout, this, [this] { emit sourceLineChanged(currentLine()); });
     verticalScrollBar()->setStyleSheet("QScrollBar:vertical { width: 8px; }");
 }
 
@@ -88,6 +94,7 @@ void ReadingView::setSource(const QString &source, const QString &directory) {
     source_ = source;
     directory_ = directory;
     moveCursor(QTextCursor::Start);
+    scrollTimer_.stop();
     reflow();
 }
 
@@ -264,7 +271,9 @@ static void insertCode(QTextCursor &cursor, const ArticleNode &node, int size, q
     line.setLeftMargin(16);
     line.setRightMargin(16);
     line.setLineHeight(lineHeight, QTextBlockFormat::FixedHeight);
+    int sourceLine = block.intProperty(SourceLine);
     for (const auto &text : code.split('\n')) {
+        line.setProperty(SourceLine, ++sourceLine);
         cursor.insertBlock(line, format);
         cursor.insertText(text, format);
         line.setTopMargin(0);
@@ -306,6 +315,13 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
     bool singleBreak = false;
     int previousList = -1;
     const auto article = parseArticleMarkdown(source);
+    QList<int> starts{0};
+    for (int i = 0; i < source.size(); ++i) {
+        if (source.at(i) == '\n') starts.append(i + 1);
+    }
+    auto lineOf = [&](int offset) {
+        return int(std::upper_bound(starts.cbegin(), starts.cend(), offset) - starts.cbegin()) - 1;
+    };
     QHash<int, QTextBlock> tables;
     // The Linux WebEngine sample advances Noto Color Emoji by 20 px at 16 px body size.
     static const QRegularExpression pictograph(R"((?=\p{Extended_Pictographic})\X)");
@@ -337,6 +353,7 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
                 if (Theme::isDark()) format.setForeground(QColor("#e6edf3"));
             } else {
                 QTextBlockFormat row;
+                row.setProperty(SourceLine, lineOf(node.start));
                 row.setLineHeight(cursor.blockFormat().lineHeight(), QTextBlockFormat::FixedHeight);
                 cursor.insertBlock(row, format);
             }
@@ -353,6 +370,7 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
             if (heading && node.level > 2) qFatal("Unsupported heading level");
             const auto size = font.pixelSize() * (heading ? 1.5 : 1.);
             QTextBlockFormat block;
+            block.setProperty(SourceLine, lineOf(node.start));
             int list = -1;
             int depth = 0;
             for (int j = parents[i]; j >= 0; j = parents[j]) {
@@ -552,8 +570,54 @@ void ReadingView::reflow() {
         auto line = block.layout()->lineForTextPosition(start);
         if (line.textStart() == start) line.setPosition(line.position() + QPointF(4, 0));
     }
+    // Both axes use the same block boundaries. Blank source lines interpolate
+    // between neighbours, and line zero includes the document's top padding.
+    points_ = {{0, 0, 0}};
+    for (auto block = document()->begin(); block.isValid(); block = block.next()) {
+        const int line = block.blockFormat().intProperty(SourceLine);
+        if (line <= points_.last().line || !block.isVisible()) continue;
+        points_.append({line, block.position(), document()->documentLayout()->blockBoundingRect(block).top()});
+    }
+    points_.append({int(source_.count('\n')) + 1, document()->characterCount() - 1, document()->size().height()});
     auto cursor = textCursor();
     cursor.setPosition(anchor);
     cursor.setPosition(position, QTextCursor::KeepAnchor);
     setTextCursor(cursor);
+}
+
+int ReadingView::positionForLine(int line) const {
+    const auto it = std::upper_bound(points_.cbegin(), points_.cend() - 1, qMax(0, line),
+                                     [](int value, const Point &point) { return value < point.line; });
+    return (it - 1)->position;
+}
+
+int ReadingView::lineForPosition(int position) const {
+    const auto it = std::upper_bound(points_.cbegin(), points_.cend() - 1, qMax(0, position),
+                                     [](int value, const Point &point) { return value < point.position; });
+    return (it - 1)->line;
+}
+
+void ReadingView::scrollToLine(int line, bool center) {
+    line = qBound(0, line, points_.last().line);
+    const auto it = std::lower_bound(points_.cbegin() + 1, points_.cend(), line,
+                                     [](const Point &point, int value) { return point.line < value; });
+    const auto &a = *(it - 1);
+    const auto y = a.y + (it->y - a.y) * (line - a.line) / (it->line - a.line);
+    QScopedValueRollback guard(layingOut_, true);
+    scrollTimer_.stop();
+    verticalScrollBar()->setValue(qRound(y - (center ? viewport()->height() / 2. : 0)));
+}
+
+int ReadingView::currentLine() const {
+    const auto y = verticalScrollBar()->value();
+    const auto it = std::upper_bound(points_.cbegin(), points_.cend() - 1, y + .5,
+                                     [](qreal value, const Point &point) { return value < point.y; });
+    const auto &a = *(it - 1);
+    return a.line + qRound((it->line - a.line) * qMax(0., y - a.y) / qMax(1., it->y - a.y));
+}
+
+int ReadingView::syncLine(bool onlyIfUserScrolled) {
+    if (onlyIfUserScrolled && !scrollTimer_.isActive()) return -1;
+    scrollTimer_.stop();
+    return currentLine();
 }
