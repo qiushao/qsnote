@@ -1,0 +1,1173 @@
+{
+  "inputs": {
+    "front-space": "---\n  title: A  \n\n---\nBody\n",
+    "front-open": "---\nno end\n",
+    "front": "---\ntitle: 示例\ntags: [a, b]\n---\n# 正文\n",
+    "front-no": "段落\n\n---\ntitle: 普通文字\n---\n",
+    "front-mix": "---\r\ntitle: 示例\r\n---\r\n摘要\r\n\r\n<!-- more -->\r\n\r\n后文\r\n",
+    "more": "前文\n\n<!-- more -->\n\n后文\n",
+    "more-no": "`<!-- more -->`\n\n<!--more-->\n\n~~~\n<!-- more -->\n~~~\n",
+    "more-mix": "引言 <!-- more --> 文字\n\n<!-- more -->\n\n**正文**\n"
+  },
+  "results": {
+    "front-mix.md": {
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            8,
+            6
+          ],
+          "range": [
+            0,
+            46
+          ],
+          "slice": "---\r\ntitle: 示例\r\n---\r\n摘要\r\n\r\n<!-- more -->\r\n\r\n后文",
+          "type": "document"
+        },
+        {
+          "literal": "title: 示例\n",
+          "position": [
+            1,
+            1,
+            3,
+            3
+          ],
+          "range": [
+            0,
+            19
+          ],
+          "slice": "---\r\ntitle: 示例\r\n---",
+          "type": "frontmatter"
+        },
+        {
+          "position": [
+            4,
+            1,
+            4,
+            6
+          ],
+          "range": [
+            21,
+            23
+          ],
+          "slice": "摘要",
+          "type": "paragraph"
+        },
+        {
+          "literal": "摘要",
+          "position": [
+            4,
+            1,
+            4,
+            6
+          ],
+          "range": [
+            21,
+            23
+          ],
+          "slice": "摘要",
+          "type": "text"
+        },
+        {
+          "literal": "<!-- more -->\n",
+          "position": [
+            6,
+            1,
+            5,
+            0
+          ],
+          "range": [
+            27,
+            26
+          ],
+          "slice": "<!-- more -->\r\n\r\n后文\r\n",
+          "type": "html_block"
+        },
+        {
+          "position": [
+            8,
+            1,
+            8,
+            6
+          ],
+          "range": [
+            44,
+            46
+          ],
+          "slice": "后文",
+          "type": "paragraph"
+        },
+        {
+          "literal": "后文",
+          "position": [
+            8,
+            1,
+            8,
+            6
+          ],
+          "range": [
+            44,
+            46
+          ],
+          "slice": "后文",
+          "type": "text"
+        }
+      ],
+      "parsed": {
+        "contents": [],
+        "footnotes": [],
+        "headings": [],
+        "nodes": [
+          {
+            "children": [
+              1,
+              2,
+              4,
+              5
+            ],
+            "range": [
+              0,
+              46
+            ],
+            "type": 1
+          },
+          {
+            "children": [],
+            "range": [
+              0,
+              19
+            ],
+            "text": "title: 示例\n",
+            "type": 12
+          },
+          {
+            "children": [
+              3
+            ],
+            "range": [
+              21,
+              23
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              21,
+              23
+            ],
+            "text": "摘要",
+            "type": 17
+          },
+          {
+            "children": [],
+            "range": [
+              27,
+              27
+            ],
+            "text": "<!-- more -->\n",
+            "type": 6
+          },
+          {
+            "children": [
+              6
+            ],
+            "range": [
+              44,
+              46
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              44,
+              46
+            ],
+            "text": "后文",
+            "type": 17
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><details><summary>文档元数据</summary><pre>title: 示例</pre></details>\n<p>摘要</p>\n<!-- more -->\n<p>后文</p>\n</article>"
+    },
+    "front-no.md": {
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            5,
+            3
+          ],
+          "range": [
+            0,
+            23
+          ],
+          "slice": "段落\n\n---\ntitle: 普通文字\n---",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            6
+          ],
+          "range": [
+            0,
+            2
+          ],
+          "slice": "段落",
+          "type": "paragraph"
+        },
+        {
+          "literal": "段落",
+          "position": [
+            1,
+            1,
+            1,
+            6
+          ],
+          "range": [
+            0,
+            2
+          ],
+          "slice": "段落",
+          "type": "text"
+        },
+        {
+          "position": [
+            3,
+            1,
+            3,
+            3
+          ],
+          "range": [
+            4,
+            7
+          ],
+          "slice": "---",
+          "type": "thematic_break"
+        },
+        {
+          "position": [
+            4,
+            1,
+            5,
+            3
+          ],
+          "range": [
+            8,
+            23
+          ],
+          "slice": "title: 普通文字\n---",
+          "type": "heading"
+        },
+        {
+          "literal": "title: 普通文字",
+          "position": [
+            4,
+            1,
+            4,
+            19
+          ],
+          "range": [
+            8,
+            19
+          ],
+          "slice": "title: 普通文字",
+          "type": "text"
+        }
+      ],
+      "parsed": {
+        "contents": [],
+        "footnotes": [],
+        "headings": [
+          4
+        ],
+        "nodes": [
+          {
+            "children": [
+              1,
+              3,
+              4
+            ],
+            "range": [
+              0,
+              23
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2
+            ],
+            "range": [
+              0,
+              2
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              0,
+              2
+            ],
+            "text": "段落",
+            "type": 17
+          },
+          {
+            "children": [],
+            "range": [
+              4,
+              7
+            ],
+            "type": 10
+          },
+          {
+            "children": [
+              5
+            ],
+            "id": "title:-普通文字",
+            "level": 2,
+            "range": [
+              8,
+              23
+            ],
+            "text": "title: 普通文字",
+            "type": 9
+          },
+          {
+            "children": [],
+            "range": [
+              8,
+              19
+            ],
+            "text": "title: 普通文字",
+            "type": 17
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><p>段落</p>\n<hr/>\n<h2 id=\"title:-普通文字\">title: 普通文字</h2>\n</article>"
+    },
+    "front-open.md": {
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            2,
+            6
+          ],
+          "range": [
+            0,
+            10
+          ],
+          "slice": "---\nno end",
+          "type": "document"
+        },
+        {
+          "literal": "no end\n",
+          "position": [
+            1,
+            1,
+            2,
+            6
+          ],
+          "range": [
+            0,
+            10
+          ],
+          "slice": "---\nno end",
+          "type": "frontmatter"
+        }
+      ],
+      "parsed": {
+        "contents": [],
+        "footnotes": [],
+        "headings": [],
+        "nodes": [
+          {
+            "children": [
+              1
+            ],
+            "range": [
+              0,
+              10
+            ],
+            "type": 1
+          },
+          {
+            "children": [],
+            "range": [
+              0,
+              10
+            ],
+            "text": "no end\n",
+            "type": 12
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"/>"
+    },
+    "front-space.md": {
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            5,
+            4
+          ],
+          "range": [
+            0,
+            26
+          ],
+          "slice": "---\n  title: A  \n\n---\nBody",
+          "type": "document"
+        },
+        {
+          "literal": "  title: A  \n\n",
+          "position": [
+            1,
+            1,
+            4,
+            3
+          ],
+          "range": [
+            0,
+            21
+          ],
+          "slice": "---\n  title: A  \n\n---",
+          "type": "frontmatter"
+        },
+        {
+          "position": [
+            5,
+            1,
+            5,
+            4
+          ],
+          "range": [
+            22,
+            26
+          ],
+          "slice": "Body",
+          "type": "paragraph"
+        },
+        {
+          "literal": "Body",
+          "position": [
+            5,
+            1,
+            5,
+            4
+          ],
+          "range": [
+            22,
+            26
+          ],
+          "slice": "Body",
+          "type": "text"
+        }
+      ],
+      "parsed": {
+        "contents": [],
+        "footnotes": [],
+        "headings": [],
+        "nodes": [
+          {
+            "children": [
+              1,
+              2
+            ],
+            "range": [
+              0,
+              26
+            ],
+            "type": 1
+          },
+          {
+            "children": [],
+            "range": [
+              0,
+              21
+            ],
+            "text": "  title: A  \n\n",
+            "type": 12
+          },
+          {
+            "children": [
+              3
+            ],
+            "range": [
+              22,
+              26
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              22,
+              26
+            ],
+            "text": "Body",
+            "type": 17
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><details><summary>文档元数据</summary><pre>  title: A  \n</pre></details>\n<p>Body</p>\n</article>"
+    },
+    "front.md": {
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            5,
+            8
+          ],
+          "range": [
+            0,
+            35
+          ],
+          "slice": "---\ntitle: 示例\ntags: [a, b]\n---\n# 正文",
+          "type": "document"
+        },
+        {
+          "literal": "title: 示例\ntags: [a, b]\n",
+          "position": [
+            1,
+            1,
+            4,
+            3
+          ],
+          "range": [
+            0,
+            30
+          ],
+          "slice": "---\ntitle: 示例\ntags: [a, b]\n---",
+          "type": "frontmatter"
+        },
+        {
+          "position": [
+            5,
+            1,
+            5,
+            8
+          ],
+          "range": [
+            31,
+            35
+          ],
+          "slice": "# 正文",
+          "type": "heading"
+        },
+        {
+          "literal": "正文",
+          "position": [
+            5,
+            3,
+            5,
+            8
+          ],
+          "range": [
+            33,
+            35
+          ],
+          "slice": "正文",
+          "type": "text"
+        }
+      ],
+      "parsed": {
+        "contents": [],
+        "footnotes": [],
+        "headings": [
+          2
+        ],
+        "nodes": [
+          {
+            "children": [
+              1,
+              2
+            ],
+            "range": [
+              0,
+              35
+            ],
+            "type": 1
+          },
+          {
+            "children": [],
+            "range": [
+              0,
+              30
+            ],
+            "text": "title: 示例\ntags: [a, b]\n",
+            "type": 12
+          },
+          {
+            "children": [
+              3
+            ],
+            "id": "正文",
+            "level": 1,
+            "range": [
+              31,
+              35
+            ],
+            "text": "正文",
+            "type": 9
+          },
+          {
+            "children": [],
+            "range": [
+              33,
+              35
+            ],
+            "text": "正文",
+            "type": 17
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><details><summary>文档元数据</summary><pre>title: 示例\ntags: [a, b]</pre></details>\n<h1 id=\"正文\">正文</h1>\n</article>"
+    },
+    "more-mix.md": {
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            5,
+            10
+          ],
+          "range": [
+            0,
+            42
+          ],
+          "slice": "引言 <!-- more --> 文字\n\n<!-- more -->\n\n**正文**",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            27
+          ],
+          "range": [
+            0,
+            19
+          ],
+          "slice": "引言 <!-- more --> 文字",
+          "type": "paragraph"
+        },
+        {
+          "literal": "引言 ",
+          "position": [
+            1,
+            1,
+            1,
+            7
+          ],
+          "range": [
+            0,
+            3
+          ],
+          "slice": "引言 ",
+          "type": "text"
+        },
+        {
+          "literal": "<!-- more -->",
+          "position": [
+            1,
+            8,
+            1,
+            20
+          ],
+          "range": [
+            3,
+            16
+          ],
+          "slice": "<!-- more -->",
+          "type": "html_inline"
+        },
+        {
+          "literal": " 文字",
+          "position": [
+            1,
+            21,
+            1,
+            27
+          ],
+          "range": [
+            16,
+            19
+          ],
+          "slice": " 文字",
+          "type": "text"
+        },
+        {
+          "literal": "<!-- more -->\n",
+          "position": [
+            3,
+            1,
+            2,
+            0
+          ],
+          "range": [
+            21,
+            21
+          ],
+          "slice": "",
+          "type": "html_block"
+        },
+        {
+          "position": [
+            5,
+            1,
+            5,
+            10
+          ],
+          "range": [
+            36,
+            42
+          ],
+          "slice": "**正文**",
+          "type": "paragraph"
+        },
+        {
+          "position": [
+            5,
+            1,
+            5,
+            10
+          ],
+          "range": [
+            36,
+            42
+          ],
+          "slice": "**正文**",
+          "type": "strong"
+        },
+        {
+          "literal": "正文",
+          "position": [
+            5,
+            3,
+            5,
+            8
+          ],
+          "range": [
+            38,
+            40
+          ],
+          "slice": "正文",
+          "type": "text"
+        }
+      ],
+      "parsed": {
+        "contents": [],
+        "footnotes": [],
+        "headings": [],
+        "nodes": [
+          {
+            "children": [
+              1,
+              5,
+              6
+            ],
+            "range": [
+              0,
+              42
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2,
+              3,
+              4
+            ],
+            "range": [
+              0,
+              19
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              0,
+              3
+            ],
+            "text": "引言 ",
+            "type": 17
+          },
+          {
+            "children": [],
+            "range": [
+              3,
+              16
+            ],
+            "text": "<!-- more -->",
+            "type": 21
+          },
+          {
+            "children": [],
+            "range": [
+              16,
+              19
+            ],
+            "text": " 文字",
+            "type": 17
+          },
+          {
+            "children": [],
+            "range": [
+              21,
+              21
+            ],
+            "text": "<!-- more -->\n",
+            "type": 6
+          },
+          {
+            "children": [
+              7
+            ],
+            "range": [
+              36,
+              42
+            ],
+            "type": 8
+          },
+          {
+            "children": [
+              8
+            ],
+            "range": [
+              36,
+              42
+            ],
+            "type": 24
+          },
+          {
+            "children": [],
+            "range": [
+              38,
+              40
+            ],
+            "text": "正文",
+            "type": 17
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><p>引言 <!-- more --> 文字</p>\n<!-- more -->\n<p><strong>正文</strong></p>\n</article>"
+    },
+    "more-no.md": {
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            7,
+            3
+          ],
+          "range": [
+            0,
+            51
+          ],
+          "slice": "`<!-- more -->`\n\n<!--more-->\n\n~~~\n<!-- more -->\n~~~",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            15
+          ],
+          "range": [
+            0,
+            15
+          ],
+          "slice": "`<!-- more -->`",
+          "type": "paragraph"
+        },
+        {
+          "literal": "<!-- more -->",
+          "position": [
+            1,
+            1,
+            1,
+            15
+          ],
+          "range": [
+            0,
+            15
+          ],
+          "slice": "`<!-- more -->`",
+          "type": "code"
+        },
+        {
+          "literal": "<!--more-->\n",
+          "position": [
+            3,
+            1,
+            2,
+            0
+          ],
+          "range": [
+            17,
+            17
+          ],
+          "slice": "",
+          "type": "html_block"
+        },
+        {
+          "literal": "<!-- more -->\n",
+          "position": [
+            5,
+            1,
+            7,
+            3
+          ],
+          "range": [
+            30,
+            51
+          ],
+          "slice": "~~~\n<!-- more -->\n~~~",
+          "type": "code_block"
+        }
+      ],
+      "parsed": {
+        "contents": [],
+        "footnotes": [],
+        "headings": [],
+        "nodes": [
+          {
+            "children": [
+              1,
+              3,
+              4
+            ],
+            "range": [
+              0,
+              51
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2
+            ],
+            "range": [
+              0,
+              15
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              0,
+              15
+            ],
+            "text": "<!-- more -->",
+            "type": 20
+          },
+          {
+            "children": [],
+            "range": [
+              17,
+              17
+            ],
+            "text": "<!--more-->\n",
+            "type": 6
+          },
+          {
+            "children": [],
+            "range": [
+              30,
+              51
+            ],
+            "text": "<!-- more -->\n",
+            "type": 5
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><p><code>&lt;!-- more --></code></p>\n\n<figure class=\"code-block\"><button class=\"code-copy\" type=\"button\">复制</button><pre><code>&lt;!-- more -->\n</code></pre></figure>\n</article>"
+    },
+    "more.md": {
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            5,
+            6
+          ],
+          "range": [
+            0,
+            21
+          ],
+          "slice": "前文\n\n<!-- more -->\n\n后文",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            6
+          ],
+          "range": [
+            0,
+            2
+          ],
+          "slice": "前文",
+          "type": "paragraph"
+        },
+        {
+          "literal": "前文",
+          "position": [
+            1,
+            1,
+            1,
+            6
+          ],
+          "range": [
+            0,
+            2
+          ],
+          "slice": "前文",
+          "type": "text"
+        },
+        {
+          "literal": "<!-- more -->\n",
+          "position": [
+            3,
+            1,
+            2,
+            0
+          ],
+          "range": [
+            4,
+            4
+          ],
+          "slice": "",
+          "type": "html_block"
+        },
+        {
+          "position": [
+            5,
+            1,
+            5,
+            6
+          ],
+          "range": [
+            19,
+            21
+          ],
+          "slice": "后文",
+          "type": "paragraph"
+        },
+        {
+          "literal": "后文",
+          "position": [
+            5,
+            1,
+            5,
+            6
+          ],
+          "range": [
+            19,
+            21
+          ],
+          "slice": "后文",
+          "type": "text"
+        }
+      ],
+      "parsed": {
+        "contents": [],
+        "footnotes": [],
+        "headings": [],
+        "nodes": [
+          {
+            "children": [
+              1,
+              3,
+              4
+            ],
+            "range": [
+              0,
+              21
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2
+            ],
+            "range": [
+              0,
+              2
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              0,
+              2
+            ],
+            "text": "前文",
+            "type": 17
+          },
+          {
+            "children": [],
+            "range": [
+              4,
+              4
+            ],
+            "text": "<!-- more -->\n",
+            "type": 6
+          },
+          {
+            "children": [
+              5
+            ],
+            "range": [
+              19,
+              21
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              19,
+              21
+            ],
+            "text": "后文",
+            "type": 17
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article class=\"qsnote-article\" xmlns=\"http://www.w3.org/1999/xhtml\"><p>前文</p>\n<!-- more -->\n<p>后文</p>\n</article>"
+    }
+  }
+}

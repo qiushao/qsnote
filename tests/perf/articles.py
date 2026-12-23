@@ -86,6 +86,14 @@ SAMPLES.update({"images": "![图注](icon.png =100x80)\n\n![**粗** 图](a.jpg =
                 "images-mix": "前 ![图](a.png =50%x) 后\n\n![图](icon.png \"标题\")\n\n![一](a.png) ![二](b.png)\n"})
 
 
+SAMPLES.update({"inline-more": "引言 <!-- more --> 文字", "front-space": "---\n  title: A  \n\n---\nBody\n","front-open": "---\nno end\n","front": "---\ntitle: 示例\ntags: [a, b]\n---\n# 正文\n",
+                "front-no": "段落\n\n---\ntitle: 普通文字\n---\n",
+                "front-mix": "---\r\ntitle: 示例\r\n---\r\n摘要\r\n\r\n<!-- more -->\r\n\r\n后文\r\n",
+                "more": "前文\n\n<!-- more -->\n\n后文\n",
+                "more-no": "`<!-- more -->`\n\n<!--more-->\n\n~~~\n<!-- more -->\n~~~\n",
+                "more-mix": "引言 <!-- more --> 文字\n\n<!-- more -->\n\n**正文**\n"})
+
+
 def run(binary, samples):
     with tempfile.TemporaryDirectory(prefix="qsnote-articles-") as home:
         root = Path(home)
@@ -231,3 +239,13 @@ if __name__ == "__main__":
             assert n["url"] == img.get("src") and n.get("title") == img.get("title")
             assert n["image"] == {"figure": figure is not None, "label": caption,
                                   "width": img.get("width", ""), "height": img.get("height", "")}
+    for name in ("front", "front-no", "front-mix", "front-open", "front-space", "more", "more-no", "more-mix", "inline-more"):
+        sample = results[name + ".md"]
+        article = sample["parsed"]
+        assert article["metadata"] == dom(sample).findtext("details/pre", "")
+        assert len(article["markers"]) == sample["web"].count("<!-- more -->")
+        raw = SAMPLES[name].encode("utf-16-le")
+        for i in article["markers"]:
+            start, end = article["nodes"][i]["range"]
+            assert raw[start * 2:end * 2].decode("utf-16-le") == "<!-- more -->"
+        assert article["excerpt"] == (name in ("front-mix", "more", "more-mix"))

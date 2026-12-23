@@ -39,6 +39,9 @@ struct ParsedArticle {
     QList<int> resources;
     QHash<int, ArticleImage> images;
     QList<int> footnotes;
+    QString metadata;
+    QList<int> markers;
+    int excerptEnd = -1;
 };
 
 ParsedArticle parseArticleMarkdown(const QString &source);

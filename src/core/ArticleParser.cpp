@@ -10,6 +10,10 @@
 
 namespace {
 void setRange(ArticleNode &item, cmark_node *node, const LineOffsetTable &offsets, const QString &source) {
+    if (item.type == CMARK_NODE_HTML_BLOCK || item.type == CMARK_NODE_HTML_INLINE) {
+        if (!resolveHtmlNodeSpan(source, node, offsets, item.start, item.end)) item.start = item.end = -1;
+        return;
+    }
     if (!cmarkNodeSpan(node, offsets, item.start, item.end)) return;
     const int line = cmark_node_get_start_line(node) - 1;
     if (!cmark_node_get_end_column(node)) {
@@ -178,6 +182,21 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
             }
             break;
         }
+        case CMARK_NODE_FRONTMATTER: {
+            const auto block = source.mid(item.start, item.end - item.start);
+            if (item.start == 0 && block.section('\n', -1).trimmed() == "---") {
+                article.metadata = item.text;
+                if (article.metadata.endsWith('\n')) article.metadata.chop(1);
+            }
+            break;
+        }
+        case CMARK_NODE_HTML_BLOCK:
+        case CMARK_NODE_HTML_INLINE:
+            if (item.text.trimmed() == "<!-- more -->") {
+                article.markers.append(index);
+                if (article.excerptEnd < 0 && cmark_node_parent(node) == root) article.excerptEnd = index;
+            }
+            break;
         case CMARK_NODE_HEADING:
             item.level = cmark_node_get_heading_level(node);
             article.headings.append(index);
