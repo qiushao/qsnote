@@ -2,6 +2,7 @@
 #include "MarkdownEditor.h"
 #include "Theme.h"
 #include "core/DiagramRuntime.h"
+#include "core/GraphvizRenderer.h"
 #include "core/MathStylesheet.h"
 #include "core/PlantUmlRenderer.h"
 #include "core/PyplotRenderer.h"
@@ -332,6 +333,9 @@ void InplacePreview::update(const QVector<QSharedPointer<const vte::Preview>> &p
             identity.insert("directory", directory_);
             identity.insert("interpreter", PyplotEnvironment::interpreter());
         }
+        if (GraphvizRenderer::isGraphvizLanguage(request.language)) {
+            identity.insert("graphvizLocal", !DiagramRuntime::graphviz().isEmpty());
+        }
         const auto digest = QString::fromLatin1(QCryptographicHash::hash(QJsonDocument(identity).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256).toHex());
         auto cached = [&](const QString &key) -> const Image * {
             const auto previous = previousImages.constFind(key);
@@ -602,7 +606,9 @@ void InplacePreview::renderNext() {
         return;
     }
     const auto &request = requests_[next_];
-    runningLocal_ = request.language == "pyplot" || request.language == "sfdp"
+    const bool localGraphviz = GraphvizRenderer::isGraphvizLanguage(request.language)
+        && (request.language == "sfdp" || !DiagramRuntime::graphviz().isEmpty());
+    runningLocal_ = request.language == "pyplot" || localGraphviz
         || request.language == "plantuml" || request.language == "puml";
     if (!runningLocal_) {
         ensurePage();
@@ -627,50 +633,37 @@ void InplacePreview::renderNext() {
         renderer->render(request.text, notebookRoot_, directory_);
         return;
     }
-    if (request.language == "sfdp") {
-        const auto startGraphviz = [this, generation = generation_, index = next_, text = request.text](const QString &downloadError) {
-            if (generation != generation_) return;
-            if (!downloadError.isEmpty()) {
-                rendered(generation, index, {}, 0, 0, downloadError);
-                return;
+    if (localGraphviz) {
+        auto *renderer = new GraphvizRenderer(this);
+        cancelRender_ = [this, renderer] {
+            renderer->disconnect(this);
+            renderer->cancel();
+            // kill() is asynchronous. Retire the renderer after QProcess has reaped the child.
+            if (renderer->isRunning()) {
+                renderer->setParent(nullptr);
+                connect(renderer, &GraphvizRenderer::finished, renderer, &QObject::deleteLater);
+            } else {
+                renderer->deleteLater();
             }
-            const auto executable = DiagramRuntime::graphviz();
-            if (executable.isEmpty()) {
-                rendered(generation, index, {}, 0, 0, QCoreApplication::translate("InplacePreview", "未找到 Graphviz，请允许自动下载图表运行时，或手动安装 Graphviz。"));
-                return;
-            }
-            auto *process = new QProcess(this);
-            cancelRender_ = [this, process] {
-                process->disconnect(this);
-                process->kill();
-                process->deleteLater();
-            };
-            const auto complete = [this, process, generation, index](const QByteArray &png, const QString &error) {
-                const auto image = QImage::fromData(png);
-                rendered(generation, index, QString::fromLatin1(png.toBase64()), image.width(), image.height(), error);
-                process->deleteLater();
-            };
-            connect(process, &QProcess::errorOccurred, this, [process, complete](QProcess::ProcessError error) {
-                if (error == QProcess::FailedToStart) complete({}, QCoreApplication::translate("InplacePreview", "无法启动 Graphviz：") + process->errorString());
-            });
-            connect(process, &QProcess::finished, this, [process, complete](int exitCode, QProcess::ExitStatus status) {
-                if (status == QProcess::NormalExit && exitCode == 0) complete(process->readAllStandardOutput(), {});
-                else
-                    complete({}, QCoreApplication::translate("InplacePreview", "Graphviz 渲染失败：") + QString::fromUtf8(process->readAllStandardError()).right(2000));
-            });
-            connect(process, &QProcess::started, this, [process, text] {
-                process->write(text.toUtf8());
-                process->closeWriteChannel();
-            });
-            QTimer::singleShot(30000, process, [process] { process->kill(); });
-            process->setProcessEnvironment(DiagramRuntime::environment());
-            process->start(executable, {"-Ksfdp", "-Tpng"});
         };
-        if (DiagramRuntime::graphviz().isEmpty()) {
-            DiagramRuntime::ensureAvailable(false, true, this, startGraphviz);
-        } else {
-            startGraphviz({});
-        }
+        const qreal scale = renderStyle_.value("scale").toDouble(1.0);
+        const qreal zoom = renderStyle_.value("zoom").toDouble(1.0);
+        connect(renderer, &GraphvizRenderer::finished, this,
+                [this, renderer, generation = generation_, index = next_, scale, zoom](const QByteArray &svg, const QString &error) {
+                    if (!error.isEmpty()) {
+                        rendered(generation, index, {}, 0, 0, error);
+                    } else {
+                        const auto raster = GraphvizRenderer::rasterizeSvg(svg, scale * 2.0, zoom);
+                        if (raster.png.isEmpty()) {
+                            rendered(generation, index, {}, 0, 0, QCoreApplication::translate("GraphvizRenderer", "未生成有效 SVG 图像。"));
+                        } else {
+                            rendered(generation, index, QString::fromLatin1(raster.png.toBase64()),
+                                     raster.logicalSize.width(), raster.logicalSize.height(), {});
+                        }
+                    }
+                    renderer->deleteLater();
+                });
+        renderer->render(request.text, request.language, request.language == "sfdp");
         return;
     }
     if (request.language == "plantuml" || request.language == "puml") {
@@ -724,7 +717,7 @@ void InplacePreview::rendered(int generation, int index, const QString &png, int
         if (!image.pixmap.isNull() && width > 0 && height > 0) {
             // Native PNGs have no editor zoom applied yet.
             const auto &language = requests_[index].language;
-            if (language == "pyplot" || language == "plantuml" || language == "puml" || language == "sfdp") {
+            if (language == "pyplot" || language == "plantuml" || language == "puml") {
                 image.size *= static_cast<double>(editor_->editorFontPointSize()) / editor_->baseEditorFontPointSize();
             }
             attach(index, image);

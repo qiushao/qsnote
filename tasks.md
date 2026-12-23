@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　F03b，Graphviz 就地卡片。
-- **下一项**　F03c，Graphviz 交互阅读。
-- **最近通过**　2026-12-23，F03a Graphviz 静态导出，全部 9 种语言改走本地 dot + QSvgRenderer（零网页），缺 dot 自动离线回退 Viz.js，导出组 3/3。正式版阅读仍为 WebEngine。
+- **当前任务**　F03c，Graphviz 交互阅读。
+- **下一项**　F04，LayerArch。
+- **最近通过**　2026-12-23，F03b Graphviz 就地卡片，全部 9 种语言就地复用本地 dot + QSvgRenderer（零图表网页请求），缺 dot 自动离线回退 Viz.js，离屏与 X11、预览 5/5 通过。正式版阅读仍为 WebEngine。
 - **阻塞项**　E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -291,7 +291,9 @@
   - [x] **F03a**　静态导出。
     - 2026-12-23 | `288d00d` + GraphvizRenderer / ArticleRenderer | Linux Qt 6.4.2 Release，Graphviz `dot` 2.43.0。可行性对照证实系统 `dot -K<engine> -Tsvg` 覆盖全部 9 种语言（含 Viz.js 不支持的 `sfdp`）并输出纯 SVG 1.1；为修复 `QSvgRenderer` 将 `Times,serif` 等逗号字体族回退到无衬线的问题，新增 `GraphvizRenderer` 规范化 CSS 字体族列表并按 `viewBox` 向上取整逻辑尺寸与 2× 栅格化输出 PNG。仅在检测到本地 `dot` 且整篇可原生渲染时走原生路径，无本地 `dot` 时自动保持原 WebEngine 离线 Viz.js 回退。
     - 15 组样本（9 种引擎、`chinese`、`transparent`、`html` 表格粗斜体、`record` 双向箭头、语法错误 `bad`、混有 `$x$` 的 `fallback`）各测严格与宽松模式：14 组纯 Graphviz 样本网页数 1 → 0，其中 `graphviz`/`neato`/`twopi`/`circo`/`fdp`/`osage`/`patchwork`/`transparent` 逻辑尺寸与 Viz.js 逐像素一致（如 `62×116`、`134×55`、`188×44`），2× PNG 尺寸准确、`transparent` 透明背景 alpha = 0（其余 alpha = 255）、`chinese` 边标签不压线且 `html` 粗斜体及 `record` 双向箭头正确、`sfdp` 原生输出 `252×44`（2× `504×88`，Viz.js 不支持）、严格错误含 `dot 图表渲染失败` 与 `syntax error in line 2`、宽松保留源码与 `.render-error`、`fallback` 回退网页（1 页）；清空 `PATH` 测 `nodot` 全部自动回退 Viz.js 并与 `web` 完全一致。过滤、缓存、PlantUML/Pyplot 导出、离线帮助、导出组 3/3（`render_docs` 原生文章数 1 → 2）与常规 clang-tidy `qsnote` 构建均通过。`third_party/vnote-web.qrc` 内 Viz.js 仍保留用于离线回退。[改前基线、实测数据和日志](tests/perf/results/F03a-288d00d-linux/)。
-  - [ ] **F03b**　就地卡片。
+  - [x] **F03b**　就地卡片。
+    - 2026-12-23 | `245e4a1` + InplacePreview | Linux Qt 6.4.2 Release，Graphviz `dot` 2.43.0。改前仅 `sfdp` 走本地 `dot -Tpng` 且取消直接销毁 `QProcess`，其余 8 种语言均发图表网页请求交由 Viz.js（`Unexpected webRequests=1 (expectWeb=0) on dot`）。现当本地存在 `dot` 时全部 9 种语言（`dot`、`graphviz`、`neato`、`twopi`、`circo`、`fdp`、`sfdp`、`osage`、`patchwork`）统一经 `GraphvizRenderer` 输出 SVG 并按 `scale × 2` 与编辑器缩放倍数矢量栅格化，取消时异步等待子进程回收再销毁，无本地 `dot` 时除 `sfdp` 保留本地提示外其余 8 种自动回退 Viz.js 离线渲染。同步更新 `benchmarkInplace` 断言本地 `dot` 图表网页请求为 0。
+    - 离屏与 X11（`xcb`，本机分数缩放 1.2×）全量通过：9 种引擎及 `transparent`、`chinese`、`html`、`record` 均为 `webReq 0`、`dotCalls 1`；`transparent` 透明背景 alpha = 0（其余 255）；无关正文编辑命中缓存（`dotCalls 0`）；放大重绘矢量分辨率（离屏 `140×262` → `164×306`、X11 `168×314` → `197×367`，逻辑 `70×131` → `82×153`，`dotCalls 1`），还原命中缓存（`dotCalls 0`）；语法错误记录 `Graphviz 渲染失败` 与 `syntax error in line 2` 后可恢复；测试慢进程取消后 PID 消失、`pending 0` 且无 `QProcess` 销毁警告；真实 30 秒超时（离屏 29.90 s、X11 29.82 s）记录 `Graphviz 渲染超时` 后恢复正常；空 `PATH`（`nodot`）自动回退 Viz.js（`webReq 1`，X11 下 `graphviz`/`twopi`/`circo`/`fdp`/`osage`/`patchwork`/`transparent` 像素尺寸与原生逐像素一致，`sfdp` 报错不卡死）。预览组 5/5 与常规 clang-tidy `qsnote` 构建均通过。Prism 源码高亮及无本地 `dot` 时的离线回退仍保留网页路径。[改前失败、实测数据和日志](tests/perf/results/F03b-245e4a1-linux/)。
   - [ ] **F03c**　交互阅读。
 - [ ] **F04 LayerArch**　按 [语法规范](docs/user/reference/layer-arch-syntax-spec.md) 和 `layer-arch.js` 移植解析、布局与绘制。验证跨列、继承、E001～E009 和行号。
 - [ ] **F05 plot**　对齐 `simple-plot.js` 的表达式、限制、隐式乘法、采样、渐近线和纵轴范围，再核对 `plot.js` 的刻度、渐变和发光。
@@ -556,6 +558,8 @@ F02c 需 Linux /proc、Python 3、matplotlib、PlantUML 与 Pillow，运行 `pyt
 ### Graphviz · F03
 
 F03a 需 Graphviz `dot` 与 Pillow，运行 `python3 -B tests/perf/graphviz_export.py build-perf/results/graphviz-export-$(date +%Y%m%d-%H%M%S)`。对照强制 Web（Viz.js）、原生（本地 `dot` + `QSvgRenderer`）与空 `PATH`（离线 Viz.js 回退）的 15 组严格/宽松导出样本。
+
+F03b 需 Linux `/proc`、Graphviz `dot` 与 Pillow，运行 `python3 -B tests/perf/graphviz_cards.py build-perf/results/graphviz-cards-$(date +%Y%m%d-%H%M%S)`，实窗另加 `--platform xcb`。只在隔离进程中使用计数包装与慢进程脚本。
 
 ### 回归组
 

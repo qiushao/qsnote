@@ -355,6 +355,172 @@ static int checkPyplotCards() {
     return 0;
 }
 
+static int checkGraphvizCards(const QString &mode) {
+    const bool native = mode == "native";
+    const auto dotLog = QDir::current().absoluteFilePath("dot.log");
+    auto countCalls = [&] {
+        QFile f(dotLog);
+        if (!f.open(QIODevice::ReadOnly)) return 0;
+        return int(f.readAll().split('\n').size()) - 1;
+    };
+    auto resetLog = [&] { QFile::remove(dotLog); };
+
+    MarkdownEditor editor;
+    editor.resize(840, 620);
+    editor.setLivePreviewMode(true);
+    editor.setRenderingActive(true);
+    editor.show();
+    auto *preview = editor.findChild<InplacePreview *>();
+    int webRequests = 0;
+    QObject::connect(preview, &InplacePreview::renderRequested, &editor, [&] { ++webRequests; });
+
+    auto capture = [&](const QString &name, bool expectCard, bool expectWeb) {
+        settle(500);
+        for (int i = 0; i < 500 && preview->isBusy(); ++i) settle(20);
+        if (preview->isBusy()) qFatal("Graphviz card stayed busy on %s", qPrintable(name));
+        if (expectWeb ? (webRequests != 1) : (webRequests != 0))
+            qFatal("Unexpected webRequests=%d (expectWeb=%d) on %s", webRequests, int(expectWeb), qPrintable(name));
+        QImage card;
+        QSize size;
+        for (auto block = editor.document()->begin(); block.isValid(); block = block.next()) {
+            const auto data = vte::BlockPreviewData::get(block);
+            if (!data) continue;
+            for (const auto *item : data->getPreviewData()) {
+                const auto *image = item->getImageData();
+                if (!image) continue;
+                const auto *pixmap = editor.findImageFromDocumentResourceMgr(image->m_imageName);
+                if (!pixmap || !card.isNull()) qFatal("Missing or duplicate Graphviz card on %s", qPrintable(name));
+                card = pixmap->toImage();
+                size = image->m_imageSize;
+            }
+        }
+        if (card.isNull() == expectCard) qFatal("Wrong card presence on %s", qPrintable(name));
+        if (expectCard) {
+            const qreal dpr = editor.devicePixelRatioF();
+            const int expW = qCeil(size.width() * dpr * 2.0);
+            const int expH = qCeil(size.height() * dpr * 2.0);
+            const int tol = expectWeb ? 4 : 0;
+            if (qAbs(card.width() - expW) > tol || qAbs(card.height() - expH) > tol)
+                qFatal("Wrong pixel size on %s: got %dx%d expected %dx%d (logical %dx%d dpr %.2f)",
+                       qPrintable(name), card.width(), card.height(), expW, expH, size.width(), size.height(), dpr);
+            if (!card.save(name + ".png")) qFatal("Cannot save %s.png", qPrintable(name));
+        }
+        if (!editor.grab().save(name + "-view.png")) qFatal("Cannot save %s-view.png", qPrintable(name));
+        const int calls = countCalls();
+        printf("%s %dx%d logical %dx%d webReq %d dotCalls %d pages %lld\n", qPrintable(name),
+               card.width(), card.height(), size.width(), size.height(), webRequests, calls,
+               qlonglong(preview->findChildren<QWebEnginePage *>().size()));
+        fflush(stdout);
+        return std::make_pair(card, size);
+    };
+
+    const QList<QPair<QString, QString>> samples = {
+        {"dot", "```dot\ndigraph { a -> b [label=\"edge\"]; }\n```\n"},
+        {"graphviz", "```graphviz\ndigraph { a -> b; }\n```\n"},
+        {"neato", "```neato\ndigraph { a -> b; }\n```\n"},
+        {"twopi", "```twopi\ndigraph { a -> b; }\n```\n"},
+        {"circo", "```circo\ndigraph { a -> b; }\n```\n"},
+        {"fdp", "```fdp\ndigraph { a -> b; }\n```\n"},
+        {"osage", "```osage\ndigraph { a -> b; }\n```\n"},
+        {"patchwork", "```patchwork\ngraph { a [area=2]; b [area=1]; }\n```\n"},
+        {"transparent", "```dot\ndigraph { graph [bgcolor=transparent]; a [shape=diamond, style=filled, fillcolor=\"#eef4ff\"]; a -> b [arrowhead=vee]; }\n```\n"},
+        {"chinese", "```dot\ndigraph { node [shape=box]; \"开始\" -> \"结束\" [label=\"流向\"]; }\n```\n"},
+        {"html", "```dot\ndigraph { a [shape=none, label=<<table border=\"1\" cellborder=\"1\" cellspacing=\"0\"><tr><td><b>Bold</b></td><td><i>Italic</i></td></tr></table>>]; a -> b; }\n```\n"},
+        {"record", "```dot\ndigraph { a [shape=record, label=\"left|{mid1|mid2}|right\"]; a -> b [dir=both]; }\n```\n"},
+    };
+
+    QPair<QImage, QSize> dotBaseline;
+    for (const auto &[name, doc] : samples) {
+        resetLog();
+        webRequests = 0;
+        editor.setText(doc);
+        const auto res = capture(name, true, !native);
+        if (native && countCalls() != 1) qFatal("Expected 1 dot call on %s, got %d", qPrintable(name), countCalls());
+        if (name == "dot") dotBaseline = res;
+    }
+
+    // sfdp: native renders natively; nodot has no Viz.js support and fails gracefully.
+    resetLog();
+    webRequests = 0;
+    editor.setText("```sfdp\ndigraph { a -> b; }\n```\n");
+    capture("sfdp", native, false);
+    if (native && countCalls() != 1) qFatal("Expected 1 dot call on sfdp");
+
+    if (!native) return 0;
+
+    // Cache hit on unrelated prose edit.
+    resetLog();
+    webRequests = 0;
+    editor.setText(samples.first().second + "\nExtra prose.\n");
+    const auto cached = capture("cached-edit", true, false);
+    if (cached != dotBaseline || countCalls() != 0) qFatal("Graphviz card missed cache on prose edit");
+
+    // Zoom re-rasterizes vector SVG crisply at larger logical & pixel size; unzoom hits cache.
+    resetLog();
+    webRequests = 0;
+    editor.zoom(2);
+    const auto zoomed = capture("zoom", true, false);
+    if (zoomed.second.width() <= dotBaseline.second.width() || zoomed.first.width() <= dotBaseline.first.width() || countCalls() != 1)
+        qFatal("Graphviz zoom did not re-rasterize");
+    resetLog();
+    webRequests = 0;
+    editor.zoom(0);
+    const auto unzoomed = capture("unzoom", true, false);
+    if (unzoomed != dotBaseline || countCalls() != 0) qFatal("Graphviz unzoom did not hit cache");
+
+    // Syntax error and recovery.
+    resetLog();
+    webRequests = 0;
+    editor.setText("```dot\ndigraph {\n```\n");
+    capture("invalid", false, false);
+    if (countCalls() != 1) qFatal("Expected 1 dot call on invalid");
+    resetLog();
+    webRequests = 0;
+    editor.setText(samples.first().second);
+    const auto recovered = capture("recovered", true, false);
+    if (recovered != dotBaseline || countCalls() != 0) qFatal("Graphviz recovery mismatch");
+
+    // Cancel and real 30 s timeout using slow/dot.
+    const auto savedPath = qgetenv("PATH");
+    if (!QFile::exists("slow/dot")) qFatal("Missing slow/dot");
+    qputenv("PATH", QDir::current().absoluteFilePath("slow").toLocal8Bit() + ':' + savedPath);
+    QFile::remove("process.pid");
+    webRequests = 0;
+    editor.setText("```dot\ndigraph { cancel -> b; }\n```\n");
+    QFile pidFile("process.pid");
+    for (int i = 0; !pidFile.exists() && i < 300; ++i) settle(10);
+    if (!pidFile.open(QIODevice::ReadOnly)) qFatal("No dot process to cancel");
+    const auto procDir = "/proc/" + QString::fromLocal8Bit(pidFile.readAll().trimmed());
+    pidFile.close();
+    if (!QFileInfo::exists(procDir)) qFatal("Missing active dot process");
+    editor.setRenderingActive(false);
+    settle(300);
+    if (QFileInfo::exists(procDir) || preview->isBusy()) qFatal("Graphviz cancel failed");
+    printf("cancelled, pending 0\n");
+    fflush(stdout);
+
+    QFile::remove("process.pid");
+    webRequests = 0;
+    editor.setText("```dot\ndigraph { timeout -> b; }\n```\n");
+    QElapsedTimer clock;
+    clock.start();
+    editor.setRenderingActive(true);
+    settle(600);
+    while (preview->isBusy() && clock.elapsed() < 36000) settle(100);
+    if (clock.elapsed() < 28000 || preview->isBusy()) qFatal("Unexpected Graphviz timeout duration %lld", clock.elapsed());
+    printf("timeout %lld ms\n", clock.elapsed());
+    fflush(stdout);
+    capture("timeout", false, false);
+
+    qputenv("PATH", savedPath);
+    resetLog();
+    webRequests = 0;
+    editor.setText("```dot\ndigraph { recovered -> final; }\n```\n");
+    capture("final", true, false);
+    if (countCalls() != 1) qFatal("Expected 1 dot call after timeout recovery");
+    return 0;
+}
+
 static int checkCardCache() {
     QSettings settings;
     settings.setValue("Appearance/mode", "light");
@@ -1509,6 +1675,7 @@ int main(int argc, char **argv) {
     if (mode == "snapshots" && argc == 3) return captureSnapshots(QString::fromLocal8Bit(argv[2]));
     if (mode == "plant-cards") return checkPlantCards();
     if (mode == "pyplot-cards") return checkPyplotCards();
+    if (mode == "graphviz-cards" && argc == 3) return checkGraphvizCards(QString::fromLocal8Bit(argv[2]));
     if (mode == "card-cache") return checkCardCache();
     if (mode == "article-cards" && argc == 4) return checkArticleCards(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[3]) == "web");
     if (mode == "code-cards" && argc == 3) return checkCodeCards(QString::fromLocal8Bit(argv[2]));

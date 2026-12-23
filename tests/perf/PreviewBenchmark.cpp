@@ -1,5 +1,7 @@
 #include "ui/MainWindow.h"
+#include "core/DiagramRuntime.h"
 #include "core/EbookExporter.h"
+#include "core/GraphvizRenderer.h"
 #include "core/PyplotRenderer.h"
 #include <QApplication>
 #include <QClipboard>
@@ -379,9 +381,16 @@ int benchmarkInplace() {
         || libraries[3].toInt()) qFatal("Unneeded resources loaded for source highlighting");
     auto card = [&](const QString &lang, const QString &body, bool valid = true) {
         const int previous = requests;
+        const bool local = GraphvizRenderer::isGraphvizLanguage(lang) && !DiagramRuntime::graphviz().isEmpty();
+        const int expectedRequests = local ? 0 : 1;
         clock.restart();
         editor.setText(lang == "math" ? "$$\n" + body + "\n$$\n" : "```" + lang + "\n" + body + "\n```\n");
-        while ((requests == previous || inplace->isBusy()) && clock.elapsed() < 10000) waitForEvents(10);
+        if (local) {
+            waitForEvents(400);
+            while (inplace->isBusy() && clock.elapsed() < 10000) waitForEvents(10);
+        } else {
+            while ((requests == previous || inplace->isBusy()) && clock.elapsed() < 10000) waitForEvents(10);
+        }
         QSize size;
         for (auto block = editor.document()->begin(); block.isValid(); block = block.next()) {
             const auto previews = vte::BlockPreviewData::get(block);
@@ -393,7 +402,7 @@ int benchmarkInplace() {
         printf("%s %lld ms %dx%d requests %d cssBytes %d\n", qPrintable(lang), clock.elapsed(), size.width(),
                size.height(), requests - previous, cssBytes);
         fflush(stdout);
-        if (requests != previous + 1 || inplace->isBusy() || valid == size.isEmpty()) qFatal("Bad %s card", qPrintable(lang));
+        if (requests != previous + expectedRequests || inplace->isBusy() || valid == size.isEmpty()) qFatal("Bad %s card", qPrintable(lang));
     };
     card("math", "x^2");
     const int initialCss = cssBytes;
