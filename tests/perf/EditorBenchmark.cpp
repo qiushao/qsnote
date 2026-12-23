@@ -1158,6 +1158,7 @@ int captureSnapshots(const QString &name);
 int previewCycles();
 int previewTabs(const QString &kind, int count, const QElapsedTimer &startup);
 int probeArticleCache();
+int probeHeadings(const QString &backend);
 int probeReadingScroll(const QString &backend);
 int probeReadingWorkspace(const QString &backend);
 int probeReading(const QString &backend, const QString &theme, int width, const QString &sample);
@@ -1178,6 +1179,7 @@ int main(int argc, char **argv) {
     QSettings().setValue("General/checkUpdatesOnStartup", false);
     const auto mode = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString();
     if (mode == "pdf" || mode == "chm" || mode == "epub-reader") return benchmarkReader(mode.section('-', 0, 0));
+    if (mode == "reading-headings" && argc == 3) return probeHeadings(argv[2]);
     if (mode == "reading-scroll" && argc == 3) return probeReadingScroll(argv[2]);
     if (mode == "reading-workspace" && argc == 3) return probeReadingWorkspace(argv[2]);
     if (mode == "reading" && argc == 6) return probeReading(argv[2], argv[3], QString::fromLatin1(argv[4]).toInt(), argv[5]);

@@ -14,6 +14,8 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QProcess>
@@ -536,6 +538,104 @@ static void captureEditor(QTextEdit *editor, const QString &mode) {
                               {"selection", QJsonArray{cursor.selectionStart(), cursor.selectionEnd()}},
                               {"font", editor->font().toString()}, {"dpi", editor->logicalDpiY()}};
     saveFixture(mode + ".json", QString::fromUtf8(QJsonDocument(metrics).toJson(QJsonDocument::Compact)));
+}
+
+int probeHeadings(const QString &backend) {
+    if (backend != "native" && backend != "web") qFatal("Unknown reading backend");
+    const bool native = backend == "native";
+    qApp->setProperty("nativeReading", native);
+    MarkdownPreview preview;
+    preview.resize(700, 420);
+    preview.show();
+    const auto body = QString("中文 **text**\n\n").repeated(15);
+    render(preview, "# Start\n\n" + body + "## Notes\n\n" + body + "# Middle\n\n" + body + "## Notes\n\n" + body + "# End\n\n" + body, "headings");
+    auto *reader = preview.findChild<ReadingView *>();
+    if (bool(reader) != native || bool(preview.findChild<QWebEngineView *>()) == native) qFatal("Wrong backend");
+    auto *web = native ? nullptr : &webView(preview);
+    auto check = [&](int expected, const QString &phase) {
+        waitForEvents(180);
+        int line = -2;
+        if (!preview.querySyncLine(false, [&](int value) { line = value; })) qFatal("No sync query");
+        for (int i = 0; i < 200 && line == -2; ++i) waitForEvents(5);
+        if (line != expected) qFatal("%s line %d expected %d", qPrintable(phase), line, expected);
+        const int y = native ? reader->verticalScrollBar()->value() : evaluate(*web, "scrollY").toInt();
+        if (!preview.grab().save(phase + ".png")) qFatal("Cannot capture heading");
+        printf("%s %d %d\n", qPrintable(phase), line, y);
+        fflush(stdout);
+    };
+    preview.setHeadingFoldingEnabled(true);
+    waitForEvents(150);
+    preview.showHeadingNavigation();
+    auto *list = preview.findChild<QListWidget *>("readerHeadingList");
+    auto *query = preview.findChild<QLineEdit *>("readerHeadingFilter");
+    if (!list || !query) qFatal("Missing heading dialog");
+    for (int i = 0; i < 100 && !list->count(); ++i) waitForEvents(10);
+    if (list->count() != 5 || list->item(1)->text() != "  Notes" || list->item(3)->text() != "  Notes")
+        qFatal("Wrong heading hierarchy");
+    query->setText("notEs");
+    if (list->currentRow() != 1 || !list->item(2)->isHidden() || list->item(3)->isHidden()) qFatal("Wrong heading filter");
+    list->setCurrentRow(3);
+    query->returnPressed();
+    check(96, "second");
+    preview.scrollToAnchor("notes");
+    check(32, "first");
+    preview.scrollToAnchor("missing");
+    check(32, "missing");
+    preview.scrollToLine(0);
+    waitForEvents(120);
+    if (native) {
+        const auto cursor = reader->document()->find("Start");
+        const auto point = reader->cursorRect(cursor).center() + QPoint(22, 0);
+        for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            QMouseEvent click(type, point, reader->viewport()->mapToGlobal(point), Qt::LeftButton,
+                              type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(reader->viewport(), &click);
+        }
+    } else {
+        evaluate(*web, "document.querySelector('.vx-heading-fold-toggle').click(); true");
+    }
+    waitForEvents(150);
+    if (native ? reader->document()->find("Notes").block().isVisible()
+               : evaluate(*web, "document.getElementById('notes').getClientRects().length").toInt() != 0)
+        qFatal("Fold did not hide the nested heading");
+    check(0, "folded");
+    preview.scrollToAnchor("notes-1");
+    check(96, "sibling");
+    preview.scrollToAnchor("notes");
+    check(32, "revealed");
+    auto expand = [&](bool expanded) {
+        if (native) {
+            QTimer::singleShot(30, &preview, [expanded] {
+                auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+                if (!menu) qFatal("Missing fold menu");
+                for (auto *action : menu->actions()) {
+                    if (action->text() == (expanded ? "展开所有章节" : "折叠所有章节")) {
+                        action->trigger();
+                        menu->close();
+                        return;
+                    }
+                }
+                qFatal("Missing fold action");
+            });
+            reader->customContextMenuRequested(QPoint(30, 30));
+        } else {
+            evaluate(*web, expanded ? "qsnotePreview.expandAll(); true" : "qsnotePreview.expandAll(false); true");
+        }
+        waitForEvents(150);
+    };
+    expand(false);
+    if (native ? reader->document()->find("中文").block().isVisible()
+               : evaluate(*web, "document.querySelector('article p').getClientRects().length").toInt() != 0)
+        qFatal("Fold all failed");
+    preview.scrollToLine(100);
+    check(100, "nested");
+    expand(true);
+    preview.scrollToLine(32);
+    check(32, "expanded");
+    preview.setHeadingFoldingEnabled(false);
+    preview.scrollToLine(96);
+    check(96, "disabled");
+    return 0;
 }
 
 int probeReadingScroll(const QString &backend) {

@@ -1,9 +1,11 @@
 #pragma once
 
+#include <QSet>
+#include <QTextBlock>
 #include <QTextEdit>
 #include <QTimer>
 
-enum BlockProperty { ListNumber = QTextFormat::UserProperty, QuoteBorder, FigureImage, FigureRect, TableGrid, TableHeader, CodeLanguage, CodeHeight, CodeControl, CodeLine, SourceLine };
+enum BlockProperty { ListNumber = QTextFormat::UserProperty, QuoteBorder, FigureImage, FigureRect, TableGrid, TableHeader, CodeLanguage, CodeHeight, CodeControl, CodeLine, SourceLine, HeadingId };
 
 class ReadingView : public QTextEdit {
     Q_OBJECT
@@ -15,8 +17,13 @@ public:
     };
     QList<Decoration> decorations;
     explicit ReadingView(QWidget *parent = nullptr);
-    void setSource(const QString &source, const QString &directory);
+    void setSource(const QString &source, const QString &directory, bool reset = true);
 
+    QVariantList headings() const;
+    void jumpToHeading(int index);
+    void jumpToAnchor(const QString &id);
+    void setFolding(bool enabled);
+    void expandAll(bool expanded);
     void scrollToLine(int line, bool center);
     int syncLine(bool onlyIfUserScrolled);
     int positionForLine(int line) const;
@@ -27,6 +34,7 @@ signals:
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
 
 private:
@@ -36,6 +44,11 @@ private:
         qreal y;
     };
     QList<Point> points_;
+    QList<QTextBlock> headings_;
+    QSet<QString> collapsed_;
+    bool folding_ = false;
+    void reveal(int line);
+    QRectF toggleRect(const QTextBlock &block) const;
     QTimer scrollTimer_;
     void reflow();
     int currentLine() const;

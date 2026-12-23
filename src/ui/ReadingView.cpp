@@ -5,6 +5,7 @@
 #include <QAbstractTextDocumentLayout>
 #include <QCoreApplication>
 #include <QDir>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QRegularExpression>
@@ -82,6 +83,7 @@ static void paintCodePanel(QPainter &painter, const QRectF &rect, qreal header, 
 ReadingView::ReadingView(QWidget *parent) : QTextEdit(parent) {
     setFrameShape(QFrame::NoFrame);
     setReadOnly(true);
+    folding_ = QSettings().value("reader/headingFolding", false).toBool();
     scrollTimer_.setSingleShot(true);
     connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
         if (!layingOut_) scrollTimer_.start(80);
@@ -90,7 +92,8 @@ ReadingView::ReadingView(QWidget *parent) : QTextEdit(parent) {
     verticalScrollBar()->setStyleSheet("QScrollBar:vertical { width: 8px; }");
 }
 
-void ReadingView::setSource(const QString &source, const QString &directory) {
+void ReadingView::setSource(const QString &source, const QString &directory, bool reset) {
+    if (reset) collapsed_.clear();
     source_ = source;
     directory_ = directory;
     moveCursor(QTextCursor::Start);
@@ -113,6 +116,7 @@ void ReadingView::paintEvent(QPaintEvent *event) {
     auto snap = [scale](qreal value) { return qRound(value * scale) / scale; };
     for (auto [start, end, underline] : decorations) {
         const auto block = document()->findBlock(start);
+        if (!block.isVisible()) continue;
         const auto origin = document()->documentLayout()->blockBoundingRect(block).topLeft();
         start -= block.position();
         end -= block.position();
@@ -148,6 +152,7 @@ void ReadingView::paintEvent(QPaintEvent *event) {
     painter.setRenderHint(QPainter::Antialiasing, false);
     const QColor border(Theme::isDark() ? "#485463" : "#e3e5e8");
     for (auto block = document()->begin(); block.isValid(); block = block.next()) {
+        if (!block.isVisible()) continue;
         const auto style = block.blockFormat();
         const auto rect = document()->documentLayout()->blockBoundingRect(block);
         const auto height = block.layout()->lineCount() * style.lineHeight();
@@ -193,6 +198,18 @@ void ReadingView::paintEvent(QPaintEvent *event) {
             }
         }
         if (style.headingLevel() != 1 && style.headingLevel() != 2) continue;
+        if (folding_) {
+            const auto center = toggleRect(block).center();
+            const bool closed = collapsed_.contains(style.stringProperty(HeadingId));
+            painter.save();
+            painter.translate(center);
+            if (closed) painter.rotate(-90);
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(QColor(Theme::isDark() ? "#aab6c4" : "#656d76"));
+            painter.drawPolygon(QPolygonF{{-4, -3}, {4, -3}, {0, 5}});
+            painter.restore();
+        }
         const auto bottom = rect.top() + height;
         painter.fillRect(QRectF(rect.x(), bottom + .25 * document()->defaultFont().pixelSize() * 1.5, rect.width(), 1), border);
     }
@@ -287,7 +304,7 @@ static void insertCode(QTextCursor &cursor, const ArticleNode &node, int size, q
     }
 }
 
-static void setArticle(ReadingView &view, const QString &source, const QDir &directory, int viewportWidth) {
+static void setArticle(ReadingView &view, const QString &source, const QDir &directory, int viewportWidth, bool folding) {
     view.clear();
     view.decorations.clear();
     auto palette = view.palette();
@@ -397,6 +414,8 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
             block.setLineHeight(size * (heading ? 1.35 : spacing), QTextBlockFormat::FixedHeight);
             if (heading) {
                 block.setHeadingLevel(node.level);
+                block.setProperty(HeadingId, node.id);
+                if (folding) block.setLineHeight(size * 1.4, QTextBlockFormat::FixedHeight);
                 format.setProperty(QTextFormat::FontPixelSize, size);
                 format.setFontWeight(QFont::Bold);
             }
@@ -509,7 +528,7 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
 }
 
 // CSS centers the extra line spacing separately for each font on a shared baseline.
-static qreal positionLines(const QTextBlock &block) {
+static qreal positionLines(const QTextBlock &block, bool folding) {
     auto *layout = block.layout();
     const auto height = block.blockFormat().lineHeight();
     if (block.blockFormat().boolProperty(CodeLine)) {
@@ -535,7 +554,9 @@ static qreal positionLines(const QTextBlock &block) {
             above = qMax(above, font.ascent() + leading);
             below = qMax(below, font.descent() + leading);
         }
-        line.setPosition({line.x(), y + above - line.ascent()});
+        // The fold button extends the heading below its text baseline.
+        const auto extra = folding && block.blockFormat().headingLevel() ? height * .05 / 1.4 : 0.;
+        line.setPosition({line.x(), y + above - line.ascent() - extra / 2});
         y += above + below;
     }
     return y - offset - layout->lineCount() * height;
@@ -549,11 +570,29 @@ void ReadingView::reflow() {
     // A vertical scrollbar can change the available width after the first layout.
     for (int pass = 0; pass < 2; ++pass) {
         layoutWidth_ = viewport()->width();
-        setArticle(*this, source_, directory_, layoutWidth_);
+        setArticle(*this, source_, directory_, layoutWidth_, folding_);
+        headings_.clear();
+        int hiddenLevel = 0;
+        for (auto block = document()->begin(); block.isValid(); block = block.next()) {
+            const auto style = block.blockFormat();
+            const int level = style.headingLevel();
+            if (level) {
+                headings_.append(block);
+                if (hiddenLevel && level <= hiddenLevel) {
+                    hiddenLevel = 0;
+                    auto next = style;
+                    next.setTopMargin(document()->defaultFont().pixelSize() * 1.5 * 1.45 + 1);
+                    QTextCursor(block).setBlockFormat(next);
+                }
+            }
+            if (hiddenLevel) block.setVisible(false);
+            else if (level && collapsed_.contains(style.stringProperty(HeadingId))) hiddenLevel = level;
+        }
+        if (!collapsed_.isEmpty()) document()->markContentsDirty(0, document()->characterCount());
         document()->documentLayout()->documentSize();
         for (auto block = document()->begin(); block.isValid(); block = block.next()) {
-            if (block.text().isEmpty()) continue;
-            const auto extra = qRound(positionLines(block) * scale) / scale;
+            if (!block.isVisible() || block.text().isEmpty()) continue;
+            const auto extra = qRound(positionLines(block, folding_) * scale) / scale;
             if (extra > 0 && block.next().isValid()) {
                 auto next = block.next().blockFormat();
                 next.setTopMargin(next.topMargin() + extra);
@@ -566,6 +605,7 @@ void ReadingView::reflow() {
     for (const auto &span : decorations) {
         if (span.underline.isValid()) continue;
         const auto block = document()->findBlock(span.start);
+        if (!block.isVisible()) continue;
         const int start = span.start - block.position();
         auto line = block.layout()->lineForTextPosition(start);
         if (line.textStart() == start) line.setPosition(line.position() + QPointF(4, 0));
@@ -598,6 +638,7 @@ int ReadingView::lineForPosition(int position) const {
 }
 
 void ReadingView::scrollToLine(int line, bool center) {
+    reveal(line);
     line = qBound(0, line, points_.last().line);
     const auto it = std::lower_bound(points_.cbegin() + 1, points_.cend(), line,
                                      [](const Point &point, int value) { return point.line < value; });
@@ -620,4 +661,80 @@ int ReadingView::syncLine(bool onlyIfUserScrolled) {
     if (onlyIfUserScrolled && !scrollTimer_.isActive()) return -1;
     scrollTimer_.stop();
     return currentLine();
+}
+
+QVariantList ReadingView::headings() const {
+    QVariantList result;
+    for (const auto &block : headings_) {
+        result.append(QVariantMap{{"title", block.text()}, {"level", block.blockFormat().headingLevel()}});
+    }
+    return result;
+}
+
+void ReadingView::jumpToHeading(int index) {
+    if (index < 0 || index >= headings_.size()) return;
+    reveal(headings_.at(index).blockFormat().intProperty(SourceLine));
+    const auto rect = document()->documentLayout()->blockBoundingRect(headings_.at(index));
+    verticalScrollBar()->setValue(qRound(rect.top()));
+}
+
+void ReadingView::jumpToAnchor(const QString &id) {
+    for (int i = 0; i < headings_.size(); ++i) {
+        if (headings_.at(i).blockFormat().stringProperty(HeadingId) == id) {
+            jumpToHeading(i);
+            return;
+        }
+    }
+}
+
+void ReadingView::reveal(int line) {
+    if (collapsed_.isEmpty()) return;
+    int level = 7;
+    bool changed = false;
+    for (auto it = headings_.crbegin(); it != headings_.crend(); ++it) {
+        const auto style = it->blockFormat();
+        const int start = style.intProperty(SourceLine);
+        if (start > line || style.headingLevel() >= level) continue;
+        level = style.headingLevel();
+        if (start < line) changed |= collapsed_.remove(style.stringProperty(HeadingId));
+    }
+    if (changed) reflow();
+}
+
+void ReadingView::setFolding(bool enabled) {
+    if (folding_ == enabled) return;
+    folding_ = enabled;
+    expandAll(true);
+}
+
+void ReadingView::expandAll(bool expanded) {
+    collapsed_.clear();
+    if (!expanded && folding_) {
+        for (const auto &block : headings_) collapsed_.insert(block.blockFormat().stringProperty(HeadingId));
+    }
+    const int y = verticalScrollBar()->value();
+    reflow();
+    verticalScrollBar()->setValue(y);
+}
+
+QRectF ReadingView::toggleRect(const QTextBlock &block) const {
+    const auto rect = document()->documentLayout()->blockBoundingRect(block);
+    const auto line = block.layout()->lineAt(block.layout()->lineCount() - 1);
+    return {rect.x() + line.naturalTextRect().right() + 10, rect.y() + line.y() + line.ascent() - 18, 24, 26};
+}
+
+void ReadingView::mousePressEvent(QMouseEvent *event) {
+    if (folding_ && event->button() == Qt::LeftButton) {
+        const auto point = event->position() + QPointF(0, verticalScrollBar()->value());
+        for (const auto &heading : std::as_const(headings_)) {
+            if (!heading.isVisible() || !toggleRect(heading).contains(point)) continue;
+            const auto id = heading.blockFormat().stringProperty(HeadingId);
+            if (!collapsed_.remove(id)) collapsed_.insert(id);
+            const int y = verticalScrollBar()->value();
+            reflow();
+            verticalScrollBar()->setValue(y);
+            return;
+        }
+    }
+    QTextEdit::mousePressEvent(event);
 }

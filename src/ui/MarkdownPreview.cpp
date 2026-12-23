@@ -152,6 +152,10 @@ MarkdownPreview::MarkdownPreview(QWidget *parent) : QWidget(parent), bridge_(new
         reader_ = new ReadingView(this);
         layout->addWidget(reader_);
         connect(reader_, &ReadingView::sourceLineChanged, this, &MarkdownPreview::sourceLineChanged);
+        reader_->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(reader_, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
+            showContextMenu(reader_->viewport()->mapToGlobal(pos), {});
+        });
         setFocusProxy(reader_);
         setFocusPolicy(reader_->focusPolicy());
         return;
@@ -313,7 +317,6 @@ void MarkdownPreview::showSettings() {
 }
 
 void MarkdownPreview::showHeadingNavigation() {
-    if (!webView_) return;
     if (headingDialog_) {
         headingDialog_->raise();
         headingDialog_->activateWindow();
@@ -352,7 +355,7 @@ void MarkdownPreview::showHeadingNavigation() {
     connect(query, &QLineEdit::textChanged, dialog, filter);
     const int generation = revision_;
     const QPointer<QDialog> guard(dialog);
-    webView_->page()->runJavaScript("window.qsnotePreview.headings()", [guard, list, hint, query, filter](const QVariant &value) {
+    auto populate = [guard, list, hint, query, filter](const QVariant &value) {
         if (!guard || !guard->isVisible()) return;
         const auto headings = value.toList();
         for (int i = 0; i < headings.size(); ++i) {
@@ -362,11 +365,15 @@ void MarkdownPreview::showHeadingNavigation() {
         }
         hint->setText(headings.isEmpty() ? tr("当前笔记没有标题") : tr("输入关键词筛选，回车或双击跳转"));
         filter(query->text());
-    });
+    };
     auto jump = [this, dialog, list, generation] {
         const auto *item = list->currentItem();
         if (!item || item->isHidden() || revision_ != generation) return;
-        webView_->page()->runJavaScript(QStringLiteral("window.qsnotePreview.jumpToHeading(%1, %2)").arg(generation).arg(item->data(Qt::UserRole).toInt()));
+        const int index = item->data(Qt::UserRole).toInt();
+#ifdef QSNOTE_BUILD_PERF
+        if (reader_) reader_->jumpToHeading(index);
+#endif
+        if (webView_) webView_->page()->runJavaScript(QStringLiteral("window.qsnotePreview.jumpToHeading(%1, %2)").arg(generation).arg(index));
         dialog->close();
         setFocus();
     };
@@ -376,6 +383,10 @@ void MarkdownPreview::showHeadingNavigation() {
     layout->addWidget(close);
     connect(close, &QDialogButtonBox::rejected, dialog, &QDialog::close);
     dialog->show();
+#ifdef QSNOTE_BUILD_PERF
+    if (reader_) populate(reader_->headings());
+#endif
+    if (webView_) webView_->page()->runJavaScript("window.qsnotePreview.headings()", populate);
     query->setFocus();
 }
 
@@ -409,6 +420,9 @@ void MarkdownPreview::loadFindText() {
 
 void MarkdownPreview::setHeadingFoldingEnabled(bool enabled) {
     QSettings().setValue("reader/headingFolding", enabled);
+#ifdef QSNOTE_BUILD_PERF
+    if (reader_) reader_->setFolding(enabled);
+#endif
     if (ready_) webView_->page()->runJavaScript(QStringLiteral("window.qsnotePreview.setHeadingFolding(%1)").arg(enabled ? "true" : "false"));
 }
 
@@ -425,7 +439,11 @@ void MarkdownPreview::requestContextMenu(const QPoint &pos) {
 }
 
 void MarkdownPreview::showContextMenu(const QPoint &globalPos, const QString &diagramId) {
-    QScopedPointer<QMenu> menu(webView_->createStandardContextMenu());
+    QScopedPointer<QMenu> menu;
+#ifdef QSNOTE_BUILD_PERF
+    if (reader_) menu.reset(reader_->createStandardContextMenu());
+#endif
+    if (webView_) menu.reset(webView_->createStandardContextMenu());
     removePageItems(menu.data());
     if (!diagramId.isEmpty()) {
         QAction *first = menu->actions().isEmpty() ? nullptr : menu->actions().constFirst();
@@ -455,8 +473,14 @@ void MarkdownPreview::showContextMenu(const QPoint &globalPos, const QString &di
     fold->setChecked(QSettings().value("reader/headingFolding", false).toBool());
     connect(fold, &QAction::triggered, this, &MarkdownPreview::setHeadingFoldingEnabled);
     if (fold->isChecked()) {
-        menu->addAction(tr("展开所有章节"), this, [this] { webView_->page()->runJavaScript("window.qsnotePreview.expandAll()"); });
-        menu->addAction(tr("折叠所有章节"), this, [this] { webView_->page()->runJavaScript("window.qsnotePreview.expandAll(false)"); });
+        auto expand = [this](bool expanded) {
+#ifdef QSNOTE_BUILD_PERF
+            if (reader_) reader_->expandAll(expanded);
+#endif
+            if (webView_) webView_->page()->runJavaScript(expanded ? "window.qsnotePreview.expandAll()" : "window.qsnotePreview.expandAll(false)");
+        };
+        menu->addAction(tr("展开所有章节"), this, [expand] { expand(true); });
+        menu->addAction(tr("折叠所有章节"), this, [expand] { expand(false); });
     }
     menu->exec(globalPos);
 }
@@ -505,10 +529,11 @@ void MarkdownPreview::setMarkdown(const QString &markdown, const QString &docume
 #ifdef QSNOTE_BUILD_PERF
     if (reader_) {
         loading_ = true;
-        reader_->setSource(markdown_, directory_);
+        reader_->setSource(markdown_, directory_, reset);
         QTimer::singleShot(0, this, [this, revision = revision_] {
             if (revision != revision_) return;
             renderedRevision_ = revision;
+            if (!pendingAnchor_.isEmpty()) scrollToAnchor(pendingAnchor_);
             emit rendered(revision);
         });
         return;
@@ -524,7 +549,14 @@ void MarkdownPreview::setMarkdown(const QString &markdown, const QString &docume
 
 void MarkdownPreview::scrollToAnchor(const QString &anchor) {
     pendingAnchor_ = anchor;
-    if (!webView_ || anchor.isEmpty() || renderedRevision_ != revision_) return;
+    if (anchor.isEmpty() || renderedRevision_ != revision_) return;
+#ifdef QSNOTE_BUILD_PERF
+    if (reader_) {
+        reader_->jumpToAnchor(anchor);
+        pendingAnchor_.clear();
+        return;
+    }
+#endif
     const auto arguments = QJsonDocument(QJsonArray{revision_, anchor}).toJson(QJsonDocument::Compact);
     webView_->page()->runJavaScript("window.qsnotePreview.jumpToAnchor(..." + QString::fromUtf8(arguments) + ")");
     pendingAnchor_.clear();
