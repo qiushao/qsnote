@@ -29,6 +29,11 @@ struct ArticleNode {
     [[nodiscard]] bool isPyplot() const {
         return type == CMARK_NODE_CODE_BLOCK && language == "pyplot";
     }
+    [[nodiscard]] bool isGraphviz() const {
+        return type == CMARK_NODE_CODE_BLOCK
+            && (language == "dot" || language == "graphviz" || language == "neato" || language == "twopi"
+                || language == "circo" || language == "fdp" || language == "sfdp" || language == "osage" || language == "patchwork");
+    }
 };
 
 struct ArticleImage {
@@ -62,4 +67,4 @@ struct ParsedArticle {
 };
 
 ParsedArticle parseArticleMarkdown(const QString &source);
-bool canRenderArticle(const QString &source, const ParsedArticle &article, bool allowPlantUml = false, bool allowPyplot = false);
+bool canRenderArticle(const QString &source, const ParsedArticle &article, bool allowPlantUml = false, bool allowPyplot = false, bool allowGraphviz = false);

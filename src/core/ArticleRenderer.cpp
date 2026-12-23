@@ -1,5 +1,7 @@
 #include "ArticleRenderer.h"
 #include "ArticleParser.h"
+#include "DiagramRuntime.h"
+#include "GraphvizRenderer.h"
 #include "MathStylesheet.h"
 #include "PlantUmlRenderer.h"
 #include "PyplotRenderer.h"
@@ -194,12 +196,13 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
     bool cacheable = !markdown.contains("plantuml", Qt::CaseInsensitive) && !markdown.contains("puml", Qt::CaseInsensitive) && !markdown.contains("pyplot", Qt::CaseInsensitive);
     const auto path = cachePath(documentId);
     const auto article = parseArticleMarkdown(markdown);
-    bool native = canRenderArticle(markdown, article, true, true);
+    bool native = canRenderArticle(markdown, article, true, true, !DiagramRuntime::graphviz().isEmpty());
 #ifdef QSNOTE_BUILD_PERF
     if (forceWeb_) native = false;
 #endif
     QVariantList sources;
     QVariantList pyplotBlocks;
+    QVariantList graphvizBlocks;
     if (native) {
         int pyplotIndex = 0;
         for (const auto &node : article.nodes) {
@@ -208,6 +211,8 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
             } else if (node.isPyplot()) {
                 const int line = node.start > 0 ? static_cast<int>(QStringView(markdown).left(node.start).count(QLatin1Char('\n'))) : 0;
                 pyplotBlocks.append(QVariantMap{{"source", node.text}, {"line", line}, {"index", QString::number(pyplotIndex++)}});
+            } else if (node.isGraphviz()) {
+                graphvizBlocks.append(QVariantMap{{"language", node.language}, {"source", node.text}});
             }
         }
         if (!sources.isEmpty() || !pyplotBlocks.isEmpty()) cacheable = false;
@@ -231,15 +236,17 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
         writeRenderLog(logFile_, "Rendering native article");
         QJsonObject plantUml;
         QJsonObject pyplot;
+        QJsonObject graphviz;
         bool pyplotError = false;
         rendered = renderPlantUml(sources, plantUml, error)
-            && renderPyplot(pyplotBlocks, directory, pyplot, error, &pyplotError);
+            && renderPyplot(pyplotBlocks, directory, pyplot, error, &pyplotError)
+            && renderGraphviz(graphvizBlocks, graphviz, error);
         if (rendered) {
             if (pyplotError) {
                 // Reuse already-computed graphics so fallback does not re-execute Python or PlantUML.
                 rendered = renderUncached(markdown, directory, document, error, cacheable, &plantUml, &pyplot);
             } else {
-                document = renderNative(article, plantUml, pyplot);
+                document = renderNative(article, plantUml, pyplot, graphviz);
             }
         }
     } else {
@@ -315,6 +322,45 @@ bool ArticleRenderer::renderPyplot(const QVariantList &blocks, const QString &di
             continue;
         }
         pyplot[block.value("index").toString()] = QString::fromLatin1(png.toBase64());
+    }
+    return true;
+}
+
+bool ArticleRenderer::renderGraphviz(const QVariantList &blocks, QJsonObject &graphviz, QString *error) {
+    for (const auto &value : blocks) {
+        const auto block = value.toMap();
+        const auto language = block.value("language").toString();
+        const auto source = block.value("source").toString();
+        const auto key = GraphvizRenderer::engineForLanguage(language) + '\n' + source;
+        if (graphviz.contains(key)) continue;
+        writeRenderLog(logFile_, "Graphviz begin: " + language);
+        GraphvizRenderer renderer;
+        QEventLoop loop;
+        QByteArray svg;
+        QString message;
+        QObject::connect(&renderer, &GraphvizRenderer::finished, &loop, [&](const QByteArray &data, const QString &failure) {
+            svg = data; message = failure; loop.quit();
+        });
+        QTimer::singleShot(0, &renderer, [&] { renderer.render(source, language, false); });
+        loop.exec(QEventLoop::ExcludeUserInputEvents);
+        GraphvizRenderer::Rasterized rasterized;
+        if (message.isEmpty()) {
+            rasterized = GraphvizRenderer::rasterizeSvg(svg, 2.0, 1.0);
+            if (rasterized.png.isEmpty()) message = QCoreApplication::translate("Web", "图片转换失败。");
+        }
+        if (!message.isEmpty()) {
+            if (strict_) {
+                *error = language + ' ' + QCoreApplication::translate("Web", "图表渲染失败：") + message;
+                return false;
+            }
+            writeRenderLog(logFile_, "Graphviz fallback: " + message);
+            graphviz[key] = QJsonObject{{"error", message}};
+            continue;
+        }
+        writeRenderLog(logFile_, "Graphviz completed: bytes=" + QString::number(rasterized.png.size()));
+        graphviz[key] = QJsonObject{{"png", QString::fromLatin1(rasterized.png.toBase64())},
+                                    {"width", rasterized.logicalSize.width()},
+                                    {"height", rasterized.logicalSize.height()}};
     }
     return true;
 }

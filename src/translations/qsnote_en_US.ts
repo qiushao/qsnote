@@ -2766,6 +2766,17 @@ It will be removed from the list. Files on disk will be kept, and you can add it
         </message>
     </context>
     <context>
+        <name>GraphvizRenderer</name>
+        <message>
+            <source>Graphviz 渲染超时。</source>
+            <translation>Graphviz rendering timed out.</translation>
+        </message>
+        <message>
+            <source>未生成有效 SVG 图像。</source>
+            <translation>No valid SVG image was generated.</translation>
+        </message>
+    </context>
+    <context>
         <name>PlantUmlRenderer</name>
         <message>
             <location filename="../core/PlantUmlRenderer.cpp" line="+13" />

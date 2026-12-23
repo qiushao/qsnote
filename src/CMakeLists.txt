@@ -92,6 +92,8 @@ add_executable(qsnote WIN32 MACOSX_BUNDLE
         core/PyplotRenderer.h
         core/PlantUmlRenderer.cpp
         core/PlantUmlRenderer.h
+        core/GraphvizRenderer.cpp
+        core/GraphvizRenderer.h
         core/DiagramRuntime.cpp
         core/DiagramRuntime.h
         core/StaticSite.cpp

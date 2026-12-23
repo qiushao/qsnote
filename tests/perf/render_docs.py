@@ -1,6 +1,7 @@
 """Verify the production --render-docs entry point in an isolated notebook."""
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -41,5 +42,5 @@ with tempfile.TemporaryDirectory(prefix="qsnote-docs-") as home:
     log, = root.rglob("docs-*.log")
     text = log.read_text()
     print(text)
-    assert text.count("Rendering native article") == 1
+    assert text.count("Rendering native article") == (2 if shutil.which("dot") else 1)
     assert all(f"Cache hit: {name}\n" in text for name in ("plain", "graph", "fallback"))

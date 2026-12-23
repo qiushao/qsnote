@@ -1,5 +1,6 @@
 #include "ArticleRenderer.h"
 #include "ArticleParser.h"
+#include "GraphvizRenderer.h"
 
 #include <QCoreApplication>
 
@@ -82,7 +83,7 @@ void tableCells(const ParsedArticle &article, const ArticleNode &table, const QD
 }
 }
 
-QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const QJsonObject &plantUml, const QJsonObject &pyplot) {
+QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const QJsonObject &plantUml, const QJsonObject &pyplot, const QJsonObject &graphviz) {
     QDomDocument document;
     auto root = document.createElement("article");
     root.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
@@ -153,6 +154,27 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
                 auto image = add(diagram, "img");
                 image.setAttribute("alt", "Python / matplotlib");
                 image.setAttribute("src", "data:image/png;base64," + pyplot.value(QString::number(pyplotIndex++)).toString());
+                break;
+            }
+            if (node.isGraphviz()) {
+                const auto result = graphviz.value(GraphvizRenderer::engineForLanguage(node.language) + '\n' + node.text).toObject();
+                if (result.contains("error")) {
+                    text(add(add(parent, "pre"), "code", "language-" + node.language), node.text);
+                    text(add(parent, "p", "render-error"), QCoreApplication::translate("Web", "图表渲染失败：")
+                         + result.value("error").toString());
+                } else {
+                    auto diagram = add(parent, "div", "diagram");
+                    diagram.setAttribute("id", "diagram-" + QString::number(diagramId_));
+                    auto image = add(diagram, "img");
+                    const int width = result.value("width").toInt();
+                    const int height = result.value("height").toInt();
+                    image.setAttribute("width", width);
+                    image.setAttribute("height", height);
+                    image.setAttribute("style", QStringLiteral("width: %1px;").arg(width));
+                    const auto label = QCoreApplication::translate("Web", "图表");
+                    image.setAttribute("alt", label + ' ' + label);
+                    image.setAttribute("src", "data:image/png;base64," + result.value("png").toString());
+                }
                 break;
             }
             if (!node.isPlantUml()) {

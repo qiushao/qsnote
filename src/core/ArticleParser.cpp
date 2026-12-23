@@ -339,7 +339,7 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
     return article;
 }
 
-bool canRenderArticle(const QString &source, const ParsedArticle &article, bool allowPlantUml, bool allowPyplot) {
+bool canRenderArticle(const QString &source, const ParsedArticle &article, bool allowPlantUml, bool allowPyplot, bool allowGraphviz) {
     // Decide for the whole document before running any graphics or external tools.
     // KaTeX distinguishes ambiguous dollars, and markdown-it also recognizes raw TeX.
     if (source.contains('$') || source.contains("\\(") || source.contains("\\[") || source.contains(":::")
@@ -363,6 +363,7 @@ bool canRenderArticle(const QString &source, const ParsedArticle &article, bool 
         case CMARK_NODE_CODE_BLOCK:
             if (allowPlantUml && node.isPlantUml()) break;
             if (allowPyplot && node.isPyplot()) break;
+            if (allowGraphviz && node.isGraphviz()) break;
             if (!node.language.isEmpty() && node.language != "text") return false;
             break;
         case CMARK_NODE_TEXT:

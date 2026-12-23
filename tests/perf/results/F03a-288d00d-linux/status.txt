@@ -1,0 +1,13 @@
+ M src/CMakeLists.txt
+ M src/core/ArticleDom.cpp
+ M src/core/ArticleParser.cpp
+ M src/core/ArticleParser.h
+ M src/core/ArticleRenderer.cpp
+ M src/core/ArticleRenderer.h
+ M src/translations/qsnote_en_US.ts
+ M tasks.md
+ M tests/perf/render_docs.py
+?? src/core/GraphvizRenderer.cpp
+?? src/core/GraphvizRenderer.h
+?? tests/perf/graphviz_export.py
+?? tests/perf/results/F03a-288d00d-linux/
