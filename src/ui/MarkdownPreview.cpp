@@ -391,18 +391,20 @@ void MarkdownPreview::showHeadingNavigation() {
 }
 
 void MarkdownPreview::showFind() {
-    if (!webView_) return;
     pendingFind_ = true;
     if (renderedRevision_ == revision_) loadFindText();
 }
 
 void MarkdownPreview::loadFindText() {
     const QPointer<MarkdownPreview> guard(this);
-    webView_->page()->runJavaScript("window.qsnotePreview.findText()", [this, guard, generation = revision_](const QVariant &value) {
+    auto present = [this, guard, generation = revision_](const QVariant &value) {
         if (!guard || generation != revision_ || !value.isValid() || !isVisible()) return;
         if (!findDialog_) {
             findCursor_ = QTextCursor(new QTextDocument(this));
             findDialog_ = new FindReplaceDialog(this, findCursor_, [this](int start, int end) {
+#ifdef QSNOTE_BUILD_PERF
+                if (reader_) return reader_->selectMatch(start, end);
+#endif
                 webView_->page()->runJavaScript(QStringLiteral("window.qsnotePreview.selectMatch(%1, %2, %3)").arg(revision_).arg(start).arg(end));
             });
         }
@@ -415,7 +417,11 @@ void MarkdownPreview::loadFindText() {
             pendingFind_ = false;
             findDialog_->present();
         }
-    });
+    };
+#ifdef QSNOTE_BUILD_PERF
+    if (reader_) return present(reader_->findText());
+#endif
+    webView_->page()->runJavaScript("window.qsnotePreview.findText()", present);
 }
 
 void MarkdownPreview::setHeadingFoldingEnabled(bool enabled) {
@@ -534,6 +540,7 @@ void MarkdownPreview::setMarkdown(const QString &markdown, const QString &docume
             if (revision != revision_) return;
             renderedRevision_ = revision;
             if (!pendingAnchor_.isEmpty()) scrollToAnchor(pendingAnchor_);
+            if (pendingFind_ || (findDialog_ && findDialog_->isVisible())) loadFindText();
             emit rendered(revision);
         });
         return;

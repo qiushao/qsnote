@@ -437,12 +437,14 @@ static void checkPreviewMenu(MarkdownPreview &view) {
 
 static void checkPreviewFind(MarkdownPreview &view) {
     view.setHeadingFoldingEnabled(true);
-    auto &web = webView(view);
-    evaluate(web, "qsnotePreview.expandAll(false); true");
+    auto *reader = view.findChild<ReadingView *>();
+    auto *web = reader ? nullptr : &webView(view);
+    if (reader) reader->expandAll(false);
+    else evaluate(*web, "qsnotePreview.expandAll(false); true");
     for (auto *shortcut : view.window()->findChildren<QShortcut *>(QString(), Qt::FindDirectChildrenOnly)) {
         if (shortcut->key() == QKeySequence::Replace) shortcut->activated();
     }
-    evaluate(web, "true");
+    if (web) evaluate(*web, "true");
     auto *dialog = view.findChild<FindReplaceDialog *>();
     if (!dialog || !dialog->isVisible() || !view.isVisible()) qFatal("Missing preview search");
     auto *tabs = dialog->findChild<QTabBar *>();
@@ -452,10 +454,11 @@ static void checkPreviewFind(MarkdownPreview &view) {
     dialog->findChild<QComboBox *>("searchMode")->setCurrentIndex(2);
     query->setEditText("Te.t word");
     action(1);
-    if (evaluate(web, "getSelection().toString()") != "Test word") qFatal("Failed to select formatted preview text");
+    const auto selected = reader ? reader->textCursor().selectedText() : evaluate(*web, "getSelection().toString()").toString();
+    if (selected != "Test word" || (reader && !reader->textCursor().block().isVisible())) qFatal("Failed to select formatted preview text");
     dialog->close();
     view.showFind();
-    evaluate(web, "true");
+    if (web) evaluate(*web, "true");
     if (query->currentText() != "Test word") qFatal("Missing preview selection");
     auto *selection = dialog->findChild<QCheckBox *>("inSelection");
     selection->setChecked(true);
@@ -466,7 +469,8 @@ static void checkPreviewFind(MarkdownPreview &view) {
     auto *results = view.window()->findChild<QTreeWidget *>("findResults");
     if (!results || results->topLevelItem(0)->childCount() != 100) qFatal("Invalid preview results");
     results->itemActivated(results->topLevelItem(0)->child(99), 0);
-    if (!evaluate(web, "getSelection().anchorNode.parentElement === document.querySelectorAll('#content p')[99]").toBool())
+    if (reader ? reader->textCursor().selectionStart() != reader->toPlainText().lastIndexOf("Test word")
+               : !evaluate(*web, "getSelection().anchorNode.parentElement === document.querySelectorAll('#content p')[99]").toBool())
         qFatal("Preview result navigation failed");
     view.setHeadingFoldingEnabled(false);
 }
@@ -538,6 +542,50 @@ static void captureEditor(QTextEdit *editor, const QString &mode) {
                               {"selection", QJsonArray{cursor.selectionStart(), cursor.selectionEnd()}},
                               {"font", editor->font().toString()}, {"dpi", editor->logicalDpiY()}};
     saveFixture(mode + ".json", QString::fromUtf8(QJsonDocument(metrics).toJson(QJsonDocument::Compact)));
+}
+
+int probeReadingFind(const QString &backend) {
+    if (backend != "native" && backend != "web") qFatal("Unknown reading backend");
+    const bool native = backend == "native";
+    qApp->setProperty("nativeReading", native);
+    saveFixture("search.md", "# 查找 🌱\n\n" + QString("## Heading\n\nTest **word**\n\n").repeated(100) + "```text\n示例 Code\n```\n");
+    MainWindow window;
+    window.resize(1200, 760);
+    window.show();
+    auto *workspace = window.findChild<EditorWorkspace *>();
+    workspace->openExternalFile(QDir::current().absoluteFilePath("search.md"));
+    auto *preview = workspace->findChild<MarkdownPreview *>();
+    auto *reader = preview->findChild<ReadingView *>();
+    if (bool(reader) != native || bool(preview->findChild<QWebEngineView *>()) == native) qFatal("Wrong backend");
+    int last = -1;
+    QObject::connect(preview, &MarkdownPreview::rendered, &window, [&](int revision) { last = revision; });
+    waitForPreview(*preview, last, 0);
+    preview->setFocus();
+    waitForEvents(150);
+    checkPreviewFind(*preview);
+    preview->showFind();
+    if (!native) evaluate(webView(*preview), "true");
+    auto *dialog = preview->findChild<FindReplaceDialog *>();
+    auto *query = dialog->findChild<QComboBox *>("findText");
+    for (const QString &term : {"复制|Copy", "示例 Code"}) {
+        query->setEditText(term);
+        dialog->findChild<QPushButton *>("findAction1")->click();
+        const auto result = dialog->findChild<QLabel *>("findResult")->text();
+        if (term == "复制|Copy") {
+            if (result != "未找到匹配内容") qFatal("Search included controls: %s", qPrintable(result));
+        } else {
+            const auto selected = reader ? reader->textCursor().selectedText() : evaluate(webView(*preview), "getSelection().toString()").toString();
+            if (selected != term) qFatal("Missing code result");
+        }
+        printf("%s %s %s\n", qPrintable(backend), qPrintable(term), qPrintable(result));
+    }
+    waitForEvents(150);
+    if (!window.grab().save("find.png")) qFatal("Cannot save search");
+    dialog->close();
+    auto *tabs = workspace->findChild<QTabBar *>("noteTabs");
+    tabs->tabCloseRequested(tabs->currentIndex());
+    if (!window.findChild<QTreeWidget *>("findResults")->topLevelItem(0)->isDisabled()) qFatal("Stale results");
+    return 0;
 }
 
 int probeReadingPosition(const QString &backend) {

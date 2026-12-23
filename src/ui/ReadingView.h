@@ -20,6 +20,8 @@ public:
     void setSource(const QString &source, const QString &directory, bool reset = true);
 
     void applyReaderSettings();
+    QVariantMap findText();
+    void selectMatch(int start, int end);
     QVariantList headings() const;
     void jumpToHeading(int index);
     void jumpToAnchor(const QString &id);
@@ -45,6 +47,7 @@ private:
         qreal y;
     };
     QList<Point> points_;
+    QList<int> searchStarts_;
     QList<QTextBlock> headings_;
     QSet<QString> collapsed_;
     bool folding_ = false;

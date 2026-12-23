@@ -27,6 +27,8 @@ CASES = {
     "gb": (".txt", TEXT, 10000000),
 }
 PREVIEW_CASES = {"card-cache": ("card-cache",), "inplace": ("inplace",), "preview": ("preview",), "cycles": ("cycles",), "tabs-empty": ("tabs", "empty", "0")}
+for backend in ("native", "web"):
+    PREVIEW_CASES[f"reading-find-{backend}"] = ("reading-find", backend)
 for kind in ("plain", "cpp", "math"):
     for count in ("1", "3", "8"):
         PREVIEW_CASES[f"tabs-{kind}-{count}"] = ("tabs", kind, count)

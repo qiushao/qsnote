@@ -759,3 +759,37 @@ void ReadingView::mousePressEvent(QMouseEvent *event) {
     }
     QTextEdit::mousePressEvent(event);
 }
+
+QVariantMap ReadingView::findText() {
+    if (!collapsed_.isEmpty()) expandAll(true);
+    // Keep a paragraph break per document block, but omit the code panel buttons.
+    const auto cursor = textCursor();
+    QString text;
+    searchStarts_.clear();
+    for (auto block = document()->begin(); block.isValid(); block = block.next()) {
+        if (block.blockNumber()) text += '\n';
+        searchStarts_.append(int(text.size()));
+        if (!block.blockFormat().boolProperty(CodeControl)) text += block.text();
+    }
+    auto offset = [this](int position) {
+        const auto block = document()->findBlock(position);
+        return searchStarts_.at(block.blockNumber()) + (block.blockFormat().boolProperty(CodeControl) ? 0 : position - block.position());
+    };
+    return {{"text", text}, {"start", offset(cursor.selectionStart())}, {"end", offset(cursor.selectionEnd())}};
+}
+
+void ReadingView::selectMatch(int start, int end) {
+    auto position = [this](int offset) {
+        const auto it = std::upper_bound(searchStarts_.cbegin(), searchStarts_.cend(), offset) - 1;
+        const auto block = document()->findBlockByNumber(int(it - searchStarts_.cbegin()));
+        return block.position() + offset - *it;
+    };
+    const int first = position(start);
+    const int last = position(end);
+    if (!collapsed_.isEmpty()) expandAll(true);
+    QTextCursor cursor(document());
+    cursor.setPosition(first);
+    cursor.setPosition(last, QTextCursor::KeepAnchor);
+    setTextCursor(cursor);
+    ensureCursorVisible();
+}
