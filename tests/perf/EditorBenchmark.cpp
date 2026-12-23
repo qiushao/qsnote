@@ -1177,6 +1177,7 @@ int main(int argc, char **argv) {
     if (mode == "pdf" || mode == "chm" || mode == "epub-reader") return benchmarkReader(mode.section('-', 0, 0));
     if (mode == "article-cache") return probeArticleCache();
     if (mode == "article-probe" || mode == "article-filter") return probeArticles(mode == "article-filter");
+    if (mode == "chm-export") return benchmarkExport("chm");
     if (mode == "site" || mode == "html" || mode == "epub") return benchmarkExport(mode);
     if (argc == 3 && QString::fromLocal8Bit(argv[2]).startsWith("prototype"))
         return benchmarkWindow(mode, QString::fromLocal8Bit(argv[2]) == "prototype-paged");

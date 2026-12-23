@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　D07，验证成品。
-- **下一项**　E01，隔离视图。
-- **最近通过**　2026-12-23，D06 普通正文开始使用原生输出。61 篇 DOM 一致，38 篇未创建网页。
+- **当前任务**　E01，隔离视图。
+- **下一项**　E02，画出可选择的正文。
+- **最近通过**　2026-12-23，D07 站点、HTML、EPUB、CHM 与离线帮助验收通过，改首章后其余章节全部命中缓存。
 - **阻塞项**　M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。B 阶段可继续。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -204,7 +204,9 @@
 - [x] **D06 接入普通正文**　依赖 D03、D05。保持 `ArticleRenderer::render` 的 `QDomDocument` 接口，生成 `article.qsnote-article`。核对代码空白、禁用任务框、移除源行标记、链接与章节编号。冷缓存普通文章不创建 Web 页面。
   - 2026-12-23 | `5090255` + ArticleDom | Linux Qt 6.4.2 Release，保留 QDomDocument 接口，冷缓存普通正文生成 article.qsnote-article。逐篇用全新渲染器与强制 Web 比较，61/61 XML 规范化后一致（包括注释与空白），38 篇无网页，23 篇整篇 Web，详见 [backend.txt、原始输入、DOM 及复测](tests/perf/results/D06-5090255-linux/)。
   - 普通中英文正文、任务、表格、引用、章节链接、行内、缩进及纯文本围栏均测。首轮边界样本发现嵌套引用前缺换行、标题图片文字误入 ID、图片链接漏图注与非规则表格解析差异。已修正换行和 ID，图片链接、含图标题和可疑跨行表格整篇回退。原生路径不插入源行标记。D05 复测 24 次同 ID（含最后 5 次真实 Web / 原生交替），只在预期位置命中。过滤 26/26、100 章导出 1/1、正式构建与帮助通过，A05 76/78 与 C04 相同。
-- [ ] **D07 验证成品**　依赖 D06。跑 100 章站点、HTML、EPUB 的冷、热、改单章与换图测试。另补 CHM 和 `--render-docs`。检查锚点、资源、主题、错误输出与只改一章时其他缓存复用。PDF 打印交 G02。
+- [x] **D07 验证成品**　依赖 D06。跑 100 章站点、HTML、EPUB 的冷、热、改单章与换图测试。另补 CHM 和 `--render-docs`。检查锚点、资源、主题、错误输出与只改一章时其他缓存复用。PDF 打印交 G02。
+  - 2026-12-23 | `5f13994` + 测试改动 | Linux Qt 6.4.2 Release，PERF 开、clang-tidy 关，chmcmd 3.2.2。原三种输出通过，补测后 CTest 3/3。站点 100 篇另有关于、分类、友链、标签 4 页，首次断言漏计，已改为核对全部 ID。冷缓存原生 102/104（含公式和 Mermaid 的文章及关于页走 Web），HTML、EPUB、CHM 各 99/100 原生。热缓存、改首章、换图分别命中 104/103/104 与 100/99/100。换图像素和站点 Pure → NexT 均更新。
+  - 核对跨章锚点、目录、任务框、图片和图表，实际读回 CHM 与 EPUB。错误 Mermaid 在四种输出均报首章错误。正式程序 `--render-docs` 检查普通正文、样式、DOT、宽松 Mermaid 和无效公式，后者退出 1 并指出输入文件。帮助构建通过。A05 76/78，和 D06 比 78/78 一致。[单次耗时、环境、首次失败、复测、原始日志及界面](tests/perf/results/D07-5f13994-linux/)。
 
 ## E · 原生阅读与分屏
 
@@ -434,8 +436,11 @@ python3 -B tests/perf/article_cards.py build-perf/results/article-cards
 QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --output-on-failure -R '^(test_markdownparser|test_markdowneditor|test_previewscrollstability|editor_replay)$'
 # 预览组
 QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --output-on-failure -R '^(web_preview|inplace_preview|card_cache|preview_cycles|startup_session)$'
-# 导出组
-QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --output-on-failure -R '^article_export$'
+# 导出组 · D07 起需正式程序，chm_export 需配置时找到 chmcmd
+cmake --build build-perf --parallel 8 --target qsnote_perf qsnote_user_docs
+QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf -V --no-tests=error -R '^(article_export|chm_export|render_docs)$'
+# 仅采集四种格式的耗时和缓存统计
+python3 -B tests/perf/run.py export chm-export
 # 阅读组
 QT_QPA_PLATFORM=offscreen ctest --test-dir build-perf --output-on-failure -R '^ebook_readers$'
 ```

@@ -1,0 +1,17 @@
+case,operation,n,median_ms,p95_ms,max_ms,peak_rss_MiB
+export,site-cold,1,1175.801,1175.801,1175.801,184.8
+export,site-warm,1,67.286,67.286,67.286,184.8
+export,site-edit,1,72.819,72.819,72.819,184.8
+export,site-asset,1,53.835,53.835,53.835,185.2
+export,html-cold,1,956.172,956.172,956.172,183.6
+export,html-warm,1,9.256,9.256,9.256,183.6
+export,html-edit,1,19.725,19.725,19.725,183.6
+export,html-asset,1,8.048,8.048,8.048,183.6
+export,epub-cold,1,1027.133,1027.133,1027.133,182.9
+export,epub-warm,1,14.622,14.622,14.622,183.1
+export,epub-edit,1,11.012,11.012,11.012,183.1
+export,epub-asset,1,9.555,9.555,9.555,183.1
+chm-export,chm-cold,1,1744.628,1744.628,1744.628,183.3
+chm-export,chm-warm,1,76.156,76.156,76.156,183.6
+chm-export,chm-edit,1,82.298,82.298,82.298,183.6
+chm-export,chm-asset,1,70.018,70.018,70.018,183.6

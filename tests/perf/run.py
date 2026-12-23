@@ -9,6 +9,7 @@ from statistics import median
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -31,12 +32,16 @@ for kind in ("plain", "cpp", "math"):
         PREVIEW_CASES[f"tabs-{kind}-{count}"] = ("tabs", kind, count)
 
 
-def launch(binary, root, *paths):
+def launch_environment(root):
     env = dict(os.environ, HOME=str(root), XDG_CONFIG_HOME=str(root / "config"),
                XDG_CACHE_HOME=str(root / "cache"), XDG_DATA_HOME=str(root / "data"),
                QT_QPA_PLATFORM="offscreen", QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu")
     env["QSNOTE_LAUNCH_NS"] = str(time.monotonic_ns())
-    result = subprocess.run([binary, *paths], cwd=root, env=env, check=True, timeout=120,
+    return env
+
+
+def launch(binary, root, *paths):
+    result = subprocess.run([binary, *paths], cwd=root, env=launch_environment(root), check=True, timeout=120,
                             stdout=subprocess.PIPE, text=True)
     return result.stdout
 
@@ -45,6 +50,24 @@ def measure(binary, root, *paths):
     for row in launch(binary, root, *paths).splitlines():
         operation, ms, kib = row.split()
         yield operation, float(ms), int(kib)
+
+
+def check_export_cache(root, format_name):
+    group = "sites" if format_name == "site" else "notebooks"
+    log, = root.rglob(f"{group}-*.log")
+    cold, warm, edit, asset, failure = log.read_text().split("Renderer started:")[1:]
+    ids = [f"source/_posts/Notes/Article {i}.md" if format_name == "site" else str(i) for i in range(100)]
+    first = ids[0]
+    if format_name == "site":
+        ids.extend(f"source/{page}/index.md" for page in ("about", "categories", "links", "tags"))
+    completed = [line.split("Article completed: ")[1] for line in cold.splitlines() if "Article completed: " in line]
+    assert sorted(completed) == sorted(ids) and cold.count("Cache miss;") == len(ids)
+    print(format_name, "cold", len(ids), "misses,", cold.count("Rendering native article"), "native", file=sys.stderr)
+    for phase, text, changed in (("warm", warm, set()), ("edit", edit, {first}), ("asset", asset, set())):
+        hits = [line.split("Cache hit: ")[1] for line in text.splitlines() if "Cache hit: " in line]
+        assert sorted(hits) == sorted(set(ids) - changed) and text.count("Cache miss;") == len(changed), phase
+        print(format_name, phase, len(hits), "hits, rerendered", sorted(changed), file=sys.stderr)
+    assert f"Article completed: {first}\n" in edit and f"Article failed: {first} error=" in failure
 
 
 def samples(binary, name):
@@ -105,10 +128,12 @@ def samples(binary, name):
             (root / "_index.json").write_text(json.dumps(dict(id="todo", name="todo", type="todo", notes=notes)))
             yield from measure(binary, Path(home), "todo")
         return
-    if name == "export":
-        for format_name in ("site", "html", "epub"):
+    if name in ("export", "chm-export"):
+        formats = ("chm-export",) if name == "chm-export" else ("site", "html", "epub")
+        for format_name in formats:
             with tempfile.TemporaryDirectory(prefix="qsnote-perf-") as home:
                 yield from measure(binary, Path(home), format_name)
+                check_export_cache(Path(home), format_name)
         return
     if name in ("find", "windowed"):
         with tempfile.TemporaryDirectory(prefix="qsnote-perf-") as home:
@@ -172,7 +197,7 @@ def report(binary, name):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
-    parser.add_argument("cases", nargs="*", help="startup, session, directory, find, search, export, todo, readers, layout, prototype, windowed, replay, sources, " + ", ".join([*PREVIEW_CASES, *CASES]))
+    parser.add_argument("cases", nargs="*", help="startup, session, directory, find, search, export, chm-export, todo, readers, layout, prototype, windowed, replay, sources, " + ", ".join([*PREVIEW_CASES, *CASES]))
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     revision = subprocess.check_output(["git", "describe", "--always", "--dirty"], cwd=root, text=True).strip()
@@ -183,6 +208,6 @@ if __name__ == "__main__":
         raise SystemExit
     print("case,operation,n,median_ms,p95_ms,max_ms,peak_rss_MiB")
     for case in args.cases or ["startup", *(case for case in CASES if case != "gb")]:
-        if case not in ("startup", "session", "directory", "find", "search", "export", "todo", "readers", "layout", "prototype", "windowed", "replay", "sources") and case not in CASES:
+        if case not in ("startup", "session", "directory", "find", "search", "export", "chm-export", "todo", "readers", "layout", "prototype", "windowed", "replay", "sources") and case not in CASES:
             parser.error(f"unknown case {case}")
         report(args.build.resolve() / "src/qsnote_perf", case)

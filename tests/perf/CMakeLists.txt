@@ -46,6 +46,11 @@ add_test(NAME article_export COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SO
 add_test(NAME todo_list COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
         --build "${CMAKE_BINARY_DIR}" todo)
 find_program(CHMCMD chmcmd)
+if (CHMCMD)
+    add_test(NAME chm_export COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
+            --build "${CMAKE_BINARY_DIR}" chm-export)
+endif()
+add_test(NAME render_docs COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/render_docs.py" "$<TARGET_FILE:qsnote>")
 find_program(GHOSTSCRIPT gs)
 if (CHMCMD AND GHOSTSCRIPT)
     add_test(NAME ebook_readers COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/run.py"
