@@ -34,17 +34,20 @@ void setRange(ArticleNode &item, cmark_node *node, const LineOffsetTable &offset
     item.end = qBound(item.start, item.end, int(source.size()));
 }
 
-void linkify(ParsedArticle &article, cmark_node *node, int parent, const QString &source) {
+void expandInlineText(ParsedArticle &article, cmark_node *node, int parent, const QString &source) {
     const auto &text = article.nodes.constLast();
-    if (!text.text.contains("://") && !text.text.contains('@')) return;
-    if (QStringView(source).mid(text.start, text.end - text.start) != text.text) return;
+    if (!text.text.contains("://") && !text.text.contains('@') && !text.text.contains('^') && !text.text.contains('~')) return;
+    const auto raw = source.mid(text.start, text.end - text.start);
+    auto unescape = [](QString value) { return value.replace("\\^", "^").replace("\\~", "~"); };
+    if (raw != text.text && unescape(raw) != text.text) return;
     for (auto *p = cmark_node_parent(node); p; p = cmark_node_parent(p)) {
         if (cmark_node_get_type(p) == CMARK_NODE_LINK || cmark_node_get_type(p) == CMARK_NODE_IMAGE) return;
     }
     static const QRegularExpression pattern(
-        R"((?:^|(?<=[\s(]))((?:https?|ftp)://[a-z0-9.-]+(?::[0-9]+)?(?:[/?#][a-z0-9._~%+&=?#/:-]*)?|[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,})(?=$|[\s),.!?]))",
+        R"((?:^|(?<=[\s(]))((?:https?|ftp)://[a-z0-9.-]+(?::[0-9]+)?(?:[/?#][a-z0-9._~%+&=?#/:-]*)?|[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,})(?=$|[\s),.!?]))"
+        R"(|(?<![\\^])\^((?:\\ |[^\s^\\])+)\^(?!\^)|(?<![\\~])~((?:\\ |[^\s~\\])+)~(?!~))",
         QRegularExpression::CaseInsensitiveOption);
-    auto matches = pattern.globalMatch(text.text);
+    auto matches = pattern.globalMatch(raw);
     if (!matches.hasNext()) return;
 
     const auto original = article.nodes.takeLast();
@@ -56,25 +59,33 @@ void linkify(ParsedArticle &article, cmark_node *node, int parent, const QString
         part.type = type;
         part.start = original.start + start;
         part.end = original.start + end;
-        if (type == CMARK_NODE_TEXT) part.text = original.text.mid(start, end - start);
+        if (type == CMARK_NODE_TEXT) part.text = unescape(raw.mid(start, end - start));
         return index;
     };
     int cursor = 0;
     while (matches.hasNext()) {
         const auto match = matches.next();
-        const int start = int(match.capturedStart(1));
-        int end = int(match.capturedEnd(1));
-        while (original.text.at(end - 1) == '.') --end;
+        const int start = int(match.capturedStart());
+        int end = int(match.capturedEnd());
         if (cursor < start) append(parent, cursor, start, CMARK_NODE_TEXT);
+        if (match.capturedStart(1) < 0) {
+            const bool sup = match.capturedStart(2) >= 0;
+            auto &script = article.nodes[append(parent, start, end, CMARK_NODE_CUSTOM_INLINE)];
+            script.script = sup ? ArticleNode::Script::Superscript : ArticleNode::Script::Subscript;
+            script.text = match.captured(sup ? 2 : 3).replace("\\ ", " ");
+            cursor = end;
+            continue;
+        }
+        while (raw.at(end - 1) == '.') --end;
         const int index = append(parent, start, end, CMARK_NODE_LINK);
-        auto url = original.text.mid(start, end - start);
+        auto url = raw.mid(start, end - start);
         if (!url.contains("://")) url.prepend("mailto:");
         article.nodes[index].url = url;
         article.resources.append(index);
         append(index, start, end, CMARK_NODE_TEXT);
         cursor = end;
     }
-    if (cursor < original.text.size()) append(parent, cursor, int(original.text.size()), CMARK_NODE_TEXT);
+    if (cursor < raw.size()) append(parent, cursor, int(raw.size()), CMARK_NODE_TEXT);
 }
 
 void resolveFootnotes(ParsedArticle &article, const QHash<QString, int> &definitions, const QList<int> &references) {
@@ -164,7 +175,7 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
         default:
             break;
         }
-        if (item.type == CMARK_NODE_TEXT) linkify(article, node, indices.value(cmark_node_parent(node)), source);
+        if (item.type == CMARK_NODE_TEXT) expandInlineText(article, node, indices.value(cmark_node_parent(node)), source);
     }
     cmark_iter_free(it);
     cmark_node_free(root);
@@ -176,7 +187,7 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
         for (int i = index + 1; i < article.nodes.size(); ++i) {
             const auto &child = article.nodes.at(i);
             if (child.type < CMARK_NODE_FIRST_INLINE) break;
-            if (child.type == CMARK_NODE_TEXT || child.type == CMARK_NODE_CODE) heading.text += child.text;
+            if (child.type == CMARK_NODE_TEXT || child.type == CMARK_NODE_CODE || child.script != ArticleNode::Script::Normal) heading.text += child.text;
         }
         const auto base = heading.text.simplified().toLower().replace(' ', '-');
         heading.id = base;

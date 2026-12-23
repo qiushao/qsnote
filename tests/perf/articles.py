@@ -66,6 +66,14 @@ SAMPLES.update({"urls": "访问 https://example.org/a?q=1#x 和 http://qt.io, us
                 "urls-mix": "😀 (https://qt.io/abc). **https://example.org/** <https://qt.io> foo+bar@example.org\n"})
 
 
+SAMPLES["script-title"] = "# H~2~O x^2^"
+
+SAMPLES.update({"scripts": "H~2~O x^2^ ==重点==\n",
+                "scripts-no": "x^a b^ H~a b~ == 空白 ==\n\n`x^2^ H~2~ ==mark==`\n",
+                "scripts-mix": "😀 **x^2^** 和 ~~删除~~ ==a **粗** b== \\^不转义^ C~下~\n",
+                "scripts-esc": "a^b\\ c^ d~e\\ f~\n"})
+
+
 def run(binary, samples):
     with tempfile.TemporaryDirectory(prefix="qsnote-articles-") as home:
         root = Path(home)
@@ -185,3 +193,11 @@ if __name__ == "__main__":
             start, end = n["range"]
             label = article["nodes"][n["children"][0]]["text"]
             assert label in source[start * 2:end * 2].decode("utf-16-le")
+    for name in ("scripts", "scripts-no", "scripts-mix", "scripts-esc"):
+        sample = results[name + ".md"]
+        nodes = sample["parsed"]["nodes"]
+        root = dom(sample)
+        assert [(n["script"], n["text"]) for n in nodes if "script" in n] == [
+            (el.tag, el.text) for el in root.iter() if el.tag in ("sub", "sup")], name
+        assert [n["marked"] for n in nodes if n.get("marked")] == [True for el in root.iter("mark")]
+        assert "".join(n.get("text", "") for n in nodes) == "".join("".join(p.itertext()) for p in root.iter("p"))

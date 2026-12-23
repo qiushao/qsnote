@@ -1,0 +1,744 @@
+{
+  "inputs": {
+    "scripts": "H~2~O x^2^ ==重点==\n",
+    "scripts-no": "x^a b^ H~a b~ == 空白 ==\n\n`x^2^ H~2~ ==mark==`\n",
+    "scripts-mix": "😀 **x^2^** 和 ~~删除~~ ==a **粗** b== \\^不转义^ C~下~\n",
+    "scripts-esc": "a^b\\ c^ d~e\\ f~\n"
+  },
+  "results": {
+    "scripts-esc.md": {
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            1,
+            15
+          ],
+          "range": [
+            0,
+            15
+          ],
+          "slice": "a^b\\ c^ d~e\\ f~",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            15
+          ],
+          "range": [
+            0,
+            15
+          ],
+          "slice": "a^b\\ c^ d~e\\ f~",
+          "type": "paragraph"
+        },
+        {
+          "literal": "a^b\\ c^ d~e\\ f~",
+          "position": [
+            1,
+            1,
+            1,
+            15
+          ],
+          "range": [
+            0,
+            15
+          ],
+          "slice": "a^b\\ c^ d~e\\ f~",
+          "type": "text"
+        }
+      ],
+      "parsed": {
+        "contents": [],
+        "footnotes": [],
+        "headings": [],
+        "nodes": [
+          {
+            "children": [
+              1
+            ],
+            "range": [
+              0,
+              15
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2
+            ],
+            "range": [
+              0,
+              15
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              0,
+              15
+            ],
+            "text": "a^b\\ c^ d~e\\ f~",
+            "type": 17
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>a<sup>b c</sup> d<sub>e f</sub></p>\n</article>"
+    },
+    "scripts-mix.md": {
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            1,
+            64
+          ],
+          "range": [
+            0,
+            46
+          ],
+          "slice": "😀 **x^2^** 和 ~~删除~~ ==a **粗** b== \\^不转义^ C~下~",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            64
+          ],
+          "range": [
+            0,
+            46
+          ],
+          "slice": "😀 **x^2^** 和 ~~删除~~ ==a **粗** b== \\^不转义^ C~下~",
+          "type": "paragraph"
+        },
+        {
+          "literal": "😀 ",
+          "position": [
+            1,
+            1,
+            1,
+            5
+          ],
+          "range": [
+            0,
+            3
+          ],
+          "slice": "😀 ",
+          "type": "text"
+        },
+        {
+          "position": [
+            1,
+            6,
+            1,
+            13
+          ],
+          "range": [
+            3,
+            11
+          ],
+          "slice": "**x^2^**",
+          "type": "strong"
+        },
+        {
+          "literal": "x^2^",
+          "position": [
+            1,
+            8,
+            1,
+            11
+          ],
+          "range": [
+            5,
+            9
+          ],
+          "slice": "x^2^",
+          "type": "text"
+        },
+        {
+          "literal": " 和 ",
+          "position": [
+            1,
+            14,
+            1,
+            18
+          ],
+          "range": [
+            11,
+            14
+          ],
+          "slice": " 和 ",
+          "type": "text"
+        },
+        {
+          "position": [
+            1,
+            19,
+            1,
+            28
+          ],
+          "range": [
+            14,
+            20
+          ],
+          "slice": "~~删除~~",
+          "type": "strikethrough"
+        },
+        {
+          "literal": "删除",
+          "position": [
+            1,
+            21,
+            1,
+            26
+          ],
+          "range": [
+            16,
+            18
+          ],
+          "slice": "删除",
+          "type": "text"
+        },
+        {
+          "literal": " ",
+          "position": [
+            1,
+            29,
+            1,
+            29
+          ],
+          "range": [
+            20,
+            21
+          ],
+          "slice": " ",
+          "type": "text"
+        },
+        {
+          "position": [
+            1,
+            30,
+            1,
+            44
+          ],
+          "range": [
+            21,
+            34
+          ],
+          "slice": "==a **粗** b==",
+          "type": "mark"
+        },
+        {
+          "literal": "a ",
+          "position": [
+            1,
+            32,
+            1,
+            33
+          ],
+          "range": [
+            23,
+            25
+          ],
+          "slice": "a ",
+          "type": "text"
+        },
+        {
+          "position": [
+            1,
+            34,
+            1,
+            40
+          ],
+          "range": [
+            25,
+            30
+          ],
+          "slice": "**粗**",
+          "type": "strong"
+        },
+        {
+          "literal": "粗",
+          "position": [
+            1,
+            36,
+            1,
+            38
+          ],
+          "range": [
+            27,
+            28
+          ],
+          "slice": "粗",
+          "type": "text"
+        },
+        {
+          "literal": " b",
+          "position": [
+            1,
+            41,
+            1,
+            42
+          ],
+          "range": [
+            30,
+            32
+          ],
+          "slice": " b",
+          "type": "text"
+        },
+        {
+          "literal": " ^不转义^ C~下~",
+          "position": [
+            1,
+            45,
+            1,
+            64
+          ],
+          "range": [
+            34,
+            46
+          ],
+          "slice": " \\^不转义^ C~下~",
+          "type": "text"
+        }
+      ],
+      "parsed": {
+        "contents": [],
+        "footnotes": [],
+        "headings": [],
+        "nodes": [
+          {
+            "children": [
+              1
+            ],
+            "range": [
+              0,
+              46
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2,
+              3,
+              5,
+              6,
+              8,
+              9,
+              14
+            ],
+            "range": [
+              0,
+              46
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              0,
+              3
+            ],
+            "text": "😀 ",
+            "type": 17
+          },
+          {
+            "children": [
+              4
+            ],
+            "range": [
+              3,
+              11
+            ],
+            "type": 24
+          },
+          {
+            "children": [],
+            "range": [
+              5,
+              9
+            ],
+            "text": "x^2^",
+            "type": 17
+          },
+          {
+            "children": [],
+            "range": [
+              11,
+              14
+            ],
+            "text": " 和 ",
+            "type": 17
+          },
+          {
+            "children": [
+              7
+            ],
+            "range": [
+              14,
+              20
+            ],
+            "type": 25
+          },
+          {
+            "children": [],
+            "range": [
+              16,
+              18
+            ],
+            "text": "删除",
+            "type": 17
+          },
+          {
+            "children": [],
+            "range": [
+              20,
+              21
+            ],
+            "text": " ",
+            "type": 17
+          },
+          {
+            "children": [
+              10,
+              11,
+              13
+            ],
+            "range": [
+              21,
+              34
+            ],
+            "type": 26
+          },
+          {
+            "children": [],
+            "range": [
+              23,
+              25
+            ],
+            "text": "a ",
+            "type": 17
+          },
+          {
+            "children": [
+              12
+            ],
+            "range": [
+              25,
+              30
+            ],
+            "type": 24
+          },
+          {
+            "children": [],
+            "range": [
+              27,
+              28
+            ],
+            "text": "粗",
+            "type": 17
+          },
+          {
+            "children": [],
+            "range": [
+              30,
+              32
+            ],
+            "text": " b",
+            "type": 17
+          },
+          {
+            "children": [],
+            "range": [
+              34,
+              46
+            ],
+            "text": " ^不转义^ C~下~",
+            "type": 17
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>😀 <strong>x<sup>2</sup></strong> 和 <s>删除</s> <mark>a <strong>粗</strong> b</mark> ^不转义^ C<sub>下</sub></p>\n</article>"
+    },
+    "scripts-no.md": {
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            3,
+            20
+          ],
+          "range": [
+            0,
+            44
+          ],
+          "slice": "x^a b^ H~a b~ == 空白 ==\n\n`x^2^ H~2~ ==mark==`",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            26
+          ],
+          "range": [
+            0,
+            22
+          ],
+          "slice": "x^a b^ H~a b~ == 空白 ==",
+          "type": "paragraph"
+        },
+        {
+          "literal": "x^a b^ H~a b~ == 空白 ==",
+          "position": [
+            1,
+            1,
+            1,
+            26
+          ],
+          "range": [
+            0,
+            22
+          ],
+          "slice": "x^a b^ H~a b~ == 空白 ==",
+          "type": "text"
+        },
+        {
+          "position": [
+            3,
+            1,
+            3,
+            20
+          ],
+          "range": [
+            24,
+            44
+          ],
+          "slice": "`x^2^ H~2~ ==mark==`",
+          "type": "paragraph"
+        },
+        {
+          "literal": "x^2^ H~2~ ==mark==",
+          "position": [
+            3,
+            1,
+            3,
+            20
+          ],
+          "range": [
+            24,
+            44
+          ],
+          "slice": "`x^2^ H~2~ ==mark==`",
+          "type": "code"
+        }
+      ],
+      "parsed": {
+        "contents": [],
+        "footnotes": [],
+        "headings": [],
+        "nodes": [
+          {
+            "children": [
+              1,
+              3
+            ],
+            "range": [
+              0,
+              44
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2
+            ],
+            "range": [
+              0,
+              22
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              0,
+              22
+            ],
+            "text": "x^a b^ H~a b~ == 空白 ==",
+            "type": 17
+          },
+          {
+            "children": [
+              4
+            ],
+            "range": [
+              24,
+              44
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              24,
+              44
+            ],
+            "text": "x^2^ H~2~ ==mark==",
+            "type": 20
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>x^a b^ H~a b~ == 空白 ==</p>\n<p><code>x^2^ H~2~ ==mark==</code></p>\n</article>"
+    },
+    "scripts.md": {
+      "cmark": [
+        {
+          "position": [
+            1,
+            1,
+            1,
+            21
+          ],
+          "range": [
+            0,
+            17
+          ],
+          "slice": "H~2~O x^2^ ==重点==",
+          "type": "document"
+        },
+        {
+          "position": [
+            1,
+            1,
+            1,
+            21
+          ],
+          "range": [
+            0,
+            17
+          ],
+          "slice": "H~2~O x^2^ ==重点==",
+          "type": "paragraph"
+        },
+        {
+          "literal": "H~2~O x^2^ ",
+          "position": [
+            1,
+            1,
+            1,
+            11
+          ],
+          "range": [
+            0,
+            11
+          ],
+          "slice": "H~2~O x^2^ ",
+          "type": "text"
+        },
+        {
+          "position": [
+            1,
+            12,
+            1,
+            21
+          ],
+          "range": [
+            11,
+            17
+          ],
+          "slice": "==重点==",
+          "type": "mark"
+        },
+        {
+          "literal": "重点",
+          "position": [
+            1,
+            14,
+            1,
+            19
+          ],
+          "range": [
+            13,
+            15
+          ],
+          "slice": "重点",
+          "type": "text"
+        }
+      ],
+      "parsed": {
+        "contents": [],
+        "footnotes": [],
+        "headings": [],
+        "nodes": [
+          {
+            "children": [
+              1
+            ],
+            "range": [
+              0,
+              17
+            ],
+            "type": 1
+          },
+          {
+            "children": [
+              2,
+              3
+            ],
+            "range": [
+              0,
+              17
+            ],
+            "type": 8
+          },
+          {
+            "children": [],
+            "range": [
+              0,
+              11
+            ],
+            "text": "H~2~O x^2^ ",
+            "type": 17
+          },
+          {
+            "children": [
+              4
+            ],
+            "range": [
+              11,
+              17
+            ],
+            "type": 26
+          },
+          {
+            "children": [],
+            "range": [
+              13,
+              15
+            ],
+            "text": "重点",
+            "type": 17
+          }
+        ],
+        "resources": []
+      },
+      "web": "<article xmlns=\"http://www.w3.org/1999/xhtml\" class=\"qsnote-article\"><p>H<sub>2</sub>O x<sup>2</sup> <mark>重点</mark></p>\n</article>"
+    }
+  }
+}

@@ -1,0 +1,2 @@
+cards/livePreview.png: pixels (18, 128, 122, 163), see build-perf/results/D03c-ae67811-linux/views/diff/cards/livePreview.png
+78 comparisons, 1 differences

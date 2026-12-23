@@ -6,6 +6,8 @@
 #include <optional>
 
 struct ArticleNode {
+    enum class Script { Normal, Subscript, Superscript };
+    Script script = Script::Normal;
     cmark_node_type type = CMARK_NODE_NONE;
     int start = -1;
     int end = -1;
