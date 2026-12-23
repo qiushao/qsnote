@@ -195,7 +195,22 @@ void ReadingView::paintEvent(QPaintEvent *event) {
         if (style.hasProperty(QuoteBorder)) {
             painter.fillRect(QRectF(rect.x() + style.leftMargin() - 20, rect.y(), 4, height), QColor(Theme::isDark() ? "#485463" : "#d8dce2"));
         }
-        if (style.hasProperty(ListNumber)) {
+        if (style.hasProperty(TaskChecked)) {
+            const auto box = taskRect(block);
+            const bool checked = style.boolProperty(TaskChecked);
+            const QColor accent("#0075ff");
+            painter.save();
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.setBrush(checked ? accent : Qt::white);
+            painter.setPen(checked ? accent : QColor("#767676"));
+            painter.drawRoundedRect(box.adjusted(.5, .5, -.5, -.5), 2, 2);
+            if (checked) {
+                painter.translate(box.topLeft());
+                painter.setPen(QPen(Qt::white, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                painter.drawPolyline(QPolygonF{{3, 7}, {5, 9}, {10, 4}});
+            }
+            painter.restore();
+        } else if (style.hasProperty(ListNumber)) {
             const int number = style.intProperty(ListNumber);
             const auto line = block.layout()->lineAt(0);
             const QPointF baseline(rect.x() + style.leftMargin(), rect.y() + line.y() + line.ascent());
@@ -419,8 +434,14 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
                     list = parents[j];
                     const auto &items = article.nodes.at(list);
                     if (!depth && ancestor.children.first() == i) {
-                        const int index = items.children.indexOf(j);
-                        block.setProperty(ListNumber, items.listStart < 0 ? -1 : items.listStart + index);
+                        if (ancestor.checked.has_value()) {
+                            block.setProperty(TaskChecked, *ancestor.checked);
+                            // Chromium uses a 13 px input with a 4 px left and .6em right margin.
+                            block.setLeftMargin(block.leftMargin() + 4 + 13 + 8);
+                        } else {
+                            const int index = items.children.indexOf(j);
+                            block.setProperty(ListNumber, items.listStart < 0 ? -1 : items.listStart + index);
+                        }
                     }
                     ++depth;
                 }
@@ -524,7 +545,9 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
                 cursor.insertText(node.text.mid(start, match.capturedStart() - start), format);
                 auto emoji = format;
                 auto bitmap = font;
-                bitmap.setPixelSize(qRound(font.pixelSize() * 1.25));
+                const auto size = format.hasProperty(QTextFormat::FontPixelSize)
+                        ? format.doubleProperty(QTextFormat::FontPixelSize) : font.pixelSize();
+                bitmap.setPixelSize(qRound(size * 1.25));
                 emoji.setProperty(QTextFormat::FontPixelSize, bitmap.pixelSize());
                 emoji.setFontLetterSpacingType(QFont::AbsoluteSpacing);
                 emoji.setFontLetterSpacing(bitmap.pixelSize() - QFontMetricsF(bitmap).horizontalAdvance(match.captured()));
@@ -745,9 +768,23 @@ QRectF ReadingView::toggleRect(const QTextBlock &block) const {
     return {rect.x() + line.naturalTextRect().right() + 10, rect.y() + line.y() + line.ascent() - 18, 24, 26};
 }
 
+QRectF ReadingView::taskRect(const QTextBlock &block) const {
+    const auto rect = document()->documentLayout()->blockBoundingRect(block);
+    const auto line = block.layout()->lineAt(0);
+    return {rect.x() + block.blockFormat().leftMargin() - 8 - 13,
+            rect.y() + line.y() + line.ascent() - 13, 13, 13};
+}
+
 void ReadingView::mousePressEvent(QMouseEvent *event) {
-    if (folding_ && event->button() == Qt::LeftButton) {
+    if (event->button() == Qt::LeftButton) {
         const auto point = event->position() + QPointF(0, verticalScrollBar()->value());
+        const auto block = cursorForPosition(event->pos()).block();
+        const auto style = block.blockFormat();
+        if (style.hasProperty(TaskChecked) && taskRect(block).contains(point)) {
+            emit taskToggled(style.intProperty(SourceLine), !style.boolProperty(TaskChecked));
+            return;
+        }
+        if (!folding_) return QTextEdit::mousePressEvent(event);
         for (const auto &heading : std::as_const(headings_)) {
             if (!heading.isVisible() || !toggleRect(heading).contains(point)) continue;
             const auto id = heading.blockFormat().stringProperty(HeadingId);

@@ -544,6 +544,65 @@ static void captureEditor(QTextEdit *editor, const QString &mode) {
     saveFixture(mode + ".json", QString::fromUtf8(QJsonDocument(metrics).toJson(QJsonDocument::Compact)));
 }
 
+int probeReadingTasks(const QString &backend) {
+    if (backend != "native" && backend != "web") qFatal("Unknown reading backend");
+    const bool native = backend == "native";
+    qApp->setProperty("nativeReading", native);
+    const QString source = "# 任务 🌱\n\n说明\n\n- [ ] 编写**正文**\n  - [x] 准备示例\n  - 普通条目\n";
+    saveFixture("tasks.md", source);
+    MainWindow window;
+    window.resize(1200, 760);
+    window.show();
+    auto *workspace = window.findChild<EditorWorkspace *>();
+    workspace->openExternalFile(QDir::current().absoluteFilePath("tasks.md"));
+    auto *preview = workspace->findChild<MarkdownPreview *>();
+    auto *editor = workspace->findChild<QTextEdit *>("editor");
+    auto *reader = preview->findChild<ReadingView *>();
+    if (bool(reader) != native || bool(preview->findChild<QWebEngineView *>()) == native) qFatal("Wrong backend");
+    int last = -1;
+    QObject::connect(preview, &MarkdownPreview::rendered, &window, [&](int revision) { last = revision; });
+    waitForPreview(*preview, last, 0);
+    int count = 0;
+    QObject::connect(preview, &MarkdownPreview::taskToggled, &window, [&](int line, bool checked) {
+        if (line != 4 + count || checked != (count == 0)) qFatal("Unexpected toggle %d %d", line, checked);
+        ++count;
+    });
+    auto check = [&](const QString &text, const QString &phase) {
+        for (int i = 0; i < 150 && !preview->matchesDocument(text, workspace->currentNoteId()); ++i) waitForEvents(10);
+        waitForPreview(*preview, last, count);
+        if (editor->toPlainText() != text || !preview->matchesDocument(text, workspace->currentNoteId()))
+            qFatal("%s source mismatch: %s", qPrintable(phase), qPrintable(editor->toPlainText()));
+        waitForEvents(100);
+        if (!preview->grab().save(phase + ".png")) qFatal("Cannot capture task");
+        printf("%s %d %d\n", qPrintable(phase), last, count);
+        fflush(stdout);
+    };
+    check(source, "initial");
+    auto changed = source;
+    for (int i = 0; i < 2; ++i) {
+        if (reader) {
+            const auto cursor = reader->document()->find(i ? "准备示例" : "编写");
+            const auto point = reader->cursorRect(cursor).center();
+            const QPoint pos(i ? 110 : 70, point.y());
+            for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent click(type, pos, reader->viewport()->mapToGlobal(pos), Qt::LeftButton,
+                                  type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+                QApplication::sendEvent(reader->viewport(), &click);
+            }
+        } else {
+            evaluate(webView(*preview), QString("document.querySelectorAll('#content input')[%1].click(); true").arg(i));
+        }
+        changed[changed.indexOf(i ? "[x] 准备" : "[ ] 编写") + 1] = i ? ' ' : 'x';
+        check(changed, i ? "child" : "parent");
+    }
+    editor->undo();
+    check(QString(source).replace("[ ] 编写", "[x] 编写"), "undo-child");
+    editor->undo();
+    check(source, "restored");
+    if (count != 2 || readFixture("tasks.md") != source) qFatal("Wrong task count or source on disk");
+    return 0;
+}
+
 int probeReadingFind(const QString &backend) {
     if (backend != "native" && backend != "web") qFatal("Unknown reading backend");
     const bool native = backend == "native";

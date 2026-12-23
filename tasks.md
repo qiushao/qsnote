@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　E04b，任务回写与撤销。
-- **下一项**　E04c，复制代码、图片放大与链接。
-- **最近通过**　2026-12-23，E04a 工作区只读查找，预览 5/5。正式版阅读仍为 WebEngine。
+- **当前任务**　E04c，复制代码、图片放大与链接。
+- **下一项**　E04d，全屏、返回编辑与模式切换。
+- **最近通过**　2026-12-23，E04b 嵌套任务与撤销，预览 5/5。正式版阅读仍为 WebEngine。
 - **阻塞项**　M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。B 阶段可继续。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -253,7 +253,8 @@
 - [ ] **E04 查找与交互**　依赖 E03。沿用只读查找，验证跨样式匹配、展开折叠、排除按钮及重复公式文本。核对任务回写行、撤销、复制代码、图片放大、链接、图表另存、全屏与返回编辑。
   - [x] **E04a**　跨样式查找、选区与结果跳转、展开折叠、排除复制按钮。
     - 2026-12-23 | `da22657` + PERF ReadingView | Linux Qt 6.4.2 Release。改前原生阅读无查找窗口。复用工作区只读对话框和结果面板，查找快照剔除代码面板按钮，按块起点还原 UTF-16 选区。离屏和 X11 分别核对实际 Web 和原生。全部折叠后查找能展开、跨粗体正则命中 100 次，重开带回选区，限制选区命中 1 次，结果跳到第 100 处。复制与 Copy 按钮零命中，代码行命中 1 次，关闭后结果失效。预览 5/5。公式另见 E04e。[改前、实测数据和日志](tests/perf/results/E04a-da22657-linux/)。
-  - [ ] **E04b**　任务回写与撤销。
+  - [x] **E04b**　任务回写与撤销。
+    - 2026-12-23 | `a9567c4` + PERF ReadingView | Linux Qt 6.4.2 Release。改前任务画成普通列表，点击不回写。采用解析器的勾选状态及源行，通过现有工作区修改。初测父项文字右缘偏 2 px，修正复选框边距与标题表情大小。离屏、X11 的 Web 与原生分别勾选第 4 行、取消第 5 行并两次撤销。各步完整源码一致，恰好两个信号，磁盘未改。离屏五组截图文字和复选框整体边界差 ≤ 1 px，勾选状态一致，预览 5/5。[改前、实测数据和日志](tests/perf/results/E04b-a9567c4-linux/)。
   - [ ] **E04c**　复制代码、图片放大与链接。
   - [ ] **E04d**　全屏、返回编辑与模式切换。
   - [ ] **E04e**　公式去重、图表另存与后端核对。
@@ -502,6 +503,8 @@ E03b 用 `python3 -B tests/perf/reading_headings.py build-perf/results/headings-
 E03c 用 `python3 -B tests/perf/reading_scroll.py --reflow`，X11 另加 `--platform xcb`，每步记录当前行、滚动纵坐标和图片高度。
 
 E04a 用 `python3 -B tests/perf/run.py reading-find-web` 和 `python3 -B tests/perf/run.py reading-find-native`。X11 按 E01 隔离配置，将程序参数换为 `reading-find web` 或 `reading-find native`。
+
+E04b 用 `python3 -B tests/perf/run.py reading-tasks-web` 和 `python3 -B tests/perf/run.py reading-tasks-native`。X11 按 E01 隔离配置运行 `reading-tasks web` 或 `reading-tasks native`。解包本项 logs.tar.gz 后在仓库根目录运行 `PYTHONPATH=tests/perf python3 -B 解包目录/compare.py` 核对图片。
 
 ### 回归组
 

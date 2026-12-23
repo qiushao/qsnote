@@ -5,7 +5,7 @@
 #include <QTextEdit>
 #include <QTimer>
 
-enum BlockProperty { ListNumber = QTextFormat::UserProperty, QuoteBorder, FigureImage, FigureRect, TableGrid, TableHeader, CodeLanguage, CodeHeight, CodeControl, CodeLine, SourceLine, HeadingId };
+enum BlockProperty { ListNumber = QTextFormat::UserProperty, QuoteBorder, FigureImage, FigureRect, TableGrid, TableHeader, CodeLanguage, CodeHeight, CodeControl, CodeLine, SourceLine, HeadingId, TaskChecked };
 
 class ReadingView : public QTextEdit {
     Q_OBJECT
@@ -34,6 +34,7 @@ public:
 
 signals:
     void sourceLineChanged(int line);
+    void taskToggled(int line, bool checked);
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
@@ -52,6 +53,7 @@ private:
     QSet<QString> collapsed_;
     bool folding_ = false;
     void reveal(int line);
+    QRectF taskRect(const QTextBlock &block) const;
     QRectF toggleRect(const QTextBlock &block) const;
     QTimer scrollTimer_;
     void reflow();

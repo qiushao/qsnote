@@ -151,6 +151,7 @@ MarkdownPreview::MarkdownPreview(QWidget *parent) : QWidget(parent), bridge_(new
     if (qApp->property("nativeReading").toBool()) {
         reader_ = new ReadingView(this);
         layout->addWidget(reader_);
+        connect(reader_, &ReadingView::taskToggled, this, &MarkdownPreview::taskToggled);
         connect(reader_, &ReadingView::sourceLineChanged, this, &MarkdownPreview::sourceLineChanged);
         reader_->setContextMenuPolicy(Qt::CustomContextMenu);
         connect(reader_, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
