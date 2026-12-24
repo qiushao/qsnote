@@ -10,6 +10,7 @@ public:
     static QString fromMermaid(const QString &source);
     explicit MarkmapRenderer(const QString &source);
     [[nodiscard]] bool isValid() const { return !nodes_.isEmpty(); }
+    [[nodiscard]] bool supportsInteraction() const { return isValid() && !hasLinks_; }
     [[nodiscard]] QSizeF viewSize() const;
     [[nodiscard]] QImage snapshot(QSize pixels = {}) const;
 
@@ -24,6 +25,8 @@ public:
 private:
     struct Node {
         QString label;
+        enum Style { Plain, Bold, Italic, Link } style = Plain;
+        [[nodiscard]] QFont font(int size) const;
         QList<int> children;
         QRectF rect;
         QColor color;
@@ -36,6 +39,7 @@ private:
     QList<Node> nodes_;
     int root_ = 0;
     bool cards_ = false;
+    bool hasLinks_ = false;
     QRectF bounds_;
     QPointF origin_;
     qreal scale_ = 1;

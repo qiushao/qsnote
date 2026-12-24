@@ -1,0 +1,20 @@
+8f5f54081ab75ea4099dd9ab686ea49f01055cc4
+ M src/core/MarkmapRenderer.cpp
+ M src/core/MarkmapRenderer.h
+ M src/ui/MarkdownPreview.cpp
+ M tasks.md
+ M tests/perf/EditorBenchmark.cpp
+ M tests/perf/PreviewBenchmark.cpp
+ M tests/perf/markmap_cards.py
+ M tests/perf/markmap_export.py
+ M tests/perf/markmap_reading.py
+?? tests/perf/results/F10e-8f5f540-linux/
+Linux 6.17.0-22-generic x86_64
+QMake version 3.1
+Using Qt version 6.4.2 in /usr/lib/x86_64-linux-gnu
+cmake version 3.28.3
+g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+Python 3.12.3
+CMAKE_BUILD_TYPE:STRING=Release
+QSNOTE_BUILD_PERF:BOOL=ON
+QSNOTE_CLANG_TIDY_ENABLE:BOOL=OFF

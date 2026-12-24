@@ -652,7 +652,7 @@ void MarkdownPreview::setMarkdown(const QString &markdown, const QString &docume
                         || MermaidGanttRenderer(node.text, MermaidGanttRenderer::Target::Reading).isValid()
                         || MermaidPieRenderer(node.text, MermaidPieRenderer::Target::Reading).isValid()
                         || MermaidXYChartRenderer(node.text, MermaidXYChartRenderer::Target::Reading).isValid();
-                return !node.isMarkmap() || MarkmapRenderer(node.text).isValid();
+                return !node.isMarkmap() || MarkmapRenderer(node.text).supportsInteraction();
             })
             && (!hasPyplot || PyplotEnvironment::executionError(notebookRoot_, directory_).isEmpty());
         if (!nativeOk) fallbackToWebView();

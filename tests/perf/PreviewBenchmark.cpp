@@ -3120,6 +3120,7 @@ int probeReadingMarkmap(const QString &backend, const QString &variant) {
     QString project = mindmap
         ? "# Plan\n\n```mermaid\nmindmap\n    root((项目计划))\n        需求\n            用户调研\n                访谈\n                问卷\n        开发\n            编码\n            测试\n```\n\nEnd\n"
         : "# Plan\n\n```markmap\n# 项目计划\n\n## 需求\n- 用户调研\n  - 访谈\n  - 问卷\n\n## 开发\n- 编码\n- 测试\n```\n\nEnd\n";
+    if (variant == "rich") project.replace("需求", "**需求**").replace("访谈", "*访谈*").replace("测试", "**测试**");
     if (cards) project.replace("# 项目计划", "---\nmarkmap:\n  theme: cards\n---\n# 项目计划");
     render(preview, project, "project");
     auto *reader = preview.findChild<ReadingView *>();
@@ -3187,8 +3188,12 @@ int probeReadingMarkmap(const QString &backend, const QString &variant) {
     if (scrolled.center().y() >= center.y() - 1) qFatal("Markmap swallowed wheel");
     if (native) {
         render(preview, project + "\n```markmap\n# **Bold**\n- Child\n```\n", "mixed");
+        if (!preview.findChild<ReadingView *>()) qFatal("Unexpected fallback for a bold Markmap label");
+        render(preview, project + "\n```markmap\n# **Root**\n- [link](https://example.org)\n```\n", "linked");
         if (preview.findChild<ReadingView *>() || evaluate(webView(preview), "document.querySelectorAll('.diagram svg').length").toInt() != 2)
             qFatal("Expected full Markmap WebEngine fallback");
+        if (evaluate(webView(preview), "document.querySelector('.diagram svg a')?.getAttribute('href')") != "https://example.org")
+            qFatal("Markmap link target lost");
     }
     return 0;
 }

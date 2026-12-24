@@ -1137,9 +1137,17 @@ static int checkDiagramCards(bool expectWeb, const QString &mode) {
         return 0;
     }
 
-    if (mode == "markmap-cards" || mode == "markmap-theme-cards") {
+    if (mode == "markmap-cards" || mode == "markmap-rich-cards" || mode == "markmap-theme-cards") {
         const QString basic = "```markmap\n# Root\n- Branch\n```\n";
         const QString project = "```markmap\n# 项目计划\n\n## 需求\n- 用户调研\n  - 访谈\n  - 问卷\n\n## 开发\n- 编码\n- 测试\n```\n";
+        if (mode == "markmap-rich-cards") {
+            auto styled = project;
+            styled.replace("需求", "**需求**").replace("访谈", "*访谈*").replace("测试", "**测试**");
+            checkZoom(styled);
+            editor.setText("```markmap\n# **Root**\n- [link](https://example.org)\n```\n");
+            capture("link", 1);
+            return 0;
+        }
         if (mode == "markmap-theme-cards") {
             auto themed = project;
             themed.replace("# 项目计划", "---\nmarkmap:\n  theme: cards\n---\n# 项目计划");
@@ -1148,7 +1156,10 @@ static int checkDiagramCards(bool expectWeb, const QString &mode) {
         }
         const auto original = checkZoom(project);
         editor.setText(basic + "\n```markmap\n# **Root**\n- Branch\n```\n");
-        capture("mixed", 2, false, 1);
+        capture("mixed", 2);
+        webRequests = 0;
+        editor.setText("```markmap\n# Text **with** formatting\n- Branch\n```\n");
+        capture("inline", 1, false, 1);
         webRequests = 0;
         editor.setText("```markmap\n# Root\n- Branch\n  - Leaf\n```\n");
         capture("edited", 1);
@@ -2452,7 +2463,7 @@ int main(int argc, char **argv) {
     if (mode == "plot-cards") return checkPlotCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "function-plot-cards") return checkFunctionPlotCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "flowchart-cards") return checkFlowchartCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
-    if (mode == "wavedrom-cards" || mode == "markmap-cards" || mode == "markmap-theme-cards" || mode == "mermaid-flow-cards" || mode == "mermaid-fork-cards" || mode == "mermaid-cycle-cards"
+    if (mode == "wavedrom-cards" || mode == "markmap-cards" || mode == "markmap-rich-cards" || mode == "markmap-theme-cards" || mode == "mermaid-flow-cards" || mode == "mermaid-fork-cards" || mode == "mermaid-cycle-cards"
         || mode == "mermaid-decision-cards" || mode == "mermaid-retry-cards" || mode == "mermaid-wrapped-cards"
         || mode == "mermaid-labels-cards" || mode == "mermaid-sequence-cards" || mode == "mermaid-class-cards" || mode == "mermaid-gantt-cards" || mode == "mermaid-pie-cards" || mode == "mermaid-xychart-cards")
         return checkDiagramCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web", mode);

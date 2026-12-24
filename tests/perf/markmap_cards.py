@@ -19,6 +19,7 @@ if __name__ == "__main__":
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
     parser.add_argument("--web", action="store_true", help="Expect the pre-migration binary")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--rich", action="store_true", help="Test styled Markmap nodes")
     group.add_argument("--cards-theme", action="store_true", help="Test the Markmap cards theme")
     group.add_argument("--xychart", action="store_true", help="Test Mermaid xychart diagrams")
     group.add_argument("--pie", action="store_true", help="Test Mermaid pie charts")
@@ -39,7 +40,9 @@ if __name__ == "__main__":
     binary = args.build.resolve() / "src/qsnote_perf"
     env = launch_environment(root)
     env["QT_QPA_PLATFORM"] = args.platform
-    if args.cards_theme:
+    if args.rich:
+        mode, records = "markmap-rich-cards", 5
+    elif args.cards_theme:
         mode, records = "markmap-theme-cards", 4
     elif args.xychart:
         mode, records = "mermaid-xychart-cards", 6
@@ -66,7 +69,7 @@ if __name__ == "__main__":
     elif args.mermaid:
         mode, records = "mermaid-flow-cards", 8
     else:
-        mode, records = "markmap-cards", 7
+        mode, records = "markmap-cards", 8
     with (root / "stdout.log").open("w") as out, (root / "stderr.log").open("w") as err:
         subprocess.run([binary, mode] + (["web"] if args.web else []),
                        cwd=root, env=env, check=True, timeout=90, stdout=out, stderr=err)

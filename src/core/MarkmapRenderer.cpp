@@ -16,13 +16,6 @@ quint32 labelHash(const QString &text) {
     return hash;
 }
 
-QFont labelFont(int size) {
-    QFont font("Arial");
-    font.setPixelSize(size);
-    font.setHintingPreference(QFont::PreferNoHinting);
-    return font;
-}
-
 // Each step covers the horizontal interval up to 'end', including the level gap.
 struct Step {
     qreal end;
@@ -75,13 +68,25 @@ QString MarkmapRenderer::fromMermaid(const QString &source) {
     return result.join('\n');
 }
 
+QFont MarkmapRenderer::Node::font(int size) const {
+    QFont font("Arial");
+    font.setPixelSize(size);
+    font.setHintingPreference(QFont::PreferNoHinting);
+    font.setBold(style == Bold);
+    font.setItalic(style == Italic);
+    return font;
+}
+
 MarkmapRenderer::MarkmapRenderer(const QString &source) {
-    // Accept a standalone theme setting, ATX headings and plain, two-space nested bullets.
+    // Accept a standalone theme setting, ATX headings and two-space nested bullets.
     static const QRegularExpression theme(R"(^---\nmarkmap:\n  theme: (cards|classic)\n---\n)");
     const auto options = theme.match(source);
     cards_ = options.captured(1) == "cards";
     static const QRegularExpression entry(
-        R"(^(?:(#{1,6})|((?:  )*)[-+*]) ([\p{L}\p{N}][\p{L}\p{M}\p{N} ,，。！？、：()（）-]*)$)");
+        R"(^(?:(#{1,6})|((?:  )*)[-+*]) (.+)$)");
+    static const QRegularExpression emphasis(R"(^(\*{1,2})(.+)\1$)");
+    static const QRegularExpression text(R"(^[\p{L}\p{N}][\p{L}\p{M}\p{N} ,，。！？、：()（）-]*$)");
+    static const QRegularExpression link(R"(^\[([^\]]+)\]\(https?://[a-zA-Z0-9._/-]+\)$)");
     nodes_.append(Node{});
     QList<int> headings{0};
     QList<int> bullets;
@@ -107,7 +112,23 @@ MarkmapRenderer::MarkmapRenderer(const QString &source) {
         const int index = static_cast<int>(nodes_.size());
         nodes_[parent].children.append(index);
         nodes_.append(Node{});
-        nodes_.last().label = match.captured(3).trimmed();
+        auto &node = nodes_.last();
+        auto label = match.captured(3);
+        if (label.startsWith('*')) {
+            const auto styled = emphasis.match(label);
+            node.style = styled.capturedLength(1) == 2 ? Node::Bold : Node::Italic;
+            label = styled.captured(2);
+        } else if (label.startsWith('[')) {
+            // Static snapshots only. Interactive links require the original SVG hit targets.
+            node.style = Node::Link;
+            hasLinks_ = true;
+            label = link.match(label).captured(1);
+        }
+        if (!text.match(label).hasMatch() || (node.style != Node::Plain && label.endsWith(' '))) {
+            nodes_.clear();
+            return;
+        }
+        node.label = label.trimmed();
         if (level) headings.append(index);
         else bullets.append(index);
     }
@@ -129,7 +150,6 @@ void MarkmapRenderer::layout() {
     static constexpr QRgb palette[] = {0x1f77b4, 0xff7f0e, 0x2ca02c, 0xd62728, 0x9467bd,
                                        0x8c564b, 0xe377c2, 0x7f7f7f, 0xbcbd22, 0x17becf};
     // Measure at higher precision to retain the fractional advances used by Canvas.
-    const QFontMetricsF metrics(labelFont(256));
     QList<QString> ids(nodes_.size());
     ids[root_] = "root";
     const auto inset = padding();
@@ -138,6 +158,7 @@ void MarkmapRenderer::layout() {
     for (int index = root_; index < nodes_.size(); ++index) {
         auto &node = nodes_[index];
         node.color = QColor::fromRgb(palette[labelHash(ids[index]) % 10]);
+        const QFontMetricsF metrics(node.font(256));
         node.rect = QRectF(node.rect.left(), -height / 2, inset.left() + inset.right() + metrics.horizontalAdvance(node.label.simplified()) / 16, height);
         QHash<QString, int> counts;
         for (int i = 0; i < node.children.size(); ++i) {
@@ -277,7 +298,6 @@ void MarkmapRenderer::paintView(QPainter &painter, const QRectF &box, int start,
 void MarkmapRenderer::paint(QPainter &painter, int start, int end) const {
     painter.setBrush(Qt::NoBrush);
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.setFont(labelFont(16));
     for (int i = root_; i < nodes_.size(); ++i) {
         const auto &node = nodes_[i];
         if (!node.visible) continue;
@@ -327,7 +347,9 @@ void MarkmapRenderer::paint(QPainter &painter, int start, int end) const {
             painter.fillRect(textRect, QColor("#add6ff"));
         }
         offset += static_cast<int>(label.size());
-        painter.setPen(cards_ ? QColor(0x22, 0x22, 0x22) : QColor(0x33, 0x33, 0x33));
+        painter.setFont(node.font(16));
+        const auto ink = cards_ ? QColor(0x22, 0x22, 0x22) : QColor(0x33, 0x33, 0x33);
+        painter.setPen(node.style == Node::Link ? QColor(0, 151, 230) : ink);
         painter.drawText(textRect.topLeft() + QPointF(0, 15.6), label);
         if (cards_ && node.opacity < 1) painter.restore();
     }
@@ -345,20 +367,30 @@ QImage MarkmapRenderer::snapshot(QSize pixels) const {
     if (limit > 0 && qint64(pixels.width()) * pixels.height() * 4 > qint64(limit) * 1048576) return {};
     QImage image(pixels, QImage::Format_ARGB32_Premultiplied);
     if (image.isNull()) return {};
-    image.fill(cards_ ? Qt::transparent : Qt::white);
-    QPainter painter(&image);
     const qreal scale = qMin(image.width() / view.width(), image.height() / view.height());
+    image.fill(cards_ ? QColor(0xf6, 0xf7, 0xf9) : QColor(Qt::white));
+    if (cards_ && !card) {
+        // SVG export centers the view in a rounded canvas. One axis can have
+        // transparent margins. Use the canvas's 8-bit premultiplied edge coverage.
+        const auto gap = QSizeF(image.size()) - view.size() * scale;
+        const bool rows = gap.height() > gap.width();
+        const auto margin = qMax(gap.width(), gap.height()) / 2;
+        for (int i = 0; i < margin; ++i) {
+            const int alpha = qRound(qMax(0., 1 + i - margin) * 255);
+            const auto channel = [alpha](int c) { return c * (alpha + 1) / 256; };
+            const QRgb pixel = qRgba(channel(246), channel(247), channel(249), alpha);
+            for (int j = 0; j < (rows ? image.width() : image.height()); ++j) {
+                image.setPixel(rows ? j : i, rows ? i : j, pixel);
+                image.setPixel(rows ? j : image.width() - 1 - i, rows ? image.height() - 1 - i : j, pixel);
+            }
+        }
+    }
+    QPainter painter(&image);
     painter.translate(image.width() / 2.0, image.height() / 2.0);
     // Inplace canvas draws the SVG at its original aspect ratio before scaling to integer pixels.
     if (cards_ && card) painter.scale(image.width() / view.width(), image.height() / view.height());
     else painter.scale(scale, scale);
     painter.translate(-view.center());
-    if (cards_) {
-        painter.setRenderHint(QPainter::Antialiasing);
-        // Round fractional pixel coverage to the nearest alpha step on the SVG background.
-        const qreal halfStep = 0.5 / (255 * scale);
-        painter.fillRect(view.adjusted(-halfStep, -halfStep, halfStep, halfStep), QColor(0xf6, 0xf7, 0xf9));
-    }
     paint(painter);
     return image;
 }

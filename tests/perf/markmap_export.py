@@ -41,6 +41,11 @@ SAMPLES = {
     "cards-chain": fence("---\nmarkmap:\n  theme: cards\n---\n" + BASIC),
     "cards-list": fence("---\nmarkmap:\n  theme: cards\n---\n- 苹果\n- 香蕉\n  - 黄"),
     "cards-mixed": fence("---\nmarkmap:\n  theme: cards\n---\n# Root\n- A\n- B") + "\n" + fence(BASIC),
+    "rich": fence(BASIC) + "\n" + fence("# **Root**\n- [link](https://example.org)"),
+    "cards-rich": fence("---\nmarkmap:\n  theme: cards\n---\n# **Root**\n- [link](https://example.org)"),
+    "bold": fence("# **Root**\n- **Branch**\n- *Italic*"),
+    "rich-project": fence(PROJECT.replace("需求", "**需求**").replace("访谈", "*访谈*").replace("测试", "**测试**")),
+    "rich-duplicate": fence("# Root\n- Same\n- *Same*\n- **Same**"),
     "basic": fence(BASIC),
     "project": fence(PROJECT),
     "single": fence("# 计划"),
@@ -55,9 +60,9 @@ FALLBACK = {
     "styled": fence("# C++\n- API 2.0\n- **Next**"),
     "mixed-map": "$x$\n\n" + TOOLBAR,
     "math": "$x$\n\n" + fence(BASIC),
-    "cards-rich": fence("---\nmarkmap:\n  theme: cards\n---\n# **Root**\n- [link](https://example.org)"),
+    "inline": fence("# Root\n- Text **with** formatting"),
+    "relative": fence("# Root\n- [link](../chapter.md)"),
     "extra-options": fence("---\nmarkmap:\n  theme: cards\n  color: [red]\n---\n" + PROJECT),
-    "rich": fence(BASIC) + "\n" + fence("# **Root**\n- [link](https://example.org)"),
     "empty": fence(""),
 }
 
@@ -138,3 +143,6 @@ if __name__ == "__main__":
             for i in range(len(sizes)):
                 png = f"{key[0]}-{key[1]}-{i}.png"
                 compare_images(root / "web" / png, root / "native" / png)
+                if key[0] in ("rich", "cards-rich") and i == len(sizes) - 1:
+                    for backend in ("web", "native"):
+                        assert (0, 151, 230) in Image.open(root / backend / png).convert("RGB").getdata(), png

@@ -29,6 +29,7 @@ if __name__ == "__main__":
     parser.add_argument("--only", choices=("web", "native"))
     variants = parser.add_mutually_exclusive_group()
     variants.add_argument("--mindmap", dest="variant", action="store_const", const="mindmap")
+    variants.add_argument("--rich", dest="variant", action="store_const", const="rich")
     variants.add_argument("--cards-theme", dest="variant", action="store_const", const="cards")
     args = parser.parse_args()
     root = args.output.resolve()

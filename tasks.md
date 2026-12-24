@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　F10e，Markmap 富文本节点。
-- **下一项**　继续核对 F10、F11 余下语法与交互。
-- **最近通过**　2026-12-24，F10d，Markmap cards 主题导出、卡片和候选阅读通过；原有 PDF 重开偶发偏页见 G08b。
+- **当前任务**　F11，核对未覆盖的 Mermaid 流程图。
+- **下一项**　按实际回退继续核对 F10、F11 与 H01。
+- **最近通过**　2026-12-24，F10e，Markmap 整节点粗斜体与静态链接，导出、卡片、阅读及回归 9/9 通过。
 - **阻塞项**　F09（缺离线 C++ TeX 数学排版库与 OpenType MATH 字体，暂保留 KaTeX 走 WebEngine 回退）、E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。G05b 原生双栏排版不符，G06 等 G05。G01b（Qt 6.4.2 QtSvg 仅支持 SVG Tiny 1.2，忽略 `<mask>`/`<animate>` 且 `<animateTransform>` 帧/旋转中心不匹配，暂保留 `QWebEngineView` 回退）。H01 仍有实际网页入口，H02～H06 与 M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07b 的 WebKitGTK 嵌入试验仅适用 X11，暂保留 WebEngine。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -365,7 +365,11 @@
     - 导出：沿用 1.1.1 的两种主题规则。项目计划 cards 570×171，网页 1 → 0，圆角边框、32 px 高度与右侧中心折叠点。单节点 101×75、两节点 255×75、无标题 322×111、同页混用两主题及显式 classic 通过。补齐小数像素边缘覆盖率取整，静态图角点 RGB、文字与连线掩码通过，抗锯齿边缘 alpha 仍可差 1～2。严格、宽松各 19 组原生、8 组整篇回退（含额外配置、富文本和空图）。
     - 就地卡片：沿用原 SVG 画布铺满取整尺寸的行为。离屏及 X11 项目计划 570×171，放大 665×200，请求均 1 → 0。编辑正文、恢复缩放后图像一致，Prism 页仍保留。
     - 交互阅读：强制 Web 与 PERF 原生对照离屏 1×/2×、X11 均通过。固定画布高 320，折叠再展开查找“访谈” 0 → 1，拖动 (12,36)、滚轮、多图、改宽、复制与另存均通过，稳定帧连线范围偏差 ≤1 逻辑像素，不对中间帧作逐像素结论。默认主题与 Mermaid 脑图回归、常规 clang-tidy、离线帮助通过。首次总回归 12/13（G08b 旧版 PDF 偶发重开失败），最终受影响组 9/9 通过。[测试原始记录](tests/perf/results/F10d-c3db8d2-linux/)。
-  - **剩余范围**　其他主题与布局、指令、富文本、链接、注释及未识别的 Markdown 语法保留 `markmap.min.js`。未完成全部语法替换。扩展时先用 F10a 的 options / rich 样本对照，再分卡片和交互阅读复测。
+  - [x] **F10e**　整节点粗体、斜体与静态 HTTP(S) 链接。2026-12-24 | `8f5f540` + MarkmapRenderer、MarkdownPreview、PERF | Linux Qt 6.4.2 Release。
+    - 导出：按可见文字计算同名序号和分支颜色，用各自字形度量。F10a rich 样本第二张图 216×69，cards-rich 231×75，网页 1 → 0，链接蓝色 #0097e6。修正半透明背景边缘的预乘色值，角点 RGB、文字与彩色线条掩码通过。严格和宽松各 24 组原生、8 组回退。
+    - 卡片：离屏和 X11 测中英文、编辑、放大、恢复和链接。项目图 539×130、缩放 629×151、链接图 216×69，请求均 1 → 0。正文局部加粗仍走网页。原生仅支持整个节点以一对星号或双星号包围、或整个节点为简单链接的静态图。
+    - 阅读：离屏 1×/2×、X11 对照折叠、展开、查找、拖动、改宽、滚轮和另存，稳定帧彩色范围偏差 ≤1 逻辑像素。含链接时整篇回退，检查 SVG 仍有 https://example.org 目标，不启动外部浏览器。首次 2× 启动与重新链接测试程序重叠，复跑通过。默认主题、Mermaid 脑图、常规 clang-tidy 构建、离线帮助与回归 9/9 通过。[输入、截图、失败与复测](tests/perf/results/F10e-8f5f540-linux/)。
+  - **剩余范围**　其他主题与布局、指令、段内混合样式、阅读链接、注释及未识别的 Markdown 语法保留 `markmap.min.js`。未完成全部语法替换。扩展时先用 F10a 的 extra-options / inline / relative 样本对照，再分卡片和交互阅读复测。
 - [ ] **F11 Mermaid**　按流程、时序、类、甘特、饼、脑图、坐标等图类建子项。核对节点和边、换行、字体及 [粗斜体标签处理](src/resources/web/mermaid-labels.js)。单个图类通过不能代表全部通过。
   - [x] **F11a**　分图类采集 WebEngine 阅读 SVG、标签与严格/宽松导出基线。
     - 2026-12-24 | `edb65af` + PERF 测试 | Linux Qt 6.4.2 Release。强制 WebEngine，非原生验收。取图表文档 6 例、工具栏脑图、A07 粗斜体、E04e 直链、graph 别名与错误围栏，离屏及 X11 实窗阅读各 11 例，存 900×760 视口、SVG 所在 HTML 与文本矩形和计算字体。图类断言含流程图 3 节点 3 边和是/否分支、时序 2 生命线 2 消息、类图 2 类 1 关系、甘特 2 任务、饼图 3 扇区、脑图 7 节点 6 边、坐标图 3 柱 1 线。粗斜体样本验证 6 行 tspan、Bold/Strong 字重 700、Italic/Em 斜体及跨行位置。
@@ -771,6 +775,8 @@ F10b 运行 `python3 -B tests/perf/markmap_cards.py build-perf/results/markmap-c
 F10c 运行 `python3 -B tests/perf/markmap_reading.py build-perf/results/markmap-reading-$(date +%Y%m%d-%H%M%S)`，离屏 2× 加 `QT_SCALE_FACTOR=2`，实窗加 `--platform xcb`。E04 原生回归逐个执行 `for t in find actions tasks modes; do python3 -B tests/perf/run.py "reading-$t-native" || break; done`。
 
 F10d 导出按 F10a，卡片按 F10b 增加 `--cards-theme` 并改用本项 web-offscreen / web-xcb；阅读按 F10c 增加 `--cards-theme`。复现 PDF 偶发偏页时，从仓库根目录用 `PYTHONPATH=tests/perf python3 -B -c 'from readers import *; p=Path("build-perf/books"); p.mkdir(); create_books(p)'` 创建样本。解包 F10d 到 build-perf/f10d，运行 `bash build-perf/f10d/old-reader.sh`，再用 `BINARY=build-perf/reader-before/before ROUND=old RUNS=12 PYTHONPATH=tests/perf python3 -B build-perf/f10d/repeat.py`，当前版省略 BINARY 并改用新 ROUND。
+
+F10e 复用 F10d，卡片和阅读将 `--cards-theme` 换成 `--rich`，对照目录换成本项的 web-offscreen 或 web-xcb。
 
 ### Mermaid · F11
 
