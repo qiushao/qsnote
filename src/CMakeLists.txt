@@ -102,6 +102,8 @@ add_executable(qsnote WIN32 MACOSX_BUNDLE
         core/FunctionPlotRenderer.h
         core/FlowchartRenderer.cpp
         core/FlowchartRenderer.h
+        core/WaveDromRenderer.cpp
+        core/WaveDromRenderer.h
         core/DiagramRuntime.cpp
         core/DiagramRuntime.h
         core/StaticSite.cpp

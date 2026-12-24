@@ -6,6 +6,7 @@
 #include "PlotRenderer.h"
 #include "FunctionPlotRenderer.h"
 #include "FlowchartRenderer.h"
+#include "WaveDromRenderer.h"
 #include "MathStylesheet.h"
 #include "PlantUmlRenderer.h"
 #include "PyplotRenderer.h"
@@ -200,7 +201,7 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
     bool cacheable = !markdown.contains("plantuml", Qt::CaseInsensitive) && !markdown.contains("puml", Qt::CaseInsensitive) && !markdown.contains("pyplot", Qt::CaseInsensitive);
     const auto path = cachePath(documentId);
     const auto article = parseArticleMarkdown(markdown);
-    bool native = canRenderArticle(markdown, article, true, true, !DiagramRuntime::graphviz().isEmpty(), true, true, true, true);
+    bool native = canRenderArticle(markdown, article, true, true, !DiagramRuntime::graphviz().isEmpty(), true, true, true, true, true);
 #ifdef QSNOTE_BUILD_PERF
     if (forceWeb_) native = false;
 #endif
@@ -211,6 +212,7 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
     QVariantList simplePlotBlocks;
     QVariantList functionPlotBlocks;
     QVariantList flowchartBlocks;
+    QVariantList waveDromBlocks;
     if (native) {
         int pyplotIndex = 0;
         for (const auto &node : article.nodes) {
@@ -229,6 +231,8 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
                 functionPlotBlocks.append(node.text);
             } else if (node.isFlowchart()) {
                 flowchartBlocks.append(QVariantMap{{"language", node.language}, {"source", node.text}});
+            } else if (node.isWaveDrom()) {
+                waveDromBlocks.append(QVariantMap{{"language", node.language}, {"source", node.text}});
             }
         }
         if (!sources.isEmpty() || !pyplotBlocks.isEmpty()) cacheable = false;
@@ -260,7 +264,8 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
             && renderLayerArch(layerArchBlocks, graphviz, error)
             && renderSimplePlot(simplePlotBlocks, graphviz, error)
             && renderFunctionPlot(functionPlotBlocks, graphviz, error)
-            && renderFlowchart(flowchartBlocks, graphviz, error);
+            && renderFlowchart(flowchartBlocks, graphviz, error)
+            && renderWaveDrom(waveDromBlocks, graphviz, error);
         if (rendered) {
             if (pyplotError) {
                 // Reuse already-computed graphics so fallback does not re-execute Python or PlantUML.
@@ -477,6 +482,32 @@ bool ArticleRenderer::renderFlowchart(const QVariantList &blocks, QJsonObject &d
             continue;
         }
         writeRenderLog(logFile_, "Flowchart completed: bytes=" + QString::number(result.png.size()));
+        diagrams[key] = QJsonObject{{"png", QString::fromLatin1(result.png.toBase64())},
+                                    {"width", result.logicalSize.width()},
+                                    {"height", result.logicalSize.height()}};
+    }
+    return true;
+}
+
+bool ArticleRenderer::renderWaveDrom(const QVariantList &blocks, QJsonObject &diagrams, QString *error) {
+    for (const auto &value : blocks) {
+        const auto block = value.toMap();
+        const auto language = block.value("language").toString();
+        const auto source = block.value("source").toString();
+        const auto key = QStringLiteral("wavedrom\n") + source;
+        if (diagrams.contains(key)) continue;
+        writeRenderLog(logFile_, "WaveDrom begin: " + language);
+        const auto result = WaveDromRenderer::render(source, 2.0, 1.0);
+        if (!result.error.isEmpty()) {
+            if (strict_) {
+                *error = language + ' ' + QCoreApplication::translate("Web", "图表渲染失败：") + result.error;
+                return false;
+            }
+            writeRenderLog(logFile_, "WaveDrom fallback: " + result.error);
+            diagrams[key] = QJsonObject{{"error", result.error}};
+            continue;
+        }
+        writeRenderLog(logFile_, "WaveDrom completed: bytes=" + QString::number(result.png.size()));
         diagrams[key] = QJsonObject{{"png", QString::fromLatin1(result.png.toBase64())},
                                     {"width", result.logicalSize.width()},
                                     {"height", result.logicalSize.height()}};
