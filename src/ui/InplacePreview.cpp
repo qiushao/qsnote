@@ -7,6 +7,7 @@
 #include "core/GraphvizRenderer.h"
 #include "core/LayerArchRenderer.h"
 #include "core/MarkmapRenderer.h"
+#include "core/MermaidFlowRenderer.h"
 #include "core/MathStylesheet.h"
 #include "core/PlantUmlRenderer.h"
 #include "core/PlotRenderer.h"
@@ -252,14 +253,17 @@ InplacePreview::Image InplacePreview::codeCard(const Request &request) const {
     return {pixmap, size};
 }
 
-InplacePreview::Image InplacePreview::markmapCard(const Request &request) const {
-    const MarkmapRenderer map(request.text);
-    if (!map.isValid()) return {};
-    // Unlike export, the card canvas rounds after applying zoom and device scale.
-    const auto logical = map.viewSize() * renderStyle_.value("zoom").toDouble(1.0);
-    const auto pixels = logical * (2 * renderStyle_.value("scale").toDouble(1.0));
-    auto image = map.snapshot({qCeil(pixels.width()), qCeil(pixels.height())});
-    return {QPixmap::fromImage(std::move(image)), QSize(qCeil(logical.width()), qCeil(logical.height()))};
+InplacePreview::Image InplacePreview::diagramCard(const Request &request) const {
+    auto paint = [this](const auto &renderer) -> Image {
+        if (!renderer.isValid()) return {};
+        // Unlike export, the card canvas rounds after applying zoom and device scale.
+        const auto logical = renderer.viewSize() * renderStyle_.value("zoom").toDouble(1.0);
+        const auto pixels = logical * (2 * renderStyle_.value("scale").toDouble(1.0));
+        auto image = renderer.snapshot({qCeil(pixels.width()), qCeil(pixels.height())});
+        return {QPixmap::fromImage(std::move(image)), QSize(qCeil(logical.width()), qCeil(logical.height()))};
+    };
+    if (request.language == "mermaid") return paint(MermaidFlowRenderer(request.text));
+    return paint(MarkmapRenderer(request.text));
 }
 
 InplacePreview::Image InplacePreview::metadataCard() const {
@@ -358,13 +362,14 @@ void InplacePreview::update(const QVector<QSharedPointer<const vte::Preview>> &p
             return previous != previousImages.cend() ? &previous.value() : cache_.object(key);
         };
         const bool article = request.language == "toc" || request.language == "alert" || request.language == "steps";
-        const bool card = article || request.language == "markmap" || request.language == "frontmatter" || request.language == "indentedcode" || request.language == "codeblock";
+        const bool diagram = request.language == "markmap" || request.language == "mermaid";
+        const bool card = article || diagram || request.language == "frontmatter" || request.language == "indentedcode" || request.language == "codeblock";
         request.key = (card ? "qt-v1-" : "renderer-v1-") + digest;
         const auto *image = cached(request.key);
         Image painted;
         if (card && !image) {
             if (article) painted = articleCard(request);
-            else if (request.language == "markmap") painted = markmapCard(request);
+            else if (diagram) painted = diagramCard(request);
             else painted = request.language == "frontmatter" ? metadataCard() : codeCard(request);
             if (painted.pixmap.isNull()) {
                 request.key = "web-v1-" + digest;

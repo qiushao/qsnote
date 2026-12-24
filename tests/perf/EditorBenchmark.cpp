@@ -960,7 +960,7 @@ static int checkFlowchartCards(bool expectWeb) {
     return 0;
 }
 
-static int checkDiagramCards(bool expectWeb, bool markmap) {
+static int checkDiagramCards(bool expectWeb, const QString &mode) {
     MarkdownEditor editor;
     editor.resize(840, 620);
     editor.setLivePreviewMode(true);
@@ -970,11 +970,11 @@ static int checkDiagramCards(bool expectWeb, bool markmap) {
     int webRequests = 0;
     QObject::connect(preview, &InplacePreview::renderRequested, &editor, [&] { ++webRequests; });
 
-    auto capture = [&](const QString &name, int expectCount, bool expectCached = false) {
+    auto capture = [&](const QString &name, int expectCount, bool expectCached = false, int fallback = 0) {
         settle(450);
         for (int i = 0; i < 400 && preview->isBusy(); ++i) settle(20);
         if (preview->isBusy()) qFatal("Diagram card stayed busy on %s", qPrintable(name));
-        const int wantReq = (expectWeb && !expectCached) ? qMax(1, expectCount) : (name == "mixed" ? 1 : 0);
+        const int wantReq = (expectWeb && !expectCached) ? qMax(1, expectCount) : fallback;
         if (webRequests != wantReq) qFatal("Unexpected webRequests=%d (want=%d) on %s", webRequests, wantReq, qPrintable(name));
         QList<std::pair<QImage, QSize>> cards;
         for (auto block = editor.document()->begin(); block.isValid(); block = block.next()) {
@@ -1014,21 +1014,39 @@ static int checkDiagramCards(bool expectWeb, bool markmap) {
         return cards.isEmpty() ? std::make_pair(QImage{}, QSize{}) : cards.first();
     };
 
-    if (markmap) {
-        const QString basic = "```markmap\n# Root\n- Branch\n```\n";
-        const QString project = "```markmap\n# 项目计划\n\n## 需求\n- 用户调研\n  - 访谈\n  - 问卷\n\n## 开发\n- 编码\n- 测试\n```\n";
+    auto checkZoom = [&](const QString &project) {
         editor.setText(project);
         const auto card = capture("project", 1);
         webRequests = 0;
         editor.setText(project + "\nProse.\n");
-        if (capture("cached-edit", 1, true) != card) qFatal("Markmap prose edit changed image");
+        if (capture("cached-edit", 1, true) != card) qFatal("Diagram prose edit changed image");
         editor.zoom(2);
-        if (capture("zoom", 1).first.width() <= card.first.width()) qFatal("Markmap did not zoom");
+        if (capture("zoom", 1).first.width() <= card.first.width()) qFatal("Diagram did not zoom");
         webRequests = 0;
         editor.zoom(0);
-        if (capture("unzoom", 1, true) != card) qFatal("Markmap unzoom changed image");
+        if (capture("unzoom", 1, true) != card) qFatal("Diagram unzoom changed image");
+    };
+
+    if (mode == "mermaid-flow-cards") {
+        const QString project = "```mermaid\nflowchart TD\n A[开始] --> B[编写文档] --> C[发布]\n```\n";
+        checkZoom(project);
+        editor.setText("```mermaid\ngraph LR\nA-->B\n```\n\n```mermaid\nflowchart TD\nA-->B{Ready}\n```\n");
+        capture("mixed", 2, false, 1);
+        webRequests = 0;
+        editor.setText("```mermaid\nflowchart LR\nA -->\n```\n");
+        capture("error", 0, false, 1);
+        webRequests = 0;
+        editor.setText("```mermaid\nflowchart LR\nA[Start] --> B[End]\n```\n");
+        capture("recovered", 1);
+        return 0;
+    }
+
+    if (mode == "markmap-cards") {
+        const QString basic = "```markmap\n# Root\n- Branch\n```\n";
+        const QString project = "```markmap\n# 项目计划\n\n## 需求\n- 用户调研\n  - 访谈\n  - 问卷\n\n## 开发\n- 编码\n- 测试\n```\n";
+        checkZoom(project);
         editor.setText(basic + "\n```markmap\n# **Root**\n- Branch\n```\n");
-        capture("mixed", 2);
+        capture("mixed", 2, false, 1);
         webRequests = 0;
         editor.setText("```markmap\n# Root\n- Branch\n  - Leaf\n```\n");
         capture("edited", 1);
@@ -2318,8 +2336,8 @@ int main(int argc, char **argv) {
     if (mode == "plot-cards") return checkPlotCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "function-plot-cards") return checkFunctionPlotCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "flowchart-cards") return checkFlowchartCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
-    if (mode == "wavedrom-cards" || mode == "markmap-cards")
-        return checkDiagramCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web", mode == "markmap-cards");
+    if (mode == "wavedrom-cards" || mode == "markmap-cards" || mode == "mermaid-flow-cards")
+        return checkDiagramCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web", mode);
     if (mode == "card-cache") return checkCardCache();
     if (mode == "article-cards" && argc == 4) return checkArticleCards(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[3]) == "web");
     if (mode == "code-cards" && argc == 3) return checkCodeCards(QString::fromLocal8Bit(argv[2]));

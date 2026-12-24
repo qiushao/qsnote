@@ -7,8 +7,10 @@
 #include <cmath>
 
 namespace {
-QFont labelFont() {
-    QFont font(QStringList{QFontInfo(QFont("Arial")).family(), "Noto Sans CJK SC"});
+QFont labelFont(bool card = false) {
+    QFont font("Arial");
+    // The HTML cards use system fallback, the SVG labels use the Chinese face.
+    if (!card) font.setFamilies({QFontInfo(font).family(), "Noto Sans CJK SC"});
     font.setPixelSize(16);
     font.setHintingPreference(QFont::PreferVerticalHinting);
     return font;
@@ -16,11 +18,13 @@ QFont labelFont() {
 
 // Mermaid's default neo rectangle and CSS drop-shadow(1px 2px 2px #b9b9b9).
 constexpr int nodeWidth = 152;
-constexpr int nodeHeight = 41;
+// In-place Mermaid renders HTML labels (24 px line height), export uses SVG text.
+constexpr int cardHeight = 48;
+constexpr int exportHeight = 41;
 constexpr int gap = 40;
 constexpr int margin = 8;
 
-QImage nodeShadow() {
+QImage nodeShadow(int nodeHeight) {
     QImage shadow((nodeWidth + 2 * margin) * 2, (nodeHeight + 2 * margin) * 2, QImage::Format_ARGB32);
     // Integrate the Gaussian kernel along each axis of the stroked rectangle.
     auto coverage = [](int pixel, int length, int offset) {
@@ -66,17 +70,27 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source) {
     labels_ = labels;
 }
 
-QImage MermaidFlowRenderer::snapshot() const {
+QSizeF MermaidFlowRenderer::viewSize() const {
+    const int steps = static_cast<int>(labels_.size()) - 1;
+    const bool horizontal = direction_ == "LR" || direction_ == "RL";
+    return QSize(nodeWidth + 2 * margin + (horizontal ? steps * (nodeWidth + gap) : 0),
+                 cardHeight + 2 * margin + (horizontal ? 0 : steps * (cardHeight + gap)));
+}
+
+QImage MermaidFlowRenderer::snapshot(QSize cardPixels) const {
+    const bool card = !cardPixels.isEmpty();
+    const int nodeHeight = card ? cardHeight : exportHeight;
     const bool horizontal = direction_ == "LR" || direction_ == "RL";
     const bool reverse = direction_ == "RL" || direction_ == "BT";
     const int count = static_cast<int>(labels_.size());
     const QPoint stride = horizontal ? QPoint(nodeWidth + gap, 0) : QPoint(0, nodeHeight + gap);
     const auto extent = stride * (count - 1);
-    QImage image((extent.x() + nodeWidth + 2 * margin) * 2, (extent.y() + nodeHeight + 2 * margin) * 2,
-                 QImage::Format_ARGB32_Premultiplied);
+    const QSize size(extent.x() + nodeWidth + 2 * margin, extent.y() + nodeHeight + 2 * margin);
+    QImage image(card ? cardPixels : size * 2, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
     QPainter painter(&image);
-    painter.scale(2, 2);
+    painter.scale(qreal(image.width()) / size.width(), qreal(image.height()) / size.height());
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
     painter.setRenderHint(QPainter::Antialiasing);
     const QColor ink("#333333");
     painter.setPen(Qt::NoPen);
@@ -94,8 +108,8 @@ QImage MermaidFlowRenderer::snapshot() const {
         painter.drawPolygon(QPolygonF{{25.5, -6.39}, {36, 0}, {25.5, 6.39}});
         painter.restore();
     }
-    const auto shadow = nodeShadow();
-    painter.setFont(labelFont());
+    const auto shadow = nodeShadow(nodeHeight);
+    painter.setFont(labelFont(card));
     for (int i = 0; i < count; ++i) {
         const auto pos = stride * i;
         painter.drawImage(QRectF(pos, QSizeF(shadow.size()) / 2), shadow);
@@ -106,7 +120,7 @@ QImage MermaidFlowRenderer::snapshot() const {
         painter.setPen(ink);
         const auto &label = labels_[reverse ? count - 1 - i : i];
         const qreal width = QFontMetricsF(painter.font()).horizontalAdvance(label);
-        painter.drawText(rect.center() + QPointF(-width / 2, 7.5), label);
+        painter.drawText(rect.center() + QPointF(-width / 2, card ? 5. : 7.5), label);
     }
     return image;
 }

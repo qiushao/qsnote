@@ -7,7 +7,8 @@ class MermaidFlowRenderer {
 public:
     explicit MermaidFlowRenderer(const QString &source);
     [[nodiscard]] bool isValid() const { return !labels_.isEmpty(); }
-    [[nodiscard]] QImage snapshot() const;
+    [[nodiscard]] QSizeF viewSize() const;
+    [[nodiscard]] QImage snapshot(QSize cardPixels = {}) const;
 
 private:
     QString direction_;
