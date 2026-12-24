@@ -382,6 +382,7 @@ int benchmarkInplace() {
     auto card = [&](const QString &lang, const QString &body, bool valid = true) {
         const int previous = requests;
         const bool local = lang == "layer-arch" || lang == "plot" || lang == "function-plot"
+            || lang == "flow" || lang == "flowchart"
             || (GraphvizRenderer::isGraphvizLanguage(lang) && !DiagramRuntime::graphviz().isEmpty());
         const int expectedRequests = local ? 0 : 1;
         clock.restart();

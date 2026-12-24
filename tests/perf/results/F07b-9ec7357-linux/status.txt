@@ -1,0 +1,6 @@
+ M src/ui/InplacePreview.cpp
+ M tasks.md
+ M tests/perf/EditorBenchmark.cpp
+ M tests/perf/PreviewBenchmark.cpp
+?? tests/perf/flowchart_cards.py
+?? tests/perf/results/F07b-9ec7357-linux/

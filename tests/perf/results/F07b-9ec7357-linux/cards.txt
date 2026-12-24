@@ -1,0 +1,20 @@
+=== offscreen ===
+basic 304x756 logical 152x378 webReq 0 pages 1
+cached-edit 304x756 logical 152x378 webReq 0 pages 1
+zoom 354x882 logical 177x441 webReq 0 pages 1
+unzoom 304x756 logical 152x378 webReq 0 pages 1
+error-type 0x0 logical -1x-1 webReq 0 pages 1
+recovered 304x756 logical 152x378 webReq 0 pages 1
+directions 1046x576 logical 523x288 webReq 0 pages 1
+parallel 524x680 logical 262x340 webReq 0 pages 1
+chinese 198x524 logical 99x262 webReq 0 pages 1
+=== xcb ===
+basic 365x906 logical 152x378 webReq 0 pages 1
+cached-edit 365x906 logical 152x378 webReq 0 pages 1
+zoom 425x1057 logical 177x441 webReq 0 pages 1
+unzoom 365x906 logical 152x378 webReq 0 pages 1
+error-type 0x0 logical -1x-1 webReq 0 pages 1
+recovered 365x906 logical 152x378 webReq 0 pages 1
+directions 1254x690 logical 523x288 webReq 0 pages 1
+parallel 628x815 logical 262x340 webReq 0 pages 1
+chinese 238x628 logical 99x262 webReq 0 pages 1

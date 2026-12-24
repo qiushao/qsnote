@@ -834,6 +834,132 @@ static int checkFunctionPlotCards(bool expectWeb) {
     return 0;
 }
 
+static int checkFlowchartCards(bool expectWeb) {
+    MarkdownEditor editor;
+    editor.resize(840, 620);
+    editor.setLivePreviewMode(true);
+    editor.setRenderingActive(true);
+    editor.show();
+    auto *preview = editor.findChild<InplacePreview *>();
+    int webRequests = 0;
+    QObject::connect(preview, &InplacePreview::renderRequested, &editor, [&] { ++webRequests; });
+
+    auto capture = [&](const QString &name, bool expectCard, bool expectCached = false) {
+        settle(450);
+        for (int i = 0; i < 400 && preview->isBusy(); ++i) settle(20);
+        if (preview->isBusy()) qFatal("Flowchart card stayed busy on %s", qPrintable(name));
+        const int wantReq = (expectWeb && !expectCached) ? 1 : 0;
+        if (webRequests != wantReq) qFatal("Unexpected webRequests=%d (want=%d) on %s", webRequests, wantReq, qPrintable(name));
+        QImage card;
+        QSize size;
+        for (auto block = editor.document()->begin(); block.isValid(); block = block.next()) {
+            const auto data = vte::BlockPreviewData::get(block);
+            if (!data) continue;
+            for (const auto *item : data->getPreviewData()) {
+                const auto *image = item->getImageData();
+                if (!image) continue;
+                const auto *pixmap = editor.findImageFromDocumentResourceMgr(image->m_imageName);
+                if (!pixmap || !card.isNull()) qFatal("Missing or duplicate Flowchart card on %s", qPrintable(name));
+                card = pixmap->toImage();
+                size = image->m_imageSize;
+            }
+        }
+        if (card.isNull() == expectCard) qFatal("Wrong card presence on %s", qPrintable(name));
+        if (expectCard) {
+            if (!card.save(name + ".png")) qFatal("Cannot save %s.png", qPrintable(name));
+        }
+        if (!editor.grab().save(name + "-view.png")) qFatal("Cannot save %s-view.png", qPrintable(name));
+        printf("%s %dx%d logical %dx%d webReq %d pages %lld\n", qPrintable(name),
+               card.width(), card.height(), size.width(), size.height(), webRequests,
+               qlonglong(preview->findChildren<QWebEnginePage *>().size()));
+        fflush(stdout);
+        return std::make_pair(card, size);
+    };
+
+    const QString basicDoc =
+        "```flow\n"
+        "st=>start: Start\n"
+        "write=>operation: Write\n"
+        "check=>condition: Ready?\n"
+        "finish=>end: Publish\n"
+        "st->write->check\n"
+        "check(yes)->finish\n"
+        "check(no)->write\n"
+        "```\n";
+    const QString dirDoc =
+        "```flowchart\n"
+        "st=>start: Start\n"
+        "op1=>operation: Step 1\n"
+        "op2=>operation: Step 2\n"
+        "cond=>condition: Choice?\n"
+        "op3=>operation: Left Branch\n"
+        "e=>end: End\n"
+        "st(right)->op1(bottom)->cond\n"
+        "cond(yes@Accept, bottom)->op2(right)->e\n"
+        "cond(no@Retry, right)->op3(top)->op1\n"
+        "```\n";
+    const QString parDoc =
+        "```flowchart\n"
+        "st=>start: Start\n"
+        "par=>parallel: Fork Work\n"
+        "p1=>operation: Path 1\n"
+        "p2=>operation: Path 2\n"
+        "p3=>operation: Path 3\n"
+        "e=>end: Join\n"
+        "st->par\n"
+        "par(path1, bottom)->p1->e\n"
+        "par(path2, right)->p2->e\n"
+        "par(path3, top)->p3->e\n"
+        "st@>par({\"stroke\":\"Red\"})\n"
+        "```\n";
+    const QString chineseDoc =
+        "```flow\n"
+        "st=>start: 开始流程\n"
+        "op=>operation: 第一行说明\n第二行补充\n"
+        "e=>end: 完成\n"
+        "st->op->e\n"
+        "```\n";
+
+    webRequests = 0;
+    editor.setText(basicDoc);
+    const auto basicCard = capture("basic", true);
+
+    webRequests = 0;
+    editor.setText(basicDoc + "\nProse line.\n");
+    if (capture("cached-edit", true, true) != basicCard) qFatal("Flowchart cache missed on prose edit");
+
+    webRequests = 0;
+    editor.zoom(2);
+    const auto zoomed = capture("zoom", true);
+    if (zoomed.first.width() <= basicCard.first.width() || zoomed.first.height() <= basicCard.first.height())
+        qFatal("Flowchart zoom did not increase pixel resolution");
+
+    webRequests = 0;
+    editor.zoom(0);
+    if (capture("unzoom", true, true) != basicCard) qFatal("Flowchart unzoom mismatch");
+
+    webRequests = 0;
+    editor.setText("```flowchart\nst=>unknown: Bad\ne=>end: End\nst->e\n```\n");
+    capture("error-type", false);
+
+    webRequests = 0;
+    editor.setText(basicDoc);
+    if (capture("recovered", true, true) != basicCard) qFatal("Flowchart recovery mismatch");
+
+    webRequests = 0;
+    editor.setText(dirDoc);
+    capture("directions", true);
+
+    webRequests = 0;
+    editor.setText(parDoc);
+    capture("parallel", true);
+
+    webRequests = 0;
+    editor.setText(chineseDoc);
+    capture("chinese", true);
+    return 0;
+}
+
 static int checkCardCache() {
     QSettings settings;
     settings.setValue("Appearance/mode", "light");
@@ -2004,6 +2130,7 @@ int main(int argc, char **argv) {
     if (mode == "layer-arch-cards") return checkLayerArchCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "plot-cards") return checkPlotCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "function-plot-cards") return checkFunctionPlotCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
+    if (mode == "flowchart-cards") return checkFlowchartCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "card-cache") return checkCardCache();
     if (mode == "article-cards" && argc == 4) return checkArticleCards(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[3]) == "web");
     if (mode == "code-cards" && argc == 3) return checkCodeCards(QString::fromLocal8Bit(argv[2]));
