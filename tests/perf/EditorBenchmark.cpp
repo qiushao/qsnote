@@ -960,6 +960,162 @@ static int checkFlowchartCards(bool expectWeb) {
     return 0;
 }
 
+static int checkWaveDromCards(bool expectWeb) {
+    MarkdownEditor editor;
+    editor.resize(840, 620);
+    editor.setLivePreviewMode(true);
+    editor.setRenderingActive(true);
+    editor.show();
+    auto *preview = editor.findChild<InplacePreview *>();
+    int webRequests = 0;
+    QObject::connect(preview, &InplacePreview::renderRequested, &editor, [&] { ++webRequests; });
+
+    auto capture = [&](const QString &name, int expectCount, bool expectCached = false) {
+        settle(450);
+        for (int i = 0; i < 400 && preview->isBusy(); ++i) settle(20);
+        if (preview->isBusy()) qFatal("WaveDrom card stayed busy on %s", qPrintable(name));
+        const int wantReq = (expectWeb && !expectCached) ? qMax(1, expectCount) : 0;
+        if (webRequests != wantReq) qFatal("Unexpected webRequests=%d (want=%d) on %s", webRequests, wantReq, qPrintable(name));
+        QList<std::pair<QImage, QSize>> cards;
+        for (auto block = editor.document()->begin(); block.isValid(); block = block.next()) {
+            const auto data = vte::BlockPreviewData::get(block);
+            if (!data) continue;
+            for (const auto *item : data->getPreviewData()) {
+                const auto *image = item->getImageData();
+                if (!image) continue;
+                const auto *pixmap = editor.findImageFromDocumentResourceMgr(image->m_imageName);
+                if (!pixmap) qFatal("Missing WaveDrom pixmap on %s", qPrintable(name));
+                cards.append({pixmap->toImage(), image->m_imageSize});
+            }
+        }
+        if (cards.size() != expectCount) qFatal("Wrong card count=%lld (want=%d) on %s", qlonglong(cards.size()), expectCount, qPrintable(name));
+        for (qsizetype idx = 0; idx < cards.size(); ++idx) {
+            const auto suffix = expectCount > 1 ? QStringLiteral("-%1").arg(idx) : QString();
+            if (!cards.at(idx).first.save(name + suffix + ".png")) qFatal("Cannot save %s%s.png", qPrintable(name), qPrintable(suffix));
+        }
+        if (!editor.grab().save(name + "-view.png")) qFatal("Cannot save %s-view.png", qPrintable(name));
+        if (cards.size() == 1) {
+            printf("%s %dx%d logical %dx%d webReq %d pages %lld\n", qPrintable(name),
+                   cards.first().first.width(), cards.first().first.height(),
+                   cards.first().second.width(), cards.first().second.height(), webRequests,
+                   qlonglong(preview->findChildren<QWebEnginePage *>().size()));
+        } else if (cards.size() > 1) {
+            for (qsizetype idx = 0; idx < cards.size(); ++idx) {
+                printf("%s-%lld %dx%d logical %dx%d webReq %d pages %lld\n", qPrintable(name), qlonglong(idx),
+                       cards.at(idx).first.width(), cards.at(idx).first.height(),
+                       cards.at(idx).second.width(), cards.at(idx).second.height(), webRequests,
+                       qlonglong(preview->findChildren<QWebEnginePage *>().size()));
+            }
+        } else {
+            printf("%s 0x0 logical 0x0 webReq %d pages %lld\n", qPrintable(name), webRequests,
+                   qlonglong(preview->findChildren<QWebEnginePage *>().size()));
+        }
+        fflush(stdout);
+        return cards.isEmpty() ? std::make_pair(QImage{}, QSize{}) : cards.first();
+    };
+
+    const QString basicDoc =
+        "```wave\n"
+        "{\n"
+        "  \"signal\": [\n"
+        "    { \"name\": \"clk\", \"wave\": \"p.......\" },\n"
+        "    { \"name\": \"valid\", \"wave\": \"0.1..0..\" },\n"
+        "    { \"name\": \"data\", \"wave\": \"x.==.x..\", \"data\": [\"A\", \"B\"] }\n"
+        "  ]\n"
+        "}\n"
+        "```\n";
+    const QString groupsDoc =
+        "```wavedrom\n"
+        "{\n"
+        "  \"signal\": [\n"
+        "    { \"name\": \"clk\", \"wave\": \"p.....\" },\n"
+        "    [\"Bus\",\n"
+        "      [\"Ctrl\",\n"
+        "        { \"name\": \"req\", \"wave\": \"01..0.\" },\n"
+        "        { \"name\": \"ack\", \"wave\": \"0.1..0\" }\n"
+        "      ],\n"
+        "      {},\n"
+        "      { \"name\": \"addr\", \"wave\": \"x.3.4x\", \"data\": \"0x10 0x20\" }\n"
+        "    ]\n"
+        "  ],\n"
+        "  \"head\": { \"text\": \"Timing Overview\", \"tick\": 0 },\n"
+        "  \"foot\": { \"text\": \"Cycle Index\", \"tock\": 1 },\n"
+        "  \"config\": { \"hscale\": 2 }\n"
+        "}\n"
+        "```\n";
+    const QString edgesDoc =
+        "```wave\n"
+        "{\n"
+        "  \"signal\": [\n"
+        "    { \"name\": \"<b>CLK</b>\", \"wave\": \"p......\", \"node\": \".a...b.\" },\n"
+        "    { \"name\": \"<o>RST</o>\", \"wave\": \"10.....\", \"node\": \".c.....\" },\n"
+        "    { \"name\": \"D<sub>0</sub>\", \"wave\": \"x.3..4x\", \"data\": [\"<i>in</i>\", \"out\"], \"node\": \"..d..e.\" }\n"
+        "  ],\n"
+        "  \"edge\": [\"a->d t_su\", \"c~>d reset\", \"d-|->e hold\", \"a<->b T\"]\n"
+        "}\n"
+        "```\n";
+    const QString regDoc =
+        "```wavedrom\n"
+        "{\n"
+        "  \"reg\": [\n"
+        "    { \"bits\": 8, \"name\": \"opcode\", \"type\": 4 },\n"
+        "    { \"bits\": 8, \"name\": \"addr\", \"type\": 2 },\n"
+        "    { \"bits\": 16, \"name\": \"imm\", \"type\": 5 }\n"
+        "  ]\n"
+        "}\n"
+        "```\n";
+    const QString multiDoc =
+        "```wave\n"
+        "{\"signal\": [{\"name\": \"clk1\", \"wave\": \"P....\"}, {\"name\": \"d1\", \"wave\": \"x=3.x\", \"data\": [\"X\", \"Y\"]}]}\n"
+        "```\n\nBetween.\n\n"
+        "```wavedrom\n"
+        "{\"signal\": [{\"name\": \"clk2\", \"wave\": \"n.|..\"}, {\"name\": \"bus2\", \"wave\": \"4.5..\", \"data\": [\"P\", \"Q\"]}], \"head\": {\"tick\": 10}}\n"
+        "```\n";
+
+    webRequests = 0;
+    editor.setText(basicDoc);
+    const auto basicCard = capture("basic", 1);
+
+    webRequests = 0;
+    editor.setText(basicDoc + "\nProse line.\n");
+    if (capture("cached-edit", 1, true) != basicCard) qFatal("WaveDrom cache missed on prose edit");
+
+    webRequests = 0;
+    editor.zoom(2);
+    const auto zoomed = capture("zoom", 1);
+    if (zoomed.first.width() <= basicCard.first.width() || zoomed.first.height() <= basicCard.first.height())
+        qFatal("WaveDrom zoom did not increase pixel resolution");
+
+    webRequests = 0;
+    editor.zoom(0);
+    if (capture("unzoom", 1, true) != basicCard) qFatal("WaveDrom unzoom mismatch");
+
+    webRequests = 0;
+    editor.setText("```wavedrom\n{ signal: [ }\n```\n");
+    capture("error-json", 0);
+
+    webRequests = 0;
+    editor.setText(basicDoc);
+    if (capture("recovered", 1, true) != basicCard) qFatal("WaveDrom recovery mismatch");
+
+    webRequests = 0;
+    editor.setText(groupsDoc);
+    capture("groups", 1);
+
+    webRequests = 0;
+    editor.setText(edgesDoc);
+    capture("edges", 1);
+
+    webRequests = 0;
+    editor.setText(regDoc);
+    capture("reg", 1);
+
+    webRequests = 0;
+    editor.setText(multiDoc);
+    capture("multi", 2);
+    return 0;
+}
+
 static int checkCardCache() {
     QSettings settings;
     settings.setValue("Appearance/mode", "light");
@@ -2134,6 +2290,7 @@ int main(int argc, char **argv) {
     if (mode == "plot-cards") return checkPlotCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "function-plot-cards") return checkFunctionPlotCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "flowchart-cards") return checkFlowchartCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
+    if (mode == "wavedrom-cards") return checkWaveDromCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "card-cache") return checkCardCache();
     if (mode == "article-cards" && argc == 4) return checkArticleCards(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[3]) == "web");
     if (mode == "code-cards" && argc == 3) return checkCodeCards(QString::fromLocal8Bit(argv[2]));
