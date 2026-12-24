@@ -19,6 +19,7 @@ if __name__ == "__main__":
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
     parser.add_argument("--web", action="store_true", help="Expect the pre-migration binary")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--cards-theme", action="store_true", help="Test the Markmap cards theme")
     group.add_argument("--xychart", action="store_true", help="Test Mermaid xychart diagrams")
     group.add_argument("--pie", action="store_true", help="Test Mermaid pie charts")
     group.add_argument("--gantt", action="store_true", help="Test Mermaid gantt charts")
@@ -38,7 +39,9 @@ if __name__ == "__main__":
     binary = args.build.resolve() / "src/qsnote_perf"
     env = launch_environment(root)
     env["QT_QPA_PLATFORM"] = args.platform
-    if args.xychart:
+    if args.cards_theme:
+        mode, records = "markmap-theme-cards", 4
+    elif args.xychart:
         mode, records = "mermaid-xychart-cards", 6
     elif args.pie:
         mode, records = "mermaid-pie-cards", 6
@@ -76,7 +79,7 @@ if __name__ == "__main__":
     if args.mermaid:
         assert "Parse error" in (root / "stderr.log").read_text()
     if args.compare:
-        compare = (compare_images if mode == "markmap-cards"
+        compare = (compare_images if mode.startswith("markmap-")
                    else check_gantt_pixels if mode == "mermaid-gantt-cards"
                    else check_pie_pixels if mode == "mermaid-pie-cards"
                    else check_xychart_pixels if mode == "mermaid-xychart-cards"

@@ -35,6 +35,12 @@ SAMPLES = {
     "tutorial": TUTORIAL,
     "shapes": "```mermaid\nmindmap\n  root((使用教程))\n    a[入门]\n      b(第一篇笔记)\n    c{{进阶}}\n      d)图表(\n      e))导出((\n```\n",
     "help": fence("# 使用教程\n- 入门\n  - 第一篇笔记\n- 进阶\n  - 图表\n  - 导出"),
+    "explicit-classic": fence("---\nmarkmap:\n  theme: classic\n---\n" + PROJECT),
+    "options": fence("---\nmarkmap:\n  theme: cards\n---\n" + PROJECT),
+    "cards-single": fence("---\nmarkmap:\n  theme: cards\n---\n# Root"),
+    "cards-chain": fence("---\nmarkmap:\n  theme: cards\n---\n" + BASIC),
+    "cards-list": fence("---\nmarkmap:\n  theme: cards\n---\n- 苹果\n- 香蕉\n  - 黄"),
+    "cards-mixed": fence("---\nmarkmap:\n  theme: cards\n---\n# Root\n- A\n- B") + "\n" + fence(BASIC),
     "basic": fence(BASIC),
     "project": fence(PROJECT),
     "single": fence("# 计划"),
@@ -49,7 +55,8 @@ FALLBACK = {
     "styled": fence("# C++\n- API 2.0\n- **Next**"),
     "mixed-map": "$x$\n\n" + TOOLBAR,
     "math": "$x$\n\n" + fence(BASIC),
-    "options": fence("---\nmarkmap:\n  theme: cards\n---\n" + PROJECT),
+    "cards-rich": fence("---\nmarkmap:\n  theme: cards\n---\n# **Root**\n- [link](https://example.org)"),
+    "extra-options": fence("---\nmarkmap:\n  theme: cards\n  color: [red]\n---\n" + PROJECT),
     "rich": fence(BASIC) + "\n" + fence("# **Root**\n- [link](https://example.org)"),
     "empty": fence(""),
 }
@@ -74,7 +81,7 @@ def capture(binary, folder, web):
             item = modes[mode]
             assert item["ok"], (name, mode, item["output"][:200])
             diagrams = ElementTree.fromstring(item["output"]).findall(".//{*}div[@class='diagram']")
-            assert len(diagrams) == (3 if name == "multi" else 2 if name == "rich" else 1), name
+            assert len(diagrams) == (3 if name == "multi" else 2 if name in ("rich", "cards-mixed") else 1), name
             sizes = []
             for index, diagram in enumerate(diagrams):
                 img, = diagram
@@ -100,6 +107,7 @@ def masks(path):
 
 
 def compare_images(web, native):
+    assert Image.open(web).convert("RGB").getpixel((0, 0)) == Image.open(native).convert("RGB").getpixel((0, 0))
     # Allow one logical pixel of glyph hinting / antialiasing at 2x.
     for kind, a, b in zip(("labels", "branches"), masks(web), masks(native)):
         for src, dst in ((a, b), (b, a)):
@@ -117,7 +125,7 @@ if __name__ == "__main__":
     web = capture(binary, root / "web", True)
     native = capture(binary, root / "native", False)
     for backend in ("web", "native"):
-        for name, equivalent in (("toolbar", "same"), ("tutorial", "help"), ("shapes", "help"), ("mixed-map", "same"), ("decorated", "styled")):
+        for name, equivalent in (("explicit-classic", "project"), ("toolbar", "same"), ("tutorial", "help"), ("shapes", "help"), ("mixed-map", "same"), ("decorated", "styled")):
             for mode in ("strict", "loose"):
                 folder = root / backend
                 expected = root / ("web" if name == "mixed-map" else backend)

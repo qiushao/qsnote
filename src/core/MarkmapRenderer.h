@@ -31,14 +31,16 @@ private:
         bool folded = false;
         bool visible = true;
         qreal opacity = 1;
-        [[nodiscard]] QPointF anchor() const { return rect.bottomRight() + QPointF(0, stroke / 2); }
     };
 
     QList<Node> nodes_;
     int root_ = 0;
+    bool cards_ = false;
     QRectF bounds_;
     QPointF origin_;
     qreal scale_ = 1;
+    [[nodiscard]] QMarginsF padding() const { return cards_ ? QMarginsF(12, 6, 12, 6) : QMarginsF(8, 0, 8, 0); }
+    [[nodiscard]] QPointF anchor(const Node &node) const;
     void layout();
     void paint(QPainter &painter, int start = 0, int end = 0) const;
 };

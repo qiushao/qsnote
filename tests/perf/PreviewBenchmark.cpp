@@ -3107,7 +3107,9 @@ int probeReadingMermaidFlow(const QString &backend) {
     return 0;
 }
 
-int probeReadingMarkmap(const QString &backend, bool mindmap) {
+int probeReadingMarkmap(const QString &backend, const QString &variant) {
+    const bool mindmap = variant == "mindmap";
+    const bool cards = variant == "cards";
     const bool native = backend == "native";
     QSettings().setValue("Appearance/mode", "light");
     qApp->setProperty("nativeReading", native);
@@ -3115,9 +3117,10 @@ int probeReadingMarkmap(const QString &backend, bool mindmap) {
     preview.resize(700, 560);
     preview.show();
     preview.setFocus();
-    const QString project = mindmap
+    QString project = mindmap
         ? "# Plan\n\n```mermaid\nmindmap\n    root((项目计划))\n        需求\n            用户调研\n                访谈\n                问卷\n        开发\n            编码\n            测试\n```\n\nEnd\n"
         : "# Plan\n\n```markmap\n# 项目计划\n\n## 需求\n- 用户调研\n  - 访谈\n  - 问卷\n\n## 开发\n- 编码\n- 测试\n```\n\nEnd\n";
+    if (cards) project.replace("# 项目计划", "---\nmarkmap:\n  theme: cards\n---\n# 项目计划");
     render(preview, project, "project");
     auto *reader = preview.findChild<ReadingView *>();
     if (bool(reader) != native || bool(preview.findChild<QWebEngineView *>()) == native)
@@ -3154,8 +3157,9 @@ int probeReadingMarkmap(const QString &backend, bool mindmap) {
         }
     };
     // Toggle the first branch. Its anchor stays fixed across the layout change.
-    const qreal scale = (box.width() - 48) / 498.6875;
-    const auto toggle = (box.center() + QPointF(-4, 0) + QPointF(208 - 247.34375, -10 - .875) * scale).toPoint();
+    const qreal scale = (box.width() - 48) / (cards ? 530 : 498.6875);
+    const auto anchor = cards ? QPointF(224 - 263.75, -30.25) : QPointF(208 - 247.34375, -10 - .875);
+    const auto toggle = (box.center() + QPointF(-4, 0) + anchor * scale).toPoint();
     gesture(toggle);
     capture("folded");
     findDiagramLabel(preview, web, "访谈", false);

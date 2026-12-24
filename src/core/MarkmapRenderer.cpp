@@ -8,7 +8,7 @@
 #include <cmath>
 
 namespace {
-// Classic theme and sibling IDs from @markmap/core and @markmap/render 1.1.1.
+// Classic and cards themes and sibling IDs from @markmap/core and @markmap/render 1.1.1.
 // MIT, copyright (c) 2020 Gerald. See resources/web/vendor/markmap/LICENSES.txt.
 quint32 labelHash(const QString &text) {
     quint32 hash = 2166136261U;
@@ -76,15 +76,17 @@ QString MarkmapRenderer::fromMermaid(const QString &source) {
 }
 
 MarkmapRenderer::MarkmapRenderer(const QString &source) {
-    // Only accept unambiguous ATX headings and plain, two-space nested bullets.
-    // Markmap-specific options, notes, rich text and directives need the web parser.
+    // Accept a standalone theme setting, ATX headings and plain, two-space nested bullets.
+    static const QRegularExpression theme(R"(^---\nmarkmap:\n  theme: (cards|classic)\n---\n)");
+    const auto options = theme.match(source);
+    cards_ = options.captured(1) == "cards";
     static const QRegularExpression entry(
         R"(^(?:(#{1,6})|((?:  )*)[-+*]) ([\p{L}\p{N}][\p{L}\p{M}\p{N} ,，。！？、：()（）-]*)$)");
     nodes_.append(Node{});
     QList<int> headings{0};
     QList<int> bullets;
     int firstLevel = 0;
-    for (const auto &line : source.split('\n')) {
+    for (const auto &line : source.mid(options.capturedLength()).split('\n')) {
         if (line.trimmed().isEmpty()) continue;
         const auto match = entry.match(line);
         const int level = static_cast<int>(match.capturedLength(1));
@@ -119,6 +121,10 @@ MarkmapRenderer::MarkmapRenderer(const QString &source) {
     if (limit > 0 && (bounds_.width() + 41) * (bounds_.height() + 41) * 16 > limit * 1048576.0) nodes_.clear();
 }
 
+QPointF MarkmapRenderer::anchor(const Node &node) const {
+    return {node.rect.right(), cards_ ? node.rect.center().y() : node.rect.bottom() + node.stroke / 2};
+}
+
 void MarkmapRenderer::layout() {
     static constexpr QRgb palette[] = {0x1f77b4, 0xff7f0e, 0x2ca02c, 0xd62728, 0x9467bd,
                                        0x8c564b, 0xe377c2, 0x7f7f7f, 0xbcbd22, 0x17becf};
@@ -126,11 +132,13 @@ void MarkmapRenderer::layout() {
     const QFontMetricsF metrics(labelFont(256));
     QList<QString> ids(nodes_.size());
     ids[root_] = "root";
-    nodes_[root_].stroke = 4;
+    const auto inset = padding();
+    const qreal height = 20 + inset.top() + inset.bottom();
+    nodes_[root_].stroke = cards_ ? 2.5 : 4;
     for (int index = root_; index < nodes_.size(); ++index) {
         auto &node = nodes_[index];
         node.color = QColor::fromRgb(palette[labelHash(ids[index]) % 10]);
-        node.rect = QRectF(node.rect.left(), -10, 16 + metrics.horizontalAdvance(node.label.simplified()) / 16, 20);
+        node.rect = QRectF(node.rect.left(), -height / 2, inset.left() + inset.right() + metrics.horizontalAdvance(node.label.simplified()) / 16, height);
         QHash<QString, int> counts;
         for (int i = 0; i < node.children.size(); ++i) {
             const int child = node.children[i];
@@ -140,7 +148,7 @@ void MarkmapRenderer::layout() {
             if (ordinal) key += QChar::Null + QString::number(ordinal);
             ids[child] = QString::number(labelHash(key), 36).rightJustified(7, '0');
             nodes_[child].visible = node.visible && !node.folded;
-            nodes_[child].stroke = (node.stroke + 1) / 2;
+            nodes_[child].stroke = cards_ ? 1.5 : (node.stroke + 1) / 2;
             nodes_[child].rect.moveLeft(node.rect.right() + 80);
         }
     }
@@ -161,7 +169,7 @@ void MarkmapRenderer::layout() {
             while (a < children.bottom.size() && b < next.top.size()) {
                 const auto &above = children.bottom[a];
                 const auto &below = next.top[b];
-                const qreal gap = above.y - below.y + (a || b ? 30 : 25);
+                const qreal gap = above.y - below.y + height + (a || b ? 10 : 5);
                 if (gap > offset) {
                     // Share extra space across any shorter intervening subtrees.
                     for (int j = above.sibling + 1; j < i; ++j) {
@@ -196,8 +204,9 @@ void MarkmapRenderer::layout() {
         const auto &node = nodes_[i];
         if (!node.visible) continue;
         for (const int child : node.children) nodes_[child].rect.translate(0, node.rect.center().y());
-        const qreal radius = node.children.isEmpty() ? node.stroke / 2 : 6.75;
-        bounds_ |= node.rect.adjusted(-node.stroke / 2, 0, radius, node.stroke / 2 + radius);
+        const auto half = node.stroke / 2;
+        const qreal right = node.children.isEmpty() ? half : (cards_ ? 5.75 : 6.75);
+        bounds_ |= node.rect.adjusted(-half, cards_ ? -half : 0, right, cards_ ? half : half + right);
     }
 }
 
@@ -210,13 +219,13 @@ int MarkmapRenderer::toggleAt(QPointF point) const {
     point = (point - origin_) / scale_;
     for (int i = root_; i < nodes_.size(); ++i) {
         const auto &node = nodes_[i];
-        if (node.visible && !node.children.isEmpty() && QLineF(point, node.anchor()).length() <= 10) return i;
+        if (node.visible && !node.children.isEmpty() && QLineF(point, anchor(node)).length() <= 10) return i;
     }
     return -1;
 }
 
 void MarkmapRenderer::toggle(int index, bool subtree) {
-    const auto anchor = nodes_[index].anchor();
+    const auto fixed = anchor(nodes_[index]);
     const bool folded = !nodes_[index].folded;
     QList<int> pending{index};
     while (!pending.isEmpty()) {
@@ -226,19 +235,19 @@ void MarkmapRenderer::toggle(int index, bool subtree) {
     }
     layout();
     // Keep the clicked toggle pinned while siblings move.
-    origin_ += (anchor - nodes_[index].anchor()) * scale_;
+    origin_ += (fixed - anchor(nodes_[index])) * scale_;
 }
 
 MarkmapRenderer MarkmapRenderer::transitionFrom(const MarkmapRenderer &before, int index, qreal progress) const {
     auto frame = *this;
-    const auto pivot = nodes_[index].anchor();
-    const auto shift = pivot - before.nodes_[index].anchor();
+    const auto pivot = anchor(nodes_[index]);
+    const auto shift = pivot - before.anchor(before.nodes_[index]);
     for (int i = root_; i < nodes_.size(); ++i) {
         const auto &old = before.nodes_[i];
         auto &node = frame.nodes_[i];
         if (!old.visible && !node.visible) continue;
         // A disappearing or entering branch meets the fixed toggle at its left end.
-        const auto collapsed = pivot - QPointF(0, node.rect.height() + node.stroke / 2);
+        const auto collapsed = pivot - QPointF(0, cards_ ? node.rect.height() / 2 : node.rect.height() + node.stroke / 2);
         const auto from = old.visible ? old.rect.topLeft() + shift : collapsed;
         const auto to = node.visible ? node.rect.topLeft() : collapsed;
         node.rect.moveTopLeft(from + (to - from) * progress);
@@ -276,8 +285,8 @@ void MarkmapRenderer::paint(QPainter &painter, int start, int end) const {
             const auto &target = nodes_[child];
             if (!target.visible) continue;
             painter.setOpacity(target.opacity);
-            const auto from = node.anchor();
-            const QPointF to(target.rect.left(), target.anchor().y());
+            const auto from = anchor(node);
+            const QPointF to(target.rect.left(), anchor(target).y());
             const qreal mid = (from.x() + to.x()) / 2;
             QPainterPath path(from);
             path.cubicTo(mid, from.y(), mid, to.y(), to.x(), to.y());
@@ -290,21 +299,37 @@ void MarkmapRenderer::paint(QPainter &painter, int start, int end) const {
         const auto &node = nodes_[i];
         if (!node.visible) continue;
         painter.setOpacity(node.opacity);
-        const auto anchor = node.anchor();
+        if (cards_ && node.opacity < 1) {
+            painter.save();
+            const auto center = node.rect.center();
+            const auto scale = .6 + .4 * node.opacity;
+            painter.translate(center);
+            painter.scale(scale, scale);
+            painter.translate(-center);
+        }
+        const auto point = anchor(node);
         painter.setPen(QPen(node.color, node.stroke, Qt::SolidLine, Qt::FlatCap));
-        painter.drawLine(QPointF(node.rect.left(), anchor.y()), anchor);
+        if (cards_) {
+            painter.setBrush(Qt::white);
+            painter.drawRoundedRect(node.rect, 8, 8);
+        } else {
+            painter.drawLine(QPointF(node.rect.left(), point.y()), point);
+        }
         if (!node.children.isEmpty()) {
             painter.setPen(QPen(node.color, 1.5));
             painter.setBrush(node.folded ? node.color : QColor(Qt::white));
-            painter.drawEllipse(anchor, 6, 6);
+            const qreal radius = cards_ ? 5 : 6;
+            painter.drawEllipse(point, radius, radius);
         }
         const auto label = node.label.simplified();
+        const auto textRect = node.rect.marginsRemoved(padding());
         if (start < end && start < offset + label.size() && end > offset) {
-            painter.fillRect(node.rect.adjusted(8, 0, -8, 0), QColor("#add6ff"));
+            painter.fillRect(textRect, QColor("#add6ff"));
         }
         offset += static_cast<int>(label.size());
-        painter.setPen(QColor(0x33, 0x33, 0x33));
-        painter.drawText(node.rect.topLeft() + QPointF(8, 15.6), label);
+        painter.setPen(cards_ ? QColor(0x22, 0x22, 0x22) : QColor(0x33, 0x33, 0x33));
+        painter.drawText(textRect.topLeft() + QPointF(0, 15.6), label);
+        if (cards_ && node.opacity < 1) painter.restore();
     }
 }
 
@@ -314,17 +339,26 @@ QSizeF MarkmapRenderer::viewSize() const {
 
 QImage MarkmapRenderer::snapshot(QSize pixels) const {
     const auto view = bounds_.adjusted(-20, -20, 20, 20);
-    if (pixels.isEmpty()) pixels = QSize(qCeil(viewSize().width()), qCeil(viewSize().height())) * 2;
+    const bool card = !pixels.isEmpty();
+    if (!card) pixels = QSize(qCeil(viewSize().width()), qCeil(viewSize().height())) * 2;
     const int limit = QImageReader::allocationLimit();
     if (limit > 0 && qint64(pixels.width()) * pixels.height() * 4 > qint64(limit) * 1048576) return {};
     QImage image(pixels, QImage::Format_ARGB32_Premultiplied);
     if (image.isNull()) return {};
-    image.fill(Qt::white);
+    image.fill(cards_ ? Qt::transparent : Qt::white);
     QPainter painter(&image);
     const qreal scale = qMin(image.width() / view.width(), image.height() / view.height());
     painter.translate(image.width() / 2.0, image.height() / 2.0);
-    painter.scale(scale, scale);
+    // Inplace canvas draws the SVG at its original aspect ratio before scaling to integer pixels.
+    if (cards_ && card) painter.scale(image.width() / view.width(), image.height() / view.height());
+    else painter.scale(scale, scale);
     painter.translate(-view.center());
+    if (cards_) {
+        painter.setRenderHint(QPainter::Antialiasing);
+        // Round fractional pixel coverage to the nearest alpha step on the SVG background.
+        const qreal halfStep = 0.5 / (255 * scale);
+        painter.fillRect(view.adjusted(-halfStep, -halfStep, halfStep, halfStep), QColor(0xf6, 0xf7, 0xf9));
+    }
     paint(painter);
     return image;
 }

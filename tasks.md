@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　F10d，Markmap 自定义主题对照。
-- **下一项**　F10 富文本与未覆盖布局。
-- **最近通过**　2026-12-24，G08a 适宽、滚动、重开与依赖评估，搜索页码和书签改宽未通过（G08b）。
+- **当前任务**　F10e，Markmap 富文本节点。
+- **下一项**　继续核对 F10、F11 余下语法与交互。
+- **最近通过**　2026-12-24，F10d，Markmap cards 主题导出、卡片和候选阅读通过；原有 PDF 重开偶发偏页见 G08b。
 - **阻塞项**　F09（缺离线 C++ TeX 数学排版库与 OpenType MATH 字体，暂保留 KaTeX 走 WebEngine 回退）、E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。G05b 原生双栏排版不符，G06 等 G05。G01b（Qt 6.4.2 QtSvg 仅支持 SVG Tiny 1.2，忽略 `<mask>`/`<animate>` 且 `<animateTransform>` 帧/旋转中心不匹配，暂保留 `QWebEngineView` 回退）。H01 仍有实际网页入口，H02～H06 与 M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07b 的 WebKitGTK 嵌入试验仅适用 X11，暂保留 WebEngine。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -361,7 +361,11 @@
   - [x] **F10c**　默认主题纯文本交互阅读。
     - 2026-12-24 | `7ad4d39` + PERF ReadingView、MarkdownPreview 与 MarkmapRenderer | Linux Qt 6.4.2 Release。改前 `Wrong backend after Markmap (native=1, reader=0)`。候选阅读按整篇预判，在高 320 px 的画布直接绘制，点击圆点固定该节点并重排，过渡 500 ms，保留鼠标拖动与滚轮透传。坐标和截图在动画结束后采集，不对中间帧作逐像素结论。
     - 强制 Web 与原生对照，离屏 1×/2×、X11 实窗均通过。画布 660×320，改宽及暗色 448×320，同页两图 440×320，三组矩形最大偏差 0.32 px。初始、折叠、恢复、拖动 (12,36)、再次折叠、改宽、同页多图和滚轮后，连续彩色线段范围偏差 ≤ 1 逻辑像素。滚轮均向下约 60 px，查找“访谈”在折叠与展开时分别 0 / 1 命中。拖动折叠后复制与另存透明 PNG 在各自后端逐像素相同，离屏 1320×640，X11 按设备像素宽计算后由 1320 修正为与旧版一致的 1322×640。粗体混排两图整篇回退。F10a/b、WaveDrom 阅读、预览组 5/5、原生阅读 4/4、常规 clang-tidy 构建与 PERF 阅读改动行检查通过。[基线、失败、交互截图与日志](tests/perf/results/F10c-7ad4d39-linux/)。
-  - **剩余范围**　F10a～c 仅计默认主题纯文本的验收。自定义主题与布局、指令、富文本、链接、注释及未识别的 Markdown 语法保留 `markmap.min.js`。未完成全部语法替换。扩展时先用 F10a 的 options / rich 样本对照，再分卡片和交互阅读复测。
+  - [x] **F10d**　纯文本树独立指定 `theme: cards` 或 `theme: classic`。2026-12-24 | `c3db8d2` + MarkmapRenderer、PERF | Linux Qt 6.4.2 Release。
+    - 导出：沿用 1.1.1 的两种主题规则。项目计划 cards 570×171，网页 1 → 0，圆角边框、32 px 高度与右侧中心折叠点。单节点 101×75、两节点 255×75、无标题 322×111、同页混用两主题及显式 classic 通过。补齐小数像素边缘覆盖率取整，静态图角点 RGB、文字与连线掩码通过，抗锯齿边缘 alpha 仍可差 1～2。严格、宽松各 19 组原生、8 组整篇回退（含额外配置、富文本和空图）。
+    - 就地卡片：沿用原 SVG 画布铺满取整尺寸的行为。离屏及 X11 项目计划 570×171，放大 665×200，请求均 1 → 0。编辑正文、恢复缩放后图像一致，Prism 页仍保留。
+    - 交互阅读：强制 Web 与 PERF 原生对照离屏 1×/2×、X11 均通过。固定画布高 320，折叠再展开查找“访谈” 0 → 1，拖动 (12,36)、滚轮、多图、改宽、复制与另存均通过，稳定帧连线范围偏差 ≤1 逻辑像素，不对中间帧作逐像素结论。默认主题与 Mermaid 脑图回归、常规 clang-tidy、离线帮助通过。首次总回归 12/13（G08b 旧版 PDF 偶发重开失败），最终受影响组 9/9 通过。[测试原始记录](tests/perf/results/F10d-c3db8d2-linux/)。
+  - **剩余范围**　其他主题与布局、指令、富文本、链接、注释及未识别的 Markdown 语法保留 `markmap.min.js`。未完成全部语法替换。扩展时先用 F10a 的 options / rich 样本对照，再分卡片和交互阅读复测。
 - [ ] **F11 Mermaid**　按流程、时序、类、甘特、饼、脑图、坐标等图类建子项。核对节点和边、换行、字体及 [粗斜体标签处理](src/resources/web/mermaid-labels.js)。单个图类通过不能代表全部通过。
   - [x] **F11a**　分图类采集 WebEngine 阅读 SVG、标签与严格/宽松导出基线。
     - 2026-12-24 | `edb65af` + PERF 测试 | Linux Qt 6.4.2 Release。强制 WebEngine，非原生验收。取图表文档 6 例、工具栏脑图、A07 粗斜体、E04e 直链、graph 别名与错误围栏，离屏及 X11 实窗阅读各 11 例，存 900×760 视口、SVG 所在 HTML 与文本矩形和计算字体。图类断言含流程图 3 节点 3 边和是/否分支、时序 2 生命线 2 消息、类图 2 类 1 关系、甘特 2 任务、饼图 3 扇区、脑图 7 节点 6 边、坐标图 3 柱 1 线。粗斜体样本验证 6 行 tspan、Bold/Strong 字重 700、Italic/Em 斜体及跨行位置。
@@ -467,6 +471,8 @@
   - [x] **G08a**　适宽、连续滚动、普通位置恢复与依赖评估。2026-12-24 | `f12ffef` + PERF | Linux Qt 6.4.2 Release / Qt Quick 软件渲染。离屏与 X11 同一 12 页样本，900 → 660 宽缩放 1.49244 → 1.08908，内部 TableView 比视图窄 2 px，按实际视图宽度核对。20 次滚轮各 72 px，连续跨页。独立副本第 5 页手动缩放 1.79092，重开偏移 143.167 → 142.333。千页阅读回归 1/1 通过。
     - 独立 C++ QPdfView 样例能打开、适宽、以 QPdfSearchModel 查到唯一命中并跳转第 8 页，未验证同等高亮与位置恢复。非 macOS 的 MainWindow 仍用 QQuickWindow、QQuickItem、QSGSimpleTextureNode 实现 220 ms 动画，独立程序仍链接 Quick，间接依赖 Qml。按 Linux 已装包 Installed-Size，QuickWidgets 176 + PdfQuick 539 + QtQuick.Pdf 288 + Layouts 84 + WorkerScript 73 减 PdfWidgets 238，所列包差 922 KiB。共享库、传递依赖和安装状态会影响实际收益；没有可声称的实包净减量。Windows、macOS 打包还会部署 QML，未实测。保留 Qt Quick PDF。
   - [ ] **G08b**　搜索与书签组合操作复测未通过。两平台均从第 2 页搜索唯一 Needle，选中后第 8 页命中高亮正确，报告页码仍为第 2 页。currentResult 前后均为 0，未触发 Qt 6.4 的 onCurrentResultChanged 导航。第 5 页书签定位上边距 10.007 px，顶行仍含上页尾部；改宽 660 → 900 再放大和滚动两格后显示为第 4 页。两项均保留失败断言，按评估范围未改正式阅读器，不阻塞 H01。后续修复需在选中同一索引时同步导航，并核查 preservePage 顶行与重排时机，按 G08 命令复测。[输入、失败、截图和独立对照](tests/perf/results/G08-f12ffef-linux/)。
+
+    - F10d 补测：千页 PDF 连续 30 次跳转、缩放后重开，偶发 `pdf stuck at 99 instead of 100`（从 0 起）。同一 PDF 独立配置当前 1/3 失败，取 `b03d6f5` 的 BookArchive、EbookReader 与 ReaderBenchmark 单独编译，两轮合计 4/18 同样失败。失败轮次设置中已经保存页索引 99。未变更 PDF 路径或放宽断言，暂列旧问题。详见 F10d 的 old-reader.sh、repeat.py、配置与日志。
 
 ## H · 解除依赖和发布验收
 
@@ -763,6 +769,8 @@ F10a 需 Pillow，运行 `python3 -B tests/perf/markmap_export.py build-perf/res
 F10b 运行 `python3 -B tests/perf/markmap_cards.py build-perf/results/markmap-cards-$(date +%Y%m%d-%H%M%S)`，实窗加 `--platform xcb`。解包 F10b 的 logs.tar.gz 后加 `--compare 解包目录/web-offscreen` 或 `--compare 解包目录/web-xcb` 对照旧版。
 
 F10c 运行 `python3 -B tests/perf/markmap_reading.py build-perf/results/markmap-reading-$(date +%Y%m%d-%H%M%S)`，离屏 2× 加 `QT_SCALE_FACTOR=2`，实窗加 `--platform xcb`。E04 原生回归逐个执行 `for t in find actions tasks modes; do python3 -B tests/perf/run.py "reading-$t-native" || break; done`。
+
+F10d 导出按 F10a，卡片按 F10b 增加 `--cards-theme` 并改用本项 web-offscreen / web-xcb；阅读按 F10c 增加 `--cards-theme`。复现 PDF 偶发偏页时，从仓库根目录用 `PYTHONPATH=tests/perf python3 -B -c 'from readers import *; p=Path("build-perf/books"); p.mkdir(); create_books(p)'` 创建样本。解包 F10d 到 build-perf/f10d，运行 `bash build-perf/f10d/old-reader.sh`，再用 `BINARY=build-perf/reader-before/before ROUND=old RUNS=12 PYTHONPATH=tests/perf python3 -B build-perf/f10d/repeat.py`，当前版省略 BINARY 并改用新 ROUND。
 
 ### Mermaid · F11
 

@@ -1137,9 +1137,15 @@ static int checkDiagramCards(bool expectWeb, const QString &mode) {
         return 0;
     }
 
-    if (mode == "markmap-cards") {
+    if (mode == "markmap-cards" || mode == "markmap-theme-cards") {
         const QString basic = "```markmap\n# Root\n- Branch\n```\n";
         const QString project = "```markmap\n# 项目计划\n\n## 需求\n- 用户调研\n  - 访谈\n  - 问卷\n\n## 开发\n- 编码\n- 测试\n```\n";
+        if (mode == "markmap-theme-cards") {
+            auto themed = project;
+            themed.replace("# 项目计划", "---\nmarkmap:\n  theme: cards\n---\n# 项目计划");
+            checkZoom(themed);
+            return 0;
+        }
         const auto original = checkZoom(project);
         editor.setText(basic + "\n```markmap\n# **Root**\n- Branch\n```\n");
         capture("mixed", 2, false, 1);
@@ -2359,7 +2365,7 @@ int probeReadingFunctionPlot(const QString &backend);
 int probeReadingFlowchart(const QString &backend);
 int probeReadingWaveDrom(const QString &backend);
 int probeReadingMermaidFlow(const QString &backend);
-int probeReadingMarkmap(const QString &backend, bool mindmap);
+int probeReadingMarkmap(const QString &backend, const QString &variant);
 int probeReadingFind(const QString &backend);
 int probeReadingPosition(const QString &backend);
 int probeHeadings(const QString &backend);
@@ -2410,7 +2416,7 @@ int main(int argc, char **argv) {
     if (mode == "reading-function-plot" && argc == 3) return probeReadingFunctionPlot(argv[2]);
     if (mode == "reading-flowchart" && argc == 3) return probeReadingFlowchart(argv[2]);
     if (mode == "reading-mermaid-flow" && argc == 3) return probeReadingMermaidFlow(argv[2]);
-    if (mode == "reading-markmap" && argc >= 3) return probeReadingMarkmap(argv[2], argc == 4 && QString::fromLocal8Bit(argv[3]) == "mindmap");
+    if (mode == "reading-markmap" && argc >= 3) return probeReadingMarkmap(argv[2], app.arguments().value(3));
     if (mode == "reading-wavedrom" && argc == 3) return probeReadingWaveDrom(argv[2]);
     if (mode == "reading-find" && argc == 3) return probeReadingFind(argv[2]);
     if (mode == "reading-position" && argc == 3) return probeReadingPosition(argv[2]);
@@ -2446,7 +2452,7 @@ int main(int argc, char **argv) {
     if (mode == "plot-cards") return checkPlotCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "function-plot-cards") return checkFunctionPlotCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "flowchart-cards") return checkFlowchartCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
-    if (mode == "wavedrom-cards" || mode == "markmap-cards" || mode == "mermaid-flow-cards" || mode == "mermaid-fork-cards" || mode == "mermaid-cycle-cards"
+    if (mode == "wavedrom-cards" || mode == "markmap-cards" || mode == "markmap-theme-cards" || mode == "mermaid-flow-cards" || mode == "mermaid-fork-cards" || mode == "mermaid-cycle-cards"
         || mode == "mermaid-decision-cards" || mode == "mermaid-retry-cards" || mode == "mermaid-wrapped-cards"
         || mode == "mermaid-labels-cards" || mode == "mermaid-sequence-cards" || mode == "mermaid-class-cards" || mode == "mermaid-gantt-cards" || mode == "mermaid-pie-cards" || mode == "mermaid-xychart-cards")
         return checkDiagramCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web", mode);
