@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　G08，单独评估 PDF 阅读器。
-- **下一项**　H01 依赖核对（前置缺失，禁止移除）。
-- **最近通过**　2026-12-24，G07a 修复 Plume 预览标题，六种主题离屏和 X11 搜索、跳转、关闭释放通过。
+- **当前任务**　H01，核对残余入口与受阻前置。
+- **下一项**　按 H01 结果继续未通过项。
+- **最近通过**　2026-12-24，G08a 适宽、滚动、重开与依赖评估，搜索页码和书签改宽未通过（G08b）。
 - **阻塞项**　F09（缺离线 C++ TeX 数学排版库与 OpenType MATH 字体，暂保留 KaTeX 走 WebEngine 回退）、E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。G05b 原生双栏排版不符，G06 等 G05。G01b（Qt 6.4.2 QtSvg 仅支持 SVG Tiny 1.2，忽略 `<mask>`/`<animate>` 且 `<animateTransform>` 帧/旋转中心不匹配，暂保留 `QWebEngineView` 回退）。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07b 的 WebKitGTK 嵌入试验仅适用 X11，暂保留 WebEngine。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -464,6 +464,10 @@
   - A07 通过真实 SitePreviewDialog 和本机服务器加载 [自定义首页](tests/perf/risk/index.html)，状态由 Initial 变为 Ready，点击后为 Clicked。QTextDocument.setHtml 仅显示 Initial 和 Run，未执行作者脚本。M3 受阻，保留 WebEngine。后续用下方 A07 命令复现，再对等价嵌入方案验证全部主题。
 - [ ] **G08 单独评估 PDF 阅读器**　[PdfReader.qml](src/resources/reader/PdfReader.qml) 使用 Qt PDF 和 Quick。复测连续滚动、适宽、搜索、书签与位置恢复。检查 `MainWindow` 的 Quick 动画依赖，记录改用 C++ 的净收益。此项只作评估，不阻塞 WebEngine 移除。
 
+  - [x] **G08a**　适宽、连续滚动、普通位置恢复与依赖评估。2026-12-24 | `f12ffef` + PERF | Linux Qt 6.4.2 Release / Qt Quick 软件渲染。离屏与 X11 同一 12 页样本，900 → 660 宽缩放 1.49244 → 1.08908，内部 TableView 比视图窄 2 px，按实际视图宽度核对。20 次滚轮各 72 px，连续跨页。独立副本第 5 页手动缩放 1.79092，重开偏移 143.167 → 142.333。千页阅读回归 1/1 通过。
+    - 独立 C++ QPdfView 样例能打开、适宽、以 QPdfSearchModel 查到唯一命中并跳转第 8 页，未验证同等高亮与位置恢复。非 macOS 的 MainWindow 仍用 QQuickWindow、QQuickItem、QSGSimpleTextureNode 实现 220 ms 动画，独立程序仍链接 Quick，间接依赖 Qml。按 Linux 已装包 Installed-Size，QuickWidgets 176 + PdfQuick 539 + QtQuick.Pdf 288 + Layouts 84 + WorkerScript 73 减 PdfWidgets 238，所列包差 922 KiB。共享库、传递依赖和安装状态会影响实际收益；没有可声称的实包净减量。Windows、macOS 打包还会部署 QML，未实测。保留 Qt Quick PDF。
+  - [ ] **G08b**　搜索与书签组合操作复测未通过。两平台均从第 2 页搜索唯一 Needle，选中后第 8 页命中高亮正确，报告页码仍为第 2 页。currentResult 前后均为 0，未触发 Qt 6.4 的 onCurrentResultChanged 导航。第 5 页书签定位上边距 10.007 px，顶行仍含上页尾部；改宽 660 → 900 再放大和滚动两格后显示为第 4 页。两项均保留失败断言，按评估范围未改正式阅读器，不阻塞 H01。后续修复需在选中同一索引时同步导航，并核查 preservePage 顶行与重排时机，按 G08 命令复测。[输入、失败、截图和独立对照](tests/perf/results/G08-f12ffef-linux/)。
+
 ## H · 解除依赖和发布验收
 
 - [ ] **H01 核实旧入口清零**　依赖 A06、M2、F01～F11、G01～G07。搜索 `QWebEngine|QWebChannel|runJavaScript|WebEngineWidgets|WebChannel|qtwebengine`，结合测试中的回退计数逐一核对生产、测试、资源、翻译、构建与打包。任一功能仍需旧后端则列出对应编号，停止移除依赖，继续处理未通过项。
@@ -814,6 +818,10 @@ G05a 复用 G04 命令加 `--display`，另测 `QT_SCALE_FACTOR=1.25`、`1.5`、
 G07a 运行 `python3 -B tests/perf/site_preview.py build-perf/results/site-preview-$(date +%Y%m%d-%H%M%S)`，X11 实窗另加 `--platform xcb`。使用示例主题的临时副本和独立配置。
 
 G07b 需 X11、Qt6Widgets、Qt6Network、webkit2gtk-4.1 开发包。解包本项 logs.tar.gz 至 build-perf/g07b，先执行 G07a。仓库根目录运行 `bash build-perf/g07b/inspect.sh`、`bash build-perf/g07b/check.sh G07a输出目录` 和 `bash build-perf/g07b/offscreen.sh G07a输出目录`，核对各进程 status 与截图。
+
+### PDF 阅读器 · G08
+
+需 gs。运行 `python3 -B tests/perf/pdf_reader.py build-perf/results/pdf-reader-$(date +%Y%m%d-%H%M%S)`，X11 另加 `--platform xcb`，已知 G08b 失败时返回非零。依赖对照将本项 logs.tar.gz 解包至 build-perf/g08，仓库根目录运行 `bash build-perf/g08/deps.sh`、`bash build-perf/g08/widget.sh`（需 Qt6PdfWidgets 与 Qt6Quick 开发包）。
 
 ### 回归组
 

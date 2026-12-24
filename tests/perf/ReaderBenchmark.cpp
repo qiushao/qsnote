@@ -2,7 +2,11 @@
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QFile>
 #include <QFileInfo>
+#include <QQmlExpression>
+#include <QQmlEngine>
+#include <QWheelEvent>
 #include <QQuickItem>
 #include <QQuickWidget>
 #include <QTimer>
@@ -97,5 +101,125 @@ int benchmarkReader(const QString &format) {
         }
     }
 
+    return 0;
+}
+
+int probePdfReader() {
+    if (!QFile::copy("reader.pdf", "position.pdf")) qFatal("Cannot create isolated restore fixture");
+    bool pageMatches = true;
+    bool bookmarkStable = true;
+    double zoom = 0;
+    double offset = 0;
+    for (const QString &stage : {"position", "restore", "interaction"}) {
+        const auto path = QFileInfo(stage == "interaction" ? "reader.pdf" : "position.pdf").absoluteFilePath();
+        EbookReader reader(path, nullptr);
+        reader.resize(900, 640);
+        reader.show();
+        auto *quick = reader.findChild<QQuickWidget *>();
+        if (!quick || !quick->rootObject()) qFatal("Missing PDF view");
+        auto *root = quick->rootObject();
+        const auto qml = [root](const QString &code) {
+            QQmlExpression expr(qmlContext(root), root, code);
+            const auto value = expr.evaluate();
+            if (expr.hasError()) qFatal("%s", qPrintable(expr.error().toString()));
+            return value;
+        };
+        const auto await = [&](const QString &condition) {
+            QElapsedTimer timer;
+            timer.start();
+            while (!qml(condition).toBool()) {
+                if (timer.elapsed() > 7000) {
+                    qInfo() << reader.size() << quick->size() << qml("pages.width") << qml("pages.topRow") << qml("currentPage");
+                    qFatal("Timed out: %s", qPrintable(condition));
+                }
+                waitEvents(10);
+            }
+            waitEvents(150);
+        };
+        const auto capture = [&](const QString &name) {
+            qInfo() << name << "page" << reader.outlinePosition() << "zoom" << reader.zoomFactor()
+                    << "fit" << qml("fitWidth") << "top" << qml("pages.topRow") << "y" << qml("pages.contentY");
+            if (!quick->grabFramebuffer().save(name + ".png")) qFatal("Missing screenshot");
+        };
+        const auto y = [&] { return qml("pages.contentY - pages.itemAtCell(0,pages.topRow).y").toDouble(); };
+        await("restored && pages.topRow >= 0");
+        const auto wheel = [&] {
+            const auto pos = quick->rect().center();
+            QWheelEvent event(pos, quick->mapToGlobal(pos), {}, {0, -120}, Qt::NoButton, Qt::NoModifier,
+                              Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(quick, &event);
+            waitEvents(30);
+        };
+        if (stage == "position") {
+            reader.changeZoom(true);
+            waitEvents(300);
+            reader.goToPage(4);
+            await("currentPage === 4 && pages.topRow === 4");
+            wheel();
+            wheel();
+            waitEvents(300);
+            zoom = reader.zoomFactor();
+            offset = y();
+            capture("position");
+            if (offset <= 0 || reader.outlinePosition() != 4 || qml("fitWidth").toBool()) qFatal("Failed to zoom at page 5");
+            continue;
+        }
+        if (stage == "restore") {
+            capture("restored");
+            qInfo() << "offset" << offset << y();
+            if (reader.outlinePosition() != 4 || qAbs(zoom - reader.zoomFactor()) > 0.001
+                || qml("fitWidth").toBool() || qAbs(y() - offset) > 2) qFatal("PDF position lost");
+            continue;
+        }
+        capture("open");
+        const auto initial = reader.zoomFactor();
+        reader.resize(660, 640);
+        await("view.width === 660");
+        capture("narrow");
+        if (reader.pageCount() != 12 || !qml("fitWidth").toBool() || reader.zoomFactor() >= initial
+            || qAbs(qml("doc.pagePointSize(0).width").toDouble() * (initial - reader.zoomFactor()) - 240) > 1)
+            qFatal("Broken fit width");
+        for (int i = 0; i < 20; ++i) {
+            const auto before = qml("pages.contentY").toDouble();
+            wheel();
+            const auto delta = qml("pages.contentY").toDouble() - before;
+            qInfo() << "wheel" << i << delta;
+            if (delta <= 0 || delta > 150) qFatal("Discontinuous scrolling");
+        }
+        capture("scrolled");
+        if (qml("pages.topRow").toInt() < 1) qFatal("Did not cross page boundary");
+        reader.showFind();
+        qml("search.text = 'Needle'; search.accepted()");
+        await("results.count === 1");
+        qInfo() << "before selection" << qml("view.searchModel.currentResult") << reader.outlinePosition();
+        qml("selectResult(0)");
+        await("pages.topRow === 7");
+        waitEvents(500);
+        pageMatches = reader.outlinePosition() == 7;
+        qInfo() << "selected" << qml("view.searchModel.currentResult") << "pageMatches" << pageMatches;
+        capture("search");
+        if (!qml("view.searchModel.currentResultLink.valid && view.searchModel.currentResultLink.page === 7").toBool())
+            qFatal("Wrong search hit");
+        QTreeWidget tree;
+        reader.populateOutline(&tree);
+        if (tree.topLevelItemCount() != 12 || tree.topLevelItem(4)->text(0) != "Section 5") qFatal("Wrong outline");
+        reader.openOutlineTarget(tree.topLevelItem(4)->data(0, Qt::UserRole + 2));
+        await("currentPage === 4 && pages.itemAtCell(0,4) !== null");
+        const auto margin = qml("pages.itemAtCell(0,4).y - pages.contentY").toDouble();
+        qInfo() << "bookmark margin" << margin;
+        if (qAbs(margin - 10) > 1) qFatal("Wrong bookmark offset");
+        capture("target");
+        reader.resize(900, 640);
+        await("view.width === 900");
+        capture("widened");
+        reader.changeZoom(true);
+        waitEvents(200);
+        wheel();
+        wheel();
+        capture("zoomed");
+        bookmarkStable = reader.outlinePosition() == 4 && qml("pages.topRow").toInt() == 4;
+    }
+    qInfo() << "search page matches" << pageMatches << "stable bookmark on resize and zoom" << bookmarkStable;
+    if (!pageMatches || !bookmarkStable) return 1;
     return 0;
 }

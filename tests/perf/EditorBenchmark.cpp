@@ -2369,6 +2369,7 @@ int probeReading(const QString &backend, const QString &theme, int width, const 
 int probeArticles(bool filters, bool forceWeb);
 int probePyplotExport(bool forceWeb);
 int benchmarkExport(const QString &format);
+int probePdfReader();
 int benchmarkReader(const QString &format);
 int benchmarkWindow(const QString &path, bool paged);
 
@@ -2395,6 +2396,7 @@ int main(int argc, char **argv) {
     QApplication app(argc, argv);
     QSettings().setValue("General/checkUpdatesOnStartup", false);
     const auto mode = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString();
+    if (mode == "pdf-reader") return probePdfReader();
     if (mode == "pdf" || mode == "chm" || mode == "epub-reader") return benchmarkReader(mode.section('-', 0, 0));
     if (mode == "reading-tasks" && argc == 3) return probeReadingTasks(argv[2]);
     if (mode == "reading-actions" && argc == 3) return probeReadingActions(argv[2]);
