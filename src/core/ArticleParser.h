@@ -46,6 +46,9 @@ struct ArticleNode {
     [[nodiscard]] bool isFlowchart() const {
         return type == CMARK_NODE_CODE_BLOCK && (language == "flow" || language == "flowchart");
     }
+    [[nodiscard]] bool isMermaid() const {
+        return type == CMARK_NODE_CODE_BLOCK && language == "mermaid";
+    }
     [[nodiscard]] bool isMarkmap() const {
         return type == CMARK_NODE_CODE_BLOCK && language == "markmap";
     }
@@ -85,4 +88,4 @@ struct ParsedArticle {
 };
 
 ParsedArticle parseArticleMarkdown(const QString &source);
-bool canRenderArticle(const QString &source, const ParsedArticle &article, bool allowPlantUml = false, bool allowPyplot = false, bool allowGraphviz = false, bool allowLayerArch = false, bool allowSimplePlot = false, bool allowFunctionPlot = false, bool allowFlowchart = false, bool allowWaveDrom = false, bool allowMarkmap = false);
+bool canRenderArticle(const QString &source, const ParsedArticle &article, bool allowPlantUml = false, bool allowPyplot = false, bool allowGraphviz = false, bool allowLayerArch = false, bool allowSimplePlot = false, bool allowFunctionPlot = false, bool allowFlowchart = false, bool allowWaveDrom = false, bool allowMarkmap = false, bool allowMermaid = false);

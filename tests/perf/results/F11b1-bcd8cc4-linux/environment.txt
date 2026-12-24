@@ -1,0 +1,22 @@
+bcd8cc47d4b08e62d53391f02d0355c412293fcb
+ M src/CMakeLists.txt
+ M src/core/ArticleDom.cpp
+ M src/core/ArticleParser.cpp
+ M src/core/ArticleParser.h
+ M src/core/ArticleRenderer.cpp
+ M tasks.md
+?? src/core/MermaidFlowRenderer.cpp
+?? src/core/MermaidFlowRenderer.h
+?? tests/perf/mermaid_flow_export.py
+?? tests/perf/results/F11b1-bcd8cc4-linux/
+Linux qiushao-pc 6.14.0-29-generic #29~24.04.1-Ubuntu SMP PREEMPT_DYNAMIC Thu Aug 14 16:52:50 UTC 2 x86_64 x86_64 x86_64 GNU/Linux
+QMake version 3.1
+Using Qt version 6.4.2 in /usr/lib/x86_64-linux-gnu
+cmake version 3.28.3
+g++ (Ubuntu 13.3.0-6ubuntu2~24.04) 13.3.0
+Python 3.12.3
+CMAKE_BUILD_TYPE:STRING=Release
+QSNOTE_BUILD_PERF:BOOL=ON
+QSNOTE_CLANG_TIDY_ENABLE:BOOL=OFF
+LiberationSans-Regular.ttf: "Liberation Sans" "Regular"
+NotoSansCJK-Regular.ttc: "Noto Sans CJK SC" "Regular"

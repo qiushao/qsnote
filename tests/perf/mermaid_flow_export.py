@@ -1,0 +1,104 @@
+"""Verify the rectangular Mermaid flowchart subset and whole-article fallback."""
+import argparse
+import base64
+from io import BytesIO
+import json
+from pathlib import Path
+from xml.etree import ElementTree
+
+from PIL import Image, ImageChops, ImageFilter
+
+from mermaid_baseline import samples
+from run import launch
+
+
+def fence(body):
+    return f"```mermaid\n{body}\n```\n"
+
+
+baseline = samples()
+chains = {
+    "alias": baseline["alias"],
+    "basic": baseline["basic"],
+    "single": fence("flowchart TD\nA[Start]"),
+    "down": fence("flowchart TD\n A[开始] --> B[编写文档] --> C[发布]"),
+    "up": fence("graph BT\nA[Alpha] --> B[Beta]"),
+    "left": fence("flowchart RL\n A[First] --> B[Last]"),
+    "split": fence("flowchart LR\nA[One] --> B[Two]\nB --> C[Three]"),
+    "multi": baseline["basic"] + "\nText\n\n" + baseline["alias"] + "\n" + baseline["basic"],
+}
+fallback = {
+    "branch": baseline["flowchart"], "rich": baseline["labels"], "error": baseline["error"],
+    "mixed": baseline["basic"] + "\n" + baseline["pie"],
+    "cycle": fence("graph LR\nA-->B-->A"),
+    "wrapped": fence("flowchart LR\n A[Long sample label for node] --> B[End]"),
+    "math": "$x$\n\n" + baseline["basic"],
+}
+
+
+def capture(folder, cases, force):
+    folder.mkdir(parents=True)
+    for name, content in cases.items():
+        (folder / f"{name}.md").write_text(content)
+    result = json.loads(launch(binary, folder, "article-filter-web" if force else "article-filter"))
+    (folder / "data.json").write_text(json.dumps(result, ensure_ascii=False))
+    records = {}
+    for name in cases:
+        for mode in ("strict", "loose"):
+            item = result[name + ".md"][mode]
+            body = item["output"]
+            assert item["ok"] == (name != "error" or mode != "strict"), (name, mode, body[:120])
+            diagrams = []
+            if name == "error":
+                assert "Parse error on line 4" in body
+                if mode == "loose":
+                    article = ElementTree.fromstring(body)
+                    assert "A -->" in article.findtext(".//{*}code")
+                    assert "Parse error" in article.findtext(".//{*}p[@class='render-error']")
+            else:
+                for index, div in enumerate(ElementTree.fromstring(body).findall(".//{*}div[@class='diagram']")):
+                    image, = div
+                    w, h = (int(image.get(k)) for k in ("width", "height"))
+                    assert image.get("alt") == "Mermaid 图表" and image.get("style") == f"width: {w}px;"
+                    png = base64.b64decode(image.get("src").split(",")[1])
+                    assert Image.open(BytesIO(png)).size == (2 * w, 2 * h)
+                    diagrams.append((div.get("id"), w, h))
+                    (folder / f"{name}-{mode}-{index}.png").write_bytes(png)
+                assert len(diagrams) == {"multi": 3, "mixed": 2}.get(name, 1)
+            print(folder.name, name, mode, item["page"], diagrams, flush=True)
+            records[name, mode] = (item["page"], diagrams)
+    return records
+
+
+def check_pixels(first, second):
+    def masks(path):
+        image = Image.open(path).convert("RGBA")
+        # Separate opaque purple borders from dark labels, shafts and arrowheads.
+        r, g, b, a = image.split()
+        border = ImageChops.subtract(b, g).point(lambda v: 255 if v > 75 else 0)
+        ink = ImageChops.multiply(a, b.point(lambda v: 255 if v < 155 else 0)).point(lambda v: 255 if v > 128 else 0)
+        return border, ink
+    for a, b in zip(masks(first), masks(second)):
+        for src, dst in ((a, b), (b, a)):
+            diff = ImageChops.subtract(src, dst.filter(ImageFilter.MaxFilter(5)))
+            assert src.getbbox() and not diff.getbbox(), (first.name, diff.getbbox())
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--build", type=Path, default=Path("build-perf"))
+    args = parser.parse_args()
+    binary = args.build.resolve() / "src/qsnote_perf"
+    root = args.output.resolve()
+    # The probe keeps its page once created, so each fallback needs a fresh process.
+    for group, cases in [("chains", chains)] + [(key, {key: value}) for key, value in fallback.items()]:
+        web, native = (root / group / b for b in ("web", "native"))
+        reference = capture(web, cases, True)
+        actual = capture(native, cases, False)
+        for key, (page, sizes) in reference.items():
+            assert page and actual[key] == (group != "chains", sizes), (key, sizes, actual[key])
+            if group == "chains":
+                for i in range(len(sizes)):
+                    filename = f"{key[0]}-{key[1]}-{i}.png"
+                    check_pixels(web / filename, native / filename)

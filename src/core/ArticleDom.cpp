@@ -156,8 +156,8 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
                 image.setAttribute("src", "data:image/png;base64," + pyplot.value(QString::number(pyplotIndex++)).toString());
                 break;
             }
-            if (node.isGraphviz() || node.isLayerArch() || node.isSimplePlot() || node.isFunctionPlot() || node.isFlowchart() || node.isWaveDrom() || node.isMarkmap()) {
-                const auto prefix = node.isLayerArch() || node.isMarkmap() ? node.language
+            if (node.isGraphviz() || node.isLayerArch() || node.isSimplePlot() || node.isFunctionPlot() || node.isFlowchart() || node.isWaveDrom() || node.isMarkmap() || node.isMermaid()) {
+                const auto prefix = node.isLayerArch() || node.isMarkmap() || node.isMermaid() ? node.language
                     : (node.isSimplePlot() ? QStringLiteral("plot")
                        : (node.isFunctionPlot() ? QStringLiteral("function-plot")
                           : (node.isFlowchart() ? QStringLiteral("flowchart")
@@ -177,7 +177,7 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
                     image.setAttribute("height", height);
                     image.setAttribute("style", QStringLiteral("width: %1px;").arg(width));
                     const auto label = QCoreApplication::translate("Web", "图表");
-                    image.setAttribute("alt", label + ' ' + label);
+                    image.setAttribute("alt", (node.isMermaid() ? QStringLiteral("Mermaid") : label) + ' ' + label);
                     image.setAttribute("src", "data:image/png;base64," + result.value("png").toString());
                 }
                 break;

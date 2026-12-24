@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　F11b1，Mermaid 矩形直链流程图静态导出。
-- **下一项**　F11b2，Mermaid 矩形直链流程图就地卡片。
-- **最近通过**　2026-12-24，F11a 七类 Mermaid 的旧版基线检查，离屏和 X11 阅读、严格与宽松导出通过，仅计 WebEngine 对照。最近原生通过 F10c 默认主题纯文本 Markmap，正式版阅读仍为 WebEngine。
+- **当前任务**　F11b2，Mermaid 矩形直链流程图就地卡片。
+- **下一项**　F11b3，Mermaid 矩形直链流程图交互阅读。
+- **最近通过**　2026-12-24，F11b1 Mermaid 单行短标签矩形直链静态导出，8 组原生、7 组回退各测严格与宽松，导出回归 3/3。正式版阅读仍为 WebEngine。
 - **阻塞项**　F09（缺离线 C++ TeX 数学排版库与 OpenType MATH 字体，暂保留 KaTeX 走 WebEngine 回退）、E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -367,7 +367,9 @@
     - 2026-12-24 | `edb65af` + PERF 测试 | Linux Qt 6.4.2 Release。强制 WebEngine，非原生验收。取图表文档 6 例、工具栏脑图、A07 粗斜体、E04e 直链、graph 别名与错误围栏，离屏及 X11 实窗阅读各 11 例，存 900×760 视口、SVG 所在 HTML 与文本矩形和计算字体。图类断言含流程图 3 节点 3 边和是/否分支、时序 2 生命线 2 消息、类图 2 类 1 关系、甘特 2 任务、饼图 3 扇区、脑图 7 节点 6 边、坐标图 3 柱 1 线。粗斜体样本验证 6 行 tspan、Bold/Strong 字重 700、Italic/Em 斜体及跨行位置。
     - 两轮隔离离屏严格与宽松导出各 11 例。前述 7 类依次为 183×467、450×347、139×300、1024×148、546×450、312×392、700×500；粗斜体 360×93，两种直链 360×57。PNG 均为逻辑 2 倍。错误均定位第 4 行，严格阻断，宽松保留同一源码与错误。旧版 X11 分数缩放会改变 SVG 内部尺寸，例如时序高度 347 → 341，后续按同平台对照。[样本、图像、DOM、尺寸与日志](tests/perf/results/F11a-edb65af-linux/)。
   - [ ] **F11b**　流程图，含 `graph` 别名、方向、分支回边、换行和粗斜体。
-    - [ ] **F11b1**　矩形直链静态导出。
+    - [x] **F11b1**　矩形直链静态导出。
+      - 2026-12-24 | `bcd8cc4` + MermaidFlowRenderer、ArticleParser、ArticleRenderer、ArticleDom | Linux Qt 6.4.2 Release。改前 `graph LR` 直链仍建网页。原生支持 `graph` / `flowchart`、单个大写字母 ID、默认或单行短矩形标签、`-->` 连续直链。按旧版 152×41 节点、40 间隔、8 边距绘制，含描边、投影、箭头、原图号与 Mermaid 替代文本。首轮“写”字形偏差，定位 Qt 默认回退文泉驿，显式保留 Arial 匹配字体并追加 Noto Sans CJK SC 后通过。
+      - 严格与宽松各测 15 组。8 组网页 1 → 0，单节点 168×57、LR 和 RL 双节点 360×57、TD 三节点 168×219、BT 双节点 168×138、分行 LR 三节点 552×57 及同页三图。图号、逻辑及 2× PNG 尺寸一致，矩形边框、文字与箭头双向位置偏差 ≤ 1 逻辑像素，投影和抗锯齿有差异。含分支、粗斜体、第 4 行输入错误、混饼图、回边、换行或混公式各用独立进程，全部回退原网页。F10a、过滤与缓存、离线帮助、导出 3/3 和常规 clang-tidy 构建通过。[改前、字体失败、最终样本与日志](tests/perf/results/F11b1-bcd8cc4-linux/)。
     - [ ] **F11b2**　矩形直链就地卡片。
     - [ ] **F11b3**　矩形直链交互阅读。
     - [ ] **F11b4**　分支、回边和富文本流程图逐项对照。
@@ -691,6 +693,8 @@ F10c 运行 `python3 -B tests/perf/markmap_reading.py build-perf/results/markmap
 ### Mermaid · F11
 
 F11a 运行 `python3 -B tests/perf/mermaid_baseline.py build-perf/results/mermaid-$(date +%Y%m%d-%H%M%S)`，阅读实窗另加 `--platform xcb`。导出始终离屏并强制原 WebEngine。需 Pillow。
+
+F11b1 运行 `python3 -B tests/perf/mermaid_flow_export.py build-perf/results/mermaid-flow-export-$(date +%Y%m%d-%H%M%S)`，需 Pillow，对照严格、宽松、整篇回退和 2× PNG。
 
 ### 回归组
 
