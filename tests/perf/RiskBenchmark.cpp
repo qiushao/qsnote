@@ -1,6 +1,7 @@
 #include "core/BookArchive.h"
 #include "core/EbookExporter.h"
 #include "core/SiteNavigationIcons.h"
+#include "core/StaticSite.h"
 #include "ui/EbookReader.h"
 #include "ui/MarkdownPreview.h"
 #include "ui/SiteNavigationIconPicker.h"
@@ -11,7 +12,11 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLabel>
 #include <QPainter>
+#include <QPointer>
+#include <QPushButton>
+#include <QTcpServer>
 #include <QPdfBookmarkModel>
 #include <QPdfDocument>
 #include <QPdfSearchModel>
@@ -188,6 +193,81 @@ static QVariant evaluateWorld(QWebEnginePage &page, const QString &code) {
     QTimer::singleShot(5000, &loop, &QEventLoop::quit);
     loop.exec();
     return result;
+}
+
+int probeSitePreview() {
+    struct Theme {
+        QString id, title, toggle, input, result;
+    };
+    const QList<Theme> themes{
+        {"pure", "Pure", ".search-form-input", ".ins-search-input", ".ins-search-item"},
+        {"next", "NexT", ".popup-trigger", ".search-input", ".search-result-list a.search-result-title"},
+        {"3-jekyll", "3-Jekyll", "#menu", "#search-input", "#toc a:not([hidden])"},
+        {"shiro", "Shiro", "#searchToggle", "#searchInput", "#searchResults a"},
+        {"plume", "Plume", "#search-toggle", "#search-input", "#search-results a"},
+        {"custom", "自定义", "", "#filter", ".card:not([hidden]) h2 a"}
+    };
+    QWidget host;
+    host.resize(1100, 760);
+    host.show();
+    for (const auto &theme : themes) {
+        NotebookStore store;
+        auto &book = store.notebooks.emplaceBack();
+        book.id = theme.id;
+        book.type = "site";
+        book.name = "示例站点";
+        book.path = QDir::current().absoluteFilePath(theme.id);
+        book.config = {{"theme", theme.id}, {"domain", "https://example.invalid/notes/"}, {"themeDirectory", "../theme"}};
+        for (const QString &title : {"测试文章", "另一篇"}) {
+            Note note{title, {}, title, "# " + title + "\n\n站点正文 " + title};
+            note.metadata = {{"slug", title}, {"date", "2026-01-01"}, {"category", "Notes"}};
+            book.notes.append(note);
+        }
+        QString error;
+        if (!store.save(&error) || !StaticSite::generate(book, &error)) qFatal("%s", qPrintable(error));
+        QPointer<QWebEngineView> view;
+        QPointer<QWebEnginePage> page;
+        int port = 0;
+        {
+            SitePreviewDialog dialog(book, &host);
+            if (!dialog.start(&error)) qFatal("%s", qPrintable(error));
+            dialog.show();
+            view = dialog.findChild<QWebEngineView *>();
+            captureBrowser(view, theme.id + "-home");
+            page = view->page();
+            port = view->url().port();
+            const auto root = view->url();
+            if (root.host() != "127.0.0.1" || root.path() != "/notes/" || port <= 0) qFatal("Wrong preview root");
+            QStringList labels;
+            for (auto *label : dialog.findChildren<QLabel *>()) labels.append(label->text());
+            qInfo() << theme.id << labels << root;
+            if (!dialog.grab().save(theme.id + "-dialog.png") || !labels.contains(theme.title)) qFatal("Wrong theme label");
+            if (!theme.toggle.isEmpty()) evaluate(*view, "document.querySelector('" + theme.toggle + "').click(); true");
+            const auto search = QStringLiteral("const box=document.querySelector('%1'); box.value='测试'; box.dispatchEvent(new Event('input',{bubbles:true}));").arg(theme.input);
+            evaluate(*view, search);
+            const auto matches = QStringLiteral("document.querySelectorAll('%1')").arg(theme.result);
+            QElapsedTimer timer;
+            timer.start();
+            while (timer.elapsed() < 5000 && evaluate(*view, matches + ".length").toInt() != 1) waitForEvents(30);
+            const auto hits = evaluate(*view, "Array.from(" + matches + ",it=>it.textContent)").toStringList();
+            qInfo() << theme.id << "hits" << hits;
+            if (hits.size() != 1 || !hits.first().contains("测试文章")) qFatal("Wrong site search results");
+            if (theme.id == "custom" && evaluate(*view, "document.querySelector('#status').textContent") != "Filtered")
+                qFatal("Author script was not executed");
+            page->runJavaScript(matches + "[0].click()");
+            captureBrowser(view, theme.id + "-post");
+            qInfo() << theme.id << view->url();
+            if (view->url().port() != port || !view->url().path().startsWith("/notes/")
+                || !view->url().path().endsWith("/测试文章/") || !evaluate(*view, "document.body.innerText.includes('站点正文 测试文章')").toBool())
+                qFatal("Wrong post");
+            dialog.findChild<QPushButton *>("closeSitePreview")->click();
+            if (dialog.isVisible()) qFatal("Cannot close preview");
+        }
+        QTcpServer probe;
+        if (view || page || !probe.listen(QHostAddress::LocalHost, port)) qFatal("Preview resources not released");
+        qInfo() << theme.id << "released view, page and port" << port;
+    }
+    return 0;
 }
 
 int probeBookArchive() {

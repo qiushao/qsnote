@@ -2336,6 +2336,7 @@ static void prepareSession() {
 int benchmarkPreview();
 int benchmarkInplace();
 int riskProbe();
+int probeSitePreview();
 int probeBookArchive();
 int probeBookDisplay();
 int probeMermaid();
@@ -2455,6 +2456,7 @@ int main(int argc, char **argv) {
     if (mode == "highlight" && argc == 4) return benchmarkHighlight(QString::fromLocal8Bit(argv[2]) == "native", QString::fromLocal8Bit(argv[3]));
     if (mode == "book-display") return probeBookDisplay();
     if (mode == "book-archive") return probeBookArchive();
+    if (mode == "site-preview") return probeSitePreview();
     if (mode == "risk") return riskProbe();
     if (mode == "mermaid-baseline") return probeMermaid();
     if (mode == "icon-preview") return probeIconPreview(argc >= 3 ? QString::fromLocal8Bit(argv[2]) : QString());

@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　G07，内置站点预览。
+- **当前任务**　G07b，嵌入方案核对。
 - **下一项**　G08，单独评估 PDF 阅读器。
-- **最近通过**　2026-12-24，G05a 修复 EPUB / CHM 高分屏位置恢复，离屏四档与 X11 均准确恢复。
+- **最近通过**　2026-12-24，G07a 修复 Plume 预览标题，六种主题离屏和 X11 搜索、跳转、关闭释放通过。
 - **阻塞项**　F09（缺离线 C++ TeX 数学排版库与 OpenType MATH 字体，暂保留 KaTeX 走 WebEngine 回退）、E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。G05b 原生双栏排版不符，G06 等 G05。G01b（Qt 6.4.2 QtSvg 仅支持 SVG Tiny 1.2，忽略 `<mask>`/`<animate>` 且 `<animateTransform>` 帧/旋转中心不匹配，暂保留 `QWebEngineView` 回退）。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -456,6 +456,9 @@
   - A07 用 [css.epub](tests/perf/results/A07-4c365d5-linux/css.epub) 在真实 EbookReader 读出并排两列。相同 XHTML 交给 QTextDocument 后仍有蓝底白字，但 flex 布局变成上下两行，间距和内边距丢失。继续保留内置阅读视图。
 - [ ] **G06 书籍搜索**　**受阻**，依赖 G05。G05b 通过后先复跑 G05a 并补同一排版后端的选区对照，当前保留现有搜索。替换 [find.js](src/resources/reader/find.js) 与扫描页。核对跨标签短语、重复命中、中文摘要、选择范围、跳转和取消，切章后无过期结果。
 - [ ] **G07 内置站点预览**　保留 [SitePreviewDialog](src/ui/SitePreviewDialog.cpp) 和 [SitePreviewServer](src/core/SitePreviewServer.cpp) 的本机预览行为。验证可嵌入的等价方案。对照 Pure、NexT、3-Jekyll、Shiro、Plume、自定义主题、子路径、中文 URL、搜索、脚本及关闭后资源释放。任意 CSS 或 JS 无法等价执行时，保留 WebEngine 并标记 M3 受阻。
+  - [x] **G07a**　现有内置预览的六种主题和关闭释放。
+    - 2026-12-24 | `ea818be` + SitePreviewDialog、PERF | Linux Qt 6.4.2 Release，原 WebEngine。首次 NexT 将同一结果的标题和摘要链接都计入，按主题实际标题链接统计。Plume 实际显示为 Pure，补齐专名分支。Pure、NexT、3-Jekyll、Shiro、Plume 和 examples/site-theme 加自定义过滤脚本各生成两篇文章，离屏和 X11 分别 6/6 通过。实际访问本机随机端口 /notes/，搜索“测试”唯一命中“测试文章”，打开中文 URL 并核对正文。点击关闭并销毁对话框后，页面与视图指针均释放，同端口重新监听成功。常规 clang-tidy、离线帮助与导出、阅读回归 2/2 通过。[样本、失败、截图与日志](tests/perf/results/G07a-ea818be-linux/)。
+  - [ ] **G07b**　嵌入方案与依赖核对。
   - A07 通过真实 SitePreviewDialog 和本机服务器加载 [自定义首页](tests/perf/risk/index.html)，状态由 Initial 变为 Ready，点击后为 Clicked。QTextDocument.setHtml 仅显示 Initial 和 Run，未执行作者脚本。M3 受阻，保留 WebEngine。后续用下方 A07 命令复现，再对等价嵌入方案验证全部主题。
 - [ ] **G08 单独评估 PDF 阅读器**　[PdfReader.qml](src/resources/reader/PdfReader.qml) 使用 Qt PDF 和 Quick。复测连续滚动、适宽、搜索、书签与位置恢复。检查 `MainWindow` 的 Quick 动画依赖，记录改用 C++ 的净收益。此项只作评估，不阻塞 WebEngine 移除。
 
@@ -803,6 +806,10 @@ F11h 导出运行 `python3 -B tests/perf/mermaid_xychart_export.py build-perf/re
 需 chmcmd，运行 `python3 -B tests/perf/book_archive.py build-perf/results/archive-$(date +%Y%m%d-%H%M%S)`，实窗加 `--platform xcb`。千章复测用下方阅读组。复查枚举时用 `tests/perf/readers.py` 的 create_books 生成 test.chm，将本项日志中 enumerate.c 与 third_party/chmlib/{chm_lib,lzx}.c 一起编译（-Ithird_party/chmlib），传入该 CHM 路径。
 
 G05a 复用 G04 命令加 `--display`，另测 `QT_SCALE_FACTOR=1.25`、`1.5`、`2` 和 `--platform xcb`。
+
+### 内置站点预览 · G07
+
+G07a 运行 `python3 -B tests/perf/site_preview.py build-perf/results/site-preview-$(date +%Y%m%d-%H%M%S)`，X11 实窗另加 `--platform xcb`。使用示例主题的临时副本和独立配置。
 
 ### 回归组
 

@@ -1,0 +1,16 @@
+ea818bec7632ce660318a70af6e58c40ee6590c2
+ M src/ui/SitePreviewDialog.cpp
+ M tasks.md
+ M tests/perf/EditorBenchmark.cpp
+ M tests/perf/RiskBenchmark.cpp
+?? tests/perf/results/G07a-ea818be-linux/
+?? tests/perf/site_preview.py
+Linux 6.17.0-22-generic x86_64
+QMake version 3.1
+Using Qt version 6.4.2 in /usr/lib/x86_64-linux-gnu
+cmake version 3.28.3
+g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+Python 3.12.3
+CMAKE_BUILD_TYPE:STRING=Release
+QSNOTE_BUILD_PERF:BOOL=ON
+QSNOTE_CLANG_TIDY_ENABLE:BOOL=OFF
