@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　G02，PDF 排版。
-- **下一项**　G03，PDF 书签。
-- **最近通过**　2026-12-24，G01a 静态图标原生预览（5 组静态图标零 WebEngine；G01b 蒙版与 SMIL 动画因 Qt 6.4.2 QtSvg 限制受阻并保留回退）。
+- **当前任务**　G03，PDF 书签。
+- **下一项**　G04，归档读取。
+- **最近通过**　2026-12-24，G02 PDF 排版试验（A4、15 mm 边距、80 行分页表头、图文公式、深浅色底、中英文可检索与内部 `/GoTo` 链接全部通过，暂保留 `printToPdf` 待 G03 切换）。
 - **阻塞项**　F09（缺离线 C++ TeX 数学排版库与 OpenType MATH 字体，暂保留 KaTeX 走 WebEngine 回退）、E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。G01b（Qt 6.4.2 QtSvg 仅支持 SVG Tiny 1.2，忽略 `<mask>`/`<animate>` 且 `<animateTransform>` 帧/旋转中心不匹配，暂保留 `QWebEngineView` 回退）。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -438,8 +438,10 @@
   - [ ] **G01b**　**受阻**。蒙版、滤镜、裁剪与 SMIL 动画原生预览。
     - 2026-12-24 | `91fcdca` | Linux Qt 6.4.2 Release | `QWebEngineView` 按需回退。实测 Qt 6.4.2 `QtSvg`（SVG Tiny 1.2）直接渲染：`mask` 完全忽略 `<mask>` 镂空（[Web](tests/perf/results/G01-91fcdca-linux/mask-web.png) vs [QtSvg](tests/perf/results/G01-91fcdca-linux/mask-qsvg-fail.png)，`shape_diff_px=208`）；`animate-stroke`（`line-md` 风格 `<animate attributeName="stroke-dashoffset">`）报告 `animated=false` 且 0.5 s / 1.0 s 帧全空白（[Web](tests/perf/results/G01-91fcdca-linux/animate-stroke-web-t1s.png) vs [QtSvg](tests/perf/results/G01-91fcdca-linux/animate-stroke-qsvg-fail-t1s.png)，`shape_diff_px=224`）；`animate-transform` 旋转帧与旋转中心不匹配（`t=0/0.5/1.0s` `shape_diff_px=314/270/302`）。现对含 `mask`/`clipPath`/`pattern`/`filter`/`fe*`/`symbol`/`animate*`/`set`/`href` 及非默认 `preserveAspectRatio` 的图标保持懒加载 `QWebEngineView` 回退，三组回退样本与改前基线在固定时刻逐帧 `raw_diff_px=0`。
     - 恢复条件：升级至完整支持 `<mask>`/`<filter>`/`<clipPath>` 的 QtSvg 版本或引入可离线编译的完整 SVG 1.1+SMIL 渲染库后，复跑 `python3 -B tests/perf/icon_preview.py build-perf/results/g01-check --mode compare-qsvg` 并切换所有样本 `isWeb=false`。
-- [ ] **G02 PDF 排版**　另依赖 D06。在 [EbookExporter](src/core/EbookExporter.cpp) 试验 `QPdfWriter`。对照 A4、15 mm 边距、分页、表格、图表、字体、背景、可检索文本和链接。逐页比较，暂保留 `printToPdf`。
+- [x] **G02 PDF 排版**　另依赖 D06。在 [EbookExporter](src/core/EbookExporter.cpp) 试验 `QPdfWriter`。对照 A4、15 mm 边距、分页、表格、图表、字体、背景、可检索文本和链接。逐页比较，暂保留 `printToPdf`。
   - A07 的 [80 行表格](tests/perf/results/A07-4c365d5-linux/table-pages.txt) 在 A4、15 mm 边距下，旧导出 5 页（目录及 22 / 25 / 25 / 8 行），同份 HTML 交给 QTextDocument 和 96 DPI QPdfWriter 得 3 页（30 / 34 / 16 行）。两版表头重复且行号完整。默认分辨率试验仅一页，不能直接复用 CSS 像素和分页规则。
+  - 2026-12-24 | `5a69680` + EbookExporter (`exportBookPdfQt`) | Linux Qt 6.4.2 Release。在 [EbookExporter](src/core/EbookExporter.cpp) 新增 96 DPI `FullPageMode` `QPdfWriter` 试验入口（`Format::Pdf` 暂保留 `printToPdf` 待 G03 接入书签后切换）：保护 `<pre>` 代码块空白缩进与深浅高亮面板、转换 HTML5 `<figure>`/`<figcaption>`/`<aside>`/`<div class="diagram">` 与块级公式 PNG 居中、超宽图表等比缩限至 180 mm 正文宽、逐页满幅填充主题背景色，并将 TrueType 字体（`Noto Sans`、`WenQuanYi Micro Hei`/`Zen Hei`）置于 CFF `Noto Sans CJK` 之前以规避 Qt 6.4 `QFontSubset` 对 CFF `.ttc` 的康熙部首与数字 `ToUnicode` 错映缺陷；通过增量更新将 `QPdfEngine` 输出的内部 `/URI (#anchor)` 链接改写为指向精确 `[pageObj 0 R /XYZ x y null]` 坐标的 `/S /GoTo` 内部跳转。
+  - 4 组样本（`book-light`、`book-dark`、`single-outline`、`math`）对照 `printToPdf` 逐页核对全部通过：`book-light`/`book-dark` 均为 A4（595×842 pt）、7 页（旧版 7 页，发现旧版 `QMarginsF(15,15,15,15)` 未指定毫米单位实际为 5.2 mm，新版严格 15.1 mm 边距）、80 行长表分页 23/27/27/3 且每页重复表头、Mermaid 流程图与 700×500 坐标轴图及 KaTeX 公式 PNG 均清晰居中、深色模式全幅底色 `[18,21,27]`、`QPdfSearchModel` 与 `pdftotext` 中英文与行号检索 100% 命中（体积较旧版减少约 60%，385 KB → 153 KB）、内部 `/GoTo` 链接 10/2/1 条且外链 `https://example.com/qsnote` 保留。常规 clang-tidy 构建、离线帮助与导出回归 3/3 通过。[对比汇总、页面截图与日志](tests/perf/results/G02-5a69680-linux/)。
 - [ ] **G03 PDF 书签**　依赖 G02。现有 `addPdfBookmarks` 假定 Skia 的特定交叉引用表。验证新格式和实际分页坐标，核对每级书签、跳转页与位置、链接、文件重新打开后再切换打印。
 - [ ] **G04 归档读取**　把 [BookArchive](src/core/BookArchive.h) 的 EPUB、CHM 数据访问与 Web 协议处理分开。验证目录、相对链接、编码、缺失资源和访问边界。保留禁止书内脚本及越界读取的行为。
 - [ ] **G05 书籍显示**　依赖 G04。分别验证 EPUB 和 CHM 的 CSS、图片、表格、跨章导航、缩放和重开位置。跑阅读组，复杂 CSS 未对齐前保留原内置视图。
@@ -783,6 +785,10 @@ F11h 导出运行 `python3 -B tests/perf/mermaid_xychart_export.py build-perf/re
 ### 图标预览 · G01
 
 解包 `tests/perf/results/G01-91fcdca-linux/logs.tar.gz` 后，离屏运行 `python3 -B tests/perf/icon_preview.py build-perf/results/g01-verify --mode picker-only --compare 解包目录/before-offscreen --verify`，X11 实窗加 `--platform xcb` 并换用 `before-xcb`；复核 `QSvgRenderer` 能力运行 `--mode compare-qsvg`。
+
+### PDF 排版与书签 · G02 / G03
+
+需 `pdftoppm`、`pdftotext` 与 Pillow，运行 `python3 -B tests/perf/pdf_layout.py build-perf/results/pdf-layout-$(date +%Y%m%d-%H%M%S) --verify`，对照 `printToPdf` 与 `QPdfWriter` 的 4 组样本（浅/深色多章、单章大纲、公式）的 A4 尺寸、15 mm 边距、分页表头、图表、背景、中英文检索与链接。
 
 ### 回归组
 

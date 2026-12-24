@@ -1,4 +1,5 @@
 #include "EbookExporter.h"
+#include <QAbstractTextDocumentLayout>
 #include <QCoreApplication>
 #include "ArticleRenderer.h"
 #include "ui/Theme.h"
@@ -8,15 +9,21 @@
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
+#include <QFont>
 #include <QImage>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QPageLayout>
+#include <QPainter>
+#include <QPdfWriter>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSet>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QTextBlock>
+#include <QTextDocument>
+#include <QTextLayout>
 #include <QTimer>
 #include <QUuid>
 #include <QWebEnginePage>
@@ -271,6 +278,433 @@ bool printPdf(const QString &htmlPath, const QString &pdfPath, const QList<Chapt
     if (!success) *error = QCoreApplication::translate("EbookExporter", "PDF 生成失败或超时。");
     return success && addPdfBookmarks(pdfPath, chapters, error);
 }
+
+QString qtPdfStyle(bool dark) {
+    const QString bg = Theme::color("window").name();
+    const QString fg = Theme::color("text").name();
+    const QString linkColor = dark ? "#8cb4ff" : "#3567c7";
+    const QString borderColor = dark ? "#485463" : "#d8dce2";
+    const QString thBg = dark ? "#242c36" : "#f6f7f9";
+    const QString quoteColor = dark ? "#aab6c4" : "#656d76";
+    const QString codeBg = dark ? "#282c34" : "#fafafa";
+    const QString codeFg = dark ? "#abb2bf" : "#383a42";
+    const QString inlineCodeBg = dark ? "#282c34" : "#fcfaf2";
+    const QString inlineCodeFg = dark ? "#d05a6e" : "#cb1b45";
+    const QString asideBg = dark ? "#25364e" : "#eef4ff";
+
+    // Place TrueType Latin and CJK fonts ahead of CFF Noto Sans CJK so Qt 6.4 QFontSubset
+    // writes standard CJK Unified Ideograph & ASCII digit ToUnicode CMaps.
+    QString css = QStringLiteral(
+        "body { font-family: \"Noto Sans\", \"Liberation Sans\", \"WenQuanYi Micro Hei\", \"WenQuanYi Zen Hei\", \"PingFang SC\", \"Microsoft YaHei UI\", \"Noto Sans CJK SC\", sans-serif; font-size: 16px; color: %1; background-color: %2; margin: 0; }"
+        "h1 { font-size: 24px; font-weight: bold; margin-top: 20px; margin-bottom: 10px; page-break-after: avoid; }"
+        "h2 { font-size: 20px; font-weight: bold; margin-top: 18px; margin-bottom: 8px; page-break-after: avoid; }"
+        "h3 { font-size: 18px; font-weight: bold; margin-top: 16px; margin-bottom: 6px; page-break-after: avoid; }"
+        "p { margin-top: 8px; margin-bottom: 8px; }"
+        "a { color: %3; text-decoration: underline; }"
+        ".toc a { color: %1; text-decoration: none; }"
+        ".chapter { page-break-before: always; }"
+        "pre { font-family: \"Liberation Mono\", Consolas, Menlo, \"WenQuanYi Zen Hei Mono\", monospace; font-size: 13px; background-color: %4; color: %5; margin: 0; white-space: pre-wrap; }"
+        "code { font-family: \"Liberation Mono\", Consolas, Menlo, \"WenQuanYi Zen Hei Mono\", monospace; font-size: 14px; background-color: %6; color: %7; }"
+        "pre code { background-color: %4; color: %5; font-size: 13px; }"
+        "blockquote { margin-left: 16px; padding-left: 12px; color: %8; }"
+        "table.data { border-collapse: collapse; margin-top: 10px; margin-bottom: 10px; border: 1px solid %9; }"
+        "table.data th { background-color: %10; color: %1; font-weight: bold; border: 1px solid %9; padding: 6px 10px; }"
+        "table.data td { border: 1px solid %9; padding: 6px 10px; }"
+        "table.panel { border-collapse: collapse; margin-top: 10px; margin-bottom: 10px; border: none; }"
+        "table.panel td { border: none; }"
+        ".diagram { text-align: center; margin-top: 12px; margin-bottom: 12px; }"
+        ".caption { text-align: center; color: %8; font-size: 14px; margin-top: 4px; margin-bottom: 12px; }"
+        ".alert-title { font-weight: bold; margin-top: 0; margin-bottom: 4px; }"
+        ".render-error { color: #b42318; white-space: pre-wrap; }")
+                      .arg(fg, bg, linkColor, codeBg, codeFg, inlineCodeBg, inlineCodeFg, quoteColor, borderColor, thBg, asideBg);
+
+    if (dark) {
+        css += QStringLiteral(
+            ".comment,.prolog,.doctype,.cdata { color: #7f8794; }"
+            ".punctuation { color: #abb2bf; }"
+            ".property,.tag,.boolean,.number,.constant,.symbol,.deleted { color: #d19a66; }"
+            ".selector,.attr-name,.string,.char,.builtin,.inserted { color: #98c379; }"
+            ".operator,.entity,.url { color: #56b6c2; }"
+            ".atrule,.attr-value,.keyword { color: #c678dd; }"
+            ".function,.class-name { color: #61aeee; }"
+            ".regex,.important,.variable { color: #e06c75; }");
+    } else {
+        css += QStringLiteral(
+            ".comment,.prolog,.doctype,.cdata { color: #708090; }"
+            ".punctuation { color: #999999; }"
+            ".property,.tag,.boolean,.number,.constant,.symbol,.deleted { color: #990055; }"
+            ".selector,.attr-name,.string,.char,.builtin,.inserted { color: #669900; }"
+            ".operator,.entity,.url { color: #9a6e3a; }"
+            ".atrule,.attr-value,.keyword { color: #0077aa; }"
+            ".function,.class-name { color: #dd4a68; }"
+            ".regex,.important,.variable { color: #ee9900; }");
+    }
+    return css;
+}
+
+QString prepareQtPdfHtml(const QString &title, const QString &body, qreal contentW, qreal contentH,
+                         const QMap<QString, QImage> &images, bool dark) {
+    // Protect <pre> blocks before QDomDocument parsing so Qt 6.4 QDomDocument does not strip
+    // whitespace-only text nodes between highlighted <span class="token ..."> spans.
+    QStringList preBlocks;
+    QString protectedBody = body;
+    static const QRegularExpression preRe(QStringLiteral("<pre\\b[^>]*>.*?</pre>"), QRegularExpression::DotMatchesEverythingOption);
+    static const QRegularExpression tokenRe(QStringLiteral("class=\"token ([^\"]+)\""));
+    const QString codeBg = dark ? "#282c34" : "#fafafa";
+    const QString codeFg = dark ? "#abb2bf" : "#383a42";
+    const QString codeBorder = dark ? "#3b4048" : "#e5e7eb";
+    qsizetype searchFrom = 0;
+    while (true) {
+        const auto m = preRe.match(protectedBody, searchFrom);
+        if (!m.hasMatch()) break;
+        QString block = m.captured(0);
+        block.replace(tokenRe, QStringLiteral("class=\"\\1\""));
+        // Wrap in a solid single-cell table so QTextDocument draws a continuous panel background.
+        const QString wrapped = QStringLiteral(
+            "<table class=\"panel\" width=\"100%\" cellspacing=\"0\" cellpadding=\"10\" style=\"border:1px solid %1;background-color:%2;\">"
+            "<tr><td style=\"background-color:%2;color:%3;\">%4</td></tr></table>")
+            .arg(codeBorder, codeBg, codeFg, block);
+        const QString token = QStringLiteral("<div data-pre-slot=\"%1\"></div>").arg(preBlocks.size());
+        preBlocks.append(wrapped);
+        protectedBody.replace(m.capturedStart(), m.capturedLength(), token);
+        searchFrom = m.capturedStart() + token.size();
+    }
+
+    QDomDocument doc;
+    if (!doc.setContent("<div id=\"root\">" + protectedBody + "</div>", false)) return {};
+
+    const QString borderColor = dark ? "#485463" : "#d8dce2";
+    const QString thBg = dark ? "#242c36" : "#f6f7f9";
+    const QString asideBg = dark ? "#25364e" : "#eef4ff";
+    const QString asideAccent = dark ? "#5b8def" : "#3b6fd4";
+
+    QList<QDomElement> queue{doc.documentElement()};
+    for (qsizetype i = 0; i < queue.size(); ++i) {
+        auto el = queue[i];
+        for (auto child = el.firstChildElement(); !child.isNull(); child = child.nextSiblingElement()) {
+            queue.append(child);
+        }
+    }
+
+    for (auto &el : queue) {
+        const auto tag = el.tagName();
+        if (tag == "button" && el.attribute("class").contains("code-copy")) {
+            el.parentNode().removeChild(el);
+            continue;
+        }
+        if (tag == "article" || tag == "section" || tag == "header" || tag == "footer" || tag == "main") {
+            el.setTagName("div");
+        }
+        if (tag == "figure") {
+            el.setTagName("div");
+            if (!el.attribute("class").contains("code-block")) el.setAttribute("align", "center");
+        }
+        if (tag == "figcaption") {
+            el.setTagName("p");
+            el.setAttribute("class", "caption");
+            el.setAttribute("align", "center");
+        }
+        if (tag == "nav") {
+            el.setTagName("div");
+            el.setAttribute("class", "toc");
+        }
+        if (tag == "div" && el.attribute("class").contains("diagram")) {
+            el.setTagName("p");
+            el.setAttribute("class", "diagram");
+            el.setAttribute("align", "center");
+        }
+        if (tag == "aside") {
+            const auto cls = el.attribute("class");
+            QString bg = asideBg;
+            QString accent = asideAccent;
+            if (!dark) {
+                if (cls.contains("alert-note")) { bg = "#ddf4ff"; accent = "#0969da"; }
+                else if (cls.contains("alert-tip")) { bg = "#dafbe1"; accent = "#1a7f37"; }
+                else if (cls.contains("alert-important")) { bg = "#fbefff"; accent = "#8250df"; }
+                else if (cls.contains("alert-warning")) { bg = "#fff8c5"; accent = "#9a6700"; }
+                else if (cls.contains("alert-caution")) { bg = "#ffebe9"; accent = "#cf222e"; }
+            }
+            // Render callout as a continuous 2-column accent-bar table so QTextDocument fills seamlessly.
+            auto tbl = doc.createElement("table");
+            tbl.setAttribute("class", "panel");
+            tbl.setAttribute("width", "100%");
+            tbl.setAttribute("cellspacing", "0");
+            tbl.setAttribute("cellpadding", "0");
+            auto tr = doc.createElement("tr");
+            auto bar = doc.createElement("td");
+            bar.setAttribute("width", "4");
+            bar.setAttribute("style", QStringLiteral("background-color:%1;").arg(accent));
+            auto content = doc.createElement("td");
+            content.setAttribute("style", QStringLiteral("background-color:%1;padding:10px 12px;").arg(bg));
+            while (!el.firstChild().isNull()) content.appendChild(el.firstChild());
+            tr.appendChild(bar);
+            tr.appendChild(content);
+            tbl.appendChild(tr);
+            el.parentNode().replaceChild(tbl, el);
+            continue;
+        }
+        if (tag == "table" && !el.attribute("class").contains("panel")) {
+            el.setAttribute("class", "data");
+            el.setAttribute("border", "1");
+            el.setAttribute("cellspacing", "0");
+            el.setAttribute("cellpadding", "6");
+            el.setAttribute("style", QStringLiteral("border-collapse:collapse;border:1px solid %1;").arg(borderColor));
+        }
+        if (tag == "th") {
+            el.setAttribute("style", QStringLiteral("background-color:%1;border:1px solid %2;padding:6px 10px;font-weight:bold;").arg(thBg, borderColor));
+        }
+        if (tag == "td" && el.parentNode().parentNode().toElement().attribute("class") != "panel") {
+            el.setAttribute("style", QStringLiteral("border:1px solid %1;padding:6px 10px;").arg(borderColor));
+        }
+        if (tag == "img") {
+            const auto src = el.attribute("src");
+            qreal w = el.attribute("width").toDouble();
+            qreal h = el.attribute("height").toDouble();
+            if ((w <= 0 || h <= 0) && images.contains(src)) {
+                const auto img = images.value(src);
+                w = img.width();
+                h = img.height();
+            }
+            if (w > 0 && h > 0) {
+                const qreal maxW = contentW - 4.0;
+                const qreal maxH = contentH - 40.0;
+                qreal scale = 1.0;
+                if (w > maxW) scale = qMin(scale, maxW / w);
+                if (h > maxH) scale = qMin(scale, maxH / h);
+                el.setAttribute("width", QString::number(qRound(w * scale)));
+                el.setAttribute("height", QString::number(qRound(h * scale)));
+                el.removeAttribute("style");
+            }
+            if (el.attribute("class").contains("math-display")) {
+                auto p = doc.createElement("p");
+                p.setAttribute("align", "center");
+                el.parentNode().replaceChild(p, el);
+                p.appendChild(el);
+            }
+        }
+        // Convert id attributes into explicit <a name="..."> anchors recognized by QTextDocument.
+        const auto id = el.attribute("id");
+        if (!id.isEmpty() && id != "root") {
+            if (tag == "a") {
+                el.setAttribute("name", id);
+            } else {
+                auto anchor = doc.createElement("a");
+                anchor.setAttribute("name", id);
+                anchor.appendChild(doc.createTextNode(QString(QChar(0x200B))));
+                if (tag == "div" && el.attribute("class").contains("chapter")) {
+                    auto h1 = el.firstChildElement("h1");
+                    if (!h1.isNull()) h1.insertBefore(anchor, h1.firstChild());
+                    else el.insertBefore(anchor, el.firstChild());
+                } else {
+                    el.insertBefore(anchor, el.firstChild());
+                }
+            }
+        }
+    }
+
+    QString inner;
+    for (auto child = doc.documentElement().firstChild(); !child.isNull(); child = child.nextSibling()) {
+        QTextStream stream(&inner);
+        child.save(stream, -1);
+    }
+    for (int i = 0; i < preBlocks.size(); ++i) {
+        inner.replace(QStringLiteral("<div data-pre-slot=\"%1\"/>").arg(i), preBlocks.at(i));
+        inner.replace(QStringLiteral("<div data-pre-slot=\"%1\"></div>").arg(i), preBlocks.at(i));
+    }
+    return "<!DOCTYPE html><html><head><meta charset=\"utf-8\"/><title>"
+        + title.toHtmlEscaped() + "</title><style>" + qtPdfStyle(dark)
+        + "</style></head><body>" + inner + "</body></html>";
+}
+
+struct PdfAnchorPos {
+    int page = 0;
+    double xPt = 0.0;
+    double yPt = 0.0;
+};
+
+QHash<QString, PdfAnchorPos> collectAnchors(const QTextDocument &doc, qreal marginPx, qreal contentH,
+                                            qreal pageH, qreal resolution) {
+    QHash<QString, PdfAnchorPos> anchors;
+    const double pxToPt = 72.0 / resolution;
+    const double pageHeightPt = pageH * pxToPt;
+    const auto *layout = doc.documentLayout();
+    for (auto block = doc.begin(); block.isValid(); block = block.next()) {
+        const QRectF br = layout->blockBoundingRect(block);
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const auto frag = it.fragment();
+            if (!frag.isValid()) continue;
+            const auto names = frag.charFormat().anchorNames();
+            if (names.isEmpty()) continue;
+            qreal yDoc = br.top();
+            if (const auto *bl = block.layout()) {
+                const auto line = bl->lineForTextPosition(frag.position() - block.position());
+                if (line.isValid()) yDoc = br.top() + line.y();
+            }
+            const int pageIdx = qMax(0, static_cast<int>(std::floor(yDoc / contentH)));
+            const double yOnPagePx = marginPx + (yDoc - pageIdx * contentH);
+            const double xPt = (marginPx + br.left()) * pxToPt;
+            const double yPt = qBound(0.0, pageHeightPt - yOnPagePx * pxToPt, pageHeightPt);
+            for (const auto &name : names) {
+                if (!anchors.contains(name)) anchors.insert(name, {pageIdx, xPt, yPt});
+            }
+        }
+    }
+    return anchors;
+}
+
+bool rewriteQtPdfInternalLinks(const QString &path, const QHash<QString, PdfAnchorPos> &anchors, QString *error) {
+    if (anchors.isEmpty()) return true;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadWrite)) { *error = file.errorString(); return false; }
+    const auto pdf = file.readAll();
+    const auto start = QRegularExpression(R"(startxref\s+(\d+)\s+%%EOF\s*$)").match(QString::fromLatin1(pdf.right(120)));
+    if (!start.hasMatch()) return true;
+    const auto previousXref = start.captured(1).toLongLong();
+    if (previousXref < 0 || previousXref >= pdf.size()) return true;
+    const auto xref = QString::fromLatin1(pdf.mid(previousXref));
+    const auto trailer = QRegularExpression(R"(trailer\s*<<(.*?)>>\s*startxref)", QRegularExpression::DotMatchesEverythingOption).match(xref);
+    const auto sizeMatch = QRegularExpression(R"(/Size\s+(\d+)\b)").match(trailer.captured(1));
+    if (!trailer.hasMatch() || !sizeMatch.hasMatch()) return true;
+    const int objCount = sizeMatch.captured(1).toInt();
+
+    // Parse page object IDs from /Pages /Kids [...] array.
+    QList<int> pageObjIds;
+    const auto pagesMatch = QRegularExpression(R"(/Type\s*/Pages\b.*?/Kids\s*\[(.*?)\])", QRegularExpression::DotMatchesEverythingOption)
+                                .match(QString::fromLatin1(pdf));
+    if (!pagesMatch.hasMatch()) return true;
+    auto kidIt = QRegularExpression(R"((\d+)\s+0\s+R)").globalMatch(pagesMatch.captured(1));
+    while (kidIt.hasNext()) pageObjIds.append(kidIt.next().captured(1).toInt());
+    if (pageObjIds.isEmpty()) return true;
+
+    // Locate Link annotations emitted by QPdfEngine with internal /URI (#anchor) and replace them
+    // with real PDF /GoTo actions pointing to the exact [pageObj 0 R /XYZ x y null] destination.
+    static const QRegularExpression linkRe(
+        R"((\d+)\s+0\s+obj\s*<<\s*/Type\s*/Annot\s*/Subtype\s*/Link\s*/Rect\s*\[([^\]]+)\]\s*/Border\s*\[([^\]]+)\]\s*/A\s*<<\s*/Type\s*/Action\s*/S\s*/URI\s*/URI\s*\(#([^)]+)\)\s*>>\s*>>\s*endobj)",
+        QRegularExpression::DotMatchesEverythingOption);
+    QList<QPair<int, QByteArray>> replacements;
+    const auto latinPdf = QString::fromLatin1(pdf);
+    auto matchIt = linkRe.globalMatch(latinPdf);
+    while (matchIt.hasNext()) {
+        const auto m = matchIt.next();
+        const int objId = m.captured(1).toInt();
+        const QString anchorName = m.captured(4);
+        const auto it = anchors.constFind(anchorName);
+        if (it == anchors.cend() || it->page < 0 || it->page >= pageObjIds.size()) continue;
+        const int pageObj = pageObjIds.at(it->page);
+        const QByteArray dict = QStringLiteral(
+            "<<\n/Type /Annot\n/Subtype /Link\n/Rect [%1]\n/Border [%2]\n"
+            "/A <<\n/Type /Action\n/S /GoTo\n/D [%3 0 R /XYZ %4 %5 null]\n>>\n>>")
+            .arg(m.captured(2), m.captured(3))
+            .arg(pageObj)
+            .arg(it->xPt, 0, 'f', 2)
+            .arg(it->yPt, 0, 'f', 2)
+            .toLatin1();
+        replacements.append({objId, dict});
+    }
+    if (replacements.isEmpty()) return true;
+
+    std::sort(replacements.begin(), replacements.end(),
+              [](const auto &a, const auto &b) { return a.first < b.first; });
+
+    QByteArray update = "\n";
+    QByteArray xrefSections = "xref\n0 1\n0000000000 65535 f \n";
+    for (const auto &[objId, dict] : replacements) {
+        const auto offset = pdf.size() + update.size();
+        xrefSections += QByteArray::number(objId) + " 1\n"
+            + QByteArray::number(offset).rightJustified(10, '0') + " 00000 n \n";
+        update += QByteArray::number(objId) + " 0 obj\n" + dict + "\nendobj\n";
+    }
+    const auto newXref = pdf.size() + update.size();
+    QString trailerFields = trailer.captured(1);
+    trailerFields.replace(QRegularExpression(R"(/Size\s+\d+\b)"), "/Size " + QString::number(objCount));
+    update += xrefSections + "trailer\n<<" + trailerFields.toLatin1()
+        + "\n/Prev " + QByteArray::number(previousXref)
+        + "\n>>\nstartxref\n" + QByteArray::number(newXref) + "\n%%EOF\n";
+    file.seek(pdf.size());
+    if (file.write(update) != update.size() || !file.flush()) {
+        *error = QCoreApplication::translate("EbookExporter", "无法更新 PDF 内部链接：") + file.errorString();
+        return false;
+    }
+    return true;
+}
+
+bool printPdfQt(const QString &title, const QString &body, const QMap<QString, QByteArray> &assets,
+                const QString &pdfPath, QString *error) {
+    QPdfWriter writer(pdfPath);
+    writer.setTitle(title);
+    writer.setCreator("QSNote");
+    writer.setResolution(96);
+    QPageLayout layout(QPageSize(QPageSize::A4), QPageLayout::Portrait, QMarginsF(15, 15, 15, 15), QPageLayout::Millimeter);
+    layout.setMode(QPageLayout::FullPageMode);
+    if (!writer.setPageLayout(layout)) {
+        *error = QCoreApplication::translate("EbookExporter", "无法设置 PDF 页面布局。");
+        return false;
+    }
+
+    const qreal marginPx = 15.0 * writer.resolution() / 25.4;
+    const qreal pageW = writer.width();
+    const qreal pageH = writer.height();
+    const qreal contentW = pageW - 2.0 * marginPx;
+    const qreal contentH = pageH - 2.0 * marginPx;
+
+    QMap<QString, QImage> decodedImages;
+    for (auto it = assets.cbegin(); it != assets.cend(); ++it) {
+        const auto img = QImage::fromData(it.value());
+        if (!img.isNull()) decodedImages.insert(it.key(), img);
+    }
+
+    const bool dark = Theme::isDark();
+    const QString qtHtml = prepareQtPdfHtml(title, body, contentW, contentH, decodedImages, dark);
+    if (qtHtml.isEmpty()) {
+        *error = QCoreApplication::translate("EbookExporter", "无法解析导出 HTML 内容。");
+        return false;
+    }
+
+    QTextDocument doc;
+    QFont defaultFont("Noto Sans");
+    defaultFont.setFamilies({"Noto Sans", "Liberation Sans", "WenQuanYi Micro Hei", "WenQuanYi Zen Hei", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC"});
+    defaultFont.setPixelSize(16);
+    doc.setDefaultFont(defaultFont);
+    doc.setDocumentMargin(0);
+    for (auto it = decodedImages.cbegin(); it != decodedImages.cend(); ++it) {
+        doc.addResource(QTextDocument::ImageResource, QUrl(it.key()), it.value());
+    }
+    doc.setHtml(qtHtml);
+    doc.setPageSize(QSizeF(contentW, contentH));
+
+    const auto anchors = collectAnchors(doc, marginPx, contentH, pageH, writer.resolution());
+
+    QPainter painter(&writer);
+    if (!painter.isActive()) {
+        *error = QCoreApplication::translate("EbookExporter", "无法写入 PDF 文件。");
+        return false;
+    }
+    const QColor surface = Theme::color("window");
+    const QColor foreground = Theme::color("text");
+    const int pages = qMax(1, doc.pageCount());
+    for (int p = 0; p < pages; ++p) {
+        if (p > 0 && !writer.newPage()) {
+            *error = QCoreApplication::translate("EbookExporter", "无法创建 PDF 新页。");
+            return false;
+        }
+        painter.fillRect(QRectF(0, 0, pageW, pageH), surface);
+        painter.save();
+        painter.translate(marginPx, marginPx - p * contentH);
+        const QRectF clip(0, p * contentH, contentW, contentH);
+        painter.setClipRect(clip);
+        QAbstractTextDocumentLayout::PaintContext ctx;
+        ctx.palette.setColor(QPalette::Text, foreground);
+        ctx.clip = clip;
+        doc.documentLayout()->draw(&painter, ctx);
+        painter.restore();
+    }
+    painter.end();
+    return rewriteQtPdfInternalLinks(pdfPath, anchors, error);
+}
+
+QString exportBookImpl(const Notebook &book, const QString &noteId, EbookExporter::Format format,
+                       const QString &directory, QString *error, const EbookExporter::ProgressCallback &progress,
+                       bool useQtPdf);
 }// namespace
 
 QString EbookExporter::chmCompiler() {
@@ -283,12 +717,25 @@ QString EbookExporter::chmCompiler() {
 
 QString EbookExporter::exportBook(const Notebook &book, const QString &noteId, Format format,
                                   const QString &directory, QString *error, const ProgressCallback &progress) {
+    return exportBookImpl(book, noteId, format, directory, error, progress, false);
+}
+
+QString EbookExporter::exportBookPdfQt(const Notebook &book, const QString &noteId,
+                                       const QString &directory, QString *error, const ProgressCallback &progress) {
+    return exportBookImpl(book, noteId, Format::Pdf, directory, error, progress, true);
+}
+
+namespace {
+QString exportBookImpl(const Notebook &book, const QString &noteId, EbookExporter::Format format,
+                       const QString &directory, QString *error, const EbookExporter::ProgressCallback &progress,
+                       bool useQtPdf) {
+    using Format = EbookExporter::Format;
     error->clear();
     if (!QFileInfo(directory).isDir()) {
         *error = QCoreApplication::translate("EbookExporter", "请选择已有的保存目录。");
         return {};
     }
-    if (format == Format::Chm && chmCompiler().isEmpty()) {
+    if (format == Format::Chm && EbookExporter::chmCompiler().isEmpty()) {
         *error = QCoreApplication::translate("EbookExporter", "CHM 导出需要 chmcmd（Free Pascal 的 fp-utils）；Windows 也可安装 HTML Help Workshop 并将 hhc 加入 PATH。");
         return {};
     }
@@ -464,7 +911,11 @@ QString EbookExporter::exportBook(const Notebook &book, const QString &noteId, F
             if (!writeFile(staging.filePath(it.key()), it.value(), error)) return {};
         }
         if (format == Format::Pdf) {
-            if (!printPdf(staging.filePath("book.html"), output, navigation, error)) return {};
+            if (useQtPdf) {
+                if (!printPdfQt(title, body, assets, output, error)) return {};
+            } else {
+                if (!printPdf(staging.filePath("book.html"), output, navigation, error)) return {};
+            }
         } else {
             const auto toc = "<!DOCTYPE HTML><html><head><meta charset=\"utf-8\"></head><body>" + contents(navigation, true) + "</body></html>";
             // Numeric entities keep Chinese TOC labels portable across compiler code pages.
@@ -479,7 +930,7 @@ QString EbookExporter::exportBook(const Notebook &book, const QString &noteId, F
             QTimer timer;
             QObject::connect(&compiler, &QProcess::finished, &loop, &QEventLoop::quit);
             QObject::connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit);
-            compiler.start(chmCompiler(), {"book.hhp"});
+            compiler.start(EbookExporter::chmCompiler(), {"book.hhp"});
             if (!compiler.waitForStarted()) { *error = compiler.errorString(); return {}; }
             timer.start(60000);
             loop.exec(QEventLoop::ExcludeUserInputEvents);
@@ -502,3 +953,4 @@ QString EbookExporter::exportBook(const Notebook &book, const QString &noteId, F
     if (progress) progress(total, total, QCoreApplication::translate("EbookExporter", "导出完成"));
     return destination;
 }
+}// namespace

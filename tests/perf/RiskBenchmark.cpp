@@ -10,7 +10,11 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPainter>
+#include <QPdfBookmarkModel>
+#include <QPdfDocument>
+#include <QPdfSearchModel>
 #include <QPdfWriter>
+#include <QSettings>
 #include <QSvgRenderer>
 #include <QTextDocument>
 #include <QTimer>
@@ -311,6 +315,179 @@ int probeIconPreview(const QString &mode) {
         report[name] = entry;
     }
     saveFixture("report.json", QString::fromUtf8(QJsonDocument(report).toJson(QJsonDocument::Indented)));
+    printf("%s\n", QJsonDocument(report).toJson(QJsonDocument::Compact).constData());
+    return 0;
+}
+
+static QJsonArray readBookmarks(const QPdfBookmarkModel &model, const QModelIndex &parent = {}) {
+    QJsonArray list;
+    const int rows = model.rowCount(parent);
+    for (int i = 0; i < rows; ++i) {
+        const auto idx = model.index(i, 0, parent);
+        QJsonObject item;
+        item["title"] = idx.data(int(QPdfBookmarkModel::Role::Title)).toString();
+        item["level"] = idx.data(int(QPdfBookmarkModel::Role::Level)).toInt();
+        item["page"] = idx.data(int(QPdfBookmarkModel::Role::Page)).toInt();
+        const auto loc = idx.data(int(QPdfBookmarkModel::Role::Location)).toPointF();
+        item["x"] = loc.x();
+        item["y"] = loc.y();
+        const auto kids = readBookmarks(model, idx);
+        if (!kids.isEmpty()) item["children"] = kids;
+        list.append(item);
+    }
+    return list;
+}
+
+static QJsonObject inspectPdfFile(const QString &path, const QStringList &searchTerms) {
+    QJsonObject info;
+    QPdfDocument doc;
+    const auto status = doc.load(path);
+    info["loaded"] = status == QPdfDocument::Error::None;
+    info["pageCount"] = doc.pageCount();
+    QJsonArray pages;
+    for (int p = 0; p < doc.pageCount(); ++p) {
+        const auto sz = doc.pagePointSize(p);
+        QJsonObject pageInfo;
+        pageInfo["widthPt"] = sz.width();
+        pageInfo["heightPt"] = sz.height();
+        pageInfo["textLen"] = doc.getAllText(p).text().size();
+        pages.append(pageInfo);
+    }
+    info["pages"] = pages;
+
+    QPdfBookmarkModel bookmarks;
+    bookmarks.setDocument(&doc);
+    info["bookmarks"] = readBookmarks(bookmarks);
+
+    QJsonObject searchHits;
+    for (const auto &term : searchTerms) {
+        QPdfSearchModel search;
+        search.setDocument(&doc);
+        search.setSearchString(term);
+        QJsonArray hitPages;
+        for (int p = 0; p < doc.pageCount(); ++p) {
+            const auto results = search.resultsOnPage(p);
+            if (!results.isEmpty()) hitPages.append(p);
+        }
+        searchHits[term] = hitPages;
+    }
+    info["search"] = searchHits;
+    return info;
+}
+
+int probePdfLayout() {
+    const QString work = QDir::currentPath();
+    // Create a local PNG image to verify embedded image handling.
+    QImage sampleImg(120, 60, QImage::Format_ARGB32);
+    sampleImg.fill(QColor("#2b6cb0"));
+    {
+        QPainter p(&sampleImg);
+        p.fillRect(10, 10, 100, 40, QColor("#fbd38d"));
+    }
+    sampleImg.save(QDir(work).filePath("sample.png"));
+
+    QString ch1 =
+        "## 简介与排版\n\n"
+        "这是**中英文混排**段落，包含*斜体*、`inline_code()` 与外部链接 [QSNote官网](https://example.com/qsnote)，"
+        "以及跨章链接 [查看表格](ch2.md#table-sec)。\n\n"
+        "> 这是一段引用文字，用于检查缩进与颜色对比度。\n\n"
+        "> [!NOTE]\n"
+        "> 提示框正文：检查浅色与深色模式下的可读性。\n\n"
+        "### 代码与图表\n\n"
+        "```cpp\n"
+        "int computeSum(int n) {\n"
+        "    // 求和示例\n"
+        "    return n * (n + 1) / 2;\n"
+        "}\n"
+        "```\n\n"
+        "```mermaid\n"
+        "flowchart LR\n"
+        "    A[开始] --> B[处理] --> C[完成]\n"
+        "```\n\n"
+        "![示例图片](sample.png)\n";
+
+    QString rows;
+    for (int i = 1; i <= 80; ++i) {
+        rows += QStringLiteral("| Row%1 | 项目%1 | 中英文表格测试内容与自动换行校验 |\n").arg(i, 3, 10, QChar('0'));
+    }
+    QString ch2 =
+        "## table-sec\n\n"
+        "跳回本章顶部：[返回表头](#table-sec)。\n\n"
+        "| 编号 | 名称 | 说明 |\n"
+        "| --- | --- | --- |\n" + rows + "\n"
+        "### 宽图表缩放校验\n\n"
+        "```mermaid\n"
+        "xychart\n"
+        "    title \"季度趋势\"\n"
+        "    x-axis [第一周, 第二周, 第三周]\n"
+        "    y-axis \"篇数\" 0 --> 10\n"
+        "    bar [2, 5, 8]\n"
+        "    line [3, 6, 9]\n"
+        "```\n";
+
+    QString mathMd =
+        "## 公式排版\n\n"
+        "行内公式 $a^2 + b^2 = c^2$ 与矩阵：\n\n"
+        "$$\n"
+        "\\begin{bmatrix} 1 & -2 \\\\ 3 & 4 \\end{bmatrix}\n"
+        "$$\n";
+
+    auto makeBook = [&](const QString &name, bool includeMath) {
+        Notebook book;
+        book.id = name;
+        book.name = name;
+        book.type = "ebook";
+        book.path = work;
+        if (includeMath) {
+            book.notes.append(Note{"m1", {}, "公式章节", mathMd, false, {}, "math.md"});
+        } else {
+            book.notes.append(Note{"ch1", {}, "第一章 概览", ch1, false, {}, "ch1.md"});
+            book.notes.append(Note{"part1", {}, "第二部分 数据", {}, true, {}, {}});
+            book.notes.append(Note{"ch2", "part1", "长表与宽图", ch2, false, {}, "ch2.md"});
+        }
+        return book;
+    };
+
+    struct CaseSpec {
+        QString name;
+        bool dark;
+        bool singleDoc;
+        bool math;
+        QStringList searchTerms;
+    };
+    const QList<CaseSpec> specs = {
+        {"book-light", false, false, false, {"第一章", "Row001", "Row080", "computeSum", "中英文混排"}},
+        {"single-outline", false, true, false, {"简介与排版", "代码与图表", "computeSum"}},
+        {"book-dark", true, false, false, {"第一章", "Row001", "Row080", "computeSum"}},
+        {"math", false, false, true, {"公式排版", "行内公式"}},
+    };
+
+    QJsonObject report;
+    for (const auto &spec : specs) {
+        QSettings().setValue("Appearance/mode", spec.dark ? "dark" : "light");
+        const auto book = makeBook(spec.name, spec.math);
+        const QString noteId = spec.singleDoc ? "ch1" : QString();
+        const QString caseDir = QDir(work).filePath(spec.name);
+        QDir().mkpath(caseDir + "/web");
+        QDir().mkpath(caseDir + "/qt");
+        QString errWeb, errQt;
+        const auto webPath = EbookExporter::exportBook(book, noteId, EbookExporter::Format::Pdf, caseDir + "/web", &errWeb);
+        if (webPath.isEmpty()) qFatal("Web PDF failed for %s: %s", qPrintable(spec.name), qPrintable(errWeb));
+        const auto qtPath = EbookExporter::exportBookPdfQt(book, noteId, caseDir + "/qt", &errQt);
+        if (qtPath.isEmpty()) qFatal("Qt PDF failed for %s: %s", qPrintable(spec.name), qPrintable(errQt));
+
+        QFile::remove(caseDir + "/web.pdf");
+        QFile::remove(caseDir + "/qt.pdf");
+        QFile::copy(webPath, caseDir + "/web.pdf");
+        QFile::copy(qtPath, caseDir + "/qt.pdf");
+
+        QJsonObject entry;
+        entry["web"] = inspectPdfFile(caseDir + "/web.pdf", spec.searchTerms);
+        entry["qt"] = inspectPdfFile(caseDir + "/qt.pdf", spec.searchTerms);
+        report[spec.name] = entry;
+    }
+    QSettings().setValue("Appearance/mode", "light");
+    saveFixture("pdf-report.json", QString::fromUtf8(QJsonDocument(report).toJson(QJsonDocument::Indented)));
     printf("%s\n", QJsonDocument(report).toJson(QJsonDocument::Compact).constData());
     return 0;
 }
