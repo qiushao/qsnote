@@ -3045,6 +3045,12 @@ int probeReadingMermaidFlow(const QString &backend) {
     const auto cycle = capture("cycle", 1);
     findDiagramLabel(preview, web, "开始", true);
     copyAndSaveDiagram(preview, reader, web, cycle.center().toPoint(), "cycle-");
+    render(preview, "```mermaid\nflowchart TD\nA{Ready} -->|yes| B[Go]\nA -->|no| C[Stop]\n```\n", "decision");
+    if (native && !preview.findChild<ReadingView *>()) qFatal("Mermaid decision fell back to WebEngine");
+    const auto decision = capture("decision", 1);
+    findDiagramLabel(preview, web, "yes", true, true);
+    capture("decision-found", 1);
+    copyAndSaveDiagram(preview, reader, web, decision.center().toPoint(), "decision-");
     if (native) {
         render(preview, basic + "\n```mermaid\nflowchart TD\nA-->B{Ready}\n```\n", "mixed");
         if (preview.findChild<ReadingView *>() || evaluate(webView(preview), "document.querySelectorAll('.diagram svg').length").toInt() != 2)

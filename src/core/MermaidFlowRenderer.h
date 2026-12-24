@@ -9,7 +9,7 @@ public:
     explicit MermaidFlowRenderer(const QString &source, Target target = Target::Export, qreal scale = 1);
     [[nodiscard]] bool isValid() const { return !labels_.isEmpty(); }
     [[nodiscard]] QSizeF viewSize() const { return size_; }
-    [[nodiscard]] QString visibleText() const { return labels_.join(QString()); }
+    [[nodiscard]] QString visibleText() const { return edgeLabels_.join(QString()) + labels_.join(QString()); }
     [[nodiscard]] QImage snapshot(QSize pixels = {}, int start = 0, int end = 0) const;
 
 private:
@@ -17,7 +17,10 @@ private:
     bool fork_ = false;
     bool join_ = false;
     bool cycle_ = false;
+    bool diamond_ = false;
     QString direction_;
+    QStringList edgeLabels_;
+    QList<QRectF> edgeBoxes_;
     QStringList labels_;
     QList<QRectF> nodes_;
     QSizeF size_;

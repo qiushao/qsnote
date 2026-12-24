@@ -1,4 +1,4 @@
-"""Verify the rectangular Mermaid flowchart subset and whole-article fallback."""
+"""Verify supported Mermaid flowcharts and whole-article fallback."""
 import argparse
 import base64
 from io import BytesIO
@@ -42,8 +42,17 @@ forks.update({
     "three-bt": fence("graph BT\nA[选项]-->B[甲]\nA-->C[乙]\nA-->D[丙]"),
     "fork-multi": flows["fork-td"] + "\n" + baseline["basic"] + "\n" + flows["fork-lr"],
 })
-fallback = {
+decisions = {
     "decision": flows["decision"],
+    "decision-up": fence("graph BT\nX{Ready}-->|yes|Y[Go]\nX-->|no|Z[Stop]"),
+    "decision-cn": fence("flowchart TD\nA{继续？} -->|是| B[发布]\nA -->|否| C[修改]"),
+    "decision-plain": fence("graph TB\nA{OK} --> B\nA --> C"),
+    "rect-labels": fence("graph TD\nA[OK] -->|yes| B\nA -->|no| C"),
+}
+fallback = {
+    "decision-partial": fence("graph TD\nA{OK} -->|yes| B\nA --> C"),
+    "decision-lr": flows["decision"].replace(" TD", " LR"),
+    "decision-extra": fence("graph TD\nA{OK} --> B\nA --> C\nB --> D"),
     "different-ends": fence("graph TD\nA-->B\nA-->C\nB-->D\nC-->E"),
     "nested": fence("graph TD\nA-->B\nA-->C\nC-->D"),
     "chain-branch": fence("graph TD\nA-->B-->C\nA-->D"),
@@ -116,7 +125,7 @@ if __name__ == "__main__":
     binary = args.build.resolve() / "src/qsnote_perf"
     root = args.output.resolve()
     # The probe keeps its page once created, so each fallback needs a fresh process.
-    for group, cases in [("forks", forks), ("chains", chains)] + [(key, {key: value}) for key, value in fallback.items()]:
+    for group, cases in [("decisions", decisions), ("forks", forks), ("chains", chains)] + [(key, {key: value}) for key, value in fallback.items()]:
         web, native = (root / group / b for b in ("web", "native"))
         reference = capture(web, cases, True)
         actual = capture(native, cases, False)

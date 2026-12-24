@@ -8,7 +8,7 @@ from mermaid_flow_export import check_pixels
 from run import launch_environment
 
 
-PNG_PREFIXES = ("", "down-", "fork-", "three-", "join-", "cycle-")
+PNG_PREFIXES = ("", "down-", "fork-", "three-", "join-", "cycle-", "decision-")
 
 
 def run(folder, backend):
@@ -27,10 +27,12 @@ def run(folder, backend):
         print(backend, prefix + "PNG", copied.size, flush=True)
         assert copied.size == saved.size and copied.getbbox() and copied.tobytes() == saved.tobytes()
     rows = {row.split()[0]: list(map(float, row.split()[1:])) for row in text.splitlines()}
-    for before, after in (("multi", "found"), ("forks", "fork-found")):
+    for before, after in (("multi", "found"), ("forks", "fork-found"), ("decision", "decision-found")):
         original, selected = (Image.open(folder / (name + ".png")).convert("RGB") for name in (before, after))
         match = ImageChops.difference(original, selected).getbbox()
-        assert match and (47, 139, 255) in selected.crop(match).getdata()
+        # Edge labels have a translucent gray backdrop under the selection.
+        color = (21, 113, 226) if before == "decision" else (47, 139, 255)
+        assert match and color in selected.crop(match).getdata()
         rows[after + "-highlight"] = [v * 320 / original.width for v in match]
         print(backend, after, match, flush=True)
     return rows

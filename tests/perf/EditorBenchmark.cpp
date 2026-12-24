@@ -1028,6 +1028,13 @@ static int checkDiagramCards(bool expectWeb, const QString &mode) {
         return card;
     };
 
+    if (mode == "mermaid-decision-cards") {
+        checkZoom("```mermaid\nflowchart TD\nA{Ready} -->|yes| B[Go]\nA -->|no| C[Stop]\n```\n");
+        editor.setText("```mermaid\nflowchart TD\nA{继续？} -->|是| B[发布]\nA -->|否| C[修改]\n```\n\n```mermaid\ngraph TD\nA{OK} -->|yes| B\nA --> C\n```\n");
+        capture("mixed", 2, false, 1);
+        return 0;
+    }
+
     if (mode == "mermaid-cycle-cards") {
         checkZoom("```mermaid\ngraph LR\nA-->B-->A\n```\n");
         editor.setText("```mermaid\nflowchart TD\nA[开始]-->B[结束]\nB-->A\n```\n\n```mermaid\ngraph TD\nA-->B-->C-->A\n```\n");
@@ -2364,7 +2371,7 @@ int main(int argc, char **argv) {
     if (mode == "plot-cards") return checkPlotCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "function-plot-cards") return checkFunctionPlotCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "flowchart-cards") return checkFlowchartCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
-    if (mode == "wavedrom-cards" || mode == "markmap-cards" || mode == "mermaid-flow-cards" || mode == "mermaid-fork-cards" || mode == "mermaid-cycle-cards")
+    if (mode == "wavedrom-cards" || mode == "markmap-cards" || mode == "mermaid-flow-cards" || mode == "mermaid-fork-cards" || mode == "mermaid-cycle-cards" || mode == "mermaid-decision-cards")
         return checkDiagramCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web", mode);
     if (mode == "card-cache") return checkCardCache();
     if (mode == "article-cards" && argc == 4) return checkArticleCards(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[3]) == "web");

@@ -1,0 +1,75 @@
+native decision strict False [('diagram-7', 360, 325)]
+native decision-up strict False [('diagram-5', 360, 325)]
+native decision-cn strict False [('diagram-1', 360, 325)]
+native decision-plain strict False [('diagram-3', 360, 264)]
+native rect-labels strict False [('diagram-9', 360, 199)]
+native fork-td strict False [('diagram-13', 360, 138)]
+native fork-lr strict False [('diagram-3', 360, 138)]
+native fork-rl strict False [('diagram-11', 360, 138)]
+native fork-bt strict False [('diagram-1', 360, 138)]
+native fork-three strict False [('diagram-15', 552, 138)]
+native join strict False [('diagram-23', 360, 219)]
+native join-lr strict False [('diagram-19', 552, 138)]
+native join-rl strict False [('diagram-21', 552, 138)]
+native join-bt strict False [('diagram-17', 360, 219)]
+native three-lr strict False [('diagram-27', 360, 219)]
+native three-bt strict False [('diagram-25', 552, 138)]
+native fork-multi strict False [('diagram-5', 360, 138), ('diagram-6', 360, 57), ('diagram-7', 360, 138)]
+native cycle strict False [('diagram-11', 360, 57)]
+native cycle-td strict False [('diagram-9', 168, 138)]
+native cycle-rl strict False [('diagram-7', 360, 57)]
+native cycle-bt strict False [('diagram-5', 168, 138)]
+native alias strict False [('diagram-1', 360, 57)]
+native basic strict False [('diagram-3', 360, 57)]
+native single strict False [('diagram-23', 168, 57)]
+native down strict False [('diagram-13', 168, 219)]
+native up strict False [('diagram-27', 168, 138)]
+native left strict False [('diagram-15', 360, 57)]
+native split strict False [('diagram-25', 552, 57)]
+native multi strict False [('diagram-17', 360, 57), ('diagram-18', 360, 57), ('diagram-19', 360, 57)]
+native decision-partial strict True [('diagram-1', 299, 345)]
+native decision-lr strict True [('diagram-1', 444, 183)]
+native decision-extra strict True [('diagram-1', 360, 345)]
+native different-ends strict True [('diagram-1', 360, 219)]
+native nested strict True [('diagram-1', 360, 219)]
+native chain-branch strict True [('diagram-1', 360, 219)]
+native branch strict True [('diagram-1', 183, 467)]
+native rich strict True [('diagram-1', 360, 93)]
+native error strict True []
+native mixed strict True [('diagram-1', 360, 57), ('diagram-2', 546, 450)]
+native long-cycle strict True [('diagram-1', 552, 78)]
+native self-cycle strict True [('diagram-1', 168, 77)]
+native fork-self strict True [('diagram-1', 188, 138)]
+native wrapped strict True [('diagram-1', 360, 75)]
+native roots strict True []
+native math strict True [('diagram-1', 360, 57)]
+offscreen
+project 720x678 logical 360x339 webReq 0 pages 1
+cached-edit 720x678 logical 360x339 webReq 0 pages 1
+zoom 840x791 logical 420x396 webReq 0 pages 1
+unzoom 720x678 logical 360x339 webReq 0 pages 1
+mixed-0 720x678 logical 360x339 webReq 1 pages 1
+mixed-1 597x732 logical 299x366 webReq 1 pages 1
+decision-0 16.00 32.00 288.00 260.00
+decision-found-0 16.00 32.00 288.00 260.00
+web decision-PNG (720, 650)
+web decision-found (73, 205, 94, 220)
+decision-0 16.00 32.00 288.00 260.00
+decision-found-0 16.00 32.00 288.00 260.00
+native decision-PNG (720, 650)
+native decision-found (73, 205, 93, 219)
+xcb
+project 863x813 logical 360x339 webReq 0 pages 1
+cached-edit 863x813 logical 360x339 webReq 0 pages 1
+zoom 1007x948 logical 420x396 webReq 0 pages 1
+unzoom 863x813 logical 360x339 webReq 0 pages 1
+mixed-0 863x813 logical 360x339 webReq 1 pages 1
+mixed-1 715x877 logical 299x366 webReq 1 pages 1
+decision-0 15.99 31.98 288.57 261.78
+decision-found-0 15.99 31.98 288.57 261.78
+web decision-PNG (720, 654)
+web decision-found (87, 246, 112, 264)
+decision-0 16.00 32.00 288.56 261.78
+decision-found-0 16.00 32.00 288.56 261.78
+native decision-PNG (720, 654)
+native decision-found (88, 247, 112, 264)

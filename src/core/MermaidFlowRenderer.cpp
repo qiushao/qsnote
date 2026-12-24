@@ -25,8 +25,8 @@ constexpr int exportHeight = 41;
 constexpr int gap = 40;
 constexpr int margin = 8;
 
-QImage nodeShadow(int nodeHeight) {
-    QImage shadow((nodeWidth + 2 * margin) * 2, (nodeHeight + 2 * margin) * 2, QImage::Format_ARGB32);
+QImage nodeShadow(int nodeHeight, int width = nodeWidth) {
+    QImage shadow((width + 2 * margin) * 2, (nodeHeight + 2 * margin) * 2, QImage::Format_ARGB32);
     // Integrate the Gaussian kernel along each axis of the stroked rectangle.
     auto coverage = [](int pixel, int length, int offset) {
         const qreal x = (pixel + .5) / 2 - margin - offset;
@@ -36,7 +36,7 @@ QImage nodeShadow(int nodeHeight) {
     for (int y = 0; y < shadow.height(); ++y) {
         const qreal alpha = 255 * coverage(y, nodeHeight, 2);
         for (int x = 0; x < shadow.width(); ++x)
-            shadow.setPixel(x, y, qRgba(185, 185, 185, qRound(alpha * coverage(x, nodeWidth, 1))));
+            shadow.setPixel(x, y, qRgba(185, 185, 185, qRound(alpha * coverage(x, width, 1))));
     }
     return shadow;
 }
@@ -46,7 +46,8 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
     // Accept a chain, a two-node cycle or one level of branches from a single root.
     // Reject the whole block on any unconsumed syntax, including reserved keywords.
     static const QRegularExpression header(R"(^(?:graph|flowchart)[ \t]+(TD|TB|BT|LR|RL)$)");
-    static const QRegularExpression node(R"(^([A-Z])(?:\[([\p{L}\p{N}]+(?: [\p{L}\p{N}]+)*)\])?$)");
+    static const QRegularExpression node(R"(^([A-Z])(?:\[([\p{L}\p{N}]+(?: [\p{L}\p{N}]+)*)\]|\{([\p{L}\p{N}]+(?: [\p{L}\p{N}]+)*[?？]?)\})?$)");
+    static const QRegularExpression edge(R"(^\|([\p{L}\p{N}]+)\|\s*)");
     const auto lines = source.trimmed().split('\n');
     direction_ = header.match(lines.first().trimmed()).captured(1);
     if (direction_.isEmpty()) return;
@@ -70,9 +71,20 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
             } else if (parts.size() < 2 || from != ids.last()) return;
         }
         for (int j = i == 1 ? 0 : 1; j < parts.size(); ++j) {
-            const auto match = node.match(parts[j].trimmed());
+            auto part = parts[j].trimmed();
+            if (j > 0 && part.startsWith('|')) {
+                const auto annotation = edge.match(part);
+                if (!annotation.hasMatch() || metrics.horizontalAdvance(annotation.captured(1)) > nodeWidth - 24) return;
+                edgeLabels_.append(annotation.captured(1));
+                part.remove(0, annotation.capturedLength());
+            }
+            const auto match = node.match(part);
             if (!match.hasMatch()) return;
             const auto id = match.captured(1);
+            if (match.capturedLength(3) > 0) {
+                if (!ids.isEmpty()) return;
+                diamond_ = true;
+            }
             if (ids.contains(id)) {
                 if (fork_ || ids.size() != 2 || id != ids.first() || match.capturedLength(2) > 0
                     || i != lines.size() - 1 || j != parts.size() - 1) return;
@@ -80,38 +92,54 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
                 continue;
             }
             ids.append(id);
-            const auto label = match.capturedLength(2) > 0 ? match.captured(2) : id;
+            const auto label = match.captured(match.lastCapturedIndex());
             if (metrics.horizontalAdvance(label) > nodeWidth - 24) return;
             labels.append(label);
         }
     }
-    labels_ = labels;
     const bool horizontal = direction_ == "LR" || direction_ == "RL";
     const bool reverse = direction_ == "BT" || direction_ == "RL";
+    if (diamond_ || !edgeLabels_.isEmpty()) {
+        // A partly labelled fork puts its children on different ranks.
+        if (horizontal || !fork_ || labels.size() != 3 || (!edgeLabels_.isEmpty() && edgeLabels_.size() != 2)) return;
+    }
+    labels_ = labels;
+    auto lineHeight = [&](const QString &label) -> qreal {
+        if (target != Target::Reading) return exportHeight - 24;
+        // SVG snaps ascent and descent independently. Multi-character CJK
+        // labels use whole-device-pixel font sizes in the reference views.
+        const bool fallback = label.size() > 1 && std::any_of(label.cbegin(), label.cend(), [](QChar ch) { return ch.unicode() > 255; });
+        const qreal scale = fallback ? qCeil(16 * readingScale) / 16. : readingScale;
+        return (qRound(metrics.ascent() * scale) + qRound(metrics.descent() * scale)) / readingScale;
+    };
     qreal extent = margin;
     qreal maxHeight = 0;
     for (const auto &label : labels_) {
-        qreal height = target == Target::Card ? cardHeight : exportHeight;
-        if (target == Target::Reading) {
-            // SVG snaps ascent and descent independently. Multi-character CJK
-            // labels use whole-device-pixel font sizes in the reference views.
-            const bool fallback = label.size() > 1 && std::any_of(label.cbegin(), label.cend(), [](QChar ch) { return ch.unicode() > 255; });
-            const qreal scale = fallback ? qCeil(16 * readingScale) / 16. : readingScale;
-            height = 24 + (qRound(metrics.ascent() * scale) + qRound(metrics.descent() * scale)) / readingScale;
-        }
+        const qreal height = target == Target::Card ? cardHeight : lineHeight(label) + 24;
         maxHeight = qMax(maxHeight, height);
         nodes_.append(QRectF(horizontal ? extent : margin, horizontal ? margin : extent, nodeWidth, height));
         extent += (horizontal ? nodeWidth : height) + gap;
     }
     if (fork_) {
         auto &rootRect = nodes_.first();
+        if (diamond_) {
+            const qreal side = rootRect.height() + 126;
+            rootRect.setSize({side, side});
+        }
+        qreal labelRank = 0;
+        for (const auto &text : edgeLabels_) {
+            edgeBoxes_.append(QRectF(0, 0, metrics.horizontalAdvance(text) + 4, lineHeight(text) + 4));
+            labelRank = qMax(labelRank, edgeBoxes_.last().height() + gap);
+        }
         qreal cross = margin;
         qreal deepest = 0;
         const int lastBranch = static_cast<int>(nodes_.size()) - (join_ ? 2 : 1);
         for (int i = 1; i <= lastBranch; ++i) {
             auto &leaf = nodes_[i];
             if (horizontal) leaf.moveTopLeft({rootRect.right() + gap, cross});
-            else leaf.moveTopLeft({cross, rootRect.bottom() + gap});
+            else leaf.moveTopLeft({cross, rootRect.bottom() + gap + labelRank});
+            if (!edgeBoxes_.isEmpty())
+                edgeBoxes_[i - 1].moveCenter({leaf.center().x(), rootRect.bottom() + (gap + labelRank) / 2});
             cross += (horizontal ? leaf.height() : nodeWidth) + gap;
             deepest = qMax(deepest, leaf.bottom());
         }
@@ -130,6 +158,7 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
                 if (horizontal) rect.moveLeft(size_.width() - rect.right());
                 else rect.moveTop(size_.height() - rect.bottom());
             }
+            for (auto &box : edgeBoxes_) box.moveTop(size_.height() - box.bottom());
         }
         return;
     }
@@ -175,7 +204,8 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
         painter.translate((horizontal ? nodeWidth : from.height()) / 2., 0);
         const auto delta = to.center() - from.center();
         const qreal endY = endPort + (horizontal ? delta.y() : delta.x());
-        QPainterPath shaft(QPointF(0, startPort));
+        const qreal length = std::abs(horizontal ? delta.x() : delta.y()) - (horizontal ? nodeWidth : (from.height() + to.height()) / 2);
+        QPainterPath shaft(QPointF(diamond_ ? -std::abs(startPort) : 0., startPort));
         if (!qFuzzyIsNull(endY - startPort)) {
             const qreal bend = std::copysign(10. / std::sqrt(2.), endY - startPort);
             const qreal mid = gap / 2.;
@@ -184,9 +214,9 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
             shaft.lineTo(mid, endY - bend);
             shaft.quadTo(mid, endY, mid + std::abs(bend), endY);
         }
-        shaft.lineTo(32, endY);
+        shaft.lineTo(length - 8, endY);
         painter.strokePath(shaft, QPen(ink));
-        painter.translate(0, endY);
+        painter.translate(length - gap, endY);
         painter.setPen(Qt::NoPen);
         painter.setBrush(ink);
         painter.drawPolygon(QPolygonF{{25.5, -6.39}, {36, 0}, {25.5, 6.39}});
@@ -196,7 +226,7 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
     for (int i = 1; i < limit; ++i) {
         // Mermaid distributes the ports along the edge with 10 px inset at both ends.
         auto port = [&](const QRectF &box) {
-            return ((horizontal ? box.height() : nodeWidth) - 20) * (qreal(i) / limit - .5);
+            return ((horizontal ? box.height() : box.width()) - 20) * (qreal(i) / limit - .5);
         };
         if (cycle_) {
             const qreal lane = ((horizontal ? nodes_.first().height() : nodeWidth) - 20) / 6.;
@@ -207,24 +237,48 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
         if (join_) drawEdge(nodes_[i], nodes_.last(), 0, port(nodes_.last()));
     }
     int offset = 0;
-    for (int i = 0; i < count; ++i) {
-        const auto &rect = nodes_[i];
-        painter.drawImage(rect.adjusted(-margin, -margin, margin, margin), shadow);
-        painter.setBrush(QColor("#ECECFF"));
-        painter.setPen(QColor("#9370DB"));
-        painter.drawRect(rect);
-        painter.setPen(ink);
-        const auto &label = labels_[i];
-        const auto origin = rect.center() + QPointF(-metrics.horizontalAdvance(label) / 2, card ? 5. : 28. - rect.height() / 2);
+    auto drawLabel = [&](const QString &label, const QRectF &rect, qreal baseline, qreal height, bool edge) {
+        const auto origin = rect.center() + QPointF(-metrics.horizontalAdvance(label) / 2, baseline);
         const int length = static_cast<int>(label.size());
         if (start < end && start < offset + length && end > offset) {
             const auto left = metrics.horizontalAdvance(label, qMax(0, start - offset));
             const auto right = metrics.horizontalAdvance(label, qMin(length, end - offset));
-            const qreal top = rect.top() + qRound(rect.height()) / 2. - qRound(metrics.ascent() / 2.);
-            painter.fillRect(QRectF(origin.x() + left, top, right - left, rect.height() - 24), QColor("#2f8bff"));
+            const qreal top = edge ? rect.top() + 2 : rect.center().y() + (qRound(height) - height) / 2 - qRound(metrics.ascent() / 2.);
+            painter.fillRect(QRectF(origin.x() + left, top, right - left, height), QColor(edge ? "#1571e2" : "#2f8bff"));
         }
         offset += length;
+        painter.setPen(ink);
         painter.drawText(origin, label);
+    };
+    for (int i = 0; i < edgeLabels_.size(); ++i) {
+        const auto &box = edgeBoxes_[i];
+        painter.fillRect(box, QColor(232, 232, 232, 102));
+        drawLabel(edgeLabels_[i], box, 16. - box.height() / 2, box.height() - 4, true);
+    }
+    for (int i = 0; i < count; ++i) {
+        const auto &rect = nodes_[i];
+        painter.setBrush(QColor("#ECECFF"));
+        painter.setPen(QColor("#9370DB"));
+        const bool diamond = diamond_ && i == 0;
+        if (diamond) {
+            // The SVG polygon is shifted half a pixel to the right of its text.
+            const qreal side = rect.width() / std::sqrt(2.);
+            const int pixels = qRound(side);
+            const auto square = QRectF(-side / 2, -side / 2, side, side);
+            painter.save();
+            painter.translate(rect.center() + QPointF(.5, 0));
+            painter.rotate(45);
+            // Keep the CSS (1, 2) shadow offset in screen coordinates after rotation.
+            const QPointF offsetInSquare(3 / std::sqrt(2.) - 1, 1 / std::sqrt(2.) - 2);
+            painter.drawImage(square.adjusted(-margin, -margin, margin, margin).translated(offsetInSquare), nodeShadow(pixels, pixels));
+            painter.drawRect(square);
+            painter.restore();
+        } else {
+            painter.drawImage(rect.adjusted(-margin, -margin, margin, margin), shadow);
+            painter.drawRect(rect);
+        }
+        const qreal height = rect.height() - (diamond ? 150 : 24);
+        drawLabel(labels_[i], rect, card ? 5. : 16. - height / 2, height, false);
     }
     return image;
 }

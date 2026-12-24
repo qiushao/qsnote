@@ -16,6 +16,7 @@ if __name__ == "__main__":
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
     parser.add_argument("--web", action="store_true", help="Expect the pre-migration binary")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--decisions", action="store_true", help="Test Mermaid decision nodes and edge labels")
     group.add_argument("--cycles", action="store_true", help="Test Mermaid two-node cycles")
     group.add_argument("--forks", action="store_true", help="Test Mermaid forks")
     group.add_argument("--mermaid", action="store_true", help="Test Mermaid flowcharts instead of Markmap")
@@ -26,7 +27,9 @@ if __name__ == "__main__":
     binary = args.build.resolve() / "src/qsnote_perf"
     env = launch_environment(root)
     env["QT_QPA_PLATFORM"] = args.platform
-    if args.cycles:
+    if args.decisions:
+        mode, records = "mermaid-decision-cards", 6
+    elif args.cycles:
         mode, records = "mermaid-cycle-cards", 6
     elif args.forks:
         mode, records = "mermaid-fork-cards", 9
