@@ -3035,6 +3035,11 @@ int probeReadingMermaidFlow(const QString &backend) {
     findDiagramLabel(preview, web, "乙", true, true);
     capture("fork-found", 2);
     copyAndSaveDiagram(preview, reader, web, readingDiagramRects(reader, web).last().center().toPoint(), "three-");
+    render(preview, "```mermaid\nflowchart LR\nA[Start]-->B[One]\nA-->C[Two]\nB-->D[End]\nC-->D\n```\n", "join");
+    if (native && !preview.findChild<ReadingView *>()) qFatal("Mermaid join fell back to WebEngine");
+    const auto join = capture("join", 1);
+    findDiagramLabel(preview, web, "End", true);
+    copyAndSaveDiagram(preview, reader, web, join.center().toPoint(), "join-");
     if (native) {
         render(preview, basic + "\n```mermaid\nflowchart TD\nA-->B{Ready}\n```\n", "mixed");
         if (preview.findChild<ReadingView *>() || evaluate(webView(preview), "document.querySelectorAll('.diagram svg').length").toInt() != 2)

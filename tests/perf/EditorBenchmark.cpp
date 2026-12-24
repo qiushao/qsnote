@@ -1034,7 +1034,10 @@ static int checkDiagramCards(bool expectWeb, const QString &mode) {
         capture("three", 1);
         webRequests = 0;
         editor.setText("```mermaid\ngraph TD\nA-->B\nA-->C\n```\n\n```mermaid\ngraph TD\nA-->B\nA-->C\nB-->D\nC-->D\n```\n");
-        capture("mixed", 2, false, 1);
+        capture("mixed", 2);
+        webRequests = 0;
+        editor.setText("```mermaid\ngraph LR\nA-->B\nA-->C\nB-->D\nC-->D\n```\n\n```mermaid\ngraph LR\nA-->B\nA-->C\nB-->D\nC-->E\n```\n");
+        capture("different", 2, false, 1);
         return 0;
     }
 

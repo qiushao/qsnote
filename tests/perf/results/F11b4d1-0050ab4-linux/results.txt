@@ -1,0 +1,60 @@
+native fork-td strict False [('diagram-13', 360, 138)]
+native fork-lr strict False [('diagram-3', 360, 138)]
+native fork-rl strict False [('diagram-11', 360, 138)]
+native fork-bt strict False [('diagram-1', 360, 138)]
+native fork-three strict False [('diagram-15', 552, 138)]
+native join strict False [('diagram-23', 360, 219)]
+native join-lr strict False [('diagram-19', 552, 138)]
+native join-rl strict False [('diagram-21', 552, 138)]
+native join-bt strict False [('diagram-17', 360, 219)]
+native three-lr strict False [('diagram-27', 360, 219)]
+native three-bt strict False [('diagram-25', 552, 138)]
+native fork-multi strict False [('diagram-5', 360, 138), ('diagram-6', 360, 57), ('diagram-7', 360, 138)]
+native alias strict False [('diagram-1', 360, 57)]
+native basic strict False [('diagram-3', 360, 57)]
+native single strict False [('diagram-15', 168, 57)]
+native down strict False [('diagram-5', 168, 219)]
+native up strict False [('diagram-19', 168, 138)]
+native left strict False [('diagram-7', 360, 57)]
+native split strict False [('diagram-17', 552, 57)]
+native multi strict False [('diagram-9', 360, 57), ('diagram-10', 360, 57), ('diagram-11', 360, 57)]
+native decision strict True [('diagram-1', 360, 325)]
+native different-ends strict True [('diagram-1', 360, 219)]
+native nested strict True [('diagram-1', 360, 219)]
+native chain-branch strict True [('diagram-1', 360, 219)]
+native branch strict True [('diagram-1', 183, 467)]
+native rich strict True [('diagram-1', 360, 93)]
+native error strict True []
+native mixed strict True [('diagram-1', 360, 57), ('diagram-2', 546, 450)]
+native cycle strict True [('diagram-1', 360, 57)]
+native wrapped strict True [('diagram-1', 360, 75)]
+native roots strict True []
+native math strict True [('diagram-1', 360, 57)]
+offscreen
+project 720x304 logical 360x152 webReq 0 pages 1
+cached-edit 720x304 logical 360x152 webReq 0 pages 1
+zoom 840x355 logical 420x178 webReq 0 pages 1
+unzoom 720x304 logical 360x152 webReq 0 pages 1
+three 1104x304 logical 552x152 webReq 0 pages 1
+mixed-0 720x304 logical 360x152 webReq 0 pages 1
+mixed-1 720x480 logical 360x240 webReq 0 pages 1
+different-0 1104x304 logical 552x152 webReq 1 pages 1
+different-1 1104x304 logical 552x152 webReq 1 pages 1
+join-0 16.00 32.00 288.00 72.00
+web join-PNG (1104, 276)
+join-0 16.00 32.00 288.00 72.00
+native join-PNG (1104, 276)
+xcb
+project 863x365 logical 360x152 webReq 0 pages 1
+cached-edit 863x365 logical 360x152 webReq 0 pages 1
+zoom 1007x425 logical 420x178 webReq 0 pages 1
+unzoom 863x365 logical 360x152 webReq 0 pages 1
+three 1323x365 logical 552x152 webReq 0 pages 1
+mixed-0 863x365 logical 360x152 webReq 0 pages 1
+mixed-1 863x575 logical 360x240 webReq 0 pages 1
+different-0 1323x365 logical 552x152 webReq 1 pages 1
+different-1 1323x365 logical 552x152 webReq 1 pages 1
+join-0 15.99 31.98 288.57 72.69
+web join-PNG (1104, 280)
+join-0 16.00 32.00 288.56 72.69
+native join-PNG (1104, 280)

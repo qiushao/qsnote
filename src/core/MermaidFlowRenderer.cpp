@@ -4,7 +4,6 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QRegularExpression>
-#include <QSet>
 #include <algorithm>
 #include <cmath>
 
@@ -52,27 +51,31 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
     direction_ = header.match(lines.first().trimmed()).captured(1);
     if (direction_.isEmpty()) return;
     QStringList labels;
-    QSet<QString> seen;
-    QString root;
-    QString last;
+    QStringList ids;
     const QFontMetricsF metrics(labelFont());
     for (int i = 1; i < lines.size(); ++i) {
         const auto parts = lines[i].split("-->");
         if (i > 1) {
             const auto from = parts.first().trimmed();
-            if (i == 2 && labels.size() == 2 && from == root) fork_ = true;
+            if (i == 2 && ids.size() == 2 && from == ids.first()) fork_ = true;
             if (fork_) {
-                if (parts.size() != 2 || from != root || labels.size() >= 4) return;
-            } else if (parts.size() < 2 || from != last) return;
+                if (parts.size() != 2) return;
+                // A -> B, A -> C, B -> D, C -> D. The last edge reuses D.
+                if (join_) {
+                    if (from != ids[2] || parts.last().trimmed() != ids.last()) return;
+                    continue;
+                }
+                if (i == 3 && lines.size() == 5 && from == ids[1]) join_ = true;
+                else if (from != ids.first() || ids.size() >= 4) return;
+            } else if (parts.size() < 2 || from != ids.last()) return;
         }
         for (int j = i == 1 ? 0 : 1; j < parts.size(); ++j) {
             const auto match = node.match(parts[j].trimmed());
             if (!match.hasMatch()) return;
-            last = match.captured(1);
-            if (root.isEmpty()) root = last;
-            if (seen.contains(last)) return;
-            seen.insert(last);
-            const auto label = match.capturedLength(2) > 0 ? match.captured(2) : last;
+            const auto id = match.captured(1);
+            if (ids.contains(id)) return;
+            ids.append(id);
+            const auto label = match.capturedLength(2) > 0 ? match.captured(2) : id;
             if (metrics.horizontalAdvance(label) > nodeWidth - 24) return;
             labels.append(label);
         }
@@ -99,7 +102,8 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
         auto &rootRect = nodes_.first();
         qreal cross = margin;
         qreal deepest = 0;
-        for (int i = 1; i < nodes_.size(); ++i) {
+        const int lastBranch = static_cast<int>(nodes_.size()) - (join_ ? 2 : 1);
+        for (int i = 1; i <= lastBranch; ++i) {
             auto &leaf = nodes_[i];
             if (horizontal) leaf.moveTopLeft({rootRect.right() + gap, cross});
             else leaf.moveTopLeft({cross, rootRect.bottom() + gap});
@@ -109,6 +113,12 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
         cross += margin - gap;
         if (horizontal) rootRect.moveCenter({rootRect.center().x(), cross / 2});
         else rootRect.moveCenter({cross / 2, rootRect.center().y()});
+        if (join_) {
+            auto &end = nodes_.last();
+            if (horizontal) end.moveTopLeft({nodes_[lastBranch].right() + gap, (cross - end.height()) / 2});
+            else end.moveTopLeft({rootRect.left(), deepest + gap});
+            deepest = end.bottom();
+        }
         size_ = horizontal ? QSizeF(nodes_.last().right() + margin, cross) : QSizeF(cross, deepest + margin);
         if (reverse) {
             for (auto &rect : nodes_) {
@@ -148,8 +158,7 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
     const auto shadow = nodeShadow(card ? cardHeight : exportHeight);
     painter.setFont(labelFont(card));
     const QFontMetricsF metrics(painter.font());
-    for (int i = 1; i < count; ++i) {
-        const auto &from = nodes_[fork_ ? 0 : i - 1];
+    auto drawEdge = [&](const QRectF &from, const QRectF &to, qreal startPort, qreal endPort) {
         painter.save();
         painter.translate(from.center());
         // Draw along the local x axis. The y axis follows the order of children.
@@ -159,16 +168,14 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
         }
         if (reverse) painter.scale(-1, 1);
         painter.translate((horizontal ? nodeWidth : from.height()) / 2., 0);
-        const qreal span = horizontal ? from.height() : nodeWidth;
-        // Mermaid distributes the ports along the edge with 10 px inset at both ends.
-        const qreal port = fork_ ? (span - 20) * (qreal(i) / count - .5) : 0;
-        const qreal endY = horizontal ? nodes_[i].center().y() - from.center().y() : nodes_[i].center().x() - from.center().x();
-        QPainterPath shaft(QPointF(0, port));
-        if (!qFuzzyIsNull(port - endY)) {
-            const qreal bend = std::copysign(10. / std::sqrt(2.), port);
+        const auto delta = to.center() - from.center();
+        const qreal endY = endPort + (horizontal ? delta.y() : delta.x());
+        QPainterPath shaft(QPointF(0, startPort));
+        if (!qFuzzyIsNull(endY - startPort)) {
+            const qreal bend = std::copysign(10. / std::sqrt(2.), endY - startPort);
             const qreal mid = gap / 2.;
-            shaft.lineTo(mid - std::abs(bend), port);
-            shaft.quadTo(mid, port, mid, port + bend);
+            shaft.lineTo(mid - std::abs(bend), startPort);
+            shaft.quadTo(mid, startPort, mid, startPort + bend);
             shaft.lineTo(mid, endY - bend);
             shaft.quadTo(mid, endY, mid + std::abs(bend), endY);
         }
@@ -179,6 +186,16 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
         painter.setBrush(ink);
         painter.drawPolygon(QPolygonF{{25.5, -6.39}, {36, 0}, {25.5, 6.39}});
         painter.restore();
+    };
+    const int limit = join_ ? count - 1 : count;
+    for (int i = 1; i < limit; ++i) {
+        // Mermaid distributes the ports along the edge with 10 px inset at both ends.
+        auto port = [&](const QRectF &box) {
+            return ((horizontal ? box.height() : nodeWidth) - 20) * (qreal(i) / limit - .5);
+        };
+        if (fork_) drawEdge(nodes_.first(), nodes_[i], port(nodes_.first()), 0);
+        else drawEdge(nodes_[i - 1], nodes_[i], 0, 0);
+        if (join_) drawEdge(nodes_[i], nodes_.last(), 0, port(nodes_.last()));
     }
     int offset = 0;
     for (int i = 0; i < count; ++i) {

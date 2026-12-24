@@ -18,7 +18,7 @@ def run(folder, backend):
                        stdout=out, stderr=err, check=True, timeout=90)
     text = (folder / "stdout.txt").read_text()
     print(backend, text, flush=True)
-    for prefix in ("", "down-", "fork-", "three-"):
+    for prefix in ("", "down-", "fork-", "three-", "join-"):
         copied = Image.open(folder / (prefix + "copied.png")).convert("RGBA")
         saved = Image.open(folder / (prefix + "saved.png")).convert("RGBA")
         print(backend, prefix + "PNG", copied.size, flush=True)
@@ -47,7 +47,7 @@ if __name__ == "__main__":
             native = results["native"][name]
             for a, b in zip(web, native):
                 assert abs(a - b) <= 1, (name, web, native)
-        for name in ("saved.png", "down-saved.png", "fork-saved.png", "three-saved.png"):
+        for name in ("saved.png", "down-saved.png", "fork-saved.png", "three-saved.png", "join-saved.png"):
             web, native = (root / backend / name for backend in ("web", "native"))
             assert Image.open(web).size == Image.open(native).size
             check_pixels(web, native)

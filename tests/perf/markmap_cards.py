@@ -36,7 +36,7 @@ if __name__ == "__main__":
     sizes = parse_sizes(output)
     if not (args.web or args.forks or args.mermaid):
         assert sizes.pop("mindmap") == sizes["project"]
-    assert len(sizes) == (8 if args.mermaid else 7)
+    assert len(sizes) == (9 if args.forks else 8 if args.mermaid else 7)
     if args.mermaid:
         assert "Parse error" in (root / "stderr.log").read_text()
     if args.compare:

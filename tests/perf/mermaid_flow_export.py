@@ -30,12 +30,17 @@ chains = {
 flows = flow_samples()
 forks = {name: body for name, body in flows.items() if name.startswith("fork-")}
 forks.update({
+    "join": flows["join"],
+    "join-lr": fence("graph LR\nA[Start]-->B[One]\nA-->C[Two]\nB-->D[End]\nC-->D"),
+    "join-rl": fence("flowchart RL\nA-->B\nA-->C\nB-->D\nC-->D"),
+    "join-bt": fence("flowchart BT\nX[开始]-->Y[选项一]\nX-->Z[选项二]\nY-->W[完成]\nZ-->W"),
     "three-lr": fence("flowchart LR\nX[Start]-->Y[One]\nX-->Z[Two]\nX-->W[Three]"),
     "three-bt": fence("graph BT\nA[选项]-->B[甲]\nA-->C[乙]\nA-->D[丙]"),
     "fork-multi": flows["fork-td"] + "\n" + baseline["basic"] + "\n" + flows["fork-lr"],
 })
 fallback = {
-    "join": flows["join"], "decision": flows["decision"],
+    "decision": flows["decision"],
+    "different-ends": fence("graph TD\nA-->B\nA-->C\nB-->D\nC-->E"),
     "nested": fence("graph TD\nA-->B\nA-->C\nC-->D"),
     "chain-branch": fence("graph TD\nA-->B-->C\nA-->D"),
     "branch": baseline["flowchart"], "rich": baseline["labels"], "error": baseline["error"],

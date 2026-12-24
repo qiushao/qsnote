@@ -15,6 +15,7 @@ public:
 private:
     Target target_;
     bool fork_ = false;
+    bool join_ = false;
     QString direction_;
     QStringList labels_;
     QList<QRectF> nodes_;
