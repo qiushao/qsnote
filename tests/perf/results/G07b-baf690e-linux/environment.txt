@@ -1,0 +1,12 @@
+baf690e39779bd61a4d4f924dd26c70b5d713c62
+ M tasks.md
+?? tests/perf/results/G07b-baf690e-linux/
+Linux 6.17.0-22-generic x86_64
+QMake version 3.1
+Using Qt version 6.4.2 in /usr/lib/x86_64-linux-gnu
+cmake version 3.28.3
+g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+Python 3.12.3
+CMAKE_BUILD_TYPE:STRING=Release
+QSNOTE_BUILD_PERF:BOOL=ON
+QSNOTE_CLANG_TIDY_ENABLE:BOOL=OFF
