@@ -2337,6 +2337,7 @@ int benchmarkPreview();
 int benchmarkInplace();
 int riskProbe();
 int probeBookArchive();
+int probeBookDisplay();
 int probeMermaid();
 int probeIconPreview(const QString &mode);
 int probePdfLayout();
@@ -2452,6 +2453,7 @@ int main(int argc, char **argv) {
     if (mode == "metadata") return checkMetadata();
     if (mode == "highlight-transition" && argc == 3) return checkHighlightTransition(QString::fromLocal8Bit(argv[2]) == "native");
     if (mode == "highlight" && argc == 4) return benchmarkHighlight(QString::fromLocal8Bit(argv[2]) == "native", QString::fromLocal8Bit(argv[3]));
+    if (mode == "book-display") return probeBookDisplay();
     if (mode == "book-archive") return probeBookArchive();
     if (mode == "risk") return riskProbe();
     if (mode == "mermaid-baseline") return probeMermaid();

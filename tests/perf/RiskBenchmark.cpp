@@ -232,6 +232,53 @@ int probeBookArchive() {
     return 0;
 }
 
+int probeBookDisplay() {
+    for (const QString &format : {"epub", "chm"}) {
+        const auto path = QDir::current().absoluteFilePath("test." + format);
+        double offset = 0;
+        double zoom = 0;
+        for (bool restore : {false, true}) {
+            EbookReader reader(path, nullptr);
+            reader.resize(900, 640);
+            reader.show();
+            auto *view = reader.findChild<QWebEngineView *>();
+            captureBrowser(view, format + (restore ? "-restored" : "-home"));
+            if (restore) {
+                const auto actual = view->page()->scrollPosition().y();
+                qInfo() << format << "WebEngine restored" << view->url() << zoom << reader.zoomFactor() << offset << actual;
+                if (reader.outlinePosition() != 1 || view->url().fragment() != "part"
+                    || qAbs(zoom - reader.zoomFactor()) > 0.02 || qAbs(actual - offset) > 3)
+                    qFatal("Chapter, zoom or offset lost");
+                continue;
+            }
+            const auto state = evaluateWorld(*view->page(), R"JS((() => {
+                const [a,b] = Array.from(document.querySelectorAll("p"), p => p.getBoundingClientRect());
+                const table = document.querySelector("table");
+                return [getComputedStyle(document.querySelector("p")).backgroundColor, a.y, b.y, b.left-a.right,
+                    table.rows.length, table.rows[1].cells.length, document.images[0].naturalWidth,
+                    document.images[0].getBoundingClientRect().width];
+            })())JS").toList();
+            qInfo() << format << "WebEngine CSS, y, gap, table, image" << state;
+            if (state.size() != 8 || state[0] != "rgb(34, 82, 133)" || state[1] != state[2]
+                || qAbs(state[3].toDouble() - 24) > 1 || state[4] != 2 || state[5] != 2
+                || state[6].toInt() <= 0 || qAbs(state[7].toDouble() - 48) > 1) qFatal("Bad book layout");
+            view->page()->runJavaScript("document.links[0].click()", QWebEngineScript::ApplicationWorld);
+            captureBrowser(view, format + "-link");
+            if (reader.outlinePosition() != 1 || view->url() != QUrl("qsbook://archive/end.html#part")
+                || evaluateWorld(*view->page(), "document.querySelector('h1').innerText") != "第二章")
+                qFatal("Broken chapter link");
+            reader.changeZoom(true);
+            zoom = reader.zoomFactor();
+            evaluateWorld(*view->page(), "scrollTo(0,400)");
+            waitForEvents(250);
+            offset = view->page()->scrollPosition().y();
+            qInfo() << "DPR" << view->devicePixelRatioF() << evaluateWorld(*view->page(), "[devicePixelRatio, scrollY]") << offset;
+            if (offset < 300 || qAbs(zoom - 1.2) > 0.02) qFatal("Failed to zoom and scroll");
+        }
+    }
+    return 0;
+}
+
 int probeIconPreview(const QString &mode) {
     const auto casesDoc = QJsonDocument::fromJson(readFixture("cases.json").toUtf8());
     if (!casesDoc.isObject()) qFatal("Missing cases.json");

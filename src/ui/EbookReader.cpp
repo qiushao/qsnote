@@ -150,9 +150,10 @@ void EbookReader::buildArchiveView(const QVariantMap &state) {
         ready_ = ok;
         if (!ok) return;
         if (first && web_->url() == start && state.contains("y")) {
-            // WebEngine reports a zoomed offset, while scrollTo expects CSS pixels.
-            const auto y = state.value("y").toDouble() / web_->zoomFactor();
-            web_->page()->runJavaScript(QStringLiteral("scrollTo(0,%1)").arg(y), QWebEngineScript::ApplicationWorld);
+            // Aim at the stored pixel center to avoid rounding down at fractional scales.
+            // The page ratio includes both screen scaling and zoom.
+            const auto y = state.value("y").toDouble();
+            web_->page()->runJavaScript(QStringLiteral("scrollTo(0,(%1+0.5)/devicePixelRatio)").arg(y), QWebEngineScript::ApplicationWorld);
         }
         first = false;
         revealHit();
