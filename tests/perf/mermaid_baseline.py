@@ -4,6 +4,7 @@ import base64
 from collections import Counter
 from io import BytesIO
 import json
+import math
 from pathlib import Path
 import re
 import subprocess
@@ -62,16 +63,78 @@ def verify_svg(name, reading, diagram):
         assert len(doc.find(".//*[@class='line-plot-1']")) == 1
 
 
+FLOW_CASES = {
+    "fork-td": "flowchart TD\nA[Start] --> B[Build]\nA --> C[Test]",
+    "fork-lr": "graph LR\nA-->B\nA-->C",
+    "fork-rl": "flowchart RL\nA-->B\nA-->C",
+    "fork-bt": "flowchart BT\nA-->B\nA-->C",
+    "fork-three": "flowchart TD\nA-->B\nA-->C\nA-->D",
+    "join": "flowchart TD\nA-->B\nA-->C\nB-->D\nC-->D",
+    "decision": "flowchart TD\nA{Ready} -->|yes| B[Go]\nA -->|no| C[Stop]",
+    "cycle": "graph LR\nA-->B-->A",
+    "wrapped": "flowchart LR\nA[Long sample label for node] --> B[End]",
+}
+
+
+def flow_samples():
+    cases = samples()
+    return {"flowchart": cases["flowchart"], "labels": cases["labels"],
+            **{name: f"```mermaid\n{body}\n```\n" for name, body in FLOW_CASES.items()}}
+
+
+def verify_flow(name, reading, diagram):
+    if name in EXPECTED:
+        verify_svg(name, reading, diagram)
+    doc = ElementTree.parse(reading / f"{name}.html")
+    nodes = {}
+    for node in doc.findall(".//*[@class='node default']"):
+        key = node.get("id").split("-")[-2]
+        center = tuple(map(float, node.get("transform")[10:-1].split(",")))
+        rows = ["".join(t.itertext()) for t in node.findall(".//*[@class='text-outer-tspan row']")]
+        nodes[key] = (center, node[0].tag.split("}")[-1], rows)
+    paths = {}
+    for path in doc.findall(".//*[@data-edge='true']"):
+        key = path.get("data-id")
+        points = [(p["x"], p["y"]) for p in json.loads(base64.b64decode(path.get("data-points")))]
+        assert "pointEnd" in path.get("marker-end") and not path.get("marker-start")
+        assert all(a == c or b == d for (a, b), (c, d) in zip(points, points[1:])), (name, points)
+        assert path.get("d").count("Q") == (2 if len(points) > 2 else 0), (name, path.get("d"))
+        _, src, dst, _ = key.split("_")
+        assert math.dist(nodes[src][0], points[0]) < math.dist(nodes[dst][0], points[0])
+        assert math.dist(nodes[dst][0], points[-1]) < math.dist(nodes[src][0], points[-1])
+        paths[src + dst] = points
+    labels = {el[0].get("data-id"): "".join(el.itertext()).strip() for el in doc.findall(".//*[@class='edgeLabel']")}
+    expected = {"join": "AB AC BD CD", "fork-three": "AB AC AD", "flowchart": "AB BC BA",
+                "cycle": "AB BA", "labels": "AB", "wrapped": "AB"}.get(name, "AB AC")
+    assert list(paths) == expected.split() and set(nodes) == set("".join(paths)), (name, paths, nodes)
+    assert labels == {"flowchart": {"L_B_C_0": "是", "L_B_A_0": "否"},
+                      "decision": {"L_A_B_0": "yes", "L_A_C_0": "no"}}.get(name, {}), (name, labels)
+    assert [k for k, v in nodes.items() if v[1] == "polygon"] == {"flowchart": ["B"], "decision": ["A"]}.get(name, [])
+    if name == "wrapped":
+        assert nodes["A"][2] == ["Long sample", "label for node"]
+    if name == "labels":
+        assert nodes["A"][2] == ["Bold", "and Italic", ""] and nodes["B"][2] == ["Strong", "", "Em"]
+    if name.startswith("fork-"):
+        axis = 0 if name in ("fork-lr", "fork-rl") else 1
+        sign = -1 if name in ("fork-bt", "fork-rl") else 1
+        for points in paths.values():
+            assert abs(sign * (points[-1][axis] - points[0][axis]) - 40) < .01
+        assert nodes["B"][0][1 - axis] < nodes["C"][0][1 - axis]
+    print(name, nodes, paths, labels)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
     parser.add_argument("--platform", default="offscreen")
+    parser.add_argument("--flow", action="store_true", help="Check branch, cycle and label geometry")
     args = parser.parse_args()
     binary = args.build.resolve() / "src/qsnote_perf"
     root = args.output.resolve()
-    sources = samples()
-    assert sources.keys() == EXPECTED.keys() | {"error"}
+    sources = flow_samples() if args.flow else samples()
+    if not args.flow:
+        assert sources.keys() == EXPECTED.keys() | {"error"}
     for group in ("reading", "export"):
         folder = root / group
         folder.mkdir(parents=True)
@@ -86,7 +149,9 @@ if __name__ == "__main__":
     (export / "output.json").write_text(json.dumps(results, indent=2, ensure_ascii=False))
     for name in sources:
         diagram = json.loads((reading / f"{name}.json").read_text())
-        if name != "error":
+        if args.flow:
+            verify_flow(name, reading, diagram)
+        elif name != "error":
             verify_svg(name, reading, diagram)
         for mode in ("strict", "loose"):
             result = results[f"{name}.md"][mode]

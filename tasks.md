@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　F11b4a，Mermaid 分支、回边和富文本流程图结构基线。
-- **下一项**　F11b4b，Mermaid 矩形分叉图静态导出。
-- **最近通过**　2026-12-24，F11b3 Mermaid 矩形直链候选阅读，离屏四档缩放和 X11 查找、复制保存通过，预览 5/5、原生阅读 4/4。正式版阅读仍为 WebEngine。
+- **当前任务**　F11b4b，Mermaid 矩形分叉图静态导出。
+- **下一项**　F11b4c，Mermaid 矩形分叉图就地卡片和交互阅读。
+- **最近通过**　2026-12-24，F11b4a Mermaid 流程图 11 组强制 Web 结构基线，F11a 回归 11 组。正式版阅读仍为 WebEngine。
 - **阻塞项**　F09（缺离线 C++ TeX 数学排版库与 OpenType MATH 字体，暂保留 KaTeX 走 WebEngine 回退）、E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -377,7 +377,9 @@
       - 2026-12-24 | `292e217` + MermaidFlowRenderer、InplacePreview、PERF MarkdownPreview 与 ReadingView | Linux Qt 6.4.2 Release。改前 `Wrong backend after Mermaid (native=1, reader=0)`。候选阅读先按整篇判断，混菱形时退回 WebEngine 两图。卡片、导出和阅读共用节点与箭头定位，阅读版按设备像素分别取整字体上下高度，中文回退按整像素字号估算。未验证其他平台字体。
       - 离屏 1×、1.25×、1.5×、2× 和 X11 实窗对照。亮色 700 宽，暗色 320 宽，同页两图及选中“编写”后图框和高亮范围各边差 ≤ 1 逻辑像素。计数 1，实际选中，背景色 #2f8bff。复制和另存均逐像素相同，选中不进入 PNG。双节点、中文三节点离屏 1× 分别 720×114、336×438，X11 为 720×116、336×448，边框与深色像素双向偏差 ≤ 2 物理像素。原 Markmap 计数测试误加选中导致拖动截图多出选区，恢复只计数后通过，Mermaid 保留选中断言。WaveDrom 阅读、F11b1/b2、预览 5/5、原生阅读 4/4、常规构建和 PERF 阅读改动行 clang-tidy 通过。[对照、查找、失败与日志](tests/perf/results/F11b3-292e217-linux/)。
     - [ ] **F11b4**　分支、回边和富文本流程图逐项对照。
-      - [ ] **F11b4a**　分支、回边和富文本的节点、边路径、标注与标签基线。
+      - [x] **F11b4a**　分支、回边和富文本的节点、边路径、标注与标签基线。
+        - 2026-12-24 | `e56bf32` + mermaid_baseline.py | Linux Qt 6.4.2 Release。仅强制 WebEngine 对照。离屏和 X11 阅读 11 例，按节点坐标、边 ID 与 data-points 断言方向、正交折点、二次曲线、末端箭头和标注。两轮严格、宽松导出均离屏，尺寸及 2× PNG 通过。原 F11a 11 例回归通过。
+        - 四向双分叉 360×138，三分叉 552×138，矩形间隙 40。TD 双分叉起点距中心 ±22，LR 为 ±3.5。汇合 360×219，菱形 yes/no 分叉 360×325，双向回边 360×57，文档是/否回边 183×467。长标签分成 Long sample 和 label for node 两行，360×75。粗斜体 360×93，两个节点各三行，末行和中间行分别为空。[输入、HTML、坐标、截图和导出](tests/perf/results/F11b4a-e56bf32-linux/)。
       - [ ] **F11b4b**　矩形分叉图静态导出。
       - [ ] **F11b4c**　矩形分叉图就地卡片和交互阅读。
       - [ ] **F11b4d**　继续核对汇合、菱形、边标注、回边、换行与粗斜体。
@@ -707,6 +709,8 @@ F11b1 运行 `python3 -B tests/perf/mermaid_flow_export.py build-perf/results/me
 F11b2 解包 `tests/perf/results/F11b2-aadf6e0-linux/logs.tar.gz` 后运行 `python3 -B tests/perf/markmap_cards.py --mermaid build-perf/results/mermaid-cards-$(date +%Y%m%d-%H%M%S) --compare 解包目录/web-offscreen`。实窗加 `--platform xcb` 并换用 `web-xcb`。需 Pillow。
 
 F11b3 运行 `python3 -B tests/perf/mermaid_flow_reading.py build-perf/results/mermaid-flow-reading-$(date +%Y%m%d-%H%M%S)`，需 Pillow，另测 `QT_SCALE_FACTOR=1.25`、`1.5`、`2`，实窗加 `--platform xcb`。E04 回归同 F10c。
+
+F11b4a 运行 `python3 -B tests/perf/mermaid_baseline.py --flow build-perf/results/mermaid-flow-baseline-$(date +%Y%m%d-%H%M%S)`，实窗加 `--platform xcb`，需 Pillow。
 
 ### 回归组
 
