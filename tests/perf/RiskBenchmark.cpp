@@ -20,7 +20,9 @@
 #include <QQuickWidget>
 #include <QSettings>
 #include <QSvgRenderer>
+#include <QTextBrowser>
 #include <QTextDocument>
+#include <QTextTable>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -232,9 +234,45 @@ int probeBookArchive() {
     return 0;
 }
 
+class ArchiveBrowser : public QTextBrowser {
+public:
+    BookArchive book;
+
+    QVariant loadResource(int type, const QUrl &url) override {
+        const auto resource = book.resource(url);
+        if (type == QTextDocument::ImageResource) return QImage::fromData(resource.bytes);
+        return resource.bytes;
+    }
+};
+
+static void compareArchiveDisplay(const QString &format, const QString &path) {
+    ArchiveBrowser browser;
+    if (!browser.book.open(path).isEmpty()) qFatal("Cannot open candidate book");
+    browser.resize(900, 640);
+    browser.setSource(browser.book.home);
+    browser.show();
+    waitForEvents(150);
+    const auto a = browser.document()->find("第一栏");
+    const auto b = browser.document()->find("第二栏");
+    const auto link = browser.document()->find("下章");
+    const auto table = link.currentTable();
+    const auto target = browser.book.home.resolved(QUrl(link.charFormat().anchorHref()));
+    const auto image = browser.document()->resource(QTextDocument::ImageResource, QUrl("qsbook://archive/icon.png")).value<QImage>();
+    if (a.isNull() || b.isNull() || !table || table->rows() != 2 || table->columns() != 2
+        || image.width() != 128 || target != QUrl("qsbook://archive/end.html#part")) qFatal("Bad Qt archive resources");
+    const auto first = browser.cursorRect(a);
+    const auto second = browser.cursorRect(b);
+    qInfo() << format << "QTextBrowser" << first << second << "sideBySide" << (first.y() == second.y())
+            << "table" << table->rows() << table->columns() << "image" << image.size() << target;
+    if (!browser.grab().save(format + "-qt.png")) qFatal("Cannot save Qt archive screenshot");
+    browser.setSource(target);
+    if (browser.document()->find("第二章").isNull()) qFatal("Cannot navigate to next chapter");
+}
+
 int probeBookDisplay() {
     for (const QString &format : {"epub", "chm"}) {
         const auto path = QDir::current().absoluteFilePath("test." + format);
+        compareArchiveDisplay(format, path);
         double offset = 0;
         double zoom = 0;
         for (bool restore : {false, true}) {
