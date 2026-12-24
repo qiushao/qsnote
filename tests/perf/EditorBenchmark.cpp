@@ -1028,6 +1028,25 @@ static int checkDiagramCards(bool expectWeb, const QString &mode) {
         return card;
     };
 
+    if (mode == "mermaid-xychart-cards") {
+        const QString project = "```mermaid\nxychart\n    title \"每周完成篇数\"\n    x-axis [\"第一周\", \"第二周\", \"第三周\"]\n    y-axis \"篇数\" 0 --> 10\n    bar [2, 5, 8]\n    line [3, 6, 9]\n```\n";
+        editor.setText(project);
+        const auto card = capture("project", 1);
+        webRequests = 0;
+        editor.setText(project + "\nProse.\n");
+        if (capture("cached-edit", 1, true) != card) qFatal("Diagram prose edit changed image");
+        editor.zoom(2);
+        if (capture("zoom", 1).first.width() <= card.first.width()) qFatal("Diagram did not zoom");
+        webRequests = 0;
+        editor.zoom(0);
+        // At high DPI, two 700x500 cards (regular + zoomed) exceed the 16 MiB history cache.
+        if (capture("unzoom", 1, !expectWeb || editor.devicePixelRatioF() <= 1.0) != card) qFatal("Diagram unzoom changed image");
+        webRequests = 0;
+        editor.setText("```mermaid\nxychart horizontal\n    title \"Score\"\n    x-axis [\"A\", \"B\", \"C\"]\n    y-axis 0 --> 100\n    bar [40, 75, 90]\n```\n\n```mermaid\n%%{init: {'xyChart': {'width': 500}}}%%\nxychart\n    bar [1, 2, 3]\n```\n");
+        capture("mixed", 2, false, 1);
+        return 0;
+    }
+
     if (mode == "mermaid-pie-cards") {
         checkZoom("```mermaid\npie title 时间分配\n    \"研发\" : 6\n    \"文档\" : 3\n    \"发布\" : 1\n```\n");
         editor.setText("```mermaid\npie showData\n    title Budget\n    \"Ops\" : 65\n    \"R&D\" : 35\n```\n\n```mermaid\n%%{init: {'pie': {'textPosition': 0.5}}}%%\npie\n    \"A\" : 1\n    \"B\" : 1\n```\n");
@@ -2422,7 +2441,7 @@ int main(int argc, char **argv) {
     if (mode == "flowchart-cards") return checkFlowchartCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "wavedrom-cards" || mode == "markmap-cards" || mode == "mermaid-flow-cards" || mode == "mermaid-fork-cards" || mode == "mermaid-cycle-cards"
         || mode == "mermaid-decision-cards" || mode == "mermaid-retry-cards" || mode == "mermaid-wrapped-cards"
-        || mode == "mermaid-labels-cards" || mode == "mermaid-sequence-cards" || mode == "mermaid-class-cards" || mode == "mermaid-gantt-cards" || mode == "mermaid-pie-cards")
+        || mode == "mermaid-labels-cards" || mode == "mermaid-sequence-cards" || mode == "mermaid-class-cards" || mode == "mermaid-gantt-cards" || mode == "mermaid-pie-cards" || mode == "mermaid-xychart-cards")
         return checkDiagramCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web", mode);
     if (mode == "card-cache") return checkCardCache();
     if (mode == "article-cards" && argc == 4) return checkArticleCards(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[3]) == "web");

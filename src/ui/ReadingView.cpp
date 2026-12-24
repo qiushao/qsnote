@@ -8,6 +8,7 @@
 #include "core/MermaidClassRenderer.h"
 #include "core/MermaidGanttRenderer.h"
 #include "core/MermaidPieRenderer.h"
+#include "core/MermaidXYChartRenderer.h"
 #include "core/PlantUmlRenderer.h"
 #include "core/PlotRenderer.h"
 #include "core/PyplotRenderer.h"
@@ -850,10 +851,15 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
                                                             view.devicePixelRatioF()); gantt.isValid()) {
                     image = gantt.snapshot();
                     natural = gantt.viewSize();
-                } else {
-                    const MermaidPieRenderer pie(node.text, MermaidPieRenderer::Target::Reading, view.devicePixelRatioF());
+                } else if (const MermaidPieRenderer pie(node.text, MermaidPieRenderer::Target::Reading, view.devicePixelRatioF()); pie.isValid()) {
                     image = pie.snapshot();
                     natural = pie.viewSize();
+                } else {
+                    const qreal dpr = view.devicePixelRatioF();
+                    const qreal bodyWidth = qRound((qCeil(view.width() * dpr) - qFloor((view.width() - viewportWidth) * dpr)) / dpr);
+                    const MermaidXYChartRenderer xy(node.text, MermaidXYChartRenderer::Target::Reading, bodyWidth, dpr);
+                    image = xy.snapshot();
+                    natural = xy.viewSize();
                 }
                 QBuffer buffer;
                 image.save(&buffer, "PNG");
@@ -1485,7 +1491,9 @@ QVariantMap ReadingView::findText() {
             else if (const MermaidGanttRenderer gantt(source, MermaidGanttRenderer::Target::Reading,
                                                       block.blockFormat().property(DiagramSize).toSizeF().width(),
                                                       devicePixelRatioF()); gantt.isValid()) text += gantt.visibleText();
-            else text += MermaidPieRenderer(source, MermaidPieRenderer::Target::Reading, devicePixelRatioF()).visibleText();
+            else if (const MermaidPieRenderer pie(source, MermaidPieRenderer::Target::Reading, devicePixelRatioF()); pie.isValid()) text += pie.visibleText();
+            else text += MermaidXYChartRenderer(source, MermaidXYChartRenderer::Target::Reading,
+                                                viewport()->width(), devicePixelRatioF()).visibleText();
         }
         else if (!block.blockFormat().boolProperty(CodeControl)) text += block.text();
     }
@@ -1525,8 +1533,12 @@ void ReadingView::selectMatch(int start, int end) {
                                                           block.blockFormat().property(DiagramSize).toSizeF().width(),
                                                           devicePixelRatioF()); gantt.isValid())
                     matchedFlow_ = gantt.snapshot({}, start - *it, end - *it);
+                else if (const MermaidPieRenderer pie(source, MermaidPieRenderer::Target::Reading, devicePixelRatioF()); pie.isValid())
+                    matchedFlow_ = pie.snapshot({}, start - *it, end - *it);
                 else
-                    matchedFlow_ = MermaidPieRenderer(source, MermaidPieRenderer::Target::Reading, devicePixelRatioF()).snapshot({}, start - *it, end - *it);
+                    matchedFlow_ = MermaidXYChartRenderer(source, MermaidXYChartRenderer::Target::Reading,
+                                                          qRound((qCeil(width() * devicePixelRatioF()) - qFloor((width() - viewport()->width()) * devicePixelRatioF())) / devicePixelRatioF()),
+                                                          devicePixelRatioF()).snapshot({}, start - *it, end - *it);
             }
             return block.position();
         }

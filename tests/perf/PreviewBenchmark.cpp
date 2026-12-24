@@ -3093,6 +3093,12 @@ int probeReadingMermaidFlow(const QString &backend) {
     findDiagramLabel(preview, web, "研发", true, true);
     capture("pie-found", 1);
     copyAndSaveDiagram(preview, reader, web, pie.center().toPoint(), "pie-");
+    render(preview, "```mermaid\nxychart\n    title \"每周完成篇数\"\n    x-axis [\"第一周\", \"第二周\", \"第三周\"]\n    y-axis \"篇数\" 0 --> 10\n    bar [2, 5, 8]\n    line [3, 6, 9]\n```\n", "xychart");
+    if (native && !preview.findChild<ReadingView *>()) qFatal("Mermaid xychart fell back to WebEngine");
+    const auto xy = capture("xychart", 1);
+    findDiagramLabel(preview, web, "第二周", true, true);
+    capture("xychart-found", 1);
+    copyAndSaveDiagram(preview, reader, web, xy.center().toPoint(), "xychart-");
     if (native) {
         render(preview, basic + "\n```mermaid\nflowchart TD\nA-->B{Ready}\n```\n", "mixed");
         if (preview.findChild<ReadingView *>() || evaluate(webView(preview), "document.querySelectorAll('.diagram svg').length").toInt() != 2)

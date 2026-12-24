@@ -7,6 +7,7 @@ from markmap_export import compare_images
 from mermaid_flow_export import check_pixels
 from mermaid_gantt_export import check_gantt_pixels
 from mermaid_pie_export import check_pie_pixels
+from mermaid_xychart_export import check_xychart_pixels
 from run import launch_environment
 from wavedrom_cards import parse_sizes
 
@@ -18,6 +19,7 @@ if __name__ == "__main__":
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
     parser.add_argument("--web", action="store_true", help="Expect the pre-migration binary")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--xychart", action="store_true", help="Test Mermaid xychart diagrams")
     group.add_argument("--pie", action="store_true", help="Test Mermaid pie charts")
     group.add_argument("--gantt", action="store_true", help="Test Mermaid gantt charts")
     group.add_argument("--class-diagram", action="store_true", help="Test Mermaid class diagrams")
@@ -36,7 +38,9 @@ if __name__ == "__main__":
     binary = args.build.resolve() / "src/qsnote_perf"
     env = launch_environment(root)
     env["QT_QPA_PLATFORM"] = args.platform
-    if args.pie:
+    if args.xychart:
+        mode, records = "mermaid-xychart-cards", 6
+    elif args.pie:
         mode, records = "mermaid-pie-cards", 6
     elif args.gantt:
         mode, records = "mermaid-gantt-cards", 6
@@ -75,6 +79,7 @@ if __name__ == "__main__":
         compare = (compare_images if mode == "markmap-cards"
                    else check_gantt_pixels if mode == "mermaid-gantt-cards"
                    else check_pie_pixels if mode == "mermaid-pie-cards"
+                   else check_xychart_pixels if mode == "mermaid-xychart-cards"
                    else check_pixels)
         expected = parse_sizes((args.compare / "stdout.log").read_text())
         for name, size in expected.items():

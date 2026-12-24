@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　F11h，坐标轴图。
-- **下一项**　G01，图标预览。
-- **最近通过**　2026-12-24，F11f 饼图，严格与宽松各 14 组，预览与导出回归 8/8。正式版阅读仍为 WebEngine。
+- **当前任务**　G01，图标预览。
+- **下一项**　G02，PDF 排版。
+- **最近通过**　2026-12-24，F11h 坐标轴图，严格与宽松各 13 组，预览与导出回归 8/8。正式版阅读仍为 WebEngine。
 - **阻塞项**　F09（缺离线 C++ TeX 数学排版库与 OpenType MATH 字体，暂保留 KaTeX 走 WebEngine 回退）、E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -423,7 +423,9 @@
     - 2026-12-24 | `6b93308` + MarkmapRenderer、ArticleParser、InplacePreview、MarkdownPreview、ArticleRenderer 和网页桥接 | Linux Qt 6.4.2 Release。保留原始围栏和源行，C++ 根据缩进、根标签和常见形状提取等价 Markmap 树。形状、样式类和图标不绘制。工具栏样本由 [旧版 Mermaid](tests/perf/results/F11g-6b93308-linux/mermaid.png) 变为 [Markmap](tests/perf/results/F11g-6b93308-linux/markmap.png)，7 个文字节点、6 条分支、CSS 高度 320。X11 DOM 高度 319.9957，保留初次按整数断言的失败记录，改为同时检查 CSS 320px 和同视口两树的 DOM 矩形完全相同。独立阅读未加载 Mermaid 脚本。
     - 工具栏导出 312×392 → 411×142，网页 1 → 0，帮助样本和六种形状 427×117。严格与宽松均与各自后端的等价 Markmap 逐像素相同。含样式类、图标及粗体的样本、混公式样本分别走网页版 Markmap，不计原生。双根错误保留原 Mermaid 严格阻断、宽松原文与提示。无法安全转换的语法仍走原 Mermaid，未验收任意指令、HTML、复杂 Markdown 或非标准缩进。
     - 离屏和 X11 卡片与等价 Markmap 相同，539×130，请求 0。离屏 1×、2× 及 X11 正式网页路径与 PERF 候选均通过展开折叠、查找、拖动、滚轮、多图、暗色改宽、复制和保存。Web 结构对照 11 组、Markmap 导出 20 组、流程图及错误回退导出 28 组、预览与导出回归 8/8、离线帮助及常规 clang-tidy 构建通过。一次实窗进程中止，重跑通过。[样本、截图、失败与复测](tests/perf/results/F11g-6b93308-linux/)。
-  - [ ] **F11h**　坐标轴图。
+  - [x] **F11h**　坐标轴图。
+    - 2026-12-24 | `98571af` + MermaidXYChartRenderer、ArticleRenderer、InplacePreview、MarkdownPreview、ReadingView | Linux Qt 6.4.2 Release。支持 `xychart`/`xychart-beta`（含 `horizontal` 水平朝向）、标题、类目/线性 `x-axis`、线性 `y-axis`（含省略坐标轴自动推算）、命名与匿名多序列 `bar`/`line`、右侧图例、10 色默认调色板与 d3 线性刻度算法。按 `dominant-baseline="middle"` 与窄视口 `getScreenCTM()` 缩放（含 `Liberation Sans` `hhea` 行距 `2355/2048` 补偿及极小字号 CJK 字形外框）对齐导出、卡片与五档阅读缩放；`%%{init:...}%%` 指令、YAML frontmatter、空图、非法语法及混排未支持图类保持整篇回退。
+    - 严格与宽松各 13 组，8 组原生（文档样本、beta、水平朝向、线性 X 轴、命名图例、无轴推算、多序列及与饼图混排，全部 700×500）、5 组回退，文字/刻度线、柱线绘图掩码与内部 RGB 配色偏差均通过（≤2 物理像素）。离屏（1400×1000 / 缩放 1634×1167）与 X11（1678×1198 / 缩放 1957×1398）卡片各 6 条通过，请求 1→0，混排 2→1（高 DPI 下双 700×500 卡片超 16 MiB 缓存上限淘汰旧图，已按实际策略核对）。离屏 1、1.25、1.5、2 倍与 X11 阅读查找 X 轴类目 `第二周`（1400×1000）、高亮位置误差 ≤1 逻辑像素，复制与另存一致。常规 clang-tidy 构建、离线帮助、直链卡片与回归组 8/8 通过。[原始数据](tests/perf/results/F11h-98571af-linux/)
   - A07 的 [labels.md](tests/perf/risk/labels.md) 使用 b、strong、i 和 em。旧版两节点换行、样式和箭头正确。Qt Markdown 仅显示源码。将同一份已处理的 SVG 按原始矩形交给 QSvgRenderer，isValid 为真，但标签挤在框顶、连线缺失。该试验仍依赖 Mermaid 生成 SVG，不能替代解析和布局。
 
 ## G · 处理其他入口
@@ -770,6 +772,8 @@ F11d 导出运行 `python3 -B tests/perf/mermaid_class_export.py build-perf/resu
 F11e 导出运行 `python3 -B tests/perf/mermaid_gantt_export.py build-perf/results/mermaid-gantt-export-$(date +%Y%m%d-%H%M%S)`，阅读复用 F11b3。卡片解包 `tests/perf/results/F11e-7259977-linux/logs.tar.gz`，按 F11b2 命令改用 `--gantt` 和本项的 web-offscreen、web-xcb 目录。
 
 F11f 导出运行 `python3 -B tests/perf/mermaid_pie_export.py build-perf/results/mermaid-pie-export-$(date +%Y%m%d-%H%M%S)`，阅读复用 F11b3。卡片解包 `tests/perf/results/F11f-56867c5-linux/logs.tar.gz`，按 F11b2 命令改用 `--pie` 和本项的 web-offscreen、web-xcb 目录。
+
+F11h 导出运行 `python3 -B tests/perf/mermaid_xychart_export.py build-perf/results/mermaid-xychart-export-$(date +%Y%m%d-%H%M%S)`，阅读复用 F11b3。卡片解包 `tests/perf/results/F11h-98571af-linux/logs.tar.gz`，按 F11b2 命令改用 `--xychart` 和本项的 web-offscreen、web-xcb 目录。
 
 ### 回归组
 

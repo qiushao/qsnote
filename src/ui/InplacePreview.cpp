@@ -12,6 +12,7 @@
 #include "core/MermaidClassRenderer.h"
 #include "core/MermaidGanttRenderer.h"
 #include "core/MermaidPieRenderer.h"
+#include "core/MermaidXYChartRenderer.h"
 #include "core/MathStylesheet.h"
 #include "core/PlantUmlRenderer.h"
 #include "core/PlotRenderer.h"
@@ -276,7 +277,9 @@ InplacePreview::Image InplacePreview::diagramCard(const Request &request) const 
             return card;
         if (auto card = paint(MermaidGanttRenderer(request.text, MermaidGanttRenderer::Target::Card, graphWidth())); !card.pixmap.isNull())
             return card;
-        return paint(MermaidPieRenderer(request.text, MermaidPieRenderer::Target::Card));
+        if (auto card = paint(MermaidPieRenderer(request.text, MermaidPieRenderer::Target::Card)); !card.pixmap.isNull())
+            return card;
+        return paint(MermaidXYChartRenderer(request.text, MermaidXYChartRenderer::Target::Card));
     }
     return paint(MarkmapRenderer(request.text));
 }
