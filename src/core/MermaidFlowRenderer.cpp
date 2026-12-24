@@ -1,6 +1,7 @@
 #include "MermaidFlowRenderer.h"
 
 #include <QFontInfo>
+#include <QHash>
 #include <QPainter>
 #include <QPainterPath>
 #include <QRegularExpression>
@@ -19,9 +20,11 @@ QFont labelFont(bool card = false) {
 
 // Mermaid's default neo rectangle and CSS drop-shadow(1px 2px 2px #b9b9b9).
 constexpr int nodeWidth = 152;
+constexpr qreal wrapWidth = 120;
 // In-place Mermaid renders HTML labels (24 px line height), export uses SVG text.
 constexpr int cardHeight = 48;
 constexpr int exportHeight = 41;
+constexpr qreal svgLineStep = 17.6;
 constexpr int gap = 40;
 constexpr int margin = 8;
 
@@ -51,9 +54,43 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
     const auto lines = source.trimmed().split('\n');
     direction_ = header.match(lines.first().trimmed()).captured(1);
     if (direction_.isEmpty()) return;
-    QStringList labels;
+    QList<QStringList> labels;
     QStringList ids;
-    const QFontMetricsF metrics(labelFont());
+    const QFontMetricsF metrics(labelFont(target == Target::Card));
+    auto wrapLabel = [&](const QString &label, bool diamond) -> QStringList {
+        if (metrics.horizontalAdvance(label) <= wrapWidth) return {label};
+        if (diamond) return {};
+        QStringList wrapped;
+        QString current;
+        for (const auto &word : label.split(' ')) {
+            const auto candidate = current.isEmpty() ? word : current + ' ' + word;
+            if (metrics.horizontalAdvance(candidate) <= wrapWidth) {
+                current = candidate;
+                continue;
+            }
+            if (!current.isEmpty()) {
+                // HTML cards use white-space: break-spaces, keeping the trailing space in line width.
+                wrapped.append(target == Target::Card ? current + ' ' : current);
+                current.clear();
+            }
+            if (metrics.horizontalAdvance(word) <= wrapWidth) {
+                current = word;
+                continue;
+            }
+            // Only split pure CJK runs without spaces, where HTML and SVG break identically.
+            if (!std::all_of(word.cbegin(), word.cend(), [](QChar ch) { return ch.unicode() >= 0x4E00 && ch.unicode() <= 0x9FFF; }))
+                return {};
+            for (const QChar ch : word) {
+                if (!current.isEmpty() && metrics.horizontalAdvance(current + ch) > wrapWidth) {
+                    wrapped.append(current);
+                    current.clear();
+                }
+                current += ch;
+            }
+        }
+        if (!current.isEmpty()) wrapped.append(current);
+        return wrapped;
+    };
     bool firstLabelled = false;
     for (int i = 1; i < lines.size(); ++i) {
         const auto parts = lines[i].split("-->");
@@ -80,7 +117,7 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
             auto part = parts[j].trimmed();
             if (j > 0 && part.startsWith('|')) {
                 const auto annotation = edge.match(part);
-                if (!annotation.hasMatch() || metrics.horizontalAdvance(annotation.captured(1)) > nodeWidth - 24) return;
+                if (!annotation.hasMatch() || metrics.horizontalAdvance(annotation.captured(1)) > wrapWidth) return;
                 if (ids.size() == 1) firstLabelled = true;
                 edgeLabels_.append(annotation.captured(1));
                 part.remove(0, annotation.capturedLength());
@@ -89,7 +126,8 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
             const auto match = node.match(part);
             if (!match.hasMatch()) return;
             const auto id = match.captured(1);
-            if (match.capturedLength(3) > 0) {
+            const bool isDiamond = match.capturedLength(3) > 0;
+            if (isDiamond) {
                 if (ids.size() > 1 || diamondIndex_ >= 0) return;
                 diamondIndex_ = static_cast<int>(ids.size());
             }
@@ -100,9 +138,9 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
                 continue;
             }
             ids.append(id);
-            const auto label = match.captured(match.lastCapturedIndex());
-            if (metrics.horizontalAdvance(label) > nodeWidth - 24) return;
-            labels.append(label);
+            const auto wrapped = wrapLabel(match.captured(match.lastCapturedIndex()), isDiamond);
+            if (wrapped.isEmpty()) return;
+            labels.append(wrapped);
         }
     }
     const bool horizontal = direction_ == "LR" || direction_ == "RL";
@@ -124,8 +162,11 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
     };
     qreal extent = margin;
     qreal maxHeight = 0;
-    for (const auto &label : labels_) {
-        const qreal height = target == Target::Card ? cardHeight : lineHeight(label) + 24;
+    for (const auto &lines : labels) {
+        const auto extra = static_cast<qreal>(lines.size() - 1);
+        const qreal height = target == Target::Card
+            ? cardHeight + extra * 24.
+            : lineHeight(lines.join(QString())) + extra * svgLineStep + 24;
         maxHeight = qMax(maxHeight, height);
         nodes_.append(QRectF(horizontal ? extent : margin, horizontal ? margin : extent, nodeWidth, height));
         extent += (horizontal ? nodeWidth : height) + gap;
@@ -173,12 +214,31 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
             deepest = qMax(deepest, leaf.bottom());
         }
         cross += margin - gap;
-        if (horizontal) rootRect.moveCenter({rootRect.center().x(), cross / 2});
-        else rootRect.moveCenter({cross / 2, rootRect.center().y()});
+        const qreal centerY = (nodes_[1 + (lastBranch - 1) / 2].center().y() + nodes_[1 + lastBranch / 2].center().y()) / 2;
+        if (horizontal) {
+            if (centerY - rootRect.height() / 2 < margin || centerY + rootRect.height() / 2 > cross - margin) {
+                labels_.clear();
+                return;
+            }
+            rootRect.moveCenter({rootRect.center().x(), centerY});
+        } else {
+            rootRect.moveCenter({cross / 2, rootRect.center().y()});
+        }
         if (join_) {
+            if (!horizontal) {
+                const qreal midY = (rootRect.bottom() + gap + deepest) / 2;
+                for (int i = 1; i <= lastBranch; ++i) nodes_[i].moveCenter({nodes_[i].center().x(), midY});
+            }
             auto &end = nodes_.last();
-            if (horizontal) end.moveTopLeft({nodes_[lastBranch].right() + gap, (cross - end.height()) / 2});
-            else end.moveTopLeft({rootRect.left(), deepest + gap});
+            if (horizontal) {
+                if (centerY - end.height() / 2 < margin || centerY + end.height() / 2 > cross - margin) {
+                    labels_.clear();
+                    return;
+                }
+                end.moveCenter({nodes_[lastBranch].right() + gap + end.width() / 2, centerY});
+            } else {
+                end.moveTopLeft({rootRect.left(), deepest + gap});
+            }
             deepest = end.bottom();
         }
         size_ = horizontal ? QSizeF(nodes_.last().right() + margin, cross) : QSizeF(cross, deepest + margin);
@@ -193,12 +253,23 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
         }
         return;
     }
+    if (cycle_ && horizontal && !qFuzzyCompare(nodes_.first().height(), nodes_[1].height())) {
+        // Unequal heights bend both cycle edges at separate x coordinates, adding 20 px separation.
+        nodes_[1].translate(20, 0);
+        extent += 20;
+    }
     size_ = QSizeF(horizontal ? extent - gap + margin : nodeWidth + 2 * margin,
                    horizontal ? maxHeight + 2 * margin : extent - gap + margin);
     for (auto &rect : nodes_) {
         if (horizontal) rect.moveCenter({rect.center().x(), size_.height() / 2});
         if (reverse) rect.moveCenter(QPointF(size_.width(), size_.height()) - rect.center());
     }
+}
+
+QString MermaidFlowRenderer::visibleText() const {
+    QString text = edgeLabels_.join(QString());
+    for (const auto &lines : labels_) text += lines.join(QString());
+    return text;
 }
 
 QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
@@ -220,7 +291,12 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
     painter.setRenderHint(QPainter::Antialiasing);
     const QColor ink("#333333");
-    const auto shadow = nodeShadow(card ? cardHeight : exportHeight);
+    QHash<int, QImage> shadows;
+    auto rectShadow = [&](int height) -> const QImage & {
+        auto it = shadows.find(height);
+        if (it == shadows.end()) it = shadows.insert(height, nodeShadow(height));
+        return it.value();
+    };
     painter.setFont(labelFont(card));
     const QFontMetricsF metrics(painter.font());
     auto drawEdge = [&](int source, int target, qreal startPort, qreal endPort) {
@@ -242,7 +318,7 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
         QPainterPath shaft(QPointF(source == diamondIndex_ ? -std::abs(startPort) : 0., startPort));
         if (!qFuzzyIsNull(endY - startPort)) {
             const qreal bend = std::copysign(qMin(10. / std::sqrt(2.), std::abs(endY - startPort) / 2), endY - startPort);
-            const qreal mid = backward ? length - gap / 2. : gap / 2.;
+            const qreal mid = (backward || (cycle_ && count == 2) || (join_ && target == count - 1)) ? length - gap / 2. : gap / 2.;
             shaft.lineTo(mid - std::abs(bend), startPort);
             shaft.quadTo(mid, startPort, mid, startPort + bend);
             shaft.lineTo(mid, endY - bend);
@@ -273,14 +349,13 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
         if (join_) drawEdge(i, count - 1, 0, port(nodes_.last()));
     }
     int offset = 0;
-    auto drawLabel = [&](const QString &label, const QRectF &rect, qreal baseline, qreal height, bool edge) {
+    auto drawLabel = [&](const QString &label, const QRectF &rect, qreal baseline, qreal lineTop, qreal height, bool edge) {
         const auto origin = rect.center() + QPointF(-metrics.horizontalAdvance(label) / 2, baseline);
         const int length = static_cast<int>(label.size());
         if (start < end && start < offset + length && end > offset) {
             const auto left = metrics.horizontalAdvance(label, qMax(0, start - offset));
             const auto right = metrics.horizontalAdvance(label, qMin(length, end - offset));
-            const qreal top = edge ? rect.top() + 2 : rect.center().y() + (qRound(height) - height) / 2 - qRound(metrics.ascent() / 2.);
-            painter.fillRect(QRectF(origin.x() + left, top, right - left, height), QColor(edge ? "#1571e2" : "#2f8bff"));
+            painter.fillRect(QRectF(origin.x() + left, lineTop, right - left, height), QColor(edge ? "#1571e2" : "#2f8bff"));
         }
         offset += length;
         painter.setPen(ink);
@@ -289,7 +364,7 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
     for (int i = 0; i < edgeLabels_.size(); ++i) {
         const auto &box = edgeBoxes_[i];
         painter.fillRect(box, QColor(232, 232, 232, 102));
-        drawLabel(edgeLabels_[i], box, 16. - box.height() / 2, box.height() - 4, true);
+        drawLabel(edgeLabels_[i], box, 16. - box.height() / 2, box.top() + 2, box.height() - 4, true);
     }
     for (int i = 0; i < count; ++i) {
         const auto &rect = nodes_[i];
@@ -310,11 +385,21 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
             painter.drawRect(square);
             painter.restore();
         } else {
-            painter.drawImage(rect.adjusted(-margin, -margin, margin, margin), shadow);
+            painter.drawImage(rect.adjusted(-margin, -margin, margin, margin), rectShadow(qRound(rect.height())));
             painter.drawRect(rect);
         }
-        const qreal height = rect.height() - (diamond ? 150 : 24);
-        drawLabel(labels_[i], rect, card ? 5. : 16. - height / 2, height, false);
+        const auto &lines = labels_[i];
+        const int lineCount = static_cast<int>(lines.size());
+        const qreal step = card ? 24. : svgLineStep;
+        const qreal textHeight = rect.height() - (diamond ? 150 : 24);
+        const qreal singleHeight = textHeight - (lineCount - 1) * step;
+        for (int k = 0; k < lineCount; ++k) {
+            const qreal baseline = card ? 5. + (k - (lineCount - 1) / 2.) * 24. : 16. - textHeight / 2 + k * svgLineStep;
+            const qreal lineCenterY = rect.center().y() - textHeight / 2 + singleHeight / 2 + k * step;
+            const qreal lineTop = lineCenterY + (qRound(singleHeight) - singleHeight) / 2 - qRound(metrics.ascent() / 2.);
+            const qreal highlightHeight = lineCount > 1 ? qMax(singleHeight, metrics.lineSpacing()) : singleHeight;
+            drawLabel(lines[k], rect, baseline, lineTop, highlightHeight, false);
+        }
     }
     return image;
 }

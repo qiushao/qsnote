@@ -54,6 +54,19 @@ decisions = {
     "decision-plain": fence("graph TB\nA{OK} --> B\nA --> C"),
     "rect-labels": fence("graph TD\nA[OK] -->|yes| B\nA -->|no| C"),
 }
+wrapped = {
+    "wrapped": flows["wrapped"],
+    "wrapped-td": fence("flowchart TD\nA[Long sample label for node] --> B[End]"),
+    "wrapped-bt": fence("flowchart BT\nA[Long sample label for node] --> B[End]"),
+    "wrapped-rl": fence("flowchart RL\nA[Long sample label for node] --> B[End]"),
+    "wrapped-cn": fence("flowchart LR\nA[这是一个用于测试自动换行的中文长节点标签] --> B[结束]"),
+    "wrapped-4lines": fence("flowchart LR\nA[Long sample label for a very long rectangular node text] --> B[End]"),
+    "wrapped-fork-td": fence("flowchart TD\nA[Long sample label for node] --> B[One]\nA --> C[Two]"),
+    "wrapped-fork-lr": fence("flowchart LR\nA[Start] --> B[Long sample label for node]\nA --> C[Two]"),
+    "wrapped-join": fence("flowchart TD\nA[Start] --> B[Long sample label for node]\nA --> C[Two]\nB --> D[End]\nC --> D"),
+    "wrapped-cycle": fence("flowchart LR\nA[Long sample label for node] --> B[End] --> A"),
+    "wrapped-retry": fence("flowchart TD\nA[Long sample label for node] --> B{OK?}\nB -->|yes| C[Post]\nB -->|no| A"),
+}
 fallback = {
     "retry-partial": fence("graph TD\nA-->B{OK}\nB-->|yes|C\nB-->A"),
     "retry-misplaced": fence("graph TD\nA-->|go|B\nB-->C\nB-->|no|A"),
@@ -69,7 +82,8 @@ fallback = {
     "long-cycle": fence("graph LR\nA-->B-->C-->A"),
     "self-cycle": fence("graph LR\nA-->A"),
     "fork-self": fence("flowchart TD\nA-->B\nA-->A"),
-    "wrapped": fence("flowchart LR\n A[Long sample label for node] --> B[End]"),
+    "wrapped-word": fence("flowchart LR\nA[Supercalifragilisticexpialidocious] --> B[End]"),
+    "wrapped-diamond": fence("flowchart TD\nA{Long sample decision label?} -->|yes| B[Go]\nA -->|no| C[Stop]"),
     "roots": fence("mindmap\n    A\n    B"),
     "math": "$x$\n\n" + baseline["basic"],
 }
@@ -133,7 +147,7 @@ if __name__ == "__main__":
     binary = args.build.resolve() / "src/qsnote_perf"
     root = args.output.resolve()
     # The probe keeps its page once created, so each fallback needs a fresh process.
-    for group, cases in [("decisions", decisions), ("forks", forks), ("chains", chains)] + [(key, {key: value}) for key, value in fallback.items()]:
+    for group, cases in [("wrapped", wrapped), ("decisions", decisions), ("forks", forks), ("chains", chains)] + [(key, {key: value}) for key, value in fallback.items()]:
         web, native = (root / group / b for b in ("web", "native"))
         reference = capture(web, cases, True)
         actual = capture(native, cases, False)
