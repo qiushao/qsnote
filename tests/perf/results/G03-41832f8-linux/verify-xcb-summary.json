@@ -1,0 +1,817 @@
+{
+  "book-dark": {
+    "qt": {
+      "bookmarks": [
+        {
+          "level": 0,
+          "page": 1,
+          "title": "第一章 概览",
+          "x": 42.52000045776367,
+          "y": 57.26995849609375
+        },
+        {
+          "children": [
+            {
+              "level": 1,
+              "page": 3,
+              "title": "长表与宽图",
+              "x": 42.52000045776367,
+              "y": 57.260009765625
+            },
+            {
+              "children": [
+                {
+                  "level": 2,
+                  "page": 8,
+                  "title": "附节 细节校验",
+                  "x": 42.52000045776367,
+                  "y": 57.239990234375
+                }
+              ],
+              "level": 1,
+              "page": 7,
+              "title": "第三级子节目录",
+              "x": 42.52000045776367,
+              "y": 57.239990234375
+            }
+          ],
+          "level": 0,
+          "page": 2,
+          "title": "第二部分 数据",
+          "x": 42.52000045776367,
+          "y": 57.260009765625
+        }
+      ],
+      "loaded": true,
+      "pageCount": 9,
+      "pages": [
+        {
+          "heightPt": 842,
+          "textLen": 59,
+          "widthPt": 595
+        },
+        {
+          "heightPt": 842,
+          "textLen": 201,
+          "widthPt": 595
+        },
+        {
+          "heightPt": 842,
+          "textLen": 7,
+          "widthPt": 595
+        },
+        {
+          "heightPt": 842,
+          "textLen": 753,
+          "widthPt": 595
+        },
+        {
+          "heightPt": 842,
+          "textLen": 845,
+          "widthPt": 595
+        },
+        {
+          "heightPt": 842,
+          "textLen": 845,
+          "widthPt": 595
+        },
+        {
+          "heightPt": 842,
+          "textLen": 110,
+          "widthPt": 595
+        },
+        {
+          "heightPt": 842,
+          "textLen": 7,
+          "widthPt": 595
+        },
+        {
+          "heightPt": 842,
+          "textLen": 24,
+          "widthPt": 595
+        }
+      ],
+      "search": {
+        "Row001": [
+          3
+        ],
+        "Row080": [
+          6
+        ],
+        "computeSum": [
+          1
+        ],
+        "第一章": [
+          0,
+          1
+        ]
+      },
+      "raw": {
+        "bytes": 159240,
+        "link_annots": 16,
+        "goto_actions": 14,
+        "uris": [
+          "https://example.com/qsnote"
+        ],
+        "dest_refs_count": 0,
+        "has_dests_dict": false,
+        "has_classic_xref": true,
+        "has_xref_stream": false,
+        "image_xobjects": 4
+      },
+      "rendered_pages": [
+        {
+          "page": 1,
+          "png": "page-1.png",
+          "bg_rgb": [
+            18,
+            21,
+            27
+          ],
+          "margins_mm": {
+            "left": 15.7,
+            "right": 0.0,
+            "top": 0.0,
+            "bottom": 0.0
+          },
+          "has_table_header": false,
+          "row_count": 0,
+          "row_range": null
+        },
+        {
+          "page": 2,
+          "png": "page-2.png",
+          "bg_rgb": [
+            18,
+            21,
+            27
+          ],
+          "margins_mm": {
+            "left": 15.1,
+            "right": 0.0,
+            "top": 0.0,
+            "bottom": 0.0
+          },
+          "has_table_header": false,
+          "row_count": 0,
+          "row_range": null
+        },
+        {
+          "page": 3,
+          "png": "page-3.png",
+          "bg_rgb": [
+            18,
+            21,
+            27
+          ],
+          "margins_mm": {
+            "left": 15.1,
+            "right": 0.0,
+            "top": 0.0,
+            "bottom": 0.0
+          },
+          "has_table_header": false,
+          "row_count": 0,
+          "row_range": null
+        },
+        {
+          "page": 4,
+          "png": "page-4.png",
+          "bg_rgb": [
+            18,
+            21,
+            27
+          ],
+          "margins_mm": {
+            "left": 15.1,
+            "right": 0.0,
+            "top": 0.0,
+            "bottom": 0.0
+          },
+          "has_table_header": true,
+          "row_count": 23,
+          "row_range": [
+            "Row001",
+            "Row023"
+          ]
+        },
+        {
+          "page": 5,
+          "png": "page-5.png",
+          "bg_rgb": [
+            18,
+            21,
+            27
+          ],
+          "margins_mm": {
+            "left": 15.2,
+            "right": 0.0,
+            "top": 0.0,
+            "bottom": 0.0
+          },
+          "has_table_header": true,
+          "row_count": 27,
+          "row_range": [
+            "Row024",
+            "Row050"
+          ]
+        },
+        {
+          "page": 6,
+          "png": "page-6.png",
+          "bg_rgb": [
+            18,
+            21,
+            27
+          ],
+          "margins_mm": {
+            "left": 15.2,
+            "right": 0.0,
+            "top": 0.0,
+            "bottom": 0.0
+          },
+          "has_table_header": true,
+          "row_count": 27,
+          "row_range": [
+            "Row051",
+            "Row077"
+          ]
+        },
+        {
+          "page": 7,
+          "png": "page-7.png",
+          "bg_rgb": [
+            18,
+            21,
+            27
+          ],
+          "margins_mm": {
+            "left": 15.1,
+            "right": 0.0,
+            "top": 0.0,
+            "bottom": 0.0
+          },
+          "has_table_header": true,
+          "row_count": 3,
+          "row_range": [
+            "Row078",
+            "Row080"
+          ]
+        },
+        {
+          "page": 8,
+          "png": "page-8.png",
+          "bg_rgb": [
+            18,
+            21,
+            27
+          ],
+          "margins_mm": {
+            "left": 15.1,
+            "right": 0.0,
+            "top": 0.0,
+            "bottom": 0.0
+          },
+          "has_table_header": false,
+          "row_count": 0,
+          "row_range": null
+        },
+        {
+          "page": 9,
+          "png": "page-9.png",
+          "bg_rgb": [
+            18,
+            21,
+            27
+          ],
+          "margins_mm": {
+            "left": 15.2,
+            "right": 0.0,
+            "top": 0.0,
+            "bottom": 0.0
+          },
+          "has_table_header": false,
+          "row_count": 0,
+          "row_range": null
+        }
+      ]
+    },
+    "qtReopen": {
+      "navigatedPage": 8,
+      "opened": true,
+      "outlineTopItems": 2,
+      "outlineTotalItems": 5,
+      "reopened": true,
+      "restoredPage": 8
+    }
+  },
+  "book-light": {
+    "qt": {
+      "bookmarks": [
+        {
+          "level": 0,
+          "page": 1,
+          "title": "第一章 概览",
+          "x": 42.52000045776367,
+          "y": 57.26995849609375
+        },
+        {
+          "children": [
+            {
+              "level": 1,
+              "page": 3,
+              "title": "长表与宽图",
+              "x": 42.52000045776367,
+              "y": 57.260009765625
+            },
+            {
+              "children": [
+                {
+                  "level": 2,
+                  "page": 8,
+                  "title": "附节 细节校验",
+                  "x": 42.52000045776367,
+                  "y": 57.239990234375
+                }
+              ],
+              "level": 1,
+              "page": 7,
+              "title": "第三级子节目录",
+              "x": 42.52000045776367,
+              "y": 57.239990234375
+            }
+          ],
+          "level": 0,
+          "page": 2,
+          "title": "第二部分 数据",
+          "x": 42.52000045776367,
+          "y": 57.260009765625
+        }
+      ],
+      "loaded": true,
+      "pageCount": 9,
+      "pages": [
+        {
+          "heightPt": 842,
+          "textLen": 59,
+          "widthPt": 595
+        },
+        {
+          "heightPt": 842,
+          "textLen": 201,
+          "widthPt": 595
+        },
+        {
+          "heightPt": 842,
+          "textLen": 7,
+          "widthPt": 595
+        },
+        {
+          "heightPt": 842,
+          "textLen": 753,
+          "widthPt": 595
+        },
+        {
+          "heightPt": 842,
+          "textLen": 845,
+          "widthPt": 595
+        },
+        {
+          "heightPt": 842,
+          "textLen": 845,
+          "widthPt": 595
+        },
+        {
+          "heightPt": 842,
+          "textLen": 110,
+          "widthPt": 595
+        },
+        {
+          "heightPt": 842,
+          "textLen": 7,
+          "widthPt": 595
+        },
+        {
+          "heightPt": 842,
+          "textLen": 24,
+          "widthPt": 595
+        }
+      ],
+      "search": {
+        "Row001": [
+          3
+        ],
+        "Row080": [
+          6
+        ],
+        "computeSum": [
+          1
+        ],
+        "中英文混排": [
+          1
+        ],
+        "第一章": [
+          0,
+          1
+        ]
+      },
+      "raw": {
+        "bytes": 159120,
+        "link_annots": 16,
+        "goto_actions": 14,
+        "uris": [
+          "https://example.com/qsnote"
+        ],
+        "dest_refs_count": 0,
+        "has_dests_dict": false,
+        "has_classic_xref": true,
+        "has_xref_stream": false,
+        "image_xobjects": 4
+      },
+      "rendered_pages": [
+        {
+          "page": 1,
+          "png": "page-1.png",
+          "bg_rgb": [
+            255,
+            255,
+            255
+          ],
+          "margins_mm": {
+            "left": 15.7,
+            "right": 137.0,
+            "top": 16.6,
+            "bottom": 239.0
+          },
+          "has_table_header": false,
+          "row_count": 0,
+          "row_range": null
+        },
+        {
+          "page": 2,
+          "png": "page-2.png",
+          "bg_rgb": [
+            255,
+            255,
+            255
+          ],
+          "margins_mm": {
+            "left": 15.1,
+            "right": 15.1,
+            "top": 22.4,
+            "bottom": 115.5
+          },
+          "has_table_header": false,
+          "row_count": 0,
+          "row_range": null
+        },
+        {
+          "page": 3,
+          "png": "page-3.png",
+          "bg_rgb": [
+            255,
+            255,
+            255
+          ],
+          "margins_mm": {
+            "left": 15.1,
+            "right": 142.4,
+            "top": 22.4,
+            "bottom": 267.1
+          },
+          "has_table_header": false,
+          "row_count": 0,
+          "row_range": null
+        },
+        {
+          "page": 4,
+          "png": "page-4.png",
+          "bg_rgb": [
+            255,
+            255,
+            255
+          ],
+          "margins_mm": {
+            "left": 15.1,
+            "right": 78.2,
+            "top": 22.4,
+            "bottom": 18.1
+          },
+          "has_table_header": true,
+          "row_count": 23,
+          "row_range": [
+            "Row001",
+            "Row023"
+          ]
+        },
+        {
+          "page": 5,
+          "png": "page-5.png",
+          "bg_rgb": [
+            255,
+            255,
+            255
+          ],
+          "margins_mm": {
+            "left": 15.2,
+            "right": 78.2,
+            "top": 17.8,
+            "bottom": 18.3
+          },
+          "has_table_header": true,
+          "row_count": 27,
+          "row_range": [
+            "Row024",
+            "Row050"
+          ]
+        },
+        {
+          "page": 6,
+          "png": "page-6.png",
+          "bg_rgb": [
+            255,
+            255,
+            255
+          ],
+          "margins_mm": {
+            "left": 15.2,
+            "right": 78.2,
+            "top": 18.0,
+            "bottom": 18.1
+          },
+          "has_table_header": true,
+          "row_count": 27,
+          "row_range": [
+            "Row051",
+            "Row077"
+          ]
+        },
+        {
+          "page": 7,
+          "png": "page-7.png",
+          "bg_rgb": [
+            255,
+            255,
+            255
+          ],
+          "margins_mm": {
+            "left": 15.1,
+            "right": 15.6,
+            "top": 18.0,
+            "bottom": 98.4
+          },
+          "has_table_header": true,
+          "row_count": 3,
+          "row_range": [
+            "Row078",
+            "Row080"
+          ]
+        },
+        {
+          "page": 8,
+          "png": "page-8.png",
+          "bg_rgb": [
+            255,
+            255,
+            255
+          ],
+          "margins_mm": {
+            "left": 15.1,
+            "right": 136.2,
+            "top": 22.4,
+            "bottom": 267.1
+          },
+          "has_table_header": false,
+          "row_count": 0,
+          "row_range": null
+        },
+        {
+          "page": 9,
+          "png": "page-9.png",
+          "bg_rgb": [
+            255,
+            255,
+            255
+          ],
+          "margins_mm": {
+            "left": 15.2,
+            "right": 142.4,
+            "top": 22.4,
+            "bottom": 244.7
+          },
+          "has_table_header": false,
+          "row_count": 0,
+          "row_range": null
+        }
+      ]
+    },
+    "qtReopen": {
+      "navigatedPage": 8,
+      "opened": true,
+      "outlineTopItems": 2,
+      "outlineTotalItems": 5,
+      "reopened": true,
+      "restoredPage": 8
+    }
+  },
+  "math": {
+    "qt": {
+      "bookmarks": [
+        {
+          "level": 0,
+          "page": 1,
+          "title": "公式章节",
+          "x": 42.52000045776367,
+          "y": 57.26995849609375
+        }
+      ],
+      "loaded": true,
+      "pageCount": 2,
+      "pages": [
+        {
+          "heightPt": 842,
+          "textLen": 11,
+          "widthPt": 595
+        },
+        {
+          "heightPt": 842,
+          "textLen": 21,
+          "widthPt": 595
+        }
+      ],
+      "search": {
+        "公式排版": [
+          1
+        ],
+        "行内公式": [
+          1
+        ]
+      },
+      "raw": {
+        "bytes": 21514,
+        "link_annots": 1,
+        "goto_actions": 1,
+        "uris": [],
+        "dest_refs_count": 0,
+        "has_dests_dict": false,
+        "has_classic_xref": true,
+        "has_xref_stream": false,
+        "image_xobjects": 4
+      },
+      "rendered_pages": [
+        {
+          "page": 1,
+          "png": "page-1.png",
+          "bg_rgb": [
+            255,
+            255,
+            255
+          ],
+          "margins_mm": {
+            "left": 15.7,
+            "right": 167.7,
+            "top": 16.6,
+            "bottom": 265.4
+          },
+          "has_table_header": false,
+          "row_count": 0,
+          "row_range": null
+        },
+        {
+          "page": 2,
+          "png": "page-2.png",
+          "bg_rgb": [
+            255,
+            255,
+            255
+          ],
+          "margins_mm": {
+            "left": 15.1,
+            "right": 96.2,
+            "top": 22.4,
+            "bottom": 224.4
+          },
+          "has_table_header": false,
+          "row_count": 0,
+          "row_range": null
+        }
+      ]
+    },
+    "qtReopen": {
+      "navigatedPage": 1,
+      "opened": true,
+      "outlineTopItems": 1,
+      "outlineTotalItems": 1,
+      "reopened": true,
+      "restoredPage": 0
+    }
+  },
+  "single-outline": {
+    "qt": {
+      "bookmarks": [
+        {
+          "children": [
+            {
+              "level": 1,
+              "page": 1,
+              "title": "代码与图表",
+              "x": 42.52000045776367,
+              "y": 274.01995849609375
+            }
+          ],
+          "level": 0,
+          "page": 1,
+          "title": "简介与排版",
+          "x": 42.52000045776367,
+          "y": 103.76995849609375
+        }
+      ],
+      "loaded": true,
+      "pageCount": 2,
+      "pages": [
+        {
+          "heightPt": 842,
+          "textLen": 22,
+          "widthPt": 595
+        },
+        {
+          "heightPt": 842,
+          "textLen": 201,
+          "widthPt": 595
+        }
+      ],
+      "search": {
+        "computeSum": [
+          1
+        ],
+        "代码与图表": [
+          0,
+          1
+        ],
+        "简介与排版": [
+          0,
+          1
+        ]
+      },
+      "raw": {
+        "bytes": 65392,
+        "link_annots": 4,
+        "goto_actions": 2,
+        "uris": [
+          "https://example.com/qsnote"
+        ],
+        "dest_refs_count": 0,
+        "has_dests_dict": false,
+        "has_classic_xref": true,
+        "has_xref_stream": false,
+        "image_xobjects": 3
+      },
+      "rendered_pages": [
+        {
+          "page": 1,
+          "png": "page-1.png",
+          "bg_rgb": [
+            255,
+            255,
+            255
+          ],
+          "margins_mm": {
+            "left": 15.7,
+            "right": 152.8,
+            "top": 16.6,
+            "bottom": 256.4
+          },
+          "has_table_header": false,
+          "row_count": 0,
+          "row_range": null
+        },
+        {
+          "page": 2,
+          "png": "page-2.png",
+          "bg_rgb": [
+            255,
+            255,
+            255
+          ],
+          "margins_mm": {
+            "left": 15.1,
+            "right": 15.1,
+            "top": 22.4,
+            "bottom": 115.5
+          },
+          "has_table_header": false,
+          "row_count": 0,
+          "row_range": null
+        }
+      ]
+    },
+    "qtReopen": {
+      "navigatedPage": 1,
+      "opened": true,
+      "outlineTopItems": 1,
+      "outlineTotalItems": 2,
+      "reopened": true,
+      "restoredPage": 0
+    }
+  }
+}

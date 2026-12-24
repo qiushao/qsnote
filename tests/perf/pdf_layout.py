@@ -99,24 +99,36 @@ def render_and_measure(pdf_path: Path, out_dir: Path):
     return pages
 
 
+def flatten_bookmarks(items):
+    out = []
+    for it in items:
+        out.append((it["level"], it["title"], it["page"], it["x"], it["y"]))
+        out.extend(flatten_bookmarks(it.get("children", [])))
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
-    parser.add_argument("--verify", action="store_true", help="Assert G02 layout, text, links, dark bg, and A4 bounds")
+    parser.add_argument("--platform", default="offscreen")
+    parser.add_argument("--verify", action="store_true", help="Assert G02/G03 layout, bookmarks, links, reopen, dark bg, and A4 bounds")
     args = parser.parse_args()
 
     binary = args.build.resolve() / "src/qsnote_perf"
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=True)
     env = launch_environment(out)
+    env["QT_QPA_PLATFORM"] = args.platform
+    if args.platform == "offscreen":
+        env["QT_QUICK_BACKEND"] = "software"
     subprocess.run([binary, "pdf-layout"], cwd=out, env=env, check=True, timeout=180)
     qt_report = json.loads((out / "pdf-report.json").read_text())
 
     summary = {}
     for name, backends in qt_report.items():
         case_summary = {}
-        for backend in ("web", "qt"):
+        for backend in [b for b in ("web", "qt") if b in backends]:
             pdf_path = out / name / f"{backend}.pdf"
             raw = inspect_pdf_raw(pdf_path)
             pages = render_and_measure(pdf_path, out / name / f"{backend}-pages")
@@ -131,10 +143,8 @@ def main():
                 for p in info["pages"]:
                     assert abs(p["widthPt"] - 595.28) <= 1.5 and abs(p["heightPt"] - 841.89) <= 1.5, (name, backend, p)
                 if backend == "qt":
-                    # All queried terms must be searchable in Qt PDF.
                     for term, hits in info["search"].items():
                         assert hits, (name, backend, "missing search hit", term)
-                    # Internal anchors must be rewritten to PDF /GoTo, never left as /URI (#...).
                     assert all(not u.startswith("#") for u in raw["uris"]), (name, raw["uris"])
                     assert raw["goto_actions"] >= 1, (name, raw)
                     if name != "math":
@@ -144,13 +154,41 @@ def main():
                         assert total_rows == 80, (name, total_rows)
                         table_pages = [p for p in pages if p["row_count"] > 0]
                         assert len(table_pages) >= 3 and all(p["has_table_header"] for p in table_pages), (name, table_pages)
+                        flat = flatten_bookmarks(info["bookmarks"])
+                        expected = [
+                            (0, "第一章 概览", 1),
+                            (0, "第二部分 数据", 2),
+                            (1, "长表与宽图", 3),
+                            (1, "第三级子节目录", 7),
+                            (2, "附节 细节校验", 8),
+                        ]
+                        assert [(l, t, p) for l, t, p, _, _ in flat] == expected, (name, flat)
+                        assert all(40.0 <= x <= 45.0 and 40.0 <= y <= 80.0 for _, _, _, x, y in flat), (name, flat)
+                    elif name == "single-outline":
+                        flat = flatten_bookmarks(info["bookmarks"])
+                        assert [(l, t, p) for l, t, p, _, _ in flat] == [(0, "简介与排版", 1), (1, "代码与图表", 1)], (name, flat)
+                        # Second heading on the same page must have a strictly lower (larger top-down) Y coordinate.
+                        assert flat[0][4] + 100.0 < flat[1][4], (name, flat)
+                    elif name == "math":
+                        flat = flatten_bookmarks(info["bookmarks"])
+                        assert [(l, t, p) for l, t, p, _, _ in flat] == [(0, "公式章节", 1)], (name, flat)
                     if name == "book-dark":
                         assert all(max(p["bg_rgb"]) < 60 for p in pages), (name, [p["bg_rgb"] for p in pages])
                     elif name == "book-light":
                         assert all(min(p["bg_rgb"]) > 240 for p in pages), (name, [p["bg_rgb"] for p in pages])
-                        # Verify 15mm left margin (~14.5..16mm) on content pages.
                         for p in pages:
                             assert p["margins_mm"] and p["margins_mm"]["left"] >= 14.5, (name, p)
+        if "qtReopen" in backends:
+            case_summary["qtReopen"] = backends["qtReopen"]
+            if args.verify:
+                r = backends["qtReopen"]
+                expected_nav = {"book-light": 8, "book-dark": 8, "single-outline": 1, "math": 1}[name]
+                expected_total = {"book-light": 5, "book-dark": 5, "single-outline": 2, "math": 1}[name]
+                assert r["opened"] and r["reopened"], (name, r)
+                assert r["outlineTotalItems"] == expected_total, (name, r)
+                assert r["navigatedPage"] == expected_nav, (name, r)
+                if name in ("book-light", "book-dark"):
+                    assert r["restoredPage"] == expected_nav, (name, r)
         summary[name] = case_summary
     (out / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2))
     print(json.dumps(summary, ensure_ascii=False, indent=2))

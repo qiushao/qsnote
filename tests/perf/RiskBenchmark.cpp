@@ -5,6 +5,7 @@
 #include "ui/SiteNavigationIconPicker.h"
 #include "ui/SitePreviewDialog.h"
 #include <QDir>
+#include <QElapsedTimer>
 #include <QEventLoop>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -14,10 +15,13 @@
 #include <QPdfDocument>
 #include <QPdfSearchModel>
 #include <QPdfWriter>
+#include <QQuickItem>
+#include <QQuickWidget>
 #include <QSettings>
 #include <QSvgRenderer>
 #include <QTextDocument>
 #include <QTimer>
+#include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QWebEngineScript>
 #include <QWebEngineView>
@@ -444,6 +448,8 @@ int probePdfLayout() {
             book.notes.append(Note{"ch1", {}, "第一章 概览", ch1, false, {}, "ch1.md"});
             book.notes.append(Note{"part1", {}, "第二部分 数据", {}, true, {}, {}});
             book.notes.append(Note{"ch2", "part1", "长表与宽图", ch2, false, {}, "ch2.md"});
+            book.notes.append(Note{"sub1", "part1", "第三级子节目录", {}, true, {}, {}});
+            book.notes.append(Note{"ch3", "sub1", "附节 细节校验", "## 附节正文\n\n三级书签落点验证。\n", false, {}, "ch3.md"});
         }
         return book;
     };
@@ -468,22 +474,73 @@ int probePdfLayout() {
         const auto book = makeBook(spec.name, spec.math);
         const QString noteId = spec.singleDoc ? "ch1" : QString();
         const QString caseDir = QDir(work).filePath(spec.name);
-        QDir().mkpath(caseDir + "/web");
         QDir().mkpath(caseDir + "/qt");
-        QString errWeb, errQt;
-        const auto webPath = EbookExporter::exportBook(book, noteId, EbookExporter::Format::Pdf, caseDir + "/web", &errWeb);
-        if (webPath.isEmpty()) qFatal("Web PDF failed for %s: %s", qPrintable(spec.name), qPrintable(errWeb));
-        const auto qtPath = EbookExporter::exportBookPdfQt(book, noteId, caseDir + "/qt", &errQt);
+        QString errQt;
+        const auto qtPath = EbookExporter::exportBook(book, noteId, EbookExporter::Format::Pdf, caseDir + "/qt", &errQt);
         if (qtPath.isEmpty()) qFatal("Qt PDF failed for %s: %s", qPrintable(spec.name), qPrintable(errQt));
 
-        QFile::remove(caseDir + "/web.pdf");
         QFile::remove(caseDir + "/qt.pdf");
-        QFile::copy(webPath, caseDir + "/web.pdf");
         QFile::copy(qtPath, caseDir + "/qt.pdf");
 
         QJsonObject entry;
-        entry["web"] = inspectPdfFile(caseDir + "/web.pdf", spec.searchTerms);
         entry["qt"] = inspectPdfFile(caseDir + "/qt.pdf", spec.searchTerms);
+
+        // Reopen the generated PDF from disk inside EbookReader, verify multi-level outline,
+        // jump to the deepest bookmark, close, and reopen to confirm position persistence.
+        {
+            QJsonObject reopen;
+            int navigatedPage = -1;
+            int topItems = 0;
+            int totalItems = 0;
+            {
+                EbookReader reader(caseDir + "/qt.pdf", nullptr);
+                auto *quick = reader.findChild<QQuickWidget *>();
+                if (!quick || !quick->rootObject()) qFatal("Cannot open EbookReader for %s", qPrintable(spec.name));
+                reader.resize(800, 600);
+                reader.show();
+                QElapsedTimer waitClock;
+                waitClock.start();
+                while (!quick->rootObject()->property("restored").toBool() && waitClock.elapsed() < 10000) waitForEvents(10);
+                reopen["opened"] = quick->rootObject()->property("restored").toBool();
+                QTreeWidget tree;
+                reader.populateOutline(&tree);
+                topItems = tree.topLevelItemCount();
+                QTreeWidgetItem *deepest = nullptr;
+                QList<QTreeWidgetItem *> stack;
+                for (int i = 0; i < topItems; ++i) stack.append(tree.topLevelItem(i));
+                for (qsizetype i = 0; i < stack.size(); ++i) {
+                    auto *it = stack.at(i);
+                    ++totalItems;
+                    deepest = it;
+                    for (int c = 0; c < it->childCount(); ++c) stack.append(it->child(c));
+                }
+                if (deepest) {
+                    const auto target = deepest->data(0, Qt::UserRole + 2);
+                    reader.openOutlineTarget(target);
+                    waitForEvents(250);
+                    navigatedPage = reader.outlinePosition();
+                }
+                reader.hide();
+            }
+            {
+                EbookReader reopened(caseDir + "/qt.pdf", nullptr);
+                auto *quick = reopened.findChild<QQuickWidget *>();
+                reopened.resize(800, 600);
+                reopened.show();
+                QElapsedTimer waitClock;
+                waitClock.start();
+                while (quick && quick->rootObject() && !quick->rootObject()->property("restored").toBool()
+                       && waitClock.elapsed() < 10000) waitForEvents(10);
+                waitForEvents(100);
+                reopen["reopened"] = quick && quick->rootObject() && quick->rootObject()->property("restored").toBool();
+                reopen["restoredPage"] = reopened.outlinePosition();
+                reopened.hide();
+            }
+            reopen["outlineTopItems"] = topItems;
+            reopen["outlineTotalItems"] = totalItems;
+            reopen["navigatedPage"] = navigatedPage;
+            entry["qtReopen"] = reopen;
+        }
         report[spec.name] = entry;
     }
     QSettings().setValue("Appearance/mode", "light");

@@ -1,0 +1,16 @@
+41832f8f985ef7fd00502ad2cc4596797b78f3b1
+ M src/core/EbookExporter.cpp
+ M src/core/EbookExporter.h
+ M tasks.md
+ M tests/perf/RiskBenchmark.cpp
+ M tests/perf/pdf_layout.py
+?? tests/perf/results/G03-41832f8-linux/
+Linux sandbox 6.17.0-22-generic #22~24.04.1-Ubuntu SMP PREEMPT_DYNAMIC Thu Mar 26 15:25:54 UTC 2 x86_64 x86_64 x86_64 GNU/Linux
+QMake version 3.1
+Using Qt version 6.4.2 in /usr/lib/x86_64-linux-gnu
+cmake version 3.28.3
+g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+Python 3.12.3
+CMAKE_BUILD_TYPE:STRING=Release
+QSNOTE_BUILD_PERF:BOOL=ON
+QSNOTE_CLANG_TIDY_ENABLE:BOOL=OFF

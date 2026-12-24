@@ -12,9 +12,6 @@ public:
     // Creates a new file, adding a numeric suffix if the name already exists.
     static QString exportBook(const Notebook &book, const QString &noteId, Format format,
                               const QString &directory, QString *error, const ProgressCallback &progress = {});
-    // Experimental Qt QPdfWriter PDF exporter (G02); Format::Pdf still uses printToPdf until G03.
-    static QString exportBookPdfQt(const Notebook &book, const QString &noteId,
-                                   const QString &directory, QString *error, const ProgressCallback &progress = {});
     static QString chmCompiler();
 };
 
