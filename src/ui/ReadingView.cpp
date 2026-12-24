@@ -1,5 +1,6 @@
 #include "ReadingView.h"
 #include "core/ArticleParser.h"
+#include "core/FlowchartRenderer.h"
 #include "core/GraphvizRenderer.h"
 #include "core/LayerArchRenderer.h"
 #include "core/PlantUmlRenderer.h"
@@ -738,6 +739,7 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
             const bool layerArchBlock = node.isLayerArch();
             const bool simplePlotBlock = node.isSimplePlot();
             const bool functionPlotBlock = node.isFunctionPlot();
+            const bool flowchartBlock = node.isFlowchart();
             const bool pyplotBlock = node.isPyplot();
             if (node.type == CMARK_NODE_CODE_BLOCK) ++diagramIndex;
             const qreal baseLeft = block.leftMargin();
@@ -767,13 +769,16 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
                     interactivePlots.insert(diagId, {node.text, available, plot.plotArea, plot.naturalSize,
                                                      plot.xLog, plot.yLog, plot.xInvert, plot.yInvert, plot.state, plot.image});
                 }
+            } else if (flowchartBlock) {
+                const auto flow = FlowchartRenderer::render(node.text, 2.0, 1.0);
+                diagramEntry = {flow.png, flow.image, flow.error, flow.naturalSize};
             } else if (pyplotBlock) {
                 const auto entry = pyplot.value(pyplotIndex++);
                 diagramEntry = {entry.first, entry.second.first, entry.second.second, QSizeF(entry.second.first.size())};
             }
-            const bool diagramSuccess = (plantUmlBlock || graphvizBlock || layerArchBlock || simplePlotBlock || functionPlotBlock || pyplotBlock)
+            const bool diagramSuccess = (plantUmlBlock || graphvizBlock || layerArchBlock || simplePlotBlock || functionPlotBlock || flowchartBlock || pyplotBlock)
                 && diagramEntry.error.isEmpty() && !diagramEntry.image.isNull();
-            const bool rawError = (plantUmlBlock || graphvizBlock || layerArchBlock || simplePlotBlock || functionPlotBlock) && !diagramSuccess;
+            const bool rawError = (plantUmlBlock || graphvizBlock || layerArchBlock || simplePlotBlock || functionPlotBlock || flowchartBlock) && !diagramSuccess;
             const auto gap = list >= 0 && list == previousList ? 0 : qMax(previousMargin, diagramSuccess ? 16. : size * (heading ? 1.2 : 1.));
             block.setLineHeight(size * (heading ? 1.35 : spacing), QTextBlockFormat::FixedHeight);
             if (heading) {

@@ -1,0 +1,26 @@
+=== web ===
+basic 269.75 99.95 151.37 377.50
+copied 304x756
+saved-basic 304x756
+complex 87.57 31.08 523.24 288.30
+saved-complex 1048x578
+err-dark PRE 20.00 31.98 660.39 111.30
+err-dark P 20.00 159.27 660.39 28.00
+err-light PRE 20.00 31.98 660.39 111.30
+err-light P 20.00 159.27 660.39 28.00
+=== native ===
+basic 270.32 100.39 151.35 377.15
+copied 304x756
+saved-basic 304x756
+complex 88.52 32.00 522.95 287.97
+saved-complex 1046x576
+err-dark PRE 20.00 32.00 660.00 113.81
+err-dark P 20.00 161.80 660.00 28.00
+err-light PRE 20.00 32.00 660.00 113.81
+err-light P 20.00 161.80 660.00 28.00
+mixed fallback OK
+Traceback (most recent call last):
+  File "/home/qiushao/sources/clion-projects/qsnote/tests/perf/flowchart_reading.py", line 62, in <module>
+    assert abs(a - b) <= 1.0, (prefix, tag, werr[tag], nerr[tag])
+           ^^^^^^^^^^^^^^^^^
+AssertionError: ('err-dark', 'PRE', [20.0, 31.98, 660.39, 111.3], [20.0, 32.0, 660.0, 113.81])

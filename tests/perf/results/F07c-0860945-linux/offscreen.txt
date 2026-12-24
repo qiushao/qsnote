@@ -1,0 +1,21 @@
+=== web ===
+basic 270.14 99.84 151.70 378.12
+copied 304x758
+saved-basic 304x758
+complex 88.09 31.66 523.80 288.77
+saved-complex 1048x578
+err-dark PRE 20.00 32.00 660.00 114.78
+err-dark P 20.00 162.78 660.00 28.00
+err-light PRE 20.00 32.00 660.00 114.78
+err-light P 20.00 162.78 660.00 28.00
+=== native ===
+basic 270.32 100.39 151.35 377.15
+copied 304x756
+saved-basic 304x756
+complex 88.52 32.00 522.95 287.97
+saved-complex 1046x576
+err-dark PRE 20.00 32.00 660.00 114.80
+err-dark P 20.00 162.78 660.00 28.00
+err-light PRE 20.00 32.00 660.00 114.80
+err-light P 20.00 162.78 660.00 28.00
+mixed fallback OK

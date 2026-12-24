@@ -2639,6 +2639,254 @@ int probeReadingFunctionPlot(const QString &backend) {
     return 0;
 }
 
+int probeReadingFlowchart(const QString &backend) {
+    if (backend != "native" && backend != "web") qFatal("Unknown reading backend");
+    const bool native = backend == "native";
+    QSettings().setValue("Appearance/mode", "light");
+    qApp->setProperty("nativeReading", native);
+
+    MarkdownPreview preview;
+    preview.resize(700, 520);
+    preview.show();
+    preview.setFocus();
+
+    const QString basicDoc =
+        "# Flowchart\n\n"
+        "```flow\n"
+        "st=>start: Start\n"
+        "write=>operation: Write\n"
+        "check=>condition: Ready?\n"
+        "finish=>end: Publish\n"
+        "st->write->check\n"
+        "check(yes)->finish\n"
+        "check(no)->write\n"
+        "```\n";
+    render(preview, basicDoc, "basic");
+    auto *reader = preview.findChild<ReadingView *>();
+    if (bool(reader) != native || bool(preview.findChild<QWebEngineView *>()) == native)
+        qFatal("Wrong backend after Flowchart (native=%d, reader=%d)", int(native), int(bool(reader)));
+    auto *web = native ? nullptr : &webView(preview);
+    waitForEvents(180);
+    if (!preview.grab().save("light.png")) qFatal("Cannot capture light");
+
+    auto diagramRects = [&] {
+        QList<QRectF> rects;
+        if (native) {
+            const int scroll = reader->verticalScrollBar()->value();
+            for (auto block = reader->document()->begin(); block.isValid(); block = block.next()) {
+                const auto style = block.blockFormat();
+                if (!style.hasProperty(FigureImage)) continue;
+                const auto rect = reader->document()->documentLayout()->blockBoundingRect(block);
+                rects.append(style.property(FigureRect).toRectF().translated(rect.topLeft() - QPointF(0, scroll)));
+            }
+        } else {
+            const auto list = evaluate(*web, R"JS([...document.querySelectorAll('.diagram svg')].map(svg => {
+                const r = svg.getBoundingClientRect();
+                return [r.x, r.y, r.width, r.height];
+            }))JS").toList();
+            for (const auto &entry : list) {
+                const auto values = entry.toList();
+                rects.append({values[0].toDouble(), values[1].toDouble(), values[2].toDouble(), values[3].toDouble()});
+            }
+        }
+        return rects;
+    };
+
+    const auto rects = diagramRects();
+    if (rects.size() != 1) qFatal("Expected 1 Flowchart diagram, got %lld", qlonglong(rects.size()));
+    printf("basic %.2f %.2f %.2f %.2f\n", rects[0].x(), rects[0].y(), rects[0].width(), rects[0].height());
+    fflush(stdout);
+
+    // Search finds heading and does not match flowchart syntax arrows.
+    preview.showFind();
+    if (web) evaluate(*web, "true");
+    auto *dialog = preview.findChild<FindReplaceDialog *>();
+    auto *query = dialog->findChild<QComboBox *>("findText");
+    auto *resultLabel = dialog->findChild<QLabel *>("findResult");
+    auto countMatches = [&](const QString &term) {
+        query->setEditText(term);
+        dialog->findChild<QPushButton *>("findAction2")->click();
+        return resultLabel->text();
+    };
+    if (!countMatches("=>condition:").startsWith("0 ")) qFatal("Search matched Flowchart source: %s", qPrintable(resultLabel->text()));
+    if (!countMatches("Flowchart").startsWith("1 ")) qFatal("Search missed heading: %s", qPrintable(resultLabel->text()));
+    dialog->close();
+
+    auto triggerMenu = [&](const QPoint &pos, const QString &actionText, const QString &savePath = {}) {
+        QTimer timer;
+        bool triggered = false;
+        bool saved = savePath.isEmpty();
+        QObject::connect(&timer, &QTimer::timeout, [&] {
+            if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+                for (auto *action : menu->actions()) {
+                    if (action->text() == actionText) {
+                        action->trigger();
+                        triggered = true;
+                        menu->close();
+                        if (saved) timer.stop();
+                        return;
+                    }
+                }
+                qFatal("Missing context menu action: %s", qPrintable(actionText));
+            }
+            if (!savePath.isEmpty()) {
+                if (auto *file = qobject_cast<QFileDialog *>(QApplication::activeModalWidget())) {
+                    file->findChild<QLineEdit *>("fileNameEdit")->setText(savePath);
+                    static_cast<QDialog *>(file)->accept();
+                    saved = true;
+                    timer.stop();
+                }
+            }
+        });
+        timer.start(25);
+        preview.setFocus();
+        if (native) {
+            QContextMenuEvent event(QContextMenuEvent::Mouse, pos, reader->viewport()->mapToGlobal(pos));
+            QApplication::sendEvent(reader->viewport(), &event);
+        } else {
+            auto *surface = web->focusProxy();
+            for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent click(type, pos, surface->mapToGlobal(pos), Qt::RightButton,
+                                  type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
+                QApplication::sendEvent(surface, &click);
+            }
+        }
+        for (int i = 0; i < 250 && (!triggered || !saved); ++i) waitForEvents(20);
+        timer.stop();
+        if (!triggered || !saved) qFatal("Context menu action timed out: %s", qPrintable(actionText));
+    };
+
+    QApplication::clipboard()->clear();
+    triggerMenu(rects[0].center().toPoint(), "复制图片");
+    for (int i = 0; i < 200 && QApplication::clipboard()->image().isNull(); ++i) waitForEvents(15);
+    const auto copied = QApplication::clipboard()->image();
+    if (copied.isNull() || !copied.save("copied.png")) qFatal("Missing copied Flowchart image");
+    printf("copied %dx%d\n", copied.width(), copied.height());
+
+    const auto savedPath = QDir::current().absoluteFilePath("saved-basic.png");
+    triggerMenu(rects[0].center().toPoint(), "保存图片…", savedPath);
+    for (int i = 0; i < 200 && !QFileInfo::exists(savedPath); ++i) waitForEvents(15);
+    const QImage savedImg(savedPath);
+    if (savedImg.isNull()) qFatal("Missing saved Flowchart image");
+    printf("saved-basic %dx%d\n", savedImg.width(), savedImg.height());
+
+    if (native) {
+        auto clickLeft = [&](const QPoint &pos) {
+            auto *surface = reader->viewport()->childAt(pos);
+            if (!surface) surface = reader->viewport();
+            const auto point = surface->mapFrom(&preview, pos);
+            for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type, point, surface->mapToGlobal(point), Qt::LeftButton,
+                                  type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+                QApplication::sendEvent(surface, &event);
+            }
+            waitForEvents(180);
+        };
+        clickLeft(rects[0].center().toPoint());
+        auto *viewer = reader->viewport()->findChild<QAbstractButton *>();
+        if (!viewer || !viewer->isVisible()) qFatal("Flowchart zoom viewer did not open");
+        if (!preview.grab().save("zoom.png")) qFatal("Cannot capture zoom");
+        clickLeft(preview.rect().center());
+        viewer = reader->viewport()->findChild<QAbstractButton *>();
+        if (viewer && viewer->isVisible()) qFatal("Flowchart zoom viewer did not close");
+    }
+
+    // Dark theme + multi-direction annotations + parallel jump arc.
+    QSettings().setValue("Appearance/mode", "dark");
+    preview.applyReaderSettings();
+    const QString complexDoc =
+        "```flowchart\n"
+        "st=>start: Start\n"
+        "op1=>operation: Step 1\n"
+        "op2=>operation: Step 2\n"
+        "cond=>condition: Choice?\n"
+        "op3=>operation: Left Branch\n"
+        "e=>end: End\n"
+        "st(right)->op1(bottom)->cond\n"
+        "cond(yes@Accept, bottom)->op2(right)->e\n"
+        "cond(no@Retry, right)->op3(top)->op1\n"
+        "```\n";
+    render(preview, complexDoc, "complex");
+    waitForEvents(180);
+    const auto cRects = diagramRects();
+    if (cRects.size() != 1) qFatal("Missing complex Flowchart diagram");
+    if (!preview.grab().save("dark-complex.png")) qFatal("Cannot capture dark-complex");
+    printf("complex %.2f %.2f %.2f %.2f\n", cRects[0].x(), cRects[0].y(), cRects[0].width(), cRects[0].height());
+
+    const auto complexPath = QDir::current().absoluteFilePath("saved-complex.png");
+    triggerMenu(cRects[0].center().toPoint(), "保存图片…", complexPath);
+    for (int i = 0; i < 200 && !QFileInfo::exists(complexPath); ++i) waitForEvents(15);
+    const QImage complexImg(complexPath);
+    if (complexImg.isNull()) qFatal("Missing saved complex Flowchart image");
+    printf("saved-complex %dx%d\n", complexImg.width(), complexImg.height());
+
+    // Error layout in dark & light themes + search + recovery.
+    const QString badDoc = "```flowchart\nst=>unknown: Bad\ne=>end: End\nst->e\n```\n";
+    render(preview, badDoc, "bad");
+    waitForEvents(180);
+    if (!diagramRects().isEmpty()) qFatal("Unexpected diagram on Flowchart error");
+    if (!preview.grab().save("error-dark.png")) qFatal("Cannot capture error-dark");
+
+    auto printErrorLayout = [&](const char *phase) {
+        if (native) {
+            QRectF errorRect;
+            for (auto block = reader->document()->begin(); block.isValid(); block = block.next()) {
+                const auto style = block.blockFormat();
+                const auto r = reader->document()->documentLayout()->blockBoundingRect(block);
+                if (style.hasProperty(RawCodeHeight)) {
+                    const QRectF panel(r.x() + style.leftMargin() - 16, r.y() - 16, r.width() + 32, style.doubleProperty(RawCodeHeight));
+                    printf("%s PRE %.2f %.2f %.2f %.2f\n", phase, panel.x(), panel.y(), panel.width(), panel.height());
+                } else if (!style.boolProperty(CodeLine) && !block.text().isEmpty()) {
+                    const QRectF line(r.x(), r.y(), r.width(), block.layout()->lineCount() * style.lineHeight());
+                    errorRect = errorRect.isNull() ? line : errorRect.united(line);
+                }
+            }
+            if (!errorRect.isNull())
+                printf("%s P %.2f %.2f %.2f %.2f\n", phase, errorRect.x(), errorRect.y(), errorRect.width(), errorRect.height());
+        } else {
+            const auto items = evaluate(*web, R"JS([...document.querySelectorAll('#content article pre, #content article p.render-error')].map(el => {
+                const r = el.getBoundingClientRect();
+                return [el.tagName, r.x, r.y, r.width, r.height];
+            }))JS").toList();
+            for (const auto &entry : items) {
+                const auto v = entry.toList();
+                printf("%s %s %.2f %.2f %.2f %.2f\n", phase, qPrintable(v[0].toString()), v[1].toDouble(), v[2].toDouble(),
+                       v[3].toDouble(), v[4].toDouble());
+            }
+        }
+        fflush(stdout);
+    };
+    printErrorLayout("err-dark");
+
+    preview.showFind();
+    if (web) evaluate(*web, "true");
+    if (!countMatches("st=>unknown: Bad").startsWith("1 ")) qFatal("Search missed Flowchart error source");
+    if (!countMatches("图表渲染失败：").startsWith("1 ")) qFatal("Search missed Flowchart error prefix");
+    dialog->close();
+
+    QSettings().setValue("Appearance/mode", "light");
+    preview.applyReaderSettings();
+    waitForEvents(180);
+    if (!preview.grab().save("error-light.png")) qFatal("Cannot capture error-light");
+    printErrorLayout("err-light");
+
+    render(preview, basicDoc, "recovered");
+    waitForEvents(180);
+    if (diagramRects().size() != 1) qFatal("Did not recover from Flowchart error");
+
+    // Mixed $x$ + flowchart falls back cleanly to WebEngine.
+    if (native) {
+        MarkdownPreview mixed;
+        mixed.resize(700, 520);
+        mixed.show();
+        render(mixed, "$x$\n\n```flow\nst=>start: Start\ne=>end: End\nst->e\n```\n", "mixed");
+        if (mixed.findChild<ReadingView *>() || !mixed.findChild<QWebEngineView *>()) qFatal("Mixed Flowchart did not fall back");
+        if (evaluate(webView(mixed), "document.querySelectorAll('.diagram svg').length").toInt() != 1) qFatal("Missing mixed Flowchart svg");
+        printf("mixed fallback OK\n");
+    }
+    return 0;
+}
+
 int probeReadingFind(const QString &backend) {
     if (backend != "native" && backend != "web") qFatal("Unknown reading backend");
     const bool native = backend == "native";

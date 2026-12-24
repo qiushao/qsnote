@@ -2055,6 +2055,7 @@ int probeReadingGraphviz(const QString &backend);
 int probeReadingLayerArch(const QString &backend);
 int probeReadingPlot(const QString &backend);
 int probeReadingFunctionPlot(const QString &backend);
+int probeReadingFlowchart(const QString &backend);
 int probeReadingFind(const QString &backend);
 int probeReadingPosition(const QString &backend);
 int probeHeadings(const QString &backend);
@@ -2081,7 +2082,8 @@ int main(int argc, char **argv) {
                      || QString::fromLocal8Bit(argv[1]) == "reading-graphviz"
                      || QString::fromLocal8Bit(argv[1]) == "reading-layer-arch"
                      || QString::fromLocal8Bit(argv[1]) == "reading-plot"
-                     || QString::fromLocal8Bit(argv[1]) == "reading-function-plot"))
+                     || QString::fromLocal8Bit(argv[1]) == "reading-function-plot"
+                     || QString::fromLocal8Bit(argv[1]) == "reading-flowchart"))
         QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc, argv);
     QSettings().setValue("General/checkUpdatesOnStartup", false);
@@ -2097,6 +2099,7 @@ int main(int argc, char **argv) {
     if (mode == "reading-layer-arch" && argc == 3) return probeReadingLayerArch(argv[2]);
     if (mode == "reading-plot" && argc == 3) return probeReadingPlot(argv[2]);
     if (mode == "reading-function-plot" && argc == 3) return probeReadingFunctionPlot(argv[2]);
+    if (mode == "reading-flowchart" && argc == 3) return probeReadingFlowchart(argv[2]);
     if (mode == "reading-find" && argc == 3) return probeReadingFind(argv[2]);
     if (mode == "reading-position" && argc == 3) return probeReadingPosition(argv[2]);
     if (mode == "reading-headings" && argc == 3) return probeHeadings(argv[2]);
