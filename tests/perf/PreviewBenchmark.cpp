@@ -3051,6 +3051,12 @@ int probeReadingMermaidFlow(const QString &backend) {
     findDiagramLabel(preview, web, "yes", true, true);
     capture("decision-found", 1);
     copyAndSaveDiagram(preview, reader, web, decision.center().toPoint(), "decision-");
+    render(preview, "```mermaid\nflowchart TD\nA[编写文档] --> B{示例通过？}\nB -->|是| C[发布]\nB -->|否| A\n```\n", "retry");
+    if (native && !preview.findChild<ReadingView *>()) qFatal("Mermaid retry fell back to WebEngine");
+    const auto retry = capture("retry", 1);
+    findDiagramLabel(preview, web, "否", true, true);
+    capture("retry-found", 1);
+    copyAndSaveDiagram(preview, reader, web, retry.center().toPoint(), "retry-");
     if (native) {
         render(preview, basic + "\n```mermaid\nflowchart TD\nA-->B{Ready}\n```\n", "mixed");
         if (preview.findChild<ReadingView *>() || evaluate(webView(preview), "document.querySelectorAll('.diagram svg').length").toInt() != 2)

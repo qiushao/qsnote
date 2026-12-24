@@ -43,7 +43,7 @@ QImage nodeShadow(int nodeHeight, int width = nodeWidth) {
 }
 
 MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, qreal readingScale) : target_(target) {
-    // Accept a chain, a two-node cycle or one level of branches from a single root.
+    // Accept a chain, a two-node cycle with optional exit or one level of branches from a single root.
     // Reject the whole block on any unconsumed syntax, including reserved keywords.
     static const QRegularExpression header(R"(^(?:graph|flowchart)[ \t]+(TD|TB|BT|LR|RL)$)");
     static const QRegularExpression node(R"(^([A-Z])(?:\[([\p{L}\p{N}]+(?: [\p{L}\p{N}]+)*)\]|\{([\p{L}\p{N}]+(?: [\p{L}\p{N}]+)*[?？]?)\})?$)");
@@ -54,8 +54,10 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
     QStringList labels;
     QStringList ids;
     const QFontMetricsF metrics(labelFont());
+    bool firstLabelled = false;
     for (int i = 1; i < lines.size(); ++i) {
         const auto parts = lines[i].split("-->");
+        bool retryEdge = false;
         if (i > 1) {
             const auto from = parts.first().trimmed();
             if (i == 2 && ids.size() == 2 && from == ids.first()) fork_ = true;
@@ -68,6 +70,10 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
                 }
                 if (i == 3 && lines.size() == 5 && from == ids[1]) join_ = true;
                 else if (from != ids.first() || ids.size() >= 4) return;
+            } else if (ids.size() == 3 && from == ids[1]) {
+                // A -> B, B -> C, B -> A. Only the two outgoing edges of B may have labels.
+                if (firstLabelled || i != lines.size() - 1 || parts.size() != 2) return;
+                retryEdge = true;
             } else if (parts.size() < 2 || from != ids.last()) return;
         }
         for (int j = i == 1 ? 0 : 1; j < parts.size(); ++j) {
@@ -75,18 +81,20 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
             if (j > 0 && part.startsWith('|')) {
                 const auto annotation = edge.match(part);
                 if (!annotation.hasMatch() || metrics.horizontalAdvance(annotation.captured(1)) > nodeWidth - 24) return;
+                if (ids.size() == 1) firstLabelled = true;
                 edgeLabels_.append(annotation.captured(1));
                 part.remove(0, annotation.capturedLength());
             }
+            if (retryEdge && part != ids.first()) return;
             const auto match = node.match(part);
             if (!match.hasMatch()) return;
             const auto id = match.captured(1);
             if (match.capturedLength(3) > 0) {
-                if (!ids.isEmpty()) return;
-                diamond_ = true;
+                if (ids.size() > 1 || diamondIndex_ >= 0) return;
+                diamondIndex_ = static_cast<int>(ids.size());
             }
             if (ids.contains(id)) {
-                if (fork_ || ids.size() != 2 || id != ids.first() || match.capturedLength(2) > 0
+                if (fork_ || (!retryEdge && ids.size() != 2) || id != ids.first() || match.lastCapturedIndex() != 1
                     || i != lines.size() - 1 || j != parts.size() - 1) return;
                 cycle_ = true;
                 continue;
@@ -99,9 +107,11 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
     }
     const bool horizontal = direction_ == "LR" || direction_ == "RL";
     const bool reverse = direction_ == "BT" || direction_ == "RL";
-    if (diamond_ || !edgeLabels_.isEmpty()) {
+    const bool retry = cycle_ && labels.size() == 3;
+    if (retry || diamondIndex_ >= 0 || !edgeLabels_.isEmpty()) {
         // A partly labelled fork puts its children on different ranks.
-        if (horizontal || !fork_ || labels.size() != 3 || (!edgeLabels_.isEmpty() && edgeLabels_.size() != 2)) return;
+        if (horizontal || (!fork_ && !retry) || labels.size() != 3 || (!edgeLabels_.isEmpty() && edgeLabels_.size() != 2)) return;
+        if (diamondIndex_ >= 0 && diamondIndex_ != (retry ? 1 : 0)) return;
     }
     labels_ = labels;
     auto lineHeight = [&](const QString &label) -> qreal {
@@ -120,17 +130,36 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
         nodes_.append(QRectF(horizontal ? extent : margin, horizontal ? margin : extent, nodeWidth, height));
         extent += (horizontal ? nodeWidth : height) + gap;
     }
-    if (fork_) {
+    if (diamondIndex_ >= 0) {
+        auto &diamond = nodes_[diamondIndex_];
+        const qreal side = diamond.height() + 126;
+        diamond.setSize({side, side});
+    }
+    qreal labelRank = 0;
+    for (const auto &text : edgeLabels_) {
+        edgeBoxes_.append(QRectF(0, 0, metrics.horizontalAdvance(text) + 4, lineHeight(text) + 4));
+        labelRank = qMax(labelRank, edgeBoxes_.last().height() + gap);
+    }
+    if (retry) {
+        const auto &middle = nodes_[1];
+        // The diamond outline extends half a pixel to the right of the node axis.
+        const qreal axis = margin + middle.width() / 2 - (diamondIndex_ == 1 ? .5 : 0.);
+        qreal top = margin;
+        for (auto &rect : nodes_) {
+            rect.moveTopLeft({axis - rect.width() / 2, top});
+            top = rect.bottom() + gap + labelRank;
+        }
+        // SVG transforms the final rectangle from its center in single precision.
+        // Rounding the resulting bottom up for PNG export can add a CSS pixel.
+        const auto lastHeight = static_cast<float>(nodes_.last().height());
+        const float lastTop = static_cast<float>(nodes_.last().center().y()) - lastHeight / 2;
+        size_ = QSizeF(middle.width() + 2 * margin, lastTop + lastHeight + margin);
+        if (!edgeBoxes_.isEmpty()) {
+            edgeBoxes_[0].moveCenter({axis, (middle.bottom() + nodes_.last().top()) / 2});
+            edgeBoxes_[1].moveCenter({axis + (middle.width() - 20) / 6, (nodes_.first().bottom() + middle.top()) / 2});
+        }
+    } else if (fork_) {
         auto &rootRect = nodes_.first();
-        if (diamond_) {
-            const qreal side = rootRect.height() + 126;
-            rootRect.setSize({side, side});
-        }
-        qreal labelRank = 0;
-        for (const auto &text : edgeLabels_) {
-            edgeBoxes_.append(QRectF(0, 0, metrics.horizontalAdvance(text) + 4, lineHeight(text) + 4));
-            labelRank = qMax(labelRank, edgeBoxes_.last().height() + gap);
-        }
         qreal cross = margin;
         qreal deepest = 0;
         const int lastBranch = static_cast<int>(nodes_.size()) - (join_ ? 2 : 1);
@@ -153,6 +182,8 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
             deepest = end.bottom();
         }
         size_ = horizontal ? QSizeF(nodes_.last().right() + margin, cross) : QSizeF(cross, deepest + margin);
+    }
+    if (retry || fork_) {
         if (reverse) {
             for (auto &rect : nodes_) {
                 if (horizontal) rect.moveLeft(size_.width() - rect.right());
@@ -192,7 +223,10 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
     const auto shadow = nodeShadow(card ? cardHeight : exportHeight);
     painter.setFont(labelFont(card));
     const QFontMetricsF metrics(painter.font());
-    auto drawEdge = [&](const QRectF &from, const QRectF &to, qreal startPort, qreal endPort, bool backward = false) {
+    auto drawEdge = [&](int source, int target, qreal startPort, qreal endPort) {
+        const auto &from = nodes_[source];
+        const auto &to = nodes_[target];
+        const bool backward = source > target;
         painter.save();
         painter.translate(from.center());
         // Draw along the local x axis. The y axis follows the order of children.
@@ -205,18 +239,19 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
         const auto delta = to.center() - from.center();
         const qreal endY = endPort + (horizontal ? delta.y() : delta.x());
         const qreal length = std::abs(horizontal ? delta.x() : delta.y()) - (horizontal ? nodeWidth : (from.height() + to.height()) / 2);
-        QPainterPath shaft(QPointF(diamond_ ? -std::abs(startPort) : 0., startPort));
+        QPainterPath shaft(QPointF(source == diamondIndex_ ? -std::abs(startPort) : 0., startPort));
         if (!qFuzzyIsNull(endY - startPort)) {
-            const qreal bend = std::copysign(10. / std::sqrt(2.), endY - startPort);
-            const qreal mid = gap / 2.;
+            const qreal bend = std::copysign(qMin(10. / std::sqrt(2.), std::abs(endY - startPort) / 2), endY - startPort);
+            const qreal mid = backward ? length - gap / 2. : gap / 2.;
             shaft.lineTo(mid - std::abs(bend), startPort);
             shaft.quadTo(mid, startPort, mid, startPort + bend);
             shaft.lineTo(mid, endY - bend);
             shaft.quadTo(mid, endY, mid + std::abs(bend), endY);
         }
-        shaft.lineTo(length - 8, endY);
+        const qreal tip = length + (target == diamondIndex_ ? std::abs(endPort) : 0);
+        shaft.lineTo(tip - 8, endY);
         painter.strokePath(shaft, QPen(ink));
-        painter.translate(length - gap, endY);
+        painter.translate(tip - gap, endY);
         painter.setPen(Qt::NoPen);
         painter.setBrush(ink);
         painter.drawPolygon(QPolygonF{{25.5, -6.39}, {36, 0}, {25.5, 6.39}});
@@ -228,13 +263,14 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
         auto port = [&](const QRectF &box) {
             return ((horizontal ? box.height() : box.width()) - 20) * (qreal(i) / limit - .5);
         };
-        if (cycle_) {
+        if (cycle_ && i == 1) {
             const qreal lane = ((horizontal ? nodes_.first().height() : nodeWidth) - 20) / 6.;
-            drawEdge(nodes_.first(), nodes_.last(), -lane, -lane);
-            drawEdge(nodes_.last(), nodes_.first(), lane, lane, true);
-        } else if (fork_) drawEdge(nodes_.first(), nodes_[i], port(nodes_.first()), 0);
-        else drawEdge(nodes_[i - 1], nodes_[i], 0, 0);
-        if (join_) drawEdge(nodes_[i], nodes_.last(), 0, port(nodes_.last()));
+            const qreal other = ((horizontal ? nodes_[1].height() : nodes_[1].width()) - 20) / 6.;
+            drawEdge(0, 1, -lane, -other);
+            drawEdge(1, 0, other, lane);
+        } else if (fork_) drawEdge(0, i, port(nodes_.first()), 0);
+        else drawEdge(i - 1, i, 0, 0);
+        if (join_) drawEdge(i, count - 1, 0, port(nodes_.last()));
     }
     int offset = 0;
     auto drawLabel = [&](const QString &label, const QRectF &rect, qreal baseline, qreal height, bool edge) {
@@ -259,7 +295,7 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
         const auto &rect = nodes_[i];
         painter.setBrush(QColor("#ECECFF"));
         painter.setPen(QColor("#9370DB"));
-        const bool diamond = diamond_ && i == 0;
+        const bool diamond = diamondIndex_ == i;
         if (diamond) {
             // The SVG polygon is shifted half a pixel to the right of its text.
             const qreal side = rect.width() / std::sqrt(2.);

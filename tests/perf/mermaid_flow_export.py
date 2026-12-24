@@ -43,6 +43,11 @@ forks.update({
     "fork-multi": flows["fork-td"] + "\n" + baseline["basic"] + "\n" + flows["fork-lr"],
 })
 decisions = {
+    "branch": baseline["flowchart"],
+    "retry-up": fence("graph BT\nX[Write]-->Y{OK?}\nY-->|yes|Z[Post]\nY-->|no|X"),
+    "retry-plain": fence("graph TB\nA-->B{OK}\nB-->C\nB-->A"),
+    "retry-rect": fence("graph TD\nA-->B-->C\nB-->A"),
+    "retry-labels": fence("graph TD\nA-->B\nB-->|yes|C\nB-->|no|A"),
     "decision": flows["decision"],
     "decision-up": fence("graph BT\nX{Ready}-->|yes|Y[Go]\nX-->|no|Z[Stop]"),
     "decision-cn": fence("flowchart TD\nA{继续？} -->|是| B[发布]\nA -->|否| C[修改]"),
@@ -50,13 +55,16 @@ decisions = {
     "rect-labels": fence("graph TD\nA[OK] -->|yes| B\nA -->|no| C"),
 }
 fallback = {
+    "retry-partial": fence("graph TD\nA-->B{OK}\nB-->|yes|C\nB-->A"),
+    "retry-misplaced": fence("graph TD\nA-->|go|B\nB-->C\nB-->|no|A"),
+    "retry-lr": baseline["flowchart"].replace(" TD", " LR"),
     "decision-partial": fence("graph TD\nA{OK} -->|yes| B\nA --> C"),
     "decision-lr": flows["decision"].replace(" TD", " LR"),
     "decision-extra": fence("graph TD\nA{OK} --> B\nA --> C\nB --> D"),
     "different-ends": fence("graph TD\nA-->B\nA-->C\nB-->D\nC-->E"),
     "nested": fence("graph TD\nA-->B\nA-->C\nC-->D"),
     "chain-branch": fence("graph TD\nA-->B-->C\nA-->D"),
-    "branch": baseline["flowchart"], "rich": baseline["labels"], "error": baseline["error"],
+    "rich": baseline["labels"], "error": baseline["error"],
     "mixed": baseline["basic"] + "\n" + baseline["pie"],
     "long-cycle": fence("graph LR\nA-->B-->C-->A"),
     "self-cycle": fence("graph LR\nA-->A"),

@@ -1,0 +1,109 @@
+native branch strict False [('diagram-1', 183, 467)]
+native retry-up strict False [('diagram-19', 183, 467)]
+native retry-plain strict False [('diagram-15', 183, 345)]
+native retry-rect strict False [('diagram-17', 168, 219)]
+native retry-labels strict False [('diagram-13', 168, 341)]
+native decision strict False [('diagram-9', 360, 325)]
+native decision-up strict False [('diagram-7', 360, 325)]
+native decision-cn strict False [('diagram-3', 360, 325)]
+native decision-plain strict False [('diagram-5', 360, 264)]
+native rect-labels strict False [('diagram-11', 360, 199)]
+native fork-td strict False [('diagram-13', 360, 138)]
+native fork-lr strict False [('diagram-3', 360, 138)]
+native fork-rl strict False [('diagram-11', 360, 138)]
+native fork-bt strict False [('diagram-1', 360, 138)]
+native fork-three strict False [('diagram-15', 552, 138)]
+native join strict False [('diagram-23', 360, 219)]
+native join-lr strict False [('diagram-19', 552, 138)]
+native join-rl strict False [('diagram-21', 552, 138)]
+native join-bt strict False [('diagram-17', 360, 219)]
+native three-lr strict False [('diagram-27', 360, 219)]
+native three-bt strict False [('diagram-25', 552, 138)]
+native fork-multi strict False [('diagram-5', 360, 138), ('diagram-6', 360, 57), ('diagram-7', 360, 138)]
+native cycle strict False [('diagram-11', 360, 57)]
+native cycle-td strict False [('diagram-9', 168, 138)]
+native cycle-rl strict False [('diagram-7', 360, 57)]
+native cycle-bt strict False [('diagram-5', 168, 138)]
+native alias strict False [('diagram-1', 360, 57)]
+native basic strict False [('diagram-3', 360, 57)]
+native single strict False [('diagram-23', 168, 57)]
+native down strict False [('diagram-13', 168, 219)]
+native up strict False [('diagram-27', 168, 138)]
+native left strict False [('diagram-15', 360, 57)]
+native split strict False [('diagram-25', 552, 57)]
+native multi strict False [('diagram-17', 360, 57), ('diagram-18', 360, 57), ('diagram-19', 360, 57)]
+native retry-partial strict True [('diagram-1', 183, 406)]
+native retry-misplaced strict True [('diagram-1', 168, 280)]
+native retry-lr strict True [('diagram-1', 688, 183)]
+native decision-partial strict True [('diagram-1', 299, 345)]
+native decision-lr strict True [('diagram-1', 444, 183)]
+native decision-extra strict True [('diagram-1', 360, 345)]
+native different-ends strict True [('diagram-1', 360, 219)]
+native nested strict True [('diagram-1', 360, 219)]
+native chain-branch strict True [('diagram-1', 360, 219)]
+native rich strict True [('diagram-1', 360, 93)]
+native error strict True []
+native mixed strict True [('diagram-1', 360, 57), ('diagram-2', 546, 450)]
+native long-cycle strict True [('diagram-1', 552, 78)]
+native self-cycle strict True [('diagram-1', 168, 77)]
+native fork-self strict True [('diagram-1', 188, 138)]
+native wrapped strict True [('diagram-1', 360, 75)]
+native roots strict True []
+native math strict True [('diagram-1', 360, 57)]
+offscreen
+project 380x976 logical 190x488 webReq 0 pages 1
+cached-edit 380x976 logical 190x488 webReq 0 pages 1
+zoom 444x1139 logical 222x570 webReq 0 pages 1
+unzoom 380x976 logical 190x488 webReq 0 pages 1
+mixed-0 380x976 logical 190x488 webReq 1 pages 1
+mixed-1 380x854 logical 190x427 webReq 1 pages 1
+retry-0 68.50 32.00 183.00 467.00
+retry-found-0 68.50 32.00 183.00 467.00
+web retry-PNG (366, 934)
+web retry-found (176, 123, 193, 140)
+retry-0 68.50 32.00 183.00 467.00
+retry-found-0 68.50 32.00 183.00 467.00
+native retry-PNG (366, 934)
+native retry-found (176, 123, 192, 140)
+xcb
+project 456x1170 logical 190x488 webReq 0 pages 1
+cached-edit 456x1170 logical 190x488 webReq 0 pages 1
+zoom 532x1365 logical 222x570 webReq 0 pages 1
+unzoom 456x1170 logical 190x488 webReq 0 pages 1
+mixed-0 456x1170 logical 190x488 webReq 1 pages 1
+mixed-1 456x1024 logical 190x427 webReq 1 pages 1
+retry-0 68.10 31.98 184.36 472.12
+retry-found-0 68.10 31.98 184.36 472.12
+web retry-PNG (370, 946)
+web retry-found (211, 148, 231, 170)
+retry-0 67.82 32.00 184.37 472.16
+retry-found-0 67.82 32.00 184.37 472.16
+native retry-PNG (370, 946)
+native retry-found (210, 149, 230, 171)
+1.25
+retry-0 68.20 32.00 183.60 470.00
+retry-found-0 68.20 32.00 183.60 470.00
+web retry-PNG (368, 942)
+web retry-found (220, 154, 241, 177)
+retry-0 68.20 32.00 183.60 470.00
+retry-found-0 68.20 32.00 183.60 470.00
+native retry-PNG (368, 942)
+native retry-found (219, 154, 240, 178)
+1.5
+retry-0 68.00 32.00 184.00 472.00
+retry-found-0 68.00 32.00 184.00 472.00
+web retry-PNG (368, 944)
+web retry-found (264, 186, 289, 213)
+retry-0 68.00 32.00 184.00 472.00
+retry-found-0 68.00 32.00 184.00 472.00
+native retry-PNG (368, 944)
+native retry-found (264, 186, 289, 213)
+2
+retry-0 68.00 32.00 184.00 472.00
+retry-found-0 68.00 32.00 184.00 472.00
+web retry-PNG (368, 944)
+web retry-found (351, 248, 384, 284)
+retry-0 68.00 32.00 184.00 472.00
+retry-found-0 68.00 32.00 184.00 472.00
+native retry-PNG (368, 944)
+native retry-found (352, 248, 385, 284)

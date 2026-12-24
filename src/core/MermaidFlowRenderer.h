@@ -17,7 +17,7 @@ private:
     bool fork_ = false;
     bool join_ = false;
     bool cycle_ = false;
-    bool diamond_ = false;
+    int diamondIndex_ = -1;
     QString direction_;
     QStringList edgeLabels_;
     QList<QRectF> edgeBoxes_;
