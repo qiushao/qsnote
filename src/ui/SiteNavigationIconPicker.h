@@ -9,7 +9,6 @@ class QLineEdit;
 class QNetworkAccessManager;
 class QPushButton;
 class QVBoxLayout;
-class QWebEngineView;
 
 class SiteNavigationIconPicker : public QWidget {
     Q_OBJECT
@@ -31,7 +30,7 @@ private:
     QPushButton *download_;
     QLabel *status_;
     QVBoxLayout *detailsLayout_;
-    QWebEngineView *preview_ = nullptr;
+    QWidget *preview_ = nullptr;
     QNetworkAccessManager *network_;
     QString loadedName_, svg_;
     bool loading_ = false;

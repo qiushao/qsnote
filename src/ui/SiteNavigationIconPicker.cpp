@@ -2,14 +2,121 @@
 #include "UiStyle.h"
 #include "core/SiteNavigationIcons.h"
 #include "SettingsComboBox.h"
+#include <QDomDocument>
+#include <QEvent>
 #include <QLineEdit>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QPainter>
+#include <QSet>
+#include <QSvgRenderer>
 #include <QTimer>
 #include <QWebEngineSettings>
 #include <QWebEngineView>
 #include <memory>
+
+namespace {
+bool prepareNativeSvg(const QString &markup, const QString &textColor, QByteArray &prepared) {
+    QDomDocument document;
+    if (!document.setContent(markup, false)) return false;
+    auto root = document.documentElement();
+    if (root.isNull() || root.tagName() != "svg") return false;
+    const auto ratio = root.attribute("preserveAspectRatio").trimmed();
+    if (!ratio.isEmpty() && ratio != "xMidYMid meet") return false;
+
+    static const QSet<QString> unsupportedTags{
+        "symbol", "clipPath", "mask", "pattern", "filter",
+        "feGaussianBlur", "feOffset", "feBlend", "feColorMatrix", "feComposite",
+        "feFlood", "feMerge", "feMergeNode", "feDropShadow",
+        "animate", "animateTransform", "animateMotion", "mpath", "set"
+    };
+    static const QSet<QString> unsupportedAttrs{
+        "clip-path", "clip-rule", "mask", "mask-type", "maskUnits", "maskContentUnits",
+        "filter", "filterUnits", "primitiveUnits", "vector-effect", "pathLength", "fr", "href"
+    };
+    static const QSet<QString> colorAttrs{"fill", "stroke", "stop-color"};
+
+    QList<QPair<QDomElement, QString>> stack{{root, textColor}};
+    while (!stack.isEmpty()) {
+        auto [element, inheritedColor] = stack.takeLast();
+        if (unsupportedTags.contains(element.tagName())) return false;
+        QString currentColor = inheritedColor;
+        if (element.hasAttribute("color")) {
+            const auto value = element.attribute("color").trimmed();
+            if (!value.isEmpty() && value.compare("inherit", Qt::CaseInsensitive) != 0
+                && value.compare("currentColor", Qt::CaseInsensitive) != 0) {
+                currentColor = value;
+            }
+        }
+        const auto attrs = element.attributes();
+        for (int i = 0; i < attrs.size(); ++i) {
+            auto attr = attrs.item(i).toAttr();
+            const auto name = attr.name();
+            if (unsupportedAttrs.contains(name)) return false;
+            if (colorAttrs.contains(name) && attr.value().trimmed().compare("currentColor", Qt::CaseInsensitive) == 0) {
+                attr.setValue(currentColor);
+            }
+        }
+        for (auto child = element.firstChildElement(); !child.isNull(); child = child.nextSiblingElement()) {
+            stack.append({child, currentColor});
+        }
+    }
+
+    prepared = document.toByteArray(-1);
+    QSvgRenderer probe(prepared);
+    return probe.isValid() && !probe.animated();
+}
+
+class SvgIconPreviewWidget final : public QWidget {
+public:
+    explicit SvgIconPreviewWidget(QWidget *parent) : QWidget(parent) {
+        setObjectName("navigationIconPreview");
+        setFixedHeight(80);
+    }
+
+    bool setMarkup(const QString &markup) {
+        markup_ = markup;
+        return reload();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter painter(this);
+        painter.fillRect(rect(), palette().color(QPalette::Window));
+        if (!renderer_.isValid()) return;
+        painter.setRenderHint(QPainter::Antialiasing);
+        const QRectF vb = renderer_.viewBoxF();
+        QSizeF target(48.0, 48.0);
+        if (vb.width() > 0.0 && vb.height() > 0.0) {
+            const qreal scale = qMin(48.0 / vb.width(), 48.0 / vb.height());
+            target = QSizeF(vb.width() * scale, vb.height() * scale);
+        }
+        const QRectF dst((width() - target.width()) / 2.0, (height() - target.height()) / 2.0,
+                         target.width(), target.height());
+        renderer_.render(&painter, dst);
+    }
+
+    void changeEvent(QEvent *event) override {
+        QWidget::changeEvent(event);
+        if (event->type() == QEvent::PaletteChange || event->type() == QEvent::ApplicationPaletteChange) {
+            reload();
+        }
+    }
+
+private:
+    bool reload() {
+        QByteArray prepared;
+        if (!prepareNativeSvg(markup_, palette().color(QPalette::Text).name(), prepared)) return false;
+        if (!renderer_.load(prepared)) return false;
+        update();
+        return true;
+    }
+
+    QString markup_;
+    QSvgRenderer renderer_;
+};
+}
 
 SiteNavigationIconPicker::SiteNavigationIconPicker(const QJsonObject &item, QWidget *parent) : QWidget(parent) {
     auto *layout = column(this, 0, 8);
@@ -84,19 +191,47 @@ void SiteNavigationIconPicker::updateState() {
 }
 
 void SiteNavigationIconPicker::showPreview() {
-    if (!preview_) {
-        preview_ = new QWebEngineView(details_);
-        preview_->setObjectName("navigationIconPreview");
-        preview_->setFixedHeight(80);
-        preview_->settings()->setAttribute(QWebEngineSettings::JavascriptEnabled, false);
-        preview_->setContextMenuPolicy(Qt::NoContextMenu);
-        detailsLayout_->addWidget(preview_);
-    }
     const auto icon = SiteNavigationIcons::markup({{"icon", loadedName_}, {"iconSvg", svg_}}, "preview-");
     const auto colors = palette();
-    preview_->setHtml("<!doctype html><html><head><meta charset=\"utf-8\"><style>body{margin:0;display:flex;align-items:center;justify-content:center;height:80px;color:" + colors.color(QPalette::Text).name() +
+    QByteArray prepared;
+    const bool useNative = prepareNativeSvg(icon, colors.color(QPalette::Text).name(), prepared);
+
+    if (useNative) {
+        auto *native = dynamic_cast<SvgIconPreviewWidget *>(preview_);
+        if (!native) {
+            if (preview_) {
+                detailsLayout_->removeWidget(preview_);
+                preview_->deleteLater();
+                preview_ = nullptr;
+            }
+            native = new SvgIconPreviewWidget(details_);
+            detailsLayout_->addWidget(native);
+            preview_ = native;
+        }
+        if (native->setMarkup(icon)) {
+            native->show();
+            return;
+        }
+    }
+
+    auto *web = qobject_cast<QWebEngineView *>(preview_);
+    if (!web) {
+        if (preview_) {
+            detailsLayout_->removeWidget(preview_);
+            preview_->deleteLater();
+            preview_ = nullptr;
+        }
+        web = new QWebEngineView(details_);
+        web->setObjectName("navigationIconPreview");
+        web->setFixedHeight(80);
+        web->settings()->setAttribute(QWebEngineSettings::JavascriptEnabled, false);
+        web->setContextMenuPolicy(Qt::NoContextMenu);
+        detailsLayout_->addWidget(web);
+        preview_ = web;
+    }
+    web->setHtml("<!doctype html><html><head><meta charset=\"utf-8\"><style>body{margin:0;display:flex;align-items:center;justify-content:center;height:80px;color:" + colors.color(QPalette::Text).name() +
         ";background:" + colors.color(QPalette::Window).name() + ";}svg{width:48px;height:48px}</style></head><body>" + icon + "</body></html>");
-    preview_->show();
+    web->show();
 }
 
 void SiteNavigationIconPicker::download() {

@@ -1,14 +1,21 @@
 #include "core/EbookExporter.h"
+#include "core/SiteNavigationIcons.h"
 #include "ui/EbookReader.h"
 #include "ui/MarkdownPreview.h"
+#include "ui/SiteNavigationIconPicker.h"
 #include "ui/SitePreviewDialog.h"
 #include <QDir>
 #include <QEventLoop>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPainter>
 #include <QPdfWriter>
 #include <QSvgRenderer>
 #include <QTextDocument>
 #include <QTimer>
+#include <QVBoxLayout>
+#include <QWebEngineScript>
 #include <QWebEngineView>
 
 QString readFixture(const QString &fileName);
@@ -157,5 +164,153 @@ int probeMermaid() {
         saveFixture(name + ".html", evaluate(web, "document.querySelector('.qsnote-article').outerHTML").toString());
         if (!view.grab().save(name + ".png")) qFatal("Cannot capture Mermaid preview");
     }
+    return 0;
+}
+
+static QVariant evaluateWorld(QWebEnginePage &page, const QString &code) {
+    QEventLoop loop;
+    QVariant result;
+    page.runJavaScript(code, QWebEngineScript::ApplicationWorld, [&](const QVariant &value) {
+        result = value;
+        loop.quit();
+    });
+    QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+    loop.exec();
+    return result;
+}
+
+int probeIconPreview(const QString &mode) {
+    const auto casesDoc = QJsonDocument::fromJson(readFixture("cases.json").toUtf8());
+    if (!casesDoc.isObject()) qFatal("Missing cases.json");
+    const auto cases = casesDoc.object();
+    QJsonObject report;
+    const auto keys = cases.keys();
+    for (const auto &name : keys) {
+        const auto spec = cases.value(name).toObject();
+        const auto iconId = spec.value("icon").toString("test:" + name);
+        const auto svg = spec.value("svg").toString();
+        const bool dark = spec.value("dark").toBool(false);
+        const auto times = spec.value("times").toArray();
+
+        QWidget host;
+        host.setFixedWidth(360);
+        if (dark) {
+            QPalette pal = host.palette();
+            pal.setColor(QPalette::Window, QColor("#1e1e22"));
+            pal.setColor(QPalette::Text, QColor("#e6e6eb"));
+            host.setPalette(pal);
+            host.setAutoFillBackground(true);
+        }
+        auto *box = new QVBoxLayout(&host);
+        box->setContentsMargins(0, 0, 0, 0);
+        auto *picker = new SiteNavigationIconPicker(QJsonObject{{"icon", iconId}, {"iconSvg", svg}}, &host);
+        if (dark) picker->setPalette(host.palette());
+        box->addWidget(picker);
+        host.show();
+        waitForEvents(50);
+
+        QJsonObject entry;
+        entry["valid"] = picker->isValid();
+        QJsonObject applied;
+        picker->apply(applied);
+        entry["appliedHasSvg"] = !applied.value("iconSvg").toString().isEmpty();
+        auto *preview = picker->findChild<QWidget *>("navigationIconPreview");
+        auto *web = qobject_cast<QWebEngineView *>(preview);
+        entry["hasPreview"] = preview != nullptr && preview->isVisible();
+        entry["isWeb"] = web != nullptr;
+        if (preview) {
+            entry["width"] = preview->width();
+            entry["height"] = preview->height();
+        }
+
+        if (web && preview->isVisible()) {
+            QEventLoop loop;
+            bool loaded = false;
+            QObject::connect(web, &QWebEngineView::loadFinished, &loop, [&](bool ok) {
+                loaded = ok;
+                loop.quit();
+            });
+            // In case loadFinished already fired before connect, check readyState too.
+            QTimer::singleShot(100, &loop, [&] {
+                if (evaluateWorld(*web->page(), "document.readyState").toString() == "complete") {
+                    loaded = true;
+                    loop.quit();
+                }
+            });
+            QTimer::singleShot(10000, &loop, &QEventLoop::quit);
+            loop.exec();
+            if (!loaded) qFatal("Icon web preview did not load for %s", qPrintable(name));
+            waitForEvents(150);
+            if (times.isEmpty()) {
+                if (!preview->grab().save(name + "-picker.png")) qFatal("Cannot save picker screenshot");
+            } else {
+                for (int i = 0; i < times.size(); ++i) {
+                    const double t = times.at(i).toDouble();
+                    evaluateWorld(*web->page(), QStringLiteral("(() => { const s = document.querySelector('svg'); if (s && s.pauseAnimations) { s.pauseAnimations(); s.setCurrentTime(%1); } return true; })()").arg(t, 0, 'f', 3));
+                    waitForEvents(150);
+                    if (!preview->grab().save(QStringLiteral("%1-picker-t%2.png").arg(name).arg(i)))
+                        qFatal("Cannot save timed picker screenshot");
+                }
+            }
+        } else if (preview && preview->isVisible()) {
+            waitForEvents(80);
+            if (times.isEmpty()) {
+                if (!preview->grab().save(name + "-picker.png")) qFatal("Cannot save native picker screenshot");
+            } else {
+                for (int i = 0; i < times.size(); ++i) {
+                    const double t = times.at(i).toDouble();
+                    preview->setProperty("animationTime", t);
+                    preview->repaint();
+                    waitForEvents(30);
+                    if (!preview->grab().save(QStringLiteral("%1-picker-t%2.png").arg(name).arg(i)))
+                        qFatal("Cannot save timed native picker screenshot");
+                }
+            }
+        }
+
+        if (mode == "compare-qsvg" && picker->isValid() && preview) {
+            const auto colors = picker->palette();
+            const auto markup = SiteNavigationIcons::markup(QJsonObject{{"icon", iconId}, {"iconSvg", svg}}, "preview-")
+                .replace("currentColor", colors.color(QPalette::Text).name());
+            QSvgRenderer renderer(markup.toUtf8());
+            entry["qsvgValid"] = renderer.isValid();
+            entry["qsvgAnimated"] = renderer.animated();
+            entry["qsvgDuration"] = renderer.animationDuration();
+            entry["qsvgFps"] = renderer.framesPerSecond();
+            const QSize sz = preview->size();
+            auto renderFrame = [&](const QString &fileName) {
+                QImage image(sz, QImage::Format_ARGB32_Premultiplied);
+                image.fill(colors.color(QPalette::Window));
+                if (renderer.isValid()) {
+                    QPainter painter(&image);
+                    painter.setRenderHint(QPainter::Antialiasing);
+                    const QRectF vb = renderer.viewBoxF();
+                    QSizeF target(48.0, 48.0);
+                    if (vb.width() > 0 && vb.height() > 0) {
+                        const qreal scale = qMin(48.0 / vb.width(), 48.0 / vb.height());
+                        target = QSizeF(vb.width() * scale, vb.height() * scale);
+                    }
+                    const QRectF dst((sz.width() - target.width()) / 2.0, (sz.height() - target.height()) / 2.0, target.width(), target.height());
+                    renderer.render(&painter, dst);
+                }
+                if (!image.save(fileName)) qFatal("Cannot save qsvg frame");
+            };
+            if (times.isEmpty()) {
+                renderFrame(name + "-qsvg.png");
+            } else {
+                for (int i = 0; i < times.size(); ++i) {
+                    const double t = times.at(i).toDouble();
+                    if (renderer.animated() && renderer.framesPerSecond() > 0) {
+                        renderer.setCurrentFrame(qRound(t * renderer.framesPerSecond()));
+                    }
+                    renderFrame(QStringLiteral("%1-qsvg-t%2.png").arg(name).arg(i));
+                }
+            }
+        }
+
+        report[name] = entry;
+    }
+    saveFixture("report.json", QString::fromUtf8(QJsonDocument(report).toJson(QJsonDocument::Indented)));
+    printf("%s\n", QJsonDocument(report).toJson(QJsonDocument::Compact).constData());
     return 0;
 }

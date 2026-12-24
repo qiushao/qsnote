@@ -2337,6 +2337,7 @@ int benchmarkPreview();
 int benchmarkInplace();
 int riskProbe();
 int probeMermaid();
+int probeIconPreview(const QString &mode);
 int captureSnapshots(const QString &name);
 int previewCycles();
 int previewTabs(const QString &kind, int count, const QElapsedTimer &startup);
@@ -2451,6 +2452,7 @@ int main(int argc, char **argv) {
     if (mode == "highlight" && argc == 4) return benchmarkHighlight(QString::fromLocal8Bit(argv[2]) == "native", QString::fromLocal8Bit(argv[3]));
     if (mode == "risk") return riskProbe();
     if (mode == "mermaid-baseline") return probeMermaid();
+    if (mode == "icon-preview") return probeIconPreview(argc >= 3 ? QString::fromLocal8Bit(argv[2]) : QString());
     if (mode == "inplace") return benchmarkInplace();
     if (mode == "preview") return benchmarkPreview();
     if (mode == "cycles") return previewCycles();

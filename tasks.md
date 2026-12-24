@@ -2,10 +2,10 @@
 
 ## 接手时先读这里
 
-- **当前任务**　G01，图标预览。
-- **下一项**　G02，PDF 排版。
-- **最近通过**　2026-12-24，F11h 坐标轴图，严格与宽松各 13 组，预览与导出回归 8/8。正式版阅读仍为 WebEngine。
-- **阻塞项**　F09（缺离线 C++ TeX 数学排版库与 OpenType MATH 字体，暂保留 KaTeX 走 WebEngine 回退）、E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
+- **当前任务**　G02，PDF 排版。
+- **下一项**　G03，PDF 书签。
+- **最近通过**　2026-12-24，G01a 静态图标原生预览（5 组静态图标零 WebEngine；G01b 蒙版与 SMIL 动画因 Qt 6.4.2 QtSvg 限制受阻并保留回退）。
+- **阻塞项**　F09（缺离线 C++ TeX 数学排版库与 OpenType MATH 字体，暂保留 KaTeX 走 WebEngine 回退）、E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。G01b（Qt 6.4.2 QtSvg 仅支持 SVG Tiny 1.2，忽略 `<mask>`/`<animate>` 且 `<animateTransform>` 帧/旋转中心不匹配，暂保留 `QWebEngineView` 回退）。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
 ### 每次执行
@@ -433,6 +433,11 @@
 前置 A05。可在 F 遇阻时独立验证。原型只能证明可行性，接入对应业务并完成对照才能勾选。
 
 - [ ] **G01 图标预览**　用 `QSvgRenderer` 对照 [SiteNavigationIconPicker](src/ui/SiteNavigationIconPicker.cpp)，保留 SVG 校验。核对 48 像素尺寸、currentColor、渐变、蒙版和动画，固定时刻逐帧比对。
+  - [x] **G01a**　静态图标原生预览（48 像素尺寸、非方形 `viewBox`、浅/暗色 `currentColor` 继承、`linearGradient`/`radialGradient` 渐变及 SVG 校验）。
+    - 2026-12-24 | `91fcdca` + SiteNavigationIconPicker | Linux Qt 6.4.2 Release。在 [SiteNavigationIconPicker](src/ui/SiteNavigationIconPicker.cpp) 新增非递归 DOM 检查与 `SvgIconPreviewWidget`（`QSvgRenderer`），按 `QPalette::Text` 与嵌套 `color` 属性解析 `currentColor`、响应 `PaletteChange` 并保持 80 px 高度内 48×48 等比居中，完整保留 `SiteNavigationIcons::normalizeSvg` 校验（3 组非法脚本/外链/无 `viewBox` 样本均拒绝且隐藏预览）。离屏（360×80）与 X11 `xcb`（431×96）对照改前 WebEngine 基线：`basic`、`wide`、`currentcolor`、`currentcolor-dark`、`gradient` 全部 `isWeb=false`、`shape_diff_px=0`、包围盒误差 ≤1 物理像素；常规 clang-tidy 构建、离线帮助与回归检查通过。[基线、截图与日志](tests/perf/results/G01-91fcdca-linux/)。
+  - [ ] **G01b**　**受阻**。蒙版、滤镜、裁剪与 SMIL 动画原生预览。
+    - 2026-12-24 | `91fcdca` | Linux Qt 6.4.2 Release | `QWebEngineView` 按需回退。实测 Qt 6.4.2 `QtSvg`（SVG Tiny 1.2）直接渲染：`mask` 完全忽略 `<mask>` 镂空（[Web](tests/perf/results/G01-91fcdca-linux/mask-web.png) vs [QtSvg](tests/perf/results/G01-91fcdca-linux/mask-qsvg-fail.png)，`shape_diff_px=208`）；`animate-stroke`（`line-md` 风格 `<animate attributeName="stroke-dashoffset">`）报告 `animated=false` 且 0.5 s / 1.0 s 帧全空白（[Web](tests/perf/results/G01-91fcdca-linux/animate-stroke-web-t1s.png) vs [QtSvg](tests/perf/results/G01-91fcdca-linux/animate-stroke-qsvg-fail-t1s.png)，`shape_diff_px=224`）；`animate-transform` 旋转帧与旋转中心不匹配（`t=0/0.5/1.0s` `shape_diff_px=314/270/302`）。现对含 `mask`/`clipPath`/`pattern`/`filter`/`fe*`/`symbol`/`animate*`/`set`/`href` 及非默认 `preserveAspectRatio` 的图标保持懒加载 `QWebEngineView` 回退，三组回退样本与改前基线在固定时刻逐帧 `raw_diff_px=0`。
+    - 恢复条件：升级至完整支持 `<mask>`/`<filter>`/`<clipPath>` 的 QtSvg 版本或引入可离线编译的完整 SVG 1.1+SMIL 渲染库后，复跑 `python3 -B tests/perf/icon_preview.py build-perf/results/g01-check --mode compare-qsvg` 并切换所有样本 `isWeb=false`。
 - [ ] **G02 PDF 排版**　另依赖 D06。在 [EbookExporter](src/core/EbookExporter.cpp) 试验 `QPdfWriter`。对照 A4、15 mm 边距、分页、表格、图表、字体、背景、可检索文本和链接。逐页比较，暂保留 `printToPdf`。
   - A07 的 [80 行表格](tests/perf/results/A07-4c365d5-linux/table-pages.txt) 在 A4、15 mm 边距下，旧导出 5 页（目录及 22 / 25 / 25 / 8 行），同份 HTML 交给 QTextDocument 和 96 DPI QPdfWriter 得 3 页（30 / 34 / 16 行）。两版表头重复且行号完整。默认分辨率试验仅一页，不能直接复用 CSS 像素和分页规则。
 - [ ] **G03 PDF 书签**　依赖 G02。现有 `addPdfBookmarks` 假定 Skia 的特定交叉引用表。验证新格式和实际分页坐标，核对每级书签、跳转页与位置、链接、文件重新打开后再切换打印。
@@ -774,6 +779,10 @@ F11e 导出运行 `python3 -B tests/perf/mermaid_gantt_export.py build-perf/resu
 F11f 导出运行 `python3 -B tests/perf/mermaid_pie_export.py build-perf/results/mermaid-pie-export-$(date +%Y%m%d-%H%M%S)`，阅读复用 F11b3。卡片解包 `tests/perf/results/F11f-56867c5-linux/logs.tar.gz`，按 F11b2 命令改用 `--pie` 和本项的 web-offscreen、web-xcb 目录。
 
 F11h 导出运行 `python3 -B tests/perf/mermaid_xychart_export.py build-perf/results/mermaid-xychart-export-$(date +%Y%m%d-%H%M%S)`，阅读复用 F11b3。卡片解包 `tests/perf/results/F11h-98571af-linux/logs.tar.gz`，按 F11b2 命令改用 `--xychart` 和本项的 web-offscreen、web-xcb 目录。
+
+### 图标预览 · G01
+
+解包 `tests/perf/results/G01-91fcdca-linux/logs.tar.gz` 后，离屏运行 `python3 -B tests/perf/icon_preview.py build-perf/results/g01-verify --mode picker-only --compare 解包目录/before-offscreen --verify`，X11 实窗加 `--platform xcb` 并换用 `before-xcb`；复核 `QSvgRenderer` 能力运行 `--mode compare-qsvg`。
 
 ### 回归组
 

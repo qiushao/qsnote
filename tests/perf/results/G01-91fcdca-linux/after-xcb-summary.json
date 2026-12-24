@@ -1,0 +1,342 @@
+{
+  "basic": {
+    "appliedHasSvg": true,
+    "hasPreview": true,
+    "height": 80,
+    "isWeb": false,
+    "valid": true,
+    "width": 360,
+    "metrics": {
+      "picker_vs_baseline": {
+        "size": [
+          431,
+          96
+        ],
+        "raw_diff_px": 187,
+        "max_diff": 59,
+        "shape_diff_px": 0,
+        "bbox_1": [
+          196,
+          29,
+          236,
+          68
+        ],
+        "bbox_2": [
+          196,
+          29,
+          235,
+          67
+        ]
+      }
+    }
+  },
+  "wide": {
+    "appliedHasSvg": true,
+    "hasPreview": true,
+    "height": 80,
+    "isWeb": false,
+    "valid": true,
+    "width": 360,
+    "metrics": {
+      "picker_vs_baseline": {
+        "size": [
+          431,
+          96
+        ],
+        "raw_diff_px": 170,
+        "max_diff": 73,
+        "shape_diff_px": 0,
+        "bbox_1": [
+          189,
+          36,
+          243,
+          60
+        ],
+        "bbox_2": [
+          189,
+          36,
+          242,
+          60
+        ]
+      }
+    }
+  },
+  "currentcolor": {
+    "appliedHasSvg": true,
+    "hasPreview": true,
+    "height": 80,
+    "isWeb": false,
+    "valid": true,
+    "width": 360,
+    "metrics": {
+      "picker_vs_baseline": {
+        "size": [
+          431,
+          96
+        ],
+        "raw_diff_px": 388,
+        "max_diff": 185,
+        "shape_diff_px": 0,
+        "bbox_1": [
+          191,
+          23,
+          241,
+          73
+        ],
+        "bbox_2": [
+          191,
+          24,
+          240,
+          72
+        ]
+      }
+    }
+  },
+  "currentcolor-dark": {
+    "appliedHasSvg": true,
+    "hasPreview": true,
+    "height": 80,
+    "isWeb": false,
+    "valid": true,
+    "width": 360,
+    "metrics": {
+      "picker_vs_baseline": {
+        "size": [
+          431,
+          96
+        ],
+        "raw_diff_px": 385,
+        "max_diff": 154,
+        "shape_diff_px": 0,
+        "bbox_1": [
+          191,
+          23,
+          241,
+          73
+        ],
+        "bbox_2": [
+          191,
+          24,
+          240,
+          72
+        ]
+      }
+    }
+  },
+  "gradient": {
+    "appliedHasSvg": true,
+    "hasPreview": true,
+    "height": 80,
+    "isWeb": false,
+    "valid": true,
+    "width": 360,
+    "metrics": {
+      "picker_vs_baseline": {
+        "size": [
+          431,
+          96
+        ],
+        "raw_diff_px": 257,
+        "max_diff": 84,
+        "shape_diff_px": 0,
+        "bbox_1": [
+          191,
+          23,
+          241,
+          73
+        ],
+        "bbox_2": [
+          191,
+          24,
+          240,
+          72
+        ]
+      }
+    }
+  },
+  "mask": {
+    "appliedHasSvg": true,
+    "hasPreview": true,
+    "height": 80,
+    "isWeb": true,
+    "valid": true,
+    "width": 360,
+    "metrics": {
+      "picker_vs_baseline": {
+        "size": [
+          431,
+          96
+        ],
+        "raw_diff_px": 0,
+        "max_diff": 0,
+        "shape_diff_px": 0,
+        "bbox_1": [
+          191,
+          23,
+          241,
+          73
+        ],
+        "bbox_2": [
+          191,
+          23,
+          241,
+          73
+        ]
+      }
+    }
+  },
+  "animate-transform": {
+    "appliedHasSvg": true,
+    "hasPreview": true,
+    "height": 80,
+    "isWeb": true,
+    "valid": true,
+    "width": 360,
+    "metrics": {
+      "picker_vs_baseline_t0(0.0s)": {
+        "size": [
+          431,
+          96
+        ],
+        "raw_diff_px": 0,
+        "max_diff": 0,
+        "shape_diff_px": 0,
+        "bbox_1": [
+          211,
+          23,
+          221,
+          48
+        ],
+        "bbox_2": [
+          211,
+          23,
+          221,
+          48
+        ]
+      },
+      "picker_vs_baseline_t1(0.5s)": {
+        "size": [
+          431,
+          96
+        ],
+        "raw_diff_px": 0,
+        "max_diff": 0,
+        "shape_diff_px": 0,
+        "bbox_1": [
+          216,
+          43,
+          241,
+          53
+        ],
+        "bbox_2": [
+          216,
+          43,
+          241,
+          53
+        ]
+      },
+      "picker_vs_baseline_t2(1.0s)": {
+        "size": [
+          431,
+          96
+        ],
+        "raw_diff_px": 0,
+        "max_diff": 0,
+        "shape_diff_px": 0,
+        "bbox_1": [
+          211,
+          48,
+          221,
+          73
+        ],
+        "bbox_2": [
+          211,
+          48,
+          221,
+          73
+        ]
+      }
+    }
+  },
+  "animate-stroke": {
+    "appliedHasSvg": true,
+    "hasPreview": true,
+    "height": 80,
+    "isWeb": true,
+    "valid": true,
+    "width": 360,
+    "metrics": {
+      "picker_vs_baseline_t0(0.0s)": {
+        "size": [
+          431,
+          96
+        ],
+        "raw_diff_px": 0,
+        "max_diff": 0,
+        "shape_diff_px": 0,
+        "bbox_1": null,
+        "bbox_2": null
+      },
+      "picker_vs_baseline_t1(0.5s)": {
+        "size": [
+          431,
+          96
+        ],
+        "raw_diff_px": 0,
+        "max_diff": 0,
+        "shape_diff_px": 0,
+        "bbox_1": [
+          193,
+          45,
+          239,
+          51
+        ],
+        "bbox_2": [
+          193,
+          45,
+          239,
+          51
+        ]
+      },
+      "picker_vs_baseline_t2(1.0s)": {
+        "size": [
+          431,
+          96
+        ],
+        "raw_diff_px": 0,
+        "max_diff": 0,
+        "shape_diff_px": 0,
+        "bbox_1": [
+          193,
+          45,
+          239,
+          51
+        ],
+        "bbox_2": [
+          193,
+          45,
+          239,
+          51
+        ]
+      }
+    }
+  },
+  "invalid-script": {
+    "appliedHasSvg": false,
+    "hasPreview": false,
+    "isWeb": false,
+    "valid": false
+  },
+  "invalid-url": {
+    "appliedHasSvg": false,
+    "hasPreview": false,
+    "isWeb": false,
+    "valid": false
+  },
+  "invalid-noviewbox": {
+    "appliedHasSvg": false,
+    "hasPreview": false,
+    "isWeb": false,
+    "valid": false
+  }
+}
