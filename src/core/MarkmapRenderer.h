@@ -7,6 +7,7 @@
 
 class MarkmapRenderer {
 public:
+    static QString fromMermaid(const QString &source);
     explicit MarkmapRenderer(const QString &source);
     [[nodiscard]] bool isValid() const { return !nodes_.isEmpty(); }
     [[nodiscard]] QSizeF viewSize() const;

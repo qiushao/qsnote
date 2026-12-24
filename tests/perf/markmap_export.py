@@ -8,6 +8,7 @@ from xml.etree import ElementTree
 
 from PIL import Image, ImageChops, ImageFilter
 
+from mermaid_baseline import samples
 from run import launch
 
 
@@ -26,7 +27,14 @@ PROJECT = """# 项目计划
 - 编码
 - 测试"""
 BASIC = "# Root\n- Branch"
+TOOLBAR = samples()["mindmap"]
+TUTORIAL = "```mermaid\nmindmap\n    root((使用教程))\n        入门\n            第一篇笔记\n        进阶\n            图表\n            导出\n```\n"
 SAMPLES = {
+    "toolbar": TOOLBAR,
+    "same": fence("# 项目计划\n- 需求\n  - 用户调研\n  - 功能列表\n- 开发\n  - 编码\n  - 测试"),
+    "tutorial": TUTORIAL,
+    "shapes": "```mermaid\nmindmap\n  root((使用教程))\n    a[入门]\n      b(第一篇笔记)\n    c{{进阶}}\n      d)图表(\n      e))导出((\n```\n",
+    "help": fence("# 使用教程\n- 入门\n  - 第一篇笔记\n- 进阶\n  - 图表\n  - 导出"),
     "basic": fence(BASIC),
     "project": fence(PROJECT),
     "single": fence("# 计划"),
@@ -37,6 +45,9 @@ SAMPLES = {
     "multi": fence(PROJECT) + "\nText\n\n" + fence(BASIC) + "\n" + fence(PROJECT),
 }
 FALLBACK = {
+    "decorated": "```mermaid\nmindmap\n    root((C++))\n        ::icon(fa fa-book)\n        api[API 2.0]\n        :::important\n        step[\"**Next**\"]\n```\n",
+    "styled": fence("# C++\n- API 2.0\n- **Next**"),
+    "mixed-map": "$x$\n\n" + TOOLBAR,
     "math": "$x$\n\n" + fence(BASIC),
     "options": fence("---\nmarkmap:\n  theme: cards\n---\n" + PROJECT),
     "rich": fence(BASIC) + "\n" + fence("# **Root**\n- [link](https://example.org)"),
@@ -105,6 +116,14 @@ if __name__ == "__main__":
     root = args.output.resolve()
     web = capture(binary, root / "web", True)
     native = capture(binary, root / "native", False)
+    for backend in ("web", "native"):
+        for name, equivalent in (("toolbar", "same"), ("tutorial", "help"), ("shapes", "help"), ("mixed-map", "same"), ("decorated", "styled")):
+            for mode in ("strict", "loose"):
+                folder = root / backend
+                expected = root / ("web" if name == "mixed-map" else backend)
+                a = Image.open(folder / f"{name}-{mode}-0.png").convert("RGBA")
+                b = Image.open(expected / f"{equivalent}-{mode}-0.png").convert("RGBA")
+                assert a.size == b.size and a.tobytes() == b.tobytes(), (backend, name, mode)
     for key, (page, sizes) in web.items():
         assert page and native[key] == (key[0] in FALLBACK, sizes), (key, sizes, native[key])
         if key[0] in SAMPLES:

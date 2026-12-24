@@ -1025,6 +1025,7 @@ static int checkDiagramCards(bool expectWeb, const QString &mode) {
         webRequests = 0;
         editor.zoom(0);
         if (capture("unzoom", 1, true) != card) qFatal("Diagram unzoom changed image");
+        return card;
     };
 
     if (mode == "mermaid-fork-cards") {
@@ -1054,12 +1055,16 @@ static int checkDiagramCards(bool expectWeb, const QString &mode) {
     if (mode == "markmap-cards") {
         const QString basic = "```markmap\n# Root\n- Branch\n```\n";
         const QString project = "```markmap\n# 项目计划\n\n## 需求\n- 用户调研\n  - 访谈\n  - 问卷\n\n## 开发\n- 编码\n- 测试\n```\n";
-        checkZoom(project);
+        const auto original = checkZoom(project);
         editor.setText(basic + "\n```markmap\n# **Root**\n- Branch\n```\n");
         capture("mixed", 2, false, 1);
         webRequests = 0;
         editor.setText("```markmap\n# Root\n- Branch\n  - Leaf\n```\n");
         capture("edited", 1);
+        if (!expectWeb) {
+            editor.setText("```mermaid\nmindmap\n    root((项目计划))\n        需求\n            用户调研\n                访谈\n                问卷\n        开发\n            编码\n            测试\n```\n");
+            if (capture("mindmap", 1) != original) qFatal("Mermaid mindmap card differs from Markmap");
+        }
         return 0;
     }
 
@@ -2264,7 +2269,7 @@ int probeReadingFunctionPlot(const QString &backend);
 int probeReadingFlowchart(const QString &backend);
 int probeReadingWaveDrom(const QString &backend);
 int probeReadingMermaidFlow(const QString &backend);
-int probeReadingMarkmap(const QString &backend);
+int probeReadingMarkmap(const QString &backend, bool mindmap);
 int probeReadingFind(const QString &backend);
 int probeReadingPosition(const QString &backend);
 int probeHeadings(const QString &backend);
@@ -2313,7 +2318,7 @@ int main(int argc, char **argv) {
     if (mode == "reading-function-plot" && argc == 3) return probeReadingFunctionPlot(argv[2]);
     if (mode == "reading-flowchart" && argc == 3) return probeReadingFlowchart(argv[2]);
     if (mode == "reading-mermaid-flow" && argc == 3) return probeReadingMermaidFlow(argv[2]);
-    if (mode == "reading-markmap" && argc == 3) return probeReadingMarkmap(argv[2]);
+    if (mode == "reading-markmap" && argc >= 3) return probeReadingMarkmap(argv[2], argc == 4 && QString::fromLocal8Bit(argv[3]) == "mindmap");
     if (mode == "reading-wavedrom" && argc == 3) return probeReadingWaveDrom(argv[2]);
     if (mode == "reading-find" && argc == 3) return probeReadingFind(argv[2]);
     if (mode == "reading-position" && argc == 3) return probeReadingPosition(argv[2]);

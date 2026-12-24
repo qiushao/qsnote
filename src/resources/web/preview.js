@@ -353,6 +353,7 @@
                         return graph;
                     },
                     diagramRendered: remember,
+                    mindmap: source => new Promise(resolve => bridge.mermaidMindmap(source, resolve)),
                     markmapPreview: (host, source) => markmaps.set(host, qsnoteMarkmap.preview(host, source)),
                     cancelled: () => request.revision !== requestedRevision,
                     pyplot: (source, id) => new Promise(resolve => {

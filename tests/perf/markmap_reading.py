@@ -14,7 +14,7 @@ def run(folder, backend):
     env["QT_QPA_PLATFORM"] = args.platform
     binary = args.build.resolve() / "src/qsnote_perf"
     with (folder / "stdout.txt").open("w") as out, (folder / "stderr.log").open("w") as err:
-        subprocess.run([binary, "reading-markmap", backend], cwd=folder, env=env,
+        subprocess.run([binary, "reading-markmap", backend] + (["mindmap"] if args.mindmap else []), cwd=folder, env=env,
                        stdout=out, stderr=err, check=True, timeout=90)
     text = (folder / "stdout.txt").read_text()
     print(backend, text, flush=True)
@@ -27,6 +27,7 @@ if __name__ == "__main__":
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
     parser.add_argument("--platform", default="offscreen")
     parser.add_argument("--only", choices=("web", "native"))
+    parser.add_argument("--mindmap", action="store_true", help="Use an equivalent Mermaid mindmap fence")
     args = parser.parse_args()
     root = args.output.resolve()
     results = {b: run(root / b, b) for b in ([args.only] if args.only else ["web", "native"])}

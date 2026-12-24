@@ -1,4 +1,5 @@
 #include "ArticleParser.h"
+#include "MarkmapRenderer.h"
 #include "../../third_party/vtextedit/src/markdowneditor/cmarkadapter.h"
 
 #include <QFile>
@@ -284,6 +285,13 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
             break;
         case CMARK_NODE_CODE_BLOCK:
             item.language = QString::fromUtf8(cmark_node_get_fence_info(node));
+            if (item.isMermaid()) {
+                const auto map = MarkmapRenderer::fromMermaid(item.text);
+                if (!map.isEmpty()) {
+                    item.language = "markmap";
+                    item.text = map;
+                }
+            }
             break;
         case CMARK_NODE_IMAGE:
         case CMARK_NODE_LINK:

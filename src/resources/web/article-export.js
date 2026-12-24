@@ -21,12 +21,14 @@ window.qsnoteExport = {
         if (!codes.length && !math && !root.querySelector('.diagram svg')) return {html: this.serialize(root)};
         return {
             math,
+            mindmaps: codes.filter(code => qsnoteArticle.codeLanguage(code) === 'mermaid' && /^\s*mindmap\s*\n/.test(code.textContent))
+                .map(code => code.textContent),
             plantUml: codes.filter(code => qsnoteArticle.codeLanguage(code) === 'plantuml').map(code => code.textContent),
             pyplot: codes.filter(code => qsnoteArticle.codeLanguage(code) === 'pyplot')
                 .map((code, index) => ({source: code.textContent, line: code.dataset.sourceLine || 0, index: String(index)}))
         };
     },
-    async finish(plantUml, pyplot, mathCss, foreground, strict = true) {
+    async finish(plantUml, pyplot, mathCss, foreground, strict = true, mindmaps = {}) {
         try {
             const root = document.querySelector('.qsnote-article');
             window.exportStage = qsnoteTranslations.diagram;
@@ -39,6 +41,7 @@ window.qsnoteExport = {
             await qsnoteArticle.graphs(root, {
                 strict: strict !== false,
                 log: details => console.info("Export graph: " + JSON.stringify(details)),
+                mindmap: source => mindmaps[source],
                 plantUml: async source => resolveGraphic(plantUml[source]),
                 pyplot: async () => resolveGraphic(pyplot[String(pyplotIndex++)])
             });

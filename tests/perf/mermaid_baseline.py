@@ -40,7 +40,7 @@ EXPECTED = {
     "classDiagram": ({"node": 2, "relation": 1}, ["Notebook", "Note", "+save()", "+String title", "1", "many"]),
     "gantt": ({"task": 2}, ["迭代计划", "核心功能", "文档整理"]),
     "pie": ({"slice": 3, "legend": 3}, ["60%", "30%", "10%", "研发", "文档", "发布"]),
-    "mindmap": ({"mindmap-node": 7, "edge": 6}, ["项目计划", "需求", "用户调研", "功能列表", "开发", "编码", "测试"]),
+    "mindmap": ({"markmap": 1}, ["项目计划", "需求", "用户调研", "功能列表", "开发", "编码", "测试"]),
     "xychart": ({"bar-plot-0": 1, "line-plot-1": 1}, ["第一周", "第二周", "第三周", "篇数"]),
 }
 
@@ -58,6 +58,13 @@ def verify_svg(name, reading, diagram):
         assert all(labels[word]["style"] == "italic" for word in ("Italic", "Em"))
         assert labels["Bold"]["rect"][1] < labels["and"]["rect"][1]
         assert labels["Strong"]["rect"][1] < labels["Em"]["rect"][1]
+    if name == "mindmap":
+        assert [entry["text"] for entry in diagram["labels"]] == texts
+        assert sum("C" in path.get("d", "") for path in doc.iter("path")) == 6
+        # Fractional device scaling affects the DOM rect even for height: 320px.
+        reference = json.loads((reading / "markmap.json").read_text())
+        assert diagram["rect"] == reference["rect"]
+        assert "height: 320px" in doc.find(".//svg").get("style")
     if name == "xychart":
         assert len(doc.find(".//*[@class='bar-plot-0']")) == 3
         assert len(doc.find(".//*[@class='line-plot-1']")) == 1
@@ -141,6 +148,8 @@ if __name__ == "__main__":
         for name, source in sources.items():
             (folder / f"{name}.md").write_text(source)
     reading = root / "reading"
+    if not args.flow:
+        (reading / "markmap.md").write_text("```markmap\n# 项目计划\n- 需求\n  - 用户调研\n  - 功能列表\n- 开发\n  - 编码\n  - 测试\n```\n")
     env = launch_environment(reading)
     env["QT_QPA_PLATFORM"] = args.platform
     subprocess.run([binary, "mermaid-baseline"], cwd=reading, env=env, check=True, timeout=120)

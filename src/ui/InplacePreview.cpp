@@ -414,6 +414,13 @@ void InplacePreview::update(const QVector<QSharedPointer<const vte::Preview>> &p
                 continue;
             }
             request.text = code->code();
+            if (request.language == "mermaid") {
+                const auto map = MarkmapRenderer::fromMermaid(request.text);
+                if (!map.isEmpty()) {
+                    request.language = "markmap";
+                    request.text = map;
+                }
+            }
             request.display = true;
         } else {
             continue;

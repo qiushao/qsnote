@@ -201,17 +201,19 @@ window.qsnoteArticle = (() => {
             const parent = code.parentElement;
             options.log?.({id: graph.id, language, sourceLine: code.dataset.sourceLine, source});
             try {
+                const map = language === 'mermaid' && /^\s*mindmap\s*\n/.test(source) ? await options.mindmap(source) : '';
+                if (options.cancelled?.()) return;
                 if (language === 'function-plot' || language === 'plot') {
                     parent.after(graph);
                     qsnotePlot(graph, source, parent.parentElement.clientWidth || 800, !options.strict, language);
                 } else if (language === 'layer-arch') {
                     qsnoteLayerArch(graph, source, parent.parentElement.clientWidth || 680);
-                } else if (language === 'markmap') {
+                } else if (language === 'markmap' || map) {
                     if (options.markmapPreview) {
                         parent.after(graph);
-                        options.markmapPreview(graph, source);
+                        options.markmapPreview(graph, map || source);
                     } else {
-                        await qsnoteMarkmap.snapshot(graph, source);
+                        await qsnoteMarkmap.snapshot(graph, map || source);
                     }
                 } else if (language === 'mermaid') {
                     if (!mermaidReady) {

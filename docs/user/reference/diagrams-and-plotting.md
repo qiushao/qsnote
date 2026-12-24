@@ -106,6 +106,8 @@ xychart
 
 ### 2.2 Markmap 交互思维导图
 
+已有的 `mermaid` 围栏如果以 `mindmap` 开头，常用的单根缩进树也会按 Markmap 显示，无需修改笔记。节点保留文字和层级，形状、图标和样式类不参与绘制。遇到无法转换的语法时，QSNote 仍交给 Mermaid 处理。
+
 使用 `markmap` 围栏，通过标准 Markdown 标题与嵌套列表直接生成思维导图：
 
 ````markdown

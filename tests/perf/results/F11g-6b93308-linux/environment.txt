@@ -1,0 +1,32 @@
+6b93308e412c005b3101763af23ced26d542571a
+ M docs/user/reference/diagrams-and-plotting.md
+ M src/core/ArticleParser.cpp
+ M src/core/ArticleRenderer.cpp
+ M src/core/MarkmapRenderer.cpp
+ M src/core/MarkmapRenderer.h
+ M src/resources/web/article-export.js
+ M src/resources/web/article.js
+ M src/resources/web/preview.js
+ M src/ui/InplacePreview.cpp
+ M src/ui/MarkdownPreview.cpp
+ M src/ui/MarkdownPreview.h
+ M tasks.md
+ M tests/perf/EditorBenchmark.cpp
+ M tests/perf/PreviewBenchmark.cpp
+ M tests/perf/markmap_cards.py
+ M tests/perf/markmap_export.py
+ M tests/perf/markmap_reading.py
+ M tests/perf/mermaid_baseline.py
+ M tests/perf/mermaid_flow_export.py
+?? tests/perf/results/F11g-6b93308-linux/
+Linux qiushao-pc 6.14.0-29-generic #29~24.04.1-Ubuntu SMP PREEMPT_DYNAMIC Thu Aug 14 16:52:50 UTC 2 x86_64 x86_64 x86_64 GNU/Linux
+QMake version 3.1
+Using Qt version 6.4.2 in /usr/lib/x86_64-linux-gnu
+cmake version 3.28.3
+g++ (Ubuntu 13.3.0-6ubuntu2~24.04) 13.3.0
+Python 3.12.3
+CMAKE_BUILD_TYPE:STRING=Release
+QSNOTE_BUILD_PERF:BOOL=ON
+QSNOTE_CLANG_TIDY_ENABLE:BOOL=OFF
+LiberationSans-Regular.ttf: "Liberation Sans" "Regular"
+NotoSansCJK-Regular.ttc: "Noto Sans CJK SC" "Regular"

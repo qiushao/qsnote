@@ -42,6 +42,7 @@ fallback = {
     "mixed": baseline["basic"] + "\n" + baseline["pie"],
     "cycle": fence("graph LR\nA-->B-->A"),
     "wrapped": fence("flowchart LR\n A[Long sample label for node] --> B[End]"),
+    "roots": fence("mindmap\n    A\n    B"),
     "math": "$x$\n\n" + baseline["basic"],
 }
 
@@ -57,14 +58,16 @@ def capture(folder, cases, force):
         for mode in ("strict", "loose"):
             item = result[name + ".md"][mode]
             body = item["output"]
-            assert item["ok"] == (name != "error" or mode != "strict"), (name, mode, body[:120])
+            invalid = name in ("error", "roots")
+            assert item["ok"] == (not invalid or mode != "strict"), (name, mode, body[:120])
             diagrams = []
-            if name == "error":
-                assert "Parse error on line 4" in body
+            if invalid:
+                message = "Parse error on line 4" if name == "error" else "There can be only one root"
+                assert message in body
                 if mode == "loose":
                     article = ElementTree.fromstring(body)
-                    assert "A -->" in article.findtext(".//{*}code")
-                    assert "Parse error" in article.findtext(".//{*}p[@class='render-error']")
+                    assert ("A -->" if name == "error" else "mindmap\n    A\n    B") in article.findtext(".//{*}code")
+                    assert message in article.findtext(".//{*}p[@class='render-error']")
             else:
                 for index, div in enumerate(ElementTree.fromstring(body).findall(".//{*}div[@class='diagram']")):
                     image, = div

@@ -9,6 +9,7 @@
 #include "FindReplaceDialog.h"
 #include "Theme.h"
 #include "UiStyle.h"
+#include "core/MarkmapRenderer.h"
 #include "core/PlantUmlRenderer.h"
 #include "core/PyplotRenderer.h"
 #include "core/WebTranslations.h"
@@ -126,6 +127,10 @@ void PreviewBridge::setPrecomputedGraphics(int revision, const QHash<QString, QP
     precomputedPyplot_ = pyplot;
 }
 #endif
+
+QString PreviewBridge::mermaidMindmap(const QString &source) {
+    return MarkmapRenderer::fromMermaid(source);
+}
 
 void PreviewBridge::renderPyplot(const QString &source, int revision, int id) {
     if (revision != revision_) {

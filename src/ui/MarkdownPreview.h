@@ -42,6 +42,7 @@ public slots:
     }
     void sourceLine(int revision, int line) { emit sourceLineReceived(revision, line); }
     void taskChanged(int revision, int line, bool checked) { emit taskChangedReceived(revision, line, checked); }
+    static QString mermaidMindmap(const QString &source);
     void renderPyplot(const QString &source, int revision, int id);
     void renderPlantUml(const QString &source, int revision, int id);
     QVariantMap localImage(const QString &url, const QString &knownVersion);

@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　F11g，Mermaid 脑图改用 Markmap 效果（用户指定）。
-- **下一项**　F11b4d，继续核对汇合、菱形、边标注、回边、换行与粗斜体。
-- **最近通过**　2026-12-24，F11b4c 矩形二、三分叉卡片与候选阅读，离屏与 X11 对照通过，预览 5/5、原生阅读 4/4。正式版阅读仍为 WebEngine。
+- **当前任务**　F11b4d1，矩形分叉后汇合的流程图。
+- **下一项**　F11b4d2，双向回边流程图。
+- **最近通过**　2026-12-24，F11g 常用 Mermaid 单根脑图按用户要求改用 Markmap，卡片、正式与候选阅读、导出通过，预览和导出回归 8/8。正式版阅读仍为 WebEngine。
 - **阻塞项**　F09（缺离线 C++ TeX 数学排版库与 OpenType MATH 字体，暂保留 KaTeX 走 WebEngine 回退）、E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -387,11 +387,17 @@
         - 2026-12-24 | `7485f45` + MermaidFlowRenderer 与 PERF ReadingView | Linux Qt 6.4.2 Release。改前卡片请求 1 次，候选阅读退回网页。离屏与 X11 实窗卡片各 7 条。双分叉 360×152，缩放 420×178，三分叉 552×152，网页请求均为 0，正文编辑及复原保留原图。混排汇合图请求 2 → 1。
         - 旧版 X11 单字、多字节点高 41.53、42.37。初轮选区与 PNG 位置偏差，改用逐节点高度、SVG 居中和整像素行框后，离屏 1×、1.25×、1.5×、2× 及 X11 的图框和“乙”高亮各边偏差 ≤ 1 逻辑像素。复制和保存相同，双、三分叉 PNG 离屏 720×276、1104×276，X11 为 720×280、1104×280。边框、字形、连线双向偏差 ≤ 2 物理像素。直链卡片、Markmap 阅读、导出 27 组、预览 5/5、原生阅读 4/4、常规构建和 PERF 阅读改动行检查通过。[样本、失败和复测](tests/perf/results/F11b4c-7485f45-linux/)。
       - [ ] **F11b4d**　继续核对汇合、菱形、边标注、回边、换行与粗斜体。
+        - [ ] **F11b4d1**　矩形分叉后汇合的流程图。
+        - [ ] **F11b4d2**　双向回边流程图。
+        - [ ] **F11b4d3**　菱形、边标注、其他回边、换行与粗斜体逐项对照。
   - [ ] **F11c**　时序图。
   - [ ] **F11d**　类图。
   - [ ] **F11e**　甘特图。
   - [ ] **F11f**　饼图。
-  - [ ] **F11g**　脑图。按用户要求保留 Mermaid `mindmap` 输入，改用 Markmap 布局与交互，按等价 Markmap 树对照节点、层级、卡片、阅读和导出，不要求与原 Mermaid 脑图视觉一致。
+  - [x] **F11g**　常用单根脑图。按用户要求保留 Mermaid `mindmap` 输入，改用 Markmap 布局与交互，按等价 Markmap 树对照节点、层级、卡片、阅读和导出，不要求与原 Mermaid 脑图视觉一致。
+    - 2026-12-24 | `6b93308` + MarkmapRenderer、ArticleParser、InplacePreview、MarkdownPreview、ArticleRenderer 和网页桥接 | Linux Qt 6.4.2 Release。保留原始围栏和源行，C++ 根据缩进、根标签和常见形状提取等价 Markmap 树。形状、样式类和图标不绘制。工具栏样本由 [旧版 Mermaid](tests/perf/results/F11g-6b93308-linux/mermaid.png) 变为 [Markmap](tests/perf/results/F11g-6b93308-linux/markmap.png)，7 个文字节点、6 条分支、CSS 高度 320。X11 DOM 高度 319.9957，保留初次按整数断言的失败记录，改为同时检查 CSS 320px 和同视口两树的 DOM 矩形完全相同。独立阅读未加载 Mermaid 脚本。
+    - 工具栏导出 312×392 → 411×142，网页 1 → 0，帮助样本和六种形状 427×117。严格与宽松均与各自后端的等价 Markmap 逐像素相同。含样式类、图标及粗体的样本、混公式样本分别走网页版 Markmap，不计原生。双根错误保留原 Mermaid 严格阻断、宽松原文与提示。无法安全转换的语法仍走原 Mermaid，未验收任意指令、HTML、复杂 Markdown 或非标准缩进。
+    - 离屏和 X11 卡片与等价 Markmap 相同，539×130，请求 0。离屏 1×、2× 及 X11 正式网页路径与 PERF 候选均通过展开折叠、查找、拖动、滚轮、多图、暗色改宽、复制和保存。Web 结构对照 11 组、Markmap 导出 20 组、流程图及错误回退导出 28 组、预览与导出回归 8/8、离线帮助及常规 clang-tidy 构建通过。一次实窗进程中止，重跑通过。[样本、截图、失败与复测](tests/perf/results/F11g-6b93308-linux/)。
   - [ ] **F11h**　坐标轴图。
   - A07 的 [labels.md](tests/perf/risk/labels.md) 使用 b、strong、i 和 em。旧版两节点换行、样式和箭头正确。Qt Markdown 仅显示源码。将同一份已处理的 SVG 按原始矩形交给 QSvgRenderer，isValid 为真，但标签挤在框顶、连线缺失。该试验仍依赖 Mermaid 生成 SVG，不能替代解析和布局。
 
@@ -719,6 +725,8 @@ F11b4a 运行 `python3 -B tests/perf/mermaid_baseline.py --flow build-perf/resul
 F11b4b 复用 F11b1 的 `mermaid_flow_export.py`，增加分叉和整篇回退的独立样本。
 
 F11b4c 复用 F11b3 的阅读命令。卡片解包 `tests/perf/results/F11b4c-7485f45-linux/logs.tar.gz`，按 F11b2 命令改用 `--forks` 及本项的 web-offscreen、web-xcb 目录。
+
+F11g 复用 F10a、F10b、F11a、F11b1 命令。交互运行 `python3 -B tests/perf/markmap_reading.py --mindmap build-perf/results/mermaid-mindmap-$(date +%Y%m%d-%H%M%S)`，另测 `QT_SCALE_FACTOR=2` 和 `--platform xcb`。F11a 的脑图按用户指定对照等价 Markmap。原始 Mermaid 视觉基线保留在 F11a 结果目录。
 
 ### 回归组
 

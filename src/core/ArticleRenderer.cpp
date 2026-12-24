@@ -579,6 +579,11 @@ bool ArticleRenderer::renderUncached(const QString &markdown, const QString &dir
     }
     // HTML code elements may spell the language using character entities.
     if (!prepared.value("pyplot").toList().isEmpty() || !prepared.value("plantUml").toList().isEmpty()) cacheable = false;
+    QJsonObject mindmaps;
+    for (const auto &entry : prepared.value("mindmaps").toList()) {
+        const auto source = entry.toString();
+        mindmaps.insert(source, MarkmapRenderer::fromMermaid(source));
+    }
     QJsonObject plantUml;
     if (precomputedPlantUml) plantUml = *precomputedPlantUml;
     else if (!renderPlantUml(prepared.value("plantUml").toList(), plantUml, error)) return false;
@@ -604,7 +609,7 @@ bool ArticleRenderer::renderUncached(const QString &markdown, const QString &dir
     const auto mathColor = foreground_.isEmpty() ? QStringLiteral("#24292f") : foreground_;
     browser_->runJavaScript("document.title='rendering';qsnoteExport.finish(" + json(plantUml) + "," + json(pyplot) + ","
                             + json({{"css", mathCss}}) + ".css," + json({{"color", mathColor}}) + ".color,"
-                            + (strict_ ? QStringLiteral("true") : QStringLiteral("false")) + ")");
+                            + (strict_ ? QStringLiteral("true") : QStringLiteral("false")) + "," + json(mindmaps) + ")");
     loop.exec(QEventLoop::ExcludeUserInputEvents);
     if (!finished) { *error = QCoreApplication::translate("ArticleRenderer", "正文渲染超时：") + evaluate(*browser_, "window.exportStage").toString(); return false; }
     const auto result = evaluate(*browser_, "window.exportResult").toMap();

@@ -3043,7 +3043,7 @@ int probeReadingMermaidFlow(const QString &backend) {
     return 0;
 }
 
-int probeReadingMarkmap(const QString &backend) {
+int probeReadingMarkmap(const QString &backend, bool mindmap) {
     const bool native = backend == "native";
     QSettings().setValue("Appearance/mode", "light");
     qApp->setProperty("nativeReading", native);
@@ -3051,7 +3051,9 @@ int probeReadingMarkmap(const QString &backend) {
     preview.resize(700, 560);
     preview.show();
     preview.setFocus();
-    const QString project = "# Plan\n\n```markmap\n# 项目计划\n\n## 需求\n- 用户调研\n  - 访谈\n  - 问卷\n\n## 开发\n- 编码\n- 测试\n```\n\nEnd\n";
+    const QString project = mindmap
+        ? "# Plan\n\n```mermaid\nmindmap\n    root((项目计划))\n        需求\n            用户调研\n                访谈\n                问卷\n        开发\n            编码\n            测试\n```\n\nEnd\n"
+        : "# Plan\n\n```markmap\n# 项目计划\n\n## 需求\n- 用户调研\n  - 访谈\n  - 问卷\n\n## 开发\n- 编码\n- 测试\n```\n\nEnd\n";
     render(preview, project, "project");
     auto *reader = preview.findChild<ReadingView *>();
     if (bool(reader) != native || bool(preview.findChild<QWebEngineView *>()) == native)
@@ -3071,6 +3073,8 @@ int probeReadingMarkmap(const QString &backend) {
     const auto box = capture("initial");
     if (web) {
         const auto svg = evaluate(*web, "document.querySelector('.diagram svg').outerHTML").toString();
+        if (mindmap && (!svg.contains("class=\"markmap ") || evaluate(*web, "typeof mermaid").toString() != "undefined"))
+            qFatal("Expected Markmap without loading Mermaid");
         QFile file("map.svg");
         if (!file.open(QIODevice::WriteOnly)) qFatal("Cannot save SVG");
         file.write(svg.toUtf8());

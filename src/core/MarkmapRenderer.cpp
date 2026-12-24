@@ -41,6 +41,40 @@ void appendTail(QList<Step> &line, const QList<Step> &other) {
 }
 }
 
+// Convert the tree, leaving the authored fence and its line numbers untouched.
+// Unknown directives or ambiguous indentation keep the original Mermaid path.
+QString MarkmapRenderer::fromMermaid(const QString &source) {
+    const auto text = source.trimmed();
+    if (!text.startsWith("mindmap")) return {};
+    const auto lines = text.split('\n');
+    if (lines.first().trimmed() != "mindmap") return {};
+    static const QRegularExpression shape(
+        R"(^[\p{L}\p{N}_-]*(?:\(\((.+)\)\)|\[(.+)\]|\((.+)\)|\{\{(.+)\}\}|\)\)(.+)\(\(|\)(.+)\()$)");
+    static const QRegularExpression labelText(R"(^[\p{L}\p{M}\p{N}\p{S} ,，。！？、：()（）.:!?&*/-]+$)");
+    QList<int> indents;
+    QStringList result;
+    for (int i = 1; i < lines.size(); ++i) {
+        auto label = lines[i].trimmed();
+        if (label.isEmpty() || label.startsWith("%%")) continue;
+        // Shape decorations have no counterpart in the Markmap theme.
+        if (!result.isEmpty() && (label.startsWith(":::") || (label.startsWith("::icon(") && label.endsWith(')')))) continue;
+        const int indent = static_cast<int>(lines[i].indexOf(label));
+        while (!indents.isEmpty() && indent < indents.last()) indents.removeLast();
+        if (indents.isEmpty() && !result.isEmpty()) return {};
+        if (indents.isEmpty() || indent > indents.last()) indents.append(indent);
+        if (indents.size() == 1 && !result.isEmpty()) return {};
+        const auto match = shape.match(label);
+        if (match.hasMatch()) {
+            label = match.captured(match.lastCapturedIndex()).trimmed();
+            if (label.size() >= 2 && label.startsWith('"') && label.endsWith('"')) label = label.mid(1, label.size() - 2);
+        } else if (label.contains('(') || label.contains(')')) return {};
+        if (!labelText.match(label).hasMatch() || label.contains('<') || label.contains('>') || indents.size() > 66) return {};
+        const auto prefix = result.isEmpty() ? QStringLiteral("# ") : QString(2 * (indents.size() - 2), ' ') + "- ";
+        result.append(prefix + label);
+    }
+    return result.join('\n');
+}
+
 MarkmapRenderer::MarkmapRenderer(const QString &source) {
     // Only accept unambiguous ATX headings and plain, two-space nested bullets.
     // Markmap-specific options, notes, rich text and directives need the web parser.
