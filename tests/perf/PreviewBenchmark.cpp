@@ -2888,6 +2888,171 @@ int probeReadingFlowchart(const QString &backend) {
     return 0;
 }
 
+static QList<QRectF> readingDiagramRects(ReadingView *reader, QWebEngineView *web) {
+    QList<QRectF> rects;
+    if (reader) {
+        const int scroll = reader->verticalScrollBar()->value();
+        for (auto block = reader->document()->begin(); block.isValid(); block = block.next()) {
+            const auto style = block.blockFormat();
+            if (!style.hasProperty(DiagramId)) continue;
+            const auto rect = reader->document()->documentLayout()->blockBoundingRect(block);
+            rects.append(style.property(FigureRect).toRectF().translated(rect.topLeft() - QPointF(0, scroll)));
+        }
+    } else {
+        const auto list = evaluate(*web, R"JS([...document.querySelectorAll('.diagram svg')].map(svg => {
+            const r = svg.getBoundingClientRect();
+            return [r.x, r.y, r.width, r.height];
+        }))JS").toList();
+        for (const auto &entry : list) {
+            const auto values = entry.toList();
+            rects.append({values[0].toDouble(), values[1].toDouble(), values[2].toDouble(), values[3].toDouble()});
+        }
+    }
+    return rects;
+}
+
+static void triggerDiagramMenu(MarkdownPreview &preview, ReadingView *reader, QWebEngineView *web, const QPoint &pos,
+                               const QString &actionText, const QString &savePath = {}) {
+    QTimer timer;
+    bool triggered = false;
+    bool saved = savePath.isEmpty();
+    QObject::connect(&timer, &QTimer::timeout, [&] {
+        if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+            for (auto *action : menu->actions()) {
+                if (action->text() == actionText) {
+                    action->trigger();
+                    triggered = true;
+                    menu->close();
+                    if (saved) timer.stop();
+                    return;
+                }
+            }
+            qFatal("Missing context menu action: %s", qPrintable(actionText));
+        }
+        if (!savePath.isEmpty()) {
+            if (auto *file = qobject_cast<QFileDialog *>(QApplication::activeModalWidget())) {
+                file->findChild<QLineEdit *>("fileNameEdit")->setText(savePath);
+                static_cast<QDialog *>(file)->accept();
+                saved = true;
+                timer.stop();
+            }
+        }
+    });
+    timer.start(25);
+    preview.setFocus();
+    if (reader) {
+        QContextMenuEvent event(QContextMenuEvent::Mouse, pos, reader->viewport()->mapToGlobal(pos));
+        QApplication::sendEvent(reader->viewport(), &event);
+    } else {
+        auto *surface = web->focusProxy();
+        for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            QMouseEvent click(type, pos, surface->mapToGlobal(pos), Qt::RightButton,
+                              type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(surface, &click);
+        }
+    }
+    for (int i = 0; i < 250 && (!triggered || !saved); ++i) waitForEvents(20);
+    timer.stop();
+    if (!triggered || !saved) qFatal("Context menu action timed out: %s", qPrintable(actionText));
+}
+
+int probeReadingMarkmap(const QString &backend) {
+    const bool native = backend == "native";
+    QSettings().setValue("Appearance/mode", "light");
+    qApp->setProperty("nativeReading", native);
+    MarkdownPreview preview;
+    preview.resize(700, 560);
+    preview.show();
+    preview.setFocus();
+    const QString project = "# Plan\n\n```markmap\n# 项目计划\n\n## 需求\n- 用户调研\n  - 访谈\n  - 问卷\n\n## 开发\n- 编码\n- 测试\n```\n\nEnd\n";
+    render(preview, project, "project");
+    auto *reader = preview.findChild<ReadingView *>();
+    if (bool(reader) != native || bool(preview.findChild<QWebEngineView *>()) == native)
+        qFatal("Wrong backend after Markmap (native=%d, reader=%d)", int(native), int(bool(reader)));
+    auto *web = native ? nullptr : &webView(preview);
+    auto *surface = native ? reader->viewport() : web->focusProxy();
+    auto capture = [&](const QString &name) {
+        waitForEvents(680);
+        const auto rects = readingDiagramRects(reader, web);
+        if (rects.isEmpty()) qFatal("Missing Markmap");
+        const auto box = rects.first();
+        printf("%s %.2f %.2f %.2f %.2f\n", qPrintable(name), box.x(), box.y(), box.width(), box.height());
+        fflush(stdout);
+        if (!preview.grab().save(name + ".png")) qFatal("Cannot capture Markmap");
+        return box;
+    };
+    const auto box = capture("initial");
+    if (web) {
+        const auto svg = evaluate(*web, "document.querySelector('.diagram svg').outerHTML").toString();
+        QFile file("map.svg");
+        if (!file.open(QIODevice::WriteOnly)) qFatal("Cannot save SVG");
+        file.write(svg.toUtf8());
+    }
+    auto gesture = [&](const QPoint &pos, const QPoint &delta = {}) {
+        for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseMove, QEvent::MouseButtonRelease}) {
+            if (type == QEvent::MouseMove && delta.isNull()) continue;
+            const auto at = type == QEvent::MouseButtonPress ? pos : pos + delta;
+            QMouseEvent event(type, at, surface->mapToGlobal(at), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                              type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(surface, &event);
+            waitForEvents(35);
+        }
+    };
+    // Toggle the first branch. Its anchor stays fixed across the layout change.
+    const qreal scale = (box.width() - 48) / 498.6875;
+    const auto toggle = (box.center() + QPointF(-4, 0) + QPointF(208 - 247.34375, -10 - .875) * scale).toPoint();
+    auto findLabel = [&](bool visible) {
+        preview.showFind();
+        if (web) evaluate(*web, "true");
+        auto *dialog = preview.findChild<FindReplaceDialog *>();
+        dialog->findChild<QComboBox *>("findText")->setEditText("访谈");
+        dialog->findChild<QPushButton *>("findAction2")->click();
+        const auto count = dialog->findChild<QLabel *>("findResult")->text();
+        if (!count.startsWith(visible ? "1 " : "0 ")) qFatal("Wrong visible label count: %s", qPrintable(count));
+        dialog->close();
+        preview.setFocus();
+        waitForEvents(100);
+    };
+    gesture(toggle);
+    capture("folded");
+    findLabel(false);
+    gesture(toggle);
+    capture("expanded");
+    findLabel(true);
+    gesture(box.center().toPoint(), {12, 36});
+    capture("dragged");
+    gesture(toggle + QPoint(12, 36));
+    capture("drag-folded");
+
+    QApplication::clipboard()->clear();
+    triggerDiagramMenu(preview, reader, web, box.center().toPoint(), "复制图片");
+    for (int i = 0; i < 200 && QApplication::clipboard()->image().isNull(); ++i) waitForEvents(15);
+    if (!QApplication::clipboard()->image().save("copied.png")) qFatal("Missing copied map");
+    const auto path = QDir::current().absoluteFilePath("saved.png");
+    triggerDiagramMenu(preview, reader, web, box.center().toPoint(), "保存图片…", path);
+    for (int i = 0; i < 200 && !QFileInfo::exists(path); ++i) waitForEvents(15);
+    if (QImage(path).isNull()) qFatal("Missing saved map");
+
+    QSettings().setValue("Appearance/mode", "dark");
+    preview.applyReaderSettings();
+    preview.resize(480, 560);
+    capture("narrow");
+    render(preview, project + "\n```markmap\n# Root\n- Branch\n```\n" + QString("\nText.\n").repeated(30), "multi");
+    const auto center = capture("multi").center().toPoint();
+    if (readingDiagramRects(reader, web).size() != 2) qFatal("Missing second map");
+    QWheelEvent wheel(center, surface->mapToGlobal(center), {}, {0, -120}, Qt::NoButton, Qt::NoModifier,
+                      Qt::NoScrollPhase, false);
+    QApplication::sendEvent(surface, &wheel);
+    const auto scrolled = capture("wheel");
+    if (scrolled.center().y() >= center.y() - 1) qFatal("Markmap swallowed wheel");
+    if (native) {
+        render(preview, project + "\n```markmap\n# **Bold**\n- Child\n```\n", "mixed");
+        if (preview.findChild<ReadingView *>() || evaluate(webView(preview), "document.querySelectorAll('.diagram svg').length").toInt() != 2)
+            qFatal("Expected full Markmap WebEngine fallback");
+    }
+    return 0;
+}
+
 int probeReadingWaveDrom(const QString &backend) {
     if (backend != "native" && backend != "web") qFatal("Unknown reading backend");
     const bool native = backend == "native";
@@ -2918,28 +3083,7 @@ int probeReadingWaveDrom(const QString &backend) {
     waitForEvents(180);
     if (!preview.grab().save("light.png")) qFatal("Cannot capture light");
 
-    auto diagramRects = [&] {
-        QList<QRectF> rects;
-        if (native) {
-            const int scroll = reader->verticalScrollBar()->value();
-            for (auto block = reader->document()->begin(); block.isValid(); block = block.next()) {
-                const auto style = block.blockFormat();
-                if (!style.hasProperty(FigureImage)) continue;
-                const auto rect = reader->document()->documentLayout()->blockBoundingRect(block);
-                rects.append(style.property(FigureRect).toRectF().translated(rect.topLeft() - QPointF(0, scroll)));
-            }
-        } else {
-            const auto list = evaluate(*web, R"JS([...document.querySelectorAll('.diagram svg')].map(svg => {
-                const r = svg.getBoundingClientRect();
-                return [r.x, r.y, r.width, r.height];
-            }))JS").toList();
-            for (const auto &entry : list) {
-                const auto values = entry.toList();
-                rects.append({values[0].toDouble(), values[1].toDouble(), values[2].toDouble(), values[3].toDouble()});
-            }
-        }
-        return rects;
-    };
+    auto diagramRects = [&] { return readingDiagramRects(reader, web); };
 
     const auto rects = diagramRects();
     if (rects.size() != 1) qFatal("Expected 1 WaveDrom diagram, got %lld", qlonglong(rects.size()));
@@ -2962,47 +3106,7 @@ int probeReadingWaveDrom(const QString &backend) {
     dialog->close();
 
     auto triggerMenu = [&](const QPoint &pos, const QString &actionText, const QString &savePath = {}) {
-        QTimer timer;
-        bool triggered = false;
-        bool saved = savePath.isEmpty();
-        QObject::connect(&timer, &QTimer::timeout, [&] {
-            if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
-                for (auto *action : menu->actions()) {
-                    if (action->text() == actionText) {
-                        action->trigger();
-                        triggered = true;
-                        menu->close();
-                        if (saved) timer.stop();
-                        return;
-                    }
-                }
-                qFatal("Missing context menu action: %s", qPrintable(actionText));
-            }
-            if (!savePath.isEmpty()) {
-                if (auto *file = qobject_cast<QFileDialog *>(QApplication::activeModalWidget())) {
-                    file->findChild<QLineEdit *>("fileNameEdit")->setText(savePath);
-                    static_cast<QDialog *>(file)->accept();
-                    saved = true;
-                    timer.stop();
-                }
-            }
-        });
-        timer.start(25);
-        preview.setFocus();
-        if (native) {
-            QContextMenuEvent event(QContextMenuEvent::Mouse, pos, reader->viewport()->mapToGlobal(pos));
-            QApplication::sendEvent(reader->viewport(), &event);
-        } else {
-            auto *surface = web->focusProxy();
-            for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
-                QMouseEvent click(type, pos, surface->mapToGlobal(pos), Qt::RightButton,
-                                  type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
-                QApplication::sendEvent(surface, &click);
-            }
-        }
-        for (int i = 0; i < 250 && (!triggered || !saved); ++i) waitForEvents(20);
-        timer.stop();
-        if (!triggered || !saved) qFatal("Context menu action timed out: %s", qPrintable(actionText));
+        triggerDiagramMenu(preview, reader, web, pos, actionText, savePath);
     };
 
     QApplication::clipboard()->clear();

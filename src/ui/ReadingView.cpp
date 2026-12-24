@@ -12,6 +12,7 @@
 #include <QAbstractButton>
 #include <QAbstractTextDocumentLayout>
 #include <QApplication>
+#include <QBuffer>
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QShortcut>
@@ -134,6 +135,10 @@ ReadingView::ReadingView(QWidget *parent) : QTextEdit(parent) {
     setFrameShape(QFrame::NoFrame);
     setReadOnly(true);
     folding_ = QSettings().value("reader/headingFolding", false).toBool();
+    mapAnimation_.setEasingCurve(QEasingCurve::InOutCubic);
+    mapAnimation_.setUpdateInterval(16);
+    connect(&mapAnimation_, &QTimeLine::valueChanged, viewport(), qOverload<>(&QWidget::update));
+    connect(&mapAnimation_, &QTimeLine::finished, this, [this] { previousMap_.reset(); });
     copyTimer_.setSingleShot(true);
     connect(&copyTimer_, &QTimer::timeout, this, [this] {
         copiedLine_ = -1;
@@ -198,6 +203,9 @@ void ReadingView::setSource(const QString &source, const QString &directory, boo
     anchoredLine_ = -1;
     copiedLine_ = -1;
     pressedLink_.clear();
+    mapAnimation_.stop();
+    previousMap_.reset();
+    dragMapId_.clear();
     dragPlotId_.clear();
     hoverPlotId_.clear();
     if (reset) {
@@ -217,7 +225,19 @@ void ReadingView::setSource(const QString &source, const QString &directory, boo
     scrollTimer_.stop();
     const auto article = parseArticleMarkdown(source_);
     QSet<QString> queuedGraphviz;
+    const auto previousMaps = std::move(maps_);
+    maps_.clear();
+    int diagramIndex = 0;
     for (const auto &node : article.nodes) {
+        if (node.type == CMARK_NODE_CODE_BLOCK) ++diagramIndex;
+        if (node.isMarkmap()) {
+            const auto id = QStringLiteral("diagram-%1").arg(diagramIndex);
+            const auto previous = previousMaps.constFind(id);
+            if (!reset && previous != previousMaps.cend() && previous->source == node.text)
+                maps_.insert(id, previous.value());
+            else
+                maps_.insert(id, {node.text, MarkmapRenderer(node.text), {}});
+        }
         if (node.isPlantUml() && !plantUmlPending_.contains(node.text)) {
             plantUmlPending_.append(node.text);
         } else if (node.isGraphviz()) {
@@ -343,7 +363,7 @@ void ReadingView::finishRender() {
     reflow();
 }
 
-QString ReadingView::diagramIdAt(const QPoint &pos) const {
+QString ReadingView::diagramIdAt(const QPoint &pos, QPointF *relative) const {
     const QPointF point = pos + QPointF(0, verticalScrollBar()->value());
     for (auto block = document()->begin(); block.isValid(); block = block.next()) {
         if (!block.isVisible()) continue;
@@ -351,13 +371,26 @@ QString ReadingView::diagramIdAt(const QPoint &pos) const {
         if (!style.hasProperty(DiagramId)) continue;
         const auto rect = document()->documentLayout()->blockBoundingRect(block);
         const QRectF area(rect.topLeft(), QSizeF(rect.width(), qMax(rect.height(), style.lineHeight())));
-        if (area.contains(point)) return style.stringProperty(DiagramId);
+        if (area.contains(point)) {
+            if (relative) *relative = point - rect.topLeft() - style.property(FigureRect).toRectF().topLeft();
+            return style.stringProperty(DiagramId);
+        }
     }
     return {};
 }
 
 QByteArray ReadingView::diagramPng(const QString &id) const {
-    return diagrams_.value(id);
+    const auto it = maps_.constFind(id);
+    if (it == maps_.cend()) return diagrams_.value(id);
+    QImage image(qCeil(it->size.width()) * 2, qCeil(it->size.height()) * 2, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.scale(2, 2);
+    it->map.paintView(painter, QRectF(QPointF(), it->size));
+    painter.end();
+    QBuffer buffer;
+    image.save(&buffer, "PNG");
+    return buffer.data();
 }
 
 void ReadingView::applyReaderSettings() {
@@ -457,7 +490,15 @@ void ReadingView::paintEvent(QPaintEvent *event) {
             painter.fillRect(QRectF(rect.x(), rect.y(), width, 1), rule);
             painter.fillRect(QRectF(rect.x(), rect.y() + height, width, 1), rule);
         }
-        if (style.hasProperty(FigureImage)) {
+        const auto map = maps_.constFind(style.stringProperty(DiagramId));
+        if (map != maps_.cend()) {
+            const auto box = style.property(FigureRect).toRectF().translated(rect.topLeft());
+            if (previousMap_ && map.key() == animatingMapId_) {
+                map->map.transitionFrom(*previousMap_, animatingToggle_, mapAnimation_.currentValue()).paintView(painter, box);
+            } else {
+                map->map.paintView(painter, box, map->matchStart, map->matchEnd);
+            }
+        } else if (style.hasProperty(FigureImage)) {
             const auto box = style.property(FigureRect).toRectF().translated(rect.topLeft());
             const auto diagId = style.stringProperty(DiagramId);
             const auto interactiveIt = interactivePlots_.constFind(diagId);
@@ -784,7 +825,8 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
             const bool diagramSuccess = (plantUmlBlock || graphvizBlock || layerArchBlock || simplePlotBlock || functionPlotBlock || flowchartBlock || waveDromBlock || pyplotBlock)
                 && diagramEntry.error.isEmpty() && !diagramEntry.image.isNull();
             const bool rawError = (plantUmlBlock || graphvizBlock || layerArchBlock || simplePlotBlock || functionPlotBlock || flowchartBlock || waveDromBlock) && !diagramSuccess;
-            const auto gap = list >= 0 && list == previousList ? 0 : qMax(previousMargin, diagramSuccess ? 16. : size * (heading ? 1.2 : 1.));
+            const bool graphic = diagramSuccess || node.isMarkmap();
+            const auto gap = list >= 0 && list == previousList ? 0 : qMax(previousMargin, graphic ? 16. : size * (heading ? 1.2 : 1.));
             block.setLineHeight(size * (heading ? 1.35 : spacing), QTextBlockFormat::FixedHeight);
             if (heading) {
                 block.setHeadingLevel(node.level);
@@ -813,7 +855,7 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
                 }
                 cursor.insertBlock(block, format);
             }
-            previousMargin = diagramSuccess ? 16. : size * (heading ? .6 : 1.);
+            previousMargin = graphic ? 16. : size * (heading ? .6 : 1.);
             previousHeading = heading;
             singleBreak = node.type == CMARK_NODE_TABLE;
             if (singleBreak) {
@@ -821,6 +863,16 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
                 cursor.setBlockFormat(block);
                 tables.insert(i, cursor.block());
                 previousMargin += 1;
+            } else if (node.isMarkmap()) {
+                block.setProperty(DiagramId, QStringLiteral("diagram-%1").arg(diagramIndex));
+                // WebEngine lays out the SVG against the device-pixel viewport.
+                const qreal dpr = view.devicePixelRatioF();
+                const qreal deviceWidth = qRound(view.width() * dpr) - qFloor((view.width() - viewportWidth) * dpr);
+                const qreal canvasWidth = available + (maxWidth > 0 ? 0 : deviceWidth / dpr - viewportWidth);
+                block.setProperty(FigureRect, QRectF(baseLeft, 0, canvasWidth, 320));
+                block.setLineHeight(320, QTextBlockFormat::FixedHeight);
+                cursor.setBlockFormat(block);
+                singleBreak = true;
             } else if (diagramSuccess) {
                 const auto &image = diagramEntry.image;
                 const QSizeF natural = diagramEntry.displaySize.isValid() ? diagramEntry.displaySize : QSizeF(image.size());
@@ -1054,6 +1106,20 @@ void ReadingView::reflow() {
         }
         if (viewport()->width() == layoutWidth_) break;
     }
+    for (auto block = document()->begin(); !maps_.isEmpty() && block.isValid(); block = block.next()) {
+        const auto style = block.blockFormat();
+        auto map = maps_.find(style.stringProperty(DiagramId));
+        if (map == maps_.end()) continue;
+        auto size = style.property(FigureRect).toRectF().size();
+        if (map->size.isEmpty()) {
+            // The web view fits once, before removing the source pre below the SVG.
+            const qreal preHeight = 32 + static_cast<qreal>(map->source.count('\n')) * document()->defaultFont().pixelSize() * 1.6;
+            if (layoutWidth_ == width() && document()->size().height() + preHeight > viewport()->height())
+                size.rwidth() -= qFloor(verticalScrollBar()->sizeHint().width() * scale) / scale;
+            map->map.fit(size);
+        }
+        map->size = style.property(FigureRect).toRectF().size();
+    }
     // Padding on the preceding space is discarded when a code span starts a line.
     for (const auto &span : decorations) {
         if (span.underline.isValid()) continue;
@@ -1080,7 +1146,7 @@ void ReadingView::reflow() {
     cursor.setPosition(qMin(position, end), QTextCursor::KeepAnchor);
     setTextCursor(cursor);
     verticalScrollBar()->setValue(scroll);
-    viewport()->setMouseTracking(!interactivePlots_.isEmpty());
+    viewport()->setMouseTracking(!interactivePlots_.isEmpty() || !maps_.isEmpty());
 }
 
 int ReadingView::positionForLine(int line) const {
@@ -1294,6 +1360,20 @@ void ReadingView::wheelEvent(QWheelEvent *event) {
 
 void ReadingView::mousePressEvent(QMouseEvent *event) {
     if (event->button() == Qt::LeftButton) {
+        if (!maps_.isEmpty()) {
+            QPointF relative;
+            const auto id = diagramIdAt(event->pos(), &relative);
+            auto map = maps_.find(id);
+            if (map != maps_.end()) {
+                dragMapId_ = id;
+                dragStartPos_ = event->position();
+                pressedToggle_ = map->map.toggleAt(relative);
+                map->matchStart = map->matchEnd = 0;
+                viewport()->update();
+                event->accept();
+                return;
+            }
+        }
         QRectF plotBox;
         const auto plotId = interactivePlotHit(event->position(), &plotBox);
         if (!plotId.isEmpty()) {
@@ -1358,7 +1438,9 @@ QVariantMap ReadingView::findText() {
     for (auto block = document()->begin(); block.isValid(); block = block.next()) {
         if (block.blockNumber()) text += '\n';
         searchStarts_.append(int(text.size()));
-        if (!block.blockFormat().boolProperty(CodeControl)) text += block.text();
+        const auto map = maps_.constFind(block.blockFormat().stringProperty(DiagramId));
+        if (map != maps_.cend()) text += map->map.visibleText();
+        else if (!block.blockFormat().boolProperty(CodeControl)) text += block.text();
     }
     auto offset = [this](int position) {
         const auto block = document()->findBlock(position);
@@ -1368,9 +1450,16 @@ QVariantMap ReadingView::findText() {
 }
 
 void ReadingView::selectMatch(int start, int end) {
-    auto position = [this](int offset) {
+    for (auto &map : maps_) map.matchStart = map.matchEnd = 0;
+    auto position = [this, start, end](int offset) {
         const auto it = std::upper_bound(searchStarts_.cbegin(), searchStarts_.cend(), offset) - 1;
         const auto block = document()->findBlockByNumber(int(it - searchStarts_.cbegin()));
+        auto map = maps_.find(block.blockFormat().stringProperty(DiagramId));
+        if (map != maps_.end()) {
+            map->matchStart = start - *it;
+            map->matchEnd = end - *it;
+            return block.position();
+        }
         return block.position() + offset - *it;
     };
     const int first = position(start);
@@ -1381,9 +1470,29 @@ void ReadingView::selectMatch(int start, int end) {
     cursor.setPosition(last, QTextCursor::KeepAnchor);
     setTextCursor(cursor);
     ensureCursorVisible();
+    if (!maps_.isEmpty()) viewport()->update();
 }
 
 void ReadingView::mouseMoveEvent(QMouseEvent *event) {
+    if (!dragMapId_.isEmpty()) {
+        const auto delta = event->position() - dragStartPos_;
+        if (!delta.isNull()) {
+            pressedToggle_ = -1;
+            maps_.find(dragMapId_)->map.pan(delta);
+            dragStartPos_ = event->position();
+            viewport()->update();
+        }
+        event->accept();
+        return;
+    }
+    if (!maps_.isEmpty()) {
+        QPointF relative;
+        const auto map = maps_.constFind(diagramIdAt(event->pos(), &relative));
+        if (map != maps_.cend()) {
+            viewport()->setCursor(map->map.toggleAt(relative) >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
+            return;
+        }
+    }
     if (!dragPlotId_.isEmpty() && interactivePlots_.contains(dragPlotId_)) {
         QRectF box;
         for (auto block = document()->begin(); block.isValid(); block = block.next()) {
@@ -1471,6 +1580,21 @@ void ReadingView::leaveEvent(QEvent *event) {
 }
 
 void ReadingView::mouseReleaseEvent(QMouseEvent *event) {
+    if (!dragMapId_.isEmpty() && event->button() == Qt::LeftButton) {
+        if (pressedToggle_ >= 0 && event->position() == dragStartPos_) {
+            auto &map = maps_.find(dragMapId_)->map;
+            mapAnimation_.stop();
+            animatingMapId_ = dragMapId_;
+            animatingToggle_ = pressedToggle_;
+            previousMap_ = map;
+            map.toggle(pressedToggle_, event->modifiers() & (Qt::ControlModifier | Qt::MetaModifier));
+            mapAnimation_.start();
+            viewport()->update();
+        }
+        dragMapId_.clear();
+        event->accept();
+        return;
+    }
     if (!dragPlotId_.isEmpty() && event->button() == Qt::LeftButton) {
         dragPlotId_.clear();
         event->accept();

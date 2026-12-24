@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/FunctionPlotRenderer.h"
+#include "core/MarkmapRenderer.h"
 #include <QHash>
 #include <QImage>
 #include <QPointer>
@@ -8,6 +9,8 @@
 #include <QTextBlock>
 #include <QTextEdit>
 #include <QTimer>
+#include <QTimeLine>
+#include <optional>
 
 class GraphvizRenderer;
 class PlantUmlRenderer;
@@ -47,7 +50,7 @@ public:
     void setSource(const QString &source, const QString &directory, bool reset = true, int revision = 0, const QString &notebookRoot = {});
     void cancelGraphics();
     [[nodiscard]] bool isRendering() const { return rendering_; }
-    [[nodiscard]] QString diagramIdAt(const QPoint &pos) const;
+    [[nodiscard]] QString diagramIdAt(const QPoint &pos, QPointF *relative = nullptr) const;
     [[nodiscard]] QByteArray diagramPng(const QString &id) const;
 
     void applyReaderSettings();
@@ -96,6 +99,20 @@ private:
     QList<GraphicResult> pyplotResults_;
     QHash<QString, QByteArray> diagrams_;
     QHash<QString, InteractivePlot> interactivePlots_;
+    struct InteractiveMap {
+        QString source;
+        MarkmapRenderer map;
+        QSizeF size;
+        int matchStart = 0;
+        int matchEnd = 0;
+    };
+    QHash<QString, InteractiveMap> maps_;
+    QTimeLine mapAnimation_{500};
+    std::optional<MarkmapRenderer> previousMap_;
+    QString animatingMapId_;
+    int animatingToggle_ = -1;
+    QString dragMapId_;
+    int pressedToggle_ = -1;
     QString dragPlotId_;
     QString hoverPlotId_;
     QPointF dragStartPos_;

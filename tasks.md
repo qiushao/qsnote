@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　F10c，Markmap 交互阅读。
-- **下一项**　F11，Mermaid。
-- **最近通过**　2026-12-24，F10b Markmap 纯文本就地卡片，离屏与 X11 的逻辑及像素尺寸一致，混排只回退富文本卡片，预览回归 5/5。正式版阅读仍为 WebEngine。
+- **当前任务**　F11a，Mermaid 分图类对照。
+- **下一项**　F11b，Mermaid 流程图。
+- **最近通过**　2026-12-24，F10c Markmap 默认主题纯文本交互阅读，离屏 1×/2× 和 X11 画布偏差 ≤ 0.32 px，拖动、折叠、滚轮、查找、复制与另存通过。正式版阅读及扩展语法仍用 WebEngine。
 - **阻塞项**　F09（缺离线 C++ TeX 数学排版库与 OpenType MATH 字体，暂保留 KaTeX 走 WebEngine 回退）、E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -358,7 +358,10 @@
     - 8 组各测严格和宽松，网页 1 → 0。英文最小图 240×69，文档中文示例 539×130，单节点 92×64，间隔兄弟 327×142，非对称树 527×197，重名 177×113，无标题 299×93，同页 3 图。改用 Arial 与高精度字宽后，图号、逻辑与 2× 像素尺寸全部一致，灰度文字、彩色连线双向位置偏差 ≤ 1 逻辑像素，抗锯齿有差异。公式混排、自定义主题、同页富文本和空输入分别隔离，均仍创建网页。过滤、缓存、离线帮助、导出回归 3/3 与常规 clang-tidy 构建通过。[改前、字体偏差、最终图与日志](tests/perf/results/F10a-dfd44d6-linux/)。
   - [x] **F10b**　默认主题纯文本就地卡片。
     - 2026-12-24 | `8b26e5d` + InplacePreview、MarkmapRenderer | Linux Qt 6.4.2 Release。旧版中文项目计划 `Unexpected webRequests=1 (want=0) on project`。改为直接缓存 QPixmap，按原卡片规则在缩放后取整。离屏与 X11 实窗分别核对 7 张卡片，文字与连线位置偏差 ≤ 1 逻辑像素，逻辑与像素尺寸全部一致。项目计划 539×130（1078×259 / 1291×310），放大至 629×151（1257×302 / 1506×362），正文修改及恢复缩放图像相同。纯文本图表请求 1 → 0，同页纯文本与粗体两图 2 → 1，改回纯文本 0。Prism 高亮仍保留网页。复跑 WaveDrom 卡片、F10a 导出、预览组 5/5 与常规 clang-tidy 构建通过。[基线、失败、界面和日志](tests/perf/results/F10b-8b26e5d-linux/)。
-  - [ ] **F10c**　交互阅读。
+  - [x] **F10c**　默认主题纯文本交互阅读。
+    - 2026-12-24 | `7ad4d39` + PERF ReadingView、MarkdownPreview 与 MarkmapRenderer | Linux Qt 6.4.2 Release。改前 `Wrong backend after Markmap (native=1, reader=0)`。候选阅读按整篇预判，在高 320 px 的画布直接绘制，点击圆点固定该节点并重排，过渡 500 ms，保留鼠标拖动与滚轮透传。坐标和截图在动画结束后采集，不对中间帧作逐像素结论。
+    - 强制 Web 与原生对照，离屏 1×/2×、X11 实窗均通过。画布 660×320，改宽及暗色 448×320，同页两图 440×320，三组矩形最大偏差 0.32 px。初始、折叠、恢复、拖动 (12,36)、再次折叠、改宽、同页多图和滚轮后，连续彩色线段范围偏差 ≤ 1 逻辑像素。滚轮均向下约 60 px，查找“访谈”在折叠与展开时分别 0 / 1 命中。拖动折叠后复制与另存透明 PNG 在各自后端逐像素相同，离屏 1320×640，X11 按设备像素宽计算后由 1320 修正为与旧版一致的 1322×640。粗体混排两图整篇回退。F10a/b、WaveDrom 阅读、预览组 5/5、原生阅读 4/4、常规 clang-tidy 构建与 PERF 阅读改动行检查通过。[基线、失败、交互截图与日志](tests/perf/results/F10c-7ad4d39-linux/)。
+  - **剩余范围**　F10a～c 仅计默认主题纯文本的验收。自定义主题与布局、指令、富文本、链接、注释及未识别的 Markdown 语法保留 `markmap.min.js`。未完成全部语法替换。扩展时先用 F10a 的 options / rich 样本对照，再分卡片和交互阅读复测。
 - [ ] **F11 Mermaid**　按流程、时序、类、甘特、饼、脑图、坐标等图类建子项。核对节点和边、换行、字体及 [粗斜体标签处理](src/resources/web/mermaid-labels.js)。单个图类通过不能代表全部通过。
   - A07 的 [labels.md](tests/perf/risk/labels.md) 使用 b、strong、i 和 em。旧版两节点换行、样式和箭头正确。Qt Markdown 仅显示源码。将同一份已处理的 SVG 按原始矩形交给 QSvgRenderer，isValid 为真，但标签挤在框顶、连线缺失。该试验仍依赖 Mermaid 生成 SVG，不能替代解析和布局。
 
@@ -668,6 +671,8 @@ F09 可行性对照需 Pillow，运行 `python3 -B tests/perf/math_feasibility.p
 F10a 需 Pillow，运行 `python3 -B tests/perf/markmap_export.py build-perf/results/markmap-export-$(date +%Y%m%d-%H%M%S)`，比较强制 Web 与正常导出的图号、尺寸、文字与连线。
 
 F10b 运行 `python3 -B tests/perf/markmap_cards.py build-perf/results/markmap-cards-$(date +%Y%m%d-%H%M%S)`，实窗加 `--platform xcb`。解包 F10b 的 logs.tar.gz 后加 `--compare 解包目录/web-offscreen` 或 `--compare 解包目录/web-xcb` 对照旧版。
+
+F10c 运行 `python3 -B tests/perf/markmap_reading.py build-perf/results/markmap-reading-$(date +%Y%m%d-%H%M%S)`，离屏 2× 加 `QT_SCALE_FACTOR=2`，实窗加 `--platform xcb`。E04 原生回归逐个执行 `for t in find actions tasks modes; do python3 -B tests/perf/run.py "reading-$t-native" || break; done`。
 
 ### 回归组
 

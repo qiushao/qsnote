@@ -4,6 +4,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QRegularExpression>
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -104,6 +105,7 @@ void MarkmapRenderer::layout() {
             auto key = ids[index] + QChar::Null + label;
             if (ordinal) key += QChar::Null + QString::number(ordinal);
             ids[child] = QString::number(labelHash(key), 36).rightJustified(7, '0');
+            nodes_[child].visible = node.visible && !node.folded;
             nodes_[child].stroke = (node.stroke + 1) / 2;
             nodes_[child].rect.moveLeft(node.rect.right() + 80);
         }
@@ -113,7 +115,8 @@ void MarkmapRenderer::layout() {
     for (int index = static_cast<int>(nodes_.size()) - 1; index >= root_; --index) {
         const auto &node = nodes_[index];
         auto &children = contours[index];
-        for (int i = 0; i < node.children.size(); ++i) {
+        if (!node.visible) continue;
+        for (int i = 0; !node.folded && i < node.children.size(); ++i) {
             const int child = node.children[i];
             auto &next = contours[child];
 
@@ -157,40 +160,117 @@ void MarkmapRenderer::layout() {
     // Resolve relative offsets in parent-first order. Include the stroke and toggle.
     for (int i = root_; i < nodes_.size(); ++i) {
         const auto &node = nodes_[i];
+        if (!node.visible) continue;
         for (const int child : node.children) nodes_[child].rect.translate(0, node.rect.center().y());
         const qreal radius = node.children.isEmpty() ? node.stroke / 2 : 6.75;
         bounds_ |= node.rect.adjusted(-node.stroke / 2, 0, radius, node.stroke / 2 + radius);
     }
 }
 
-void MarkmapRenderer::paint(QPainter &painter) const {
+void MarkmapRenderer::fit(QSizeF size) {
+    scale_ = std::clamp(qMin((size.width() - 40) / bounds_.width(), (size.height() - 40) / bounds_.height()), .1, 2.);
+    origin_ = QPointF(size.width(), size.height()) / 2 - bounds_.center() * scale_;
+}
+
+int MarkmapRenderer::toggleAt(QPointF point) const {
+    point = (point - origin_) / scale_;
+    for (int i = root_; i < nodes_.size(); ++i) {
+        const auto &node = nodes_[i];
+        if (node.visible && !node.children.isEmpty() && QLineF(point, node.anchor()).length() <= 10) return i;
+    }
+    return -1;
+}
+
+void MarkmapRenderer::toggle(int index, bool subtree) {
+    const auto anchor = nodes_[index].anchor();
+    const bool folded = !nodes_[index].folded;
+    QList<int> pending{index};
+    while (!pending.isEmpty()) {
+        auto &node = nodes_[pending.takeLast()];
+        node.folded = folded;
+        if (subtree) pending.append(node.children);
+    }
+    layout();
+    // Keep the clicked toggle pinned while siblings move.
+    origin_ += (anchor - nodes_[index].anchor()) * scale_;
+}
+
+MarkmapRenderer MarkmapRenderer::transitionFrom(const MarkmapRenderer &before, int index, qreal progress) const {
+    auto frame = *this;
+    const auto pivot = nodes_[index].anchor();
+    const auto shift = pivot - before.nodes_[index].anchor();
+    for (int i = root_; i < nodes_.size(); ++i) {
+        const auto &old = before.nodes_[i];
+        auto &node = frame.nodes_[i];
+        if (!old.visible && !node.visible) continue;
+        // A disappearing or entering branch meets the fixed toggle at its left end.
+        const auto collapsed = pivot - QPointF(0, node.rect.height() + node.stroke / 2);
+        const auto from = old.visible ? old.rect.topLeft() + shift : collapsed;
+        const auto to = node.visible ? node.rect.topLeft() : collapsed;
+        node.rect.moveTopLeft(from + (to - from) * progress);
+        if (old.visible != node.visible) node.opacity = node.visible ? progress : 1 - progress;
+        node.visible = true;
+    }
+    return frame;
+}
+
+QString MarkmapRenderer::visibleText() const {
+    QString text;
+    for (const auto &node : nodes_) {
+        if (node.visible) text += node.label.simplified();
+    }
+    return text;
+}
+
+void MarkmapRenderer::paintView(QPainter &painter, const QRectF &box, int start, int end) const {
+    painter.save();
+    painter.setClipRect(box, Qt::IntersectClip);
+    painter.translate(box.topLeft() + origin_);
+    painter.scale(scale_, scale_);
+    paint(painter, start, end);
+    painter.restore();
+}
+
+void MarkmapRenderer::paint(QPainter &painter, int start, int end) const {
+    painter.setBrush(Qt::NoBrush);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setFont(labelFont(16));
     for (int i = root_; i < nodes_.size(); ++i) {
         const auto &node = nodes_[i];
+        if (!node.visible) continue;
         for (const int child : node.children) {
             const auto &target = nodes_[child];
-            const auto start = node.anchor();
-            const QPointF end(target.rect.left(), target.anchor().y());
-            const qreal mid = (start.x() + end.x()) / 2;
-            QPainterPath path(start);
-            path.cubicTo(mid, start.y(), mid, end.y(), end.x(), end.y());
+            if (!target.visible) continue;
+            painter.setOpacity(target.opacity);
+            const auto from = node.anchor();
+            const QPointF to(target.rect.left(), target.anchor().y());
+            const qreal mid = (from.x() + to.x()) / 2;
+            QPainterPath path(from);
+            path.cubicTo(mid, from.y(), mid, to.y(), to.x(), to.y());
             painter.setPen(QPen(target.color, target.stroke, Qt::SolidLine, Qt::FlatCap));
             painter.drawPath(path);
         }
     }
+    int offset = 0;
     for (int i = root_; i < nodes_.size(); ++i) {
         const auto &node = nodes_[i];
-        const auto end = node.anchor();
+        if (!node.visible) continue;
+        painter.setOpacity(node.opacity);
+        const auto anchor = node.anchor();
         painter.setPen(QPen(node.color, node.stroke, Qt::SolidLine, Qt::FlatCap));
-        painter.drawLine(QPointF(node.rect.left(), end.y()), end);
+        painter.drawLine(QPointF(node.rect.left(), anchor.y()), anchor);
         if (!node.children.isEmpty()) {
             painter.setPen(QPen(node.color, 1.5));
-            painter.setBrush(Qt::white);
-            painter.drawEllipse(end, 6, 6);
+            painter.setBrush(node.folded ? node.color : QColor(Qt::white));
+            painter.drawEllipse(anchor, 6, 6);
         }
+        const auto label = node.label.simplified();
+        if (start < end && start < offset + label.size() && end > offset) {
+            painter.fillRect(node.rect.adjusted(8, 0, -8, 0), QColor("#add6ff"));
+        }
+        offset += static_cast<int>(label.size());
         painter.setPen(QColor(0x33, 0x33, 0x33));
-        painter.drawText(node.rect.topLeft() + QPointF(8, 15.6), node.label.simplified());
+        painter.drawText(node.rect.topLeft() + QPointF(8, 15.6), label);
     }
 }
 
