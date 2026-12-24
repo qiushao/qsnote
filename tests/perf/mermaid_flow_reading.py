@@ -1,4 +1,4 @@
-"""Check Mermaid chain reading geometry, label search, PNG actions and fallback."""
+"""Check Mermaid chain and fork reading geometry, label search, PNG actions and fallback."""
 import argparse
 from pathlib import Path
 import subprocess
@@ -18,17 +18,18 @@ def run(folder, backend):
                        stdout=out, stderr=err, check=True, timeout=90)
     text = (folder / "stdout.txt").read_text()
     print(backend, text, flush=True)
-    for prefix in ("", "down-"):
+    for prefix in ("", "down-", "fork-", "three-"):
         copied = Image.open(folder / (prefix + "copied.png")).convert("RGBA")
         saved = Image.open(folder / (prefix + "saved.png")).convert("RGBA")
         print(backend, prefix + "PNG", copied.size, flush=True)
         assert copied.size == saved.size and copied.getbbox() and copied.tobytes() == saved.tobytes()
-    multi, found = (Image.open(folder / (name + ".png")).convert("RGB") for name in ("multi", "found"))
-    selection = ImageChops.difference(multi, found).getbbox()
-    print(backend, "highlight", selection, flush=True)
-    assert selection and (47, 139, 255) in found.crop(selection).getdata()
     rows = {row.split()[0]: list(map(float, row.split()[1:])) for row in text.splitlines()}
-    rows["highlight"] = [v * 320 / multi.width for v in selection]
+    for before, after in (("multi", "found"), ("forks", "fork-found")):
+        original, selected = (Image.open(folder / (name + ".png")).convert("RGB") for name in (before, after))
+        match = ImageChops.difference(original, selected).getbbox()
+        assert match and (47, 139, 255) in selected.crop(match).getdata()
+        rows[after + "-highlight"] = [v * 320 / original.width for v in match]
+        print(backend, after, match, flush=True)
     return rows
 
 
@@ -46,7 +47,7 @@ if __name__ == "__main__":
             native = results["native"][name]
             for a, b in zip(web, native):
                 assert abs(a - b) <= 1, (name, web, native)
-        for name in ("saved.png", "down-saved.png"):
+        for name in ("saved.png", "down-saved.png", "fork-saved.png", "three-saved.png"):
             web, native = (root / backend / name for backend in ("web", "native"))
             assert Image.open(web).size == Image.open(native).size
             check_pixels(web, native)

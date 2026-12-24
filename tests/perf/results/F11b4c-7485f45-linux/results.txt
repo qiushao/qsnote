@@ -1,0 +1,179 @@
+offscreen
+project 720x304 logical 360x152 webReq 0 pages 1
+cached-edit 720x304 logical 360x152 webReq 0 pages 1
+zoom 840x355 logical 420x178 webReq 0 pages 1
+unzoom 720x304 logical 360x152 webReq 0 pages 1
+three 1104x304 logical 552x152 webReq 0 pages 1
+mixed-0 720x304 logical 360x152 webReq 1 pages 1
+mixed-1 720x480 logical 360x240 webReq 1 pages 1
+web basic-0 170.00 100.19 360.00 57.00
+narrow-0 16.00 100.19 288.00 45.59
+multi-0 16.00 100.19 288.00 45.59
+multi-1 76.00 168.78 168.00 219.00
+found-0 16.00 100.19 288.00 45.59
+found-1 76.00 168.78 168.00 219.00
+forks-0 16.00 32.00 288.00 110.39
+forks-1 16.00 165.39 288.00 72.00
+fork-found-0 16.00 32.00 288.00 110.39
+fork-found-1 16.00 165.39 288.00 72.00
+web PNG (720, 114)
+web down-PNG (336, 438)
+web fork-PNG (720, 276)
+web three-PNG (1104, 276)
+web found (128, 272, 160, 289)
+web fork-found (156, 175, 164, 186)
+native basic-0 170.00 100.39 360.00 57.00
+narrow-0 16.00 100.39 288.00 45.60
+multi-0 16.00 100.39 288.00 45.60
+multi-1 76.00 168.98 168.00 219.00
+found-0 16.00 100.39 288.00 45.60
+found-1 76.00 168.98 168.00 219.00
+forks-0 16.00 32.00 288.00 110.40
+forks-1 16.00 165.39 288.00 72.00
+fork-found-0 16.00 32.00 288.00 110.40
+fork-found-1 16.00 165.39 288.00 72.00
+native PNG (720, 114)
+native down-PNG (336, 438)
+native fork-PNG (720, 276)
+native three-PNG (1104, 276)
+native found (128, 271, 160, 289)
+native fork-found (156, 176, 164, 186)
+xcb
+project 863x365 logical 360x152 webReq 0 pages 1
+cached-edit 863x365 logical 360x152 webReq 0 pages 1
+zoom 1007x425 logical 420x178 webReq 0 pages 1
+unzoom 863x365 logical 360x152 webReq 0 pages 1
+three 1323x365 logical 552x152 webReq 0 pages 1
+mixed-0 863x365 logical 360x152 webReq 1 pages 1
+mixed-1 863x575 logical 360x240 webReq 1 pages 1
+web basic-0 170.19 100.17 360.00 57.52
+narrow-0 15.99 100.17 288.57 46.11
+multi-0 15.99 100.17 288.57 46.11
+multi-1 76.28 170.24 168.00 223.10
+found-0 15.99 100.17 288.57 46.11
+found-1 76.28 170.24 168.00 223.10
+forks-0 15.99 31.98 288.57 111.47
+forks-1 15.99 167.41 288.57 73.12
+fork-found-0 15.99 31.98 288.57 111.47
+fork-found-1 15.99 167.41 288.57 73.12
+web PNG (720, 116)
+web down-PNG (336, 448)
+web fork-PNG (720, 280)
+web three-PNG (1104, 280)
+web found (153, 329, 192, 351)
+web fork-found (186, 215, 198, 227)
+native basic-0 170.00 100.39 360.00 57.53
+narrow-0 16.00 100.39 288.56 46.11
+multi-0 16.00 100.39 288.56 46.11
+multi-1 76.00 170.47 168.00 223.10
+found-0 16.00 100.39 288.56 46.11
+found-1 76.00 170.47 168.00 223.10
+forks-0 16.00 32.00 288.56 111.46
+forks-1 16.00 167.42 288.56 73.13
+fork-found-0 16.00 32.00 288.56 111.46
+fork-found-1 16.00 167.42 288.56 73.13
+native PNG (720, 116)
+native down-PNG (336, 448)
+native fork-PNG (720, 280)
+native three-PNG (1104, 280)
+native found (153, 329, 192, 352)
+native fork-found (187, 214, 197, 226)
+1.25
+web basic-0 170.00 100.20 360.00 57.60
+narrow-0 16.00 100.20 288.00 46.08
+multi-0 16.00 100.20 288.00 46.08
+multi-1 76.00 169.48 168.00 220.80
+found-0 16.00 100.20 288.00 46.08
+found-1 76.00 169.48 168.00 220.80
+forks-0 16.00 32.00 288.00 111.35
+forks-1 16.00 166.55 288.00 72.62
+fork-found-0 16.00 32.00 288.00 111.35
+fork-found-1 16.00 166.55 288.00 72.62
+web PNG (720, 116)
+web down-PNG (336, 442)
+web fork-PNG (720, 280)
+web three-PNG (1104, 280)
+web found (160, 342, 200, 364)
+web fork-found (195, 223, 205, 235)
+native basic-0 170.00 100.39 360.00 57.60
+narrow-0 16.00 100.39 288.00 46.08
+multi-0 16.00 100.39 288.00 46.08
+multi-1 76.00 169.66 168.00 220.80
+found-0 16.00 100.39 288.00 46.08
+found-1 76.00 169.66 168.00 220.80
+forks-0 16.00 32.00 288.00 111.36
+forks-1 16.00 166.55 288.00 72.63
+fork-found-0 16.00 32.00 288.00 111.36
+fork-found-1 16.00 166.55 288.00 72.63
+native PNG (720, 116)
+native down-PNG (336, 442)
+native fork-PNG (720, 280)
+native three-PNG (1104, 280)
+native found (160, 341, 200, 364)
+native fork-found (195, 222, 205, 234)
+1.5
+web basic-0 170.00 100.19 360.00 58.00
+narrow-0 16.00 100.19 288.00 46.40
+multi-0 16.00 100.19 288.00 46.40
+multi-1 76.00 169.92 168.00 222.00
+found-0 16.00 100.19 288.00 46.40
+found-1 76.00 169.92 168.00 222.00
+forks-0 16.00 32.00 288.00 112.00
+forks-1 16.00 167.33 288.00 73.04
+fork-found-0 16.00 32.00 288.00 112.00
+fork-found-1 16.00 167.33 288.00 73.04
+web PNG (720, 116)
+web down-PNG (336, 444)
+web fork-PNG (720, 280)
+web three-PNG (1104, 280)
+web found (192, 411, 240, 438)
+web fork-found (234, 268, 246, 283)
+native basic-0 170.00 100.39 360.00 58.00
+narrow-0 16.00 100.39 288.00 46.40
+multi-0 16.00 100.39 288.00 46.40
+multi-1 76.00 170.11 168.00 222.00
+found-0 16.00 100.39 288.00 46.40
+found-1 76.00 170.11 168.00 222.00
+forks-0 16.00 32.00 288.00 112.00
+forks-1 16.00 167.33 288.00 73.04
+fork-found-0 16.00 32.00 288.00 112.00
+fork-found-1 16.00 167.33 288.00 73.04
+native PNG (720, 116)
+native down-PNG (336, 444)
+native fork-PNG (720, 280)
+native three-PNG (1104, 280)
+native found (192, 411, 240, 439)
+native fork-found (234, 268, 246, 282)
+2
+web basic-0 170.00 100.20 360.00 58.00
+narrow-0 16.00 100.20 288.00 46.40
+multi-0 16.00 100.20 288.00 46.40
+multi-1 76.00 170.09 168.00 222.00
+found-0 16.00 100.20 288.00 46.40
+found-1 76.00 170.09 168.00 222.00
+forks-0 16.00 32.00 288.00 112.00
+forks-1 16.00 167.50 288.00 73.04
+fork-found-0 16.00 32.00 288.00 112.00
+fork-found-1 16.00 167.50 288.00 73.04
+web PNG (720, 116)
+web down-PNG (336, 444)
+web fork-PNG (720, 280)
+web three-PNG (1104, 280)
+web found (256, 547, 320, 583)
+web fork-found (312, 357, 328, 377)
+native basic-0 170.00 100.39 360.00 58.00
+narrow-0 16.00 100.39 288.00 46.40
+multi-0 16.00 100.39 288.00 46.40
+multi-1 76.00 170.28 168.00 222.00
+found-0 16.00 100.39 288.00 46.40
+found-1 76.00 170.28 168.00 222.00
+forks-0 16.00 32.00 288.00 112.00
+forks-1 16.00 167.50 288.00 73.04
+fork-found-0 16.00 32.00 288.00 112.00
+fork-found-1 16.00 167.50 288.00 73.04
+native PNG (720, 116)
+native down-PNG (336, 444)
+native fork-PNG (720, 280)
+native three-PNG (1104, 280)
+native found (256, 549, 320, 585)
+native fork-found (311, 358, 329, 377)

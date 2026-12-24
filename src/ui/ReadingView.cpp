@@ -793,6 +793,12 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
             const qreal baseLeft = block.leftMargin();
             const qreal baseRight = block.rightMargin();
             const qreal available = qMax(1., viewportWidth - 2 * padding - baseLeft - baseRight);
+            auto svgWidth = [&] {
+                // WebEngine lays out the SVG against the device-pixel viewport.
+                const qreal dpr = view.devicePixelRatioF();
+                const qreal deviceWidth = qCeil(view.width() * dpr) - qFloor((view.width() - viewportWidth) * dpr);
+                return available + (maxWidth > 0 ? 0 : deviceWidth / dpr - viewportWidth);
+            };
             ReadingView::GraphicResult diagramEntry;
             if (plantUmlBlock) {
                 const auto entry = plantUml.value(node.text);
@@ -877,11 +883,7 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
                 previousMargin += 1;
             } else if (node.isMarkmap()) {
                 block.setProperty(DiagramId, QStringLiteral("diagram-%1").arg(diagramIndex));
-                // WebEngine lays out the SVG against the device-pixel viewport.
-                const qreal dpr = view.devicePixelRatioF();
-                const qreal deviceWidth = qRound(view.width() * dpr) - qFloor((view.width() - viewportWidth) * dpr);
-                const qreal canvasWidth = available + (maxWidth > 0 ? 0 : deviceWidth / dpr - viewportWidth);
-                block.setProperty(FigureRect, QRectF(baseLeft, 0, canvasWidth, 320));
+                block.setProperty(FigureRect, QRectF(baseLeft, 0, svgWidth(), 320));
                 block.setLineHeight(320, QTextBlockFormat::FixedHeight);
                 cursor.setBlockFormat(block);
                 singleBreak = true;
@@ -889,7 +891,7 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
                 const auto &image = diagramEntry.image;
                 const QSizeF natural = diagramEntry.displaySize.isValid() ? diagramEntry.displaySize : QSizeF(image.size());
                 const qreal ratio = natural.width() / natural.height();
-                const qreal width = qMin(natural.width(), available);
+                const qreal width = qMin(natural.width(), mermaidBlock ? svgWidth() : available);
                 const qreal height = width / ratio;
                 const auto lineHeight = font.pixelSize() * spacing;
                 const QFontMetricsF metrics(font);

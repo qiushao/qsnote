@@ -3026,6 +3026,15 @@ int probeReadingMermaidFlow(const QString &backend) {
     findDiagramLabel(preview, web, "编写", true, true);
     capture("found", 2);
     copyAndSaveDiagram(preview, reader, web, readingDiagramRects(reader, web).last().center().toPoint(), "down-");
+    const QString fork = "```mermaid\nflowchart LR\nA[Start] --> B[Build]\nA --> C[Test]\n```\n";
+    const QString three = "\n```mermaid\ngraph BT\nA[选项]-->B[甲]\nA-->C[乙]\nA-->D[丙]\n```\n";
+    render(preview, fork + three, "forks");
+    if (native && !preview.findChild<ReadingView *>()) qFatal("Mermaid forks fell back to WebEngine");
+    const auto first = capture("forks", 2);
+    copyAndSaveDiagram(preview, reader, web, first.center().toPoint(), "fork-");
+    findDiagramLabel(preview, web, "乙", true, true);
+    capture("fork-found", 2);
+    copyAndSaveDiagram(preview, reader, web, readingDiagramRects(reader, web).last().center().toPoint(), "three-");
     if (native) {
         render(preview, basic + "\n```mermaid\nflowchart TD\nA-->B{Ready}\n```\n", "mixed");
         if (preview.findChild<ReadingView *>() || evaluate(webView(preview), "document.querySelectorAll('.diagram svg').length").toInt() != 2)

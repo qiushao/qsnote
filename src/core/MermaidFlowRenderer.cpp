@@ -60,7 +60,7 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
         const auto parts = lines[i].split("-->");
         if (i > 1) {
             const auto from = parts.first().trimmed();
-            if (i == 2 && labels.size() == 2 && from == root && target == Target::Export) fork_ = true;
+            if (i == 2 && labels.size() == 2 && from == root) fork_ = true;
             if (fork_) {
                 if (parts.size() != 2 || from != root || labels.size() >= 4) return;
             } else if (parts.size() < 2 || from != last) return;
@@ -80,35 +80,43 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
     labels_ = labels;
     const bool horizontal = direction_ == "LR" || direction_ == "RL";
     const bool reverse = direction_ == "BT" || direction_ == "RL";
-    if (fork_) {
-        const int leaves = static_cast<int>(labels_.size()) - 1;
-        const qreal dx = nodeWidth + gap;
-        const qreal dy = exportHeight + gap;
-        const auto box = QRectF(margin, margin, nodeWidth, exportHeight);
-        const qreal mid = (leaves - 1) / 2.;
-        for (int i = 0; i <= leaves; ++i) {
-            const int rank = (i == 0) ? int(reverse) : int(!reverse);
-            const qreal lane = i == 0 ? mid : i - 1;
-            nodes_.append(box.translated(dx * (horizontal ? rank : lane), dy * (horizontal ? lane : rank)));
-        }
-        size_ = QSizeF(nodeWidth + 2 * margin + dx * (horizontal ? 1 : leaves - 1),
-                       exportHeight + 2 * margin + dy * (horizontal ? leaves - 1 : 1));
-        return;
-    }
     qreal extent = margin;
     qreal maxHeight = 0;
     for (const auto &label : labels_) {
         qreal height = target == Target::Card ? cardHeight : exportHeight;
         if (target == Target::Reading) {
-            // SVG text snaps ascent and descent independently. CJK fallback uses
-            // a whole-device-pixel em before computing the line box.
-            const bool fallback = std::any_of(label.cbegin(), label.cend(), [](QChar ch) { return ch.unicode() > 255; });
+            // SVG snaps ascent and descent independently. Multi-character CJK
+            // labels use whole-device-pixel font sizes in the reference views.
+            const bool fallback = label.size() > 1 && std::any_of(label.cbegin(), label.cend(), [](QChar ch) { return ch.unicode() > 255; });
             const qreal scale = fallback ? qCeil(16 * readingScale) / 16. : readingScale;
             height = 24 + (qRound(metrics.ascent() * scale) + qRound(metrics.descent() * scale)) / readingScale;
         }
         maxHeight = qMax(maxHeight, height);
         nodes_.append(QRectF(horizontal ? extent : margin, horizontal ? margin : extent, nodeWidth, height));
         extent += (horizontal ? nodeWidth : height) + gap;
+    }
+    if (fork_) {
+        auto &rootRect = nodes_.first();
+        qreal cross = margin;
+        qreal deepest = 0;
+        for (int i = 1; i < nodes_.size(); ++i) {
+            auto &leaf = nodes_[i];
+            if (horizontal) leaf.moveTopLeft({rootRect.right() + gap, cross});
+            else leaf.moveTopLeft({cross, rootRect.bottom() + gap});
+            cross += (horizontal ? leaf.height() : nodeWidth) + gap;
+            deepest = qMax(deepest, leaf.bottom());
+        }
+        cross += margin - gap;
+        if (horizontal) rootRect.moveCenter({rootRect.center().x(), cross / 2});
+        else rootRect.moveCenter({cross / 2, rootRect.center().y()});
+        size_ = horizontal ? QSizeF(nodes_.last().right() + margin, cross) : QSizeF(cross, deepest + margin);
+        if (reverse) {
+            for (auto &rect : nodes_) {
+                if (horizontal) rect.moveLeft(size_.width() - rect.right());
+                else rect.moveTop(size_.height() - rect.bottom());
+            }
+        }
+        return;
     }
     size_ = QSizeF(horizontal ? extent - gap + margin : nodeWidth + 2 * margin,
                    horizontal ? maxHeight + 2 * margin : extent - gap + margin);
@@ -127,7 +135,13 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
     QImage image(pixels, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
     QPainter painter(&image);
-    painter.scale(qreal(image.width()) / size_.width(), qreal(image.height()) / size_.height());
+    if (card) {
+        painter.scale(qreal(image.width()) / size_.width(), qreal(image.height()) / size_.height());
+    } else {
+        // The SVG viewBox stays centered when the canvas rounds up to whole CSS pixels.
+        painter.translate(0, image.height() / 2. - size_.height());
+        painter.scale(2, 2);
+    }
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
     painter.setRenderHint(QPainter::Antialiasing);
     const QColor ink("#333333");
@@ -175,12 +189,13 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
         painter.drawRect(rect);
         painter.setPen(ink);
         const auto &label = labels_[i];
-        const auto origin = rect.center() + QPointF(-metrics.horizontalAdvance(label) / 2, card ? 5. : 7.5);
+        const auto origin = rect.center() + QPointF(-metrics.horizontalAdvance(label) / 2, card ? 5. : 28. - rect.height() / 2);
         const int length = static_cast<int>(label.size());
         if (start < end && start < offset + length && end > offset) {
             const auto left = metrics.horizontalAdvance(label, qMax(0, start - offset));
             const auto right = metrics.horizontalAdvance(label, qMin(length, end - offset));
-            painter.fillRect(QRectF(origin + QPointF(left, -metrics.ascent()), QSizeF(right - left, metrics.height())), QColor("#2f8bff"));
+            const qreal top = rect.top() + qRound(rect.height()) / 2. - qRound(metrics.ascent() / 2.);
+            painter.fillRect(QRectF(origin.x() + left, top, right - left, rect.height() - 24), QColor("#2f8bff"));
         }
         offset += length;
         painter.drawText(origin, label);
