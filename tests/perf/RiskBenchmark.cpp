@@ -127,3 +127,35 @@ int riskProbe() {
     candidate("site", browser->size(), readFixture("public/index.html"), false);
     return 0;
 }
+
+int probeMermaid() {
+    MarkdownPreview view;
+    view.resize(900, 760);
+    view.show();
+    auto &web = webView(view);
+    for (const auto &file : QDir().entryList({"*.md"}, QDir::Files, QDir::Name)) {
+        const auto name = file.chopped(3);
+        render(view, readFixture(file), name);
+        waitForEvents(250);
+        const auto result = evaluate(web, R"JS((() => {
+            const root = document.querySelector('.qsnote-article');
+            const svg = root.querySelector('.diagram svg');
+            if (!svg) return JSON.stringify({error: root.querySelector('.render-error')?.textContent,
+                                             source: root.querySelector('pre code')?.textContent});
+            const rect = el => {
+                const r = el.getBoundingClientRect();
+                return [r.x, r.y, r.width, r.height];
+            };
+            const labels = [...svg.querySelectorAll('text,tspan.text-inner-tspan')].map(el => {
+                const font = getComputedStyle(el);
+                return {text: el.textContent, rect: rect(el), family: font.fontFamily,
+                        size: font.fontSize, style: font.fontStyle, weight: font.fontWeight};
+            });
+            return JSON.stringify({rect: rect(svg), viewBox: svg.getAttribute('viewBox'), labels});
+        })())JS").toString();
+        saveFixture(name + ".json", result);
+        saveFixture(name + ".html", evaluate(web, "document.querySelector('.qsnote-article').outerHTML").toString());
+        if (!view.grab().save(name + ".png")) qFatal("Cannot capture Mermaid preview");
+    }
+    return 0;
+}

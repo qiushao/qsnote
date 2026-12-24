@@ -2218,6 +2218,7 @@ static void prepareSession() {
 int benchmarkPreview();
 int benchmarkInplace();
 int riskProbe();
+int probeMermaid();
 int captureSnapshots(const QString &name);
 int previewCycles();
 int previewTabs(const QString &kind, int count, const QElapsedTimer &startup);
@@ -2326,6 +2327,7 @@ int main(int argc, char **argv) {
     if (mode == "highlight-transition" && argc == 3) return checkHighlightTransition(QString::fromLocal8Bit(argv[2]) == "native");
     if (mode == "highlight" && argc == 4) return benchmarkHighlight(QString::fromLocal8Bit(argv[2]) == "native", QString::fromLocal8Bit(argv[3]));
     if (mode == "risk") return riskProbe();
+    if (mode == "mermaid-baseline") return probeMermaid();
     if (mode == "inplace") return benchmarkInplace();
     if (mode == "preview") return benchmarkPreview();
     if (mode == "cycles") return previewCycles();

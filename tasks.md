@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　F11a，Mermaid 分图类对照。
-- **下一项**　F11b，Mermaid 流程图。
-- **最近通过**　2026-12-24，F10c Markmap 默认主题纯文本交互阅读，离屏 1×/2× 和 X11 画布偏差 ≤ 0.32 px，拖动、折叠、滚轮、查找、复制与另存通过。正式版阅读及扩展语法仍用 WebEngine。
+- **当前任务**　F11b1，Mermaid 矩形直链流程图静态导出。
+- **下一项**　F11b2，Mermaid 矩形直链流程图就地卡片。
+- **最近通过**　2026-12-24，F11a 七类 Mermaid 的旧版基线检查，离屏和 X11 阅读、严格与宽松导出通过，仅计 WebEngine 对照。最近原生通过 F10c 默认主题纯文本 Markmap，正式版阅读仍为 WebEngine。
 - **阻塞项**　F09（缺离线 C++ TeX 数学排版库与 OpenType MATH 字体，暂保留 KaTeX 走 WebEngine 回退）、E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -363,6 +363,20 @@
     - 强制 Web 与原生对照，离屏 1×/2×、X11 实窗均通过。画布 660×320，改宽及暗色 448×320，同页两图 440×320，三组矩形最大偏差 0.32 px。初始、折叠、恢复、拖动 (12,36)、再次折叠、改宽、同页多图和滚轮后，连续彩色线段范围偏差 ≤ 1 逻辑像素。滚轮均向下约 60 px，查找“访谈”在折叠与展开时分别 0 / 1 命中。拖动折叠后复制与另存透明 PNG 在各自后端逐像素相同，离屏 1320×640，X11 按设备像素宽计算后由 1320 修正为与旧版一致的 1322×640。粗体混排两图整篇回退。F10a/b、WaveDrom 阅读、预览组 5/5、原生阅读 4/4、常规 clang-tidy 构建与 PERF 阅读改动行检查通过。[基线、失败、交互截图与日志](tests/perf/results/F10c-7ad4d39-linux/)。
   - **剩余范围**　F10a～c 仅计默认主题纯文本的验收。自定义主题与布局、指令、富文本、链接、注释及未识别的 Markdown 语法保留 `markmap.min.js`。未完成全部语法替换。扩展时先用 F10a 的 options / rich 样本对照，再分卡片和交互阅读复测。
 - [ ] **F11 Mermaid**　按流程、时序、类、甘特、饼、脑图、坐标等图类建子项。核对节点和边、换行、字体及 [粗斜体标签处理](src/resources/web/mermaid-labels.js)。单个图类通过不能代表全部通过。
+  - [x] **F11a**　分图类采集 WebEngine 阅读 SVG、标签与严格/宽松导出基线。
+    - 2026-12-24 | `edb65af` + PERF 测试 | Linux Qt 6.4.2 Release。强制 WebEngine，非原生验收。取图表文档 6 例、工具栏脑图、A07 粗斜体、E04e 直链、graph 别名与错误围栏，离屏及 X11 实窗阅读各 11 例，存 900×760 视口、SVG 所在 HTML 与文本矩形和计算字体。图类断言含流程图 3 节点 3 边和是/否分支、时序 2 生命线 2 消息、类图 2 类 1 关系、甘特 2 任务、饼图 3 扇区、脑图 7 节点 6 边、坐标图 3 柱 1 线。粗斜体样本验证 6 行 tspan、Bold/Strong 字重 700、Italic/Em 斜体及跨行位置。
+    - 两轮隔离离屏严格与宽松导出各 11 例。前述 7 类依次为 183×467、450×347、139×300、1024×148、546×450、312×392、700×500；粗斜体 360×93，两种直链 360×57。PNG 均为逻辑 2 倍。错误均定位第 4 行，严格阻断，宽松保留同一源码与错误。旧版 X11 分数缩放会改变 SVG 内部尺寸，例如时序高度 347 → 341，后续按同平台对照。[样本、图像、DOM、尺寸与日志](tests/perf/results/F11a-edb65af-linux/)。
+  - [ ] **F11b**　流程图，含 `graph` 别名、方向、分支回边、换行和粗斜体。
+    - [ ] **F11b1**　矩形直链静态导出。
+    - [ ] **F11b2**　矩形直链就地卡片。
+    - [ ] **F11b3**　矩形直链交互阅读。
+    - [ ] **F11b4**　分支、回边和富文本流程图逐项对照。
+  - [ ] **F11c**　时序图。
+  - [ ] **F11d**　类图。
+  - [ ] **F11e**　甘特图。
+  - [ ] **F11f**　饼图。
+  - [ ] **F11g**　脑图。
+  - [ ] **F11h**　坐标轴图。
   - A07 的 [labels.md](tests/perf/risk/labels.md) 使用 b、strong、i 和 em。旧版两节点换行、样式和箭头正确。Qt Markdown 仅显示源码。将同一份已处理的 SVG 按原始矩形交给 QSvgRenderer，isValid 为真，但标签挤在框顶、连线缺失。该试验仍依赖 Mermaid 生成 SVG，不能替代解析和布局。
 
 ## G · 处理其他入口
@@ -673,6 +687,10 @@ F10a 需 Pillow，运行 `python3 -B tests/perf/markmap_export.py build-perf/res
 F10b 运行 `python3 -B tests/perf/markmap_cards.py build-perf/results/markmap-cards-$(date +%Y%m%d-%H%M%S)`，实窗加 `--platform xcb`。解包 F10b 的 logs.tar.gz 后加 `--compare 解包目录/web-offscreen` 或 `--compare 解包目录/web-xcb` 对照旧版。
 
 F10c 运行 `python3 -B tests/perf/markmap_reading.py build-perf/results/markmap-reading-$(date +%Y%m%d-%H%M%S)`，离屏 2× 加 `QT_SCALE_FACTOR=2`，实窗加 `--platform xcb`。E04 原生回归逐个执行 `for t in find actions tasks modes; do python3 -B tests/perf/run.py "reading-$t-native" || break; done`。
+
+### Mermaid · F11
+
+F11a 运行 `python3 -B tests/perf/mermaid_baseline.py build-perf/results/mermaid-$(date +%Y%m%d-%H%M%S)`，阅读实窗另加 `--platform xcb`。导出始终离屏并强制原 WebEngine。需 Pillow。
 
 ### 回归组
 

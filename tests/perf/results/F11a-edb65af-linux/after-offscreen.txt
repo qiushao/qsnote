@@ -1,0 +1,22 @@
+flowchart strict (183, 467) 4.5 4 183 467 10
+flowchart loose (183, 467) 4.5 4 183 467 10
+sequenceDiagram strict (450, 347) -50 -10 450 347 6
+sequenceDiagram loose (450, 347) -50 -10 450 347 6
+classDiagram strict (139, 300) 4 4 138.4140625 300 14
+classDiagram loose (139, 300) 4 4 138.4140625 300 14
+gantt strict (1024, 148) 0 0 900 148 15
+gantt loose (1024, 148) 0 0 900 148 15
+pie strict (546, 450) 0 0 546 450 7
+pie loose (546, 450) 0 0 546 450 7
+xychart strict (700, 500) 0 0 700 500 16
+xychart loose (700, 500) 0 0 700 500 16
+mindmap strict (312, 392) 5 5 311.1126708984375 391.95220947265625 20
+mindmap loose (312, 392) 5 5 311.1126708984375 391.95220947265625 20
+labels strict (360, 93) 4 4 360 92.19999694824219 7
+labels loose (360, 93) 4 4 360 92.19999694824219 7
+alias strict (360, 57) 4 4 360 57 4
+alias loose (360, 57) 4 4 360 57 4
+basic strict (360, 57) 4 4 360 57 4
+basic loose (360, 57) 4 4 360 57 4
+error strict False 图表渲染失败：Parse error on line 4:
+error loose True 图表渲染失败：Parse error on line 4:
