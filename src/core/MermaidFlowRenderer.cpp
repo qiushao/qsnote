@@ -2,6 +2,7 @@
 
 #include <QFontInfo>
 #include <QPainter>
+#include <QPainterPath>
 #include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
@@ -43,7 +44,7 @@ QImage nodeShadow(int nodeHeight) {
 }
 
 MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, qreal readingScale) : target_(target) {
-    // A chain has no joins, cycles, label redefinitions, edge annotations or directives.
+    // Accept a chain or one level of branches from a single root.
     // Reject the whole block on any unconsumed syntax, including reserved keywords.
     static const QRegularExpression header(R"(^(?:graph|flowchart)[ \t]+(TD|TB|BT|LR|RL)$)");
     static const QRegularExpression node(R"(^([A-Z])(?:\[([\p{L}\p{N}]+(?: [\p{L}\p{N}]+)*)\])?$)");
@@ -52,15 +53,23 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
     if (direction_.isEmpty()) return;
     QStringList labels;
     QSet<QString> seen;
+    QString root;
     QString last;
     const QFontMetricsF metrics(labelFont());
     for (int i = 1; i < lines.size(); ++i) {
         const auto parts = lines[i].split("-->");
-        if (i > 1 && (parts.size() < 2 || parts.first().trimmed() != last)) return;
+        if (i > 1) {
+            const auto from = parts.first().trimmed();
+            if (i == 2 && labels.size() == 2 && from == root && target == Target::Export) fork_ = true;
+            if (fork_) {
+                if (parts.size() != 2 || from != root || labels.size() >= 4) return;
+            } else if (parts.size() < 2 || from != last) return;
+        }
         for (int j = i == 1 ? 0 : 1; j < parts.size(); ++j) {
             const auto match = node.match(parts[j].trimmed());
             if (!match.hasMatch()) return;
             last = match.captured(1);
+            if (root.isEmpty()) root = last;
             if (seen.contains(last)) return;
             seen.insert(last);
             const auto label = match.capturedLength(2) > 0 ? match.captured(2) : last;
@@ -71,6 +80,21 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
     labels_ = labels;
     const bool horizontal = direction_ == "LR" || direction_ == "RL";
     const bool reverse = direction_ == "BT" || direction_ == "RL";
+    if (fork_) {
+        const int leaves = static_cast<int>(labels_.size()) - 1;
+        const qreal dx = nodeWidth + gap;
+        const qreal dy = exportHeight + gap;
+        const auto box = QRectF(margin, margin, nodeWidth, exportHeight);
+        const qreal mid = (leaves - 1) / 2.;
+        for (int i = 0; i <= leaves; ++i) {
+            const int rank = (i == 0) ? int(reverse) : int(!reverse);
+            const qreal lane = i == 0 ? mid : i - 1;
+            nodes_.append(box.translated(dx * (horizontal ? rank : lane), dy * (horizontal ? lane : rank)));
+        }
+        size_ = QSizeF(nodeWidth + 2 * margin + dx * (horizontal ? 1 : leaves - 1),
+                       exportHeight + 2 * margin + dy * (horizontal ? leaves - 1 : 1));
+        return;
+    }
     qreal extent = margin;
     qreal maxHeight = 0;
     for (const auto &label : labels_) {
@@ -110,21 +134,41 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
     const auto shadow = nodeShadow(card ? cardHeight : exportHeight);
     painter.setFont(labelFont(card));
     const QFontMetricsF metrics(painter.font());
+    for (int i = 1; i < count; ++i) {
+        const auto &from = nodes_[fork_ ? 0 : i - 1];
+        painter.save();
+        painter.translate(from.center());
+        // Draw along the local x axis. The y axis follows the order of children.
+        if (!horizontal) {
+            painter.rotate(90);
+            painter.scale(1, -1);
+        }
+        if (reverse) painter.scale(-1, 1);
+        painter.translate((horizontal ? nodeWidth : from.height()) / 2., 0);
+        const qreal span = horizontal ? from.height() : nodeWidth;
+        // Mermaid distributes the ports along the edge with 10 px inset at both ends.
+        const qreal port = fork_ ? (span - 20) * (qreal(i) / count - .5) : 0;
+        const qreal endY = horizontal ? nodes_[i].center().y() - from.center().y() : nodes_[i].center().x() - from.center().x();
+        QPainterPath shaft(QPointF(0, port));
+        if (!qFuzzyIsNull(port - endY)) {
+            const qreal bend = std::copysign(10. / std::sqrt(2.), port);
+            const qreal mid = gap / 2.;
+            shaft.lineTo(mid - std::abs(bend), port);
+            shaft.quadTo(mid, port, mid, port + bend);
+            shaft.lineTo(mid, endY - bend);
+            shaft.quadTo(mid, endY, mid + std::abs(bend), endY);
+        }
+        shaft.lineTo(32, endY);
+        painter.strokePath(shaft, QPen(ink));
+        painter.translate(0, endY);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(ink);
+        painter.drawPolygon(QPolygonF{{25.5, -6.39}, {36, 0}, {25.5, 6.39}});
+        painter.restore();
+    }
     int offset = 0;
     for (int i = 0; i < count; ++i) {
         const auto &rect = nodes_[i];
-        if (i + 1 < count) {
-            painter.save();
-            painter.setPen(Qt::NoPen);
-            painter.setBrush(ink);
-            painter.translate(rect.center());
-            if (!horizontal) painter.rotate(90);
-            if (reverse) painter.rotate(180);
-            painter.translate((horizontal ? nodeWidth : rect.height()) / 2., 0);
-            painter.fillRect(QRectF(0, -.5, 32, 1), ink);
-            painter.drawPolygon(QPolygonF{{25.5, -6.39}, {36, 0}, {25.5, 6.39}});
-            painter.restore();
-        }
         painter.drawImage(rect.adjusted(-margin, -margin, margin, margin), shadow);
         painter.setBrush(QColor("#ECECFF"));
         painter.setPen(QColor("#9370DB"));

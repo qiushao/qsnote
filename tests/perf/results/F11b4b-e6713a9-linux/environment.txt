@@ -1,0 +1,18 @@
+e6713a957a5351a5168e48b6f5290d5d7c449af2
+ M src/core/MermaidFlowRenderer.cpp
+ M src/core/MermaidFlowRenderer.h
+ M src/ui/MarkdownPreview.cpp
+ M tasks.md
+ M tests/perf/mermaid_flow_export.py
+?? tests/perf/results/F11b4b-e6713a9-linux/
+Linux qiushao-pc 6.14.0-29-generic #29~24.04.1-Ubuntu SMP PREEMPT_DYNAMIC Thu Aug 14 16:52:50 UTC 2 x86_64 x86_64 x86_64 GNU/Linux
+QMake version 3.1
+Using Qt version 6.4.2 in /usr/lib/x86_64-linux-gnu
+cmake version 3.28.3
+g++ (Ubuntu 13.3.0-6ubuntu2~24.04) 13.3.0
+Python 3.12.3
+CMAKE_BUILD_TYPE:STRING=Release
+QSNOTE_BUILD_PERF:BOOL=ON
+QSNOTE_CLANG_TIDY_ENABLE:BOOL=OFF
+LiberationSans-Regular.ttf: "Liberation Sans" "Regular"
+NotoSansCJK-Regular.ttc: "Noto Sans CJK SC" "Regular"

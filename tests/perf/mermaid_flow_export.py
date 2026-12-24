@@ -8,7 +8,7 @@ from xml.etree import ElementTree
 
 from PIL import Image, ImageChops, ImageFilter
 
-from mermaid_baseline import samples
+from mermaid_baseline import flow_samples, samples
 from run import launch
 
 
@@ -27,7 +27,17 @@ chains = {
     "split": fence("flowchart LR\nA[One] --> B[Two]\nB --> C[Three]"),
     "multi": baseline["basic"] + "\nText\n\n" + baseline["alias"] + "\n" + baseline["basic"],
 }
+flows = flow_samples()
+forks = {name: body for name, body in flows.items() if name.startswith("fork-")}
+forks.update({
+    "three-lr": fence("flowchart LR\nX[Start]-->Y[One]\nX-->Z[Two]\nX-->W[Three]"),
+    "three-bt": fence("graph BT\nA[选项]-->B[甲]\nA-->C[乙]\nA-->D[丙]"),
+    "fork-multi": flows["fork-td"] + "\n" + baseline["basic"] + "\n" + flows["fork-lr"],
+})
 fallback = {
+    "join": flows["join"], "decision": flows["decision"],
+    "nested": fence("graph TD\nA-->B\nA-->C\nC-->D"),
+    "chain-branch": fence("graph TD\nA-->B-->C\nA-->D"),
     "branch": baseline["flowchart"], "rich": baseline["labels"], "error": baseline["error"],
     "mixed": baseline["basic"] + "\n" + baseline["pie"],
     "cycle": fence("graph LR\nA-->B-->A"),
@@ -64,7 +74,7 @@ def capture(folder, cases, force):
                     assert Image.open(BytesIO(png)).size == (2 * w, 2 * h)
                     diagrams.append((div.get("id"), w, h))
                     (folder / f"{name}-{mode}-{index}.png").write_bytes(png)
-                assert len(diagrams) == {"multi": 3, "mixed": 2}.get(name, 1)
+                assert len(diagrams) == {"multi": 3, "fork-multi": 3, "mixed": 2}.get(name, 1)
             print(folder.name, name, mode, item["page"], diagrams, flush=True)
             records[name, mode] = (item["page"], diagrams)
     return records
@@ -92,13 +102,13 @@ if __name__ == "__main__":
     binary = args.build.resolve() / "src/qsnote_perf"
     root = args.output.resolve()
     # The probe keeps its page once created, so each fallback needs a fresh process.
-    for group, cases in [("chains", chains)] + [(key, {key: value}) for key, value in fallback.items()]:
+    for group, cases in [("forks", forks), ("chains", chains)] + [(key, {key: value}) for key, value in fallback.items()]:
         web, native = (root / group / b for b in ("web", "native"))
         reference = capture(web, cases, True)
         actual = capture(native, cases, False)
         for key, (page, sizes) in reference.items():
-            assert page and actual[key] == (group != "chains", sizes), (key, sizes, actual[key])
-            if group == "chains":
+            assert page and actual[key] == (group in fallback, sizes), (key, sizes, actual[key])
+            if group not in fallback:
                 for i in range(len(sizes)):
                     filename = f"{key[0]}-{key[1]}-{i}.png"
                     check_pixels(web / filename, native / filename)

@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　F11b4b，Mermaid 矩形分叉图静态导出。
-- **下一项**　F11b4c，Mermaid 矩形分叉图就地卡片和交互阅读。
-- **最近通过**　2026-12-24，F11b4a Mermaid 流程图 11 组强制 Web 结构基线，F11a 回归 11 组。正式版阅读仍为 WebEngine。
+- **当前任务**　F11b4c，Mermaid 矩形分叉图就地卡片和交互阅读。
+- **下一项**　F11b4d，继续核对汇合、菱形、边标注、回边、换行与粗斜体。
+- **最近通过**　2026-12-24，F11b4b Mermaid 矩形二、三分叉静态导出，16 组原生、11 组回退各测严格与宽松，导出回归 3/3。正式版阅读仍为 WebEngine。
 - **阻塞项**　F09（缺离线 C++ TeX 数学排版库与 OpenType MATH 字体，暂保留 KaTeX 走 WebEngine 回退）、E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -380,7 +380,9 @@
       - [x] **F11b4a**　分支、回边和富文本的节点、边路径、标注与标签基线。
         - 2026-12-24 | `e56bf32` + mermaid_baseline.py | Linux Qt 6.4.2 Release。仅强制 WebEngine 对照。离屏和 X11 阅读 11 例，按节点坐标、边 ID 与 data-points 断言方向、正交折点、二次曲线、末端箭头和标注。两轮严格、宽松导出均离屏，尺寸及 2× PNG 通过。原 F11a 11 例回归通过。
         - 四向双分叉 360×138，三分叉 552×138，矩形间隙 40。TD 双分叉起点距中心 ±22，LR 为 ±3.5。汇合 360×219，菱形 yes/no 分叉 360×325，双向回边 360×57，文档是/否回边 183×467。长标签分成 Long sample 和 label for node 两行，360×75。粗斜体 360×93，两个节点各三行，末行和中间行分别为空。[输入、HTML、坐标、截图和导出](tests/perf/results/F11b4a-e56bf32-linux/)。
-      - [ ] **F11b4b**　矩形分叉图静态导出。
+      - [x] **F11b4b**　矩形分叉图静态导出。
+        - 2026-12-24 | `e6713a9` + MermaidFlowRenderer、PERF MarkdownPreview | Linux Qt 6.4.2 Release。改前 fork-td 严格导出仍建网页。按 F11b4a 计算单根二、三分叉的子节点排列、出线点和正交折线圆角，每行一条无标注箭头，根节点重复时只写 ID。阅读预判独立使用 Reading 目标。
+        - 严格和宽松各 27 组。8 组分叉、8 组直链网页 1 → 0，图号和 2× PNG 尺寸相同，边框、字形和连线双向偏差 ≤ 2 物理像素。四向二分叉 360×138，三分叉 TD、BT 为 552×138，LR 为 360×219，同页三图通过。汇合、菱形、嵌套、直链再分叉等 11 组独立进程整篇回退。一次复测中止（143），串行全量复测、F11b2/b3、常规构建、PERF 改动行检查和导出 3/3 通过。额外全文件检查发现未改的 ReadingView.cpp 已有 6 处 clang-tidy 告警，保留原状。[输入、图像、失败与日志](tests/perf/results/F11b4b-e6713a9-linux/)。
       - [ ] **F11b4c**　矩形分叉图就地卡片和交互阅读。
       - [ ] **F11b4d**　继续核对汇合、菱形、边标注、回边、换行与粗斜体。
   - [ ] **F11c**　时序图。
@@ -711,6 +713,8 @@ F11b2 解包 `tests/perf/results/F11b2-aadf6e0-linux/logs.tar.gz` 后运行 `pyt
 F11b3 运行 `python3 -B tests/perf/mermaid_flow_reading.py build-perf/results/mermaid-flow-reading-$(date +%Y%m%d-%H%M%S)`，需 Pillow，另测 `QT_SCALE_FACTOR=1.25`、`1.5`、`2`，实窗加 `--platform xcb`。E04 回归同 F10c。
 
 F11b4a 运行 `python3 -B tests/perf/mermaid_baseline.py --flow build-perf/results/mermaid-flow-baseline-$(date +%Y%m%d-%H%M%S)`，实窗加 `--platform xcb`，需 Pillow。
+
+F11b4b 复用 F11b1 的 `mermaid_flow_export.py`，增加分叉和整篇回退的独立样本。
 
 ### 回归组
 
