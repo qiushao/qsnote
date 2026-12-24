@@ -194,10 +194,16 @@ void MarkmapRenderer::paint(QPainter &painter) const {
     }
 }
 
-QImage MarkmapRenderer::snapshot() const {
+QSizeF MarkmapRenderer::viewSize() const {
+    return {std::round(bounds_.width() * 100) / 100 + 40, std::round(bounds_.height() * 100) / 100 + 40};
+}
+
+QImage MarkmapRenderer::snapshot(QSize pixels) const {
     const auto view = bounds_.adjusted(-20, -20, 20, 20);
-    const QSize size(qCeil(std::round(view.width() * 100) / 100.0), qCeil(std::round(view.height() * 100) / 100.0));
-    QImage image(size * 2, QImage::Format_ARGB32_Premultiplied);
+    if (pixels.isEmpty()) pixels = QSize(qCeil(viewSize().width()), qCeil(viewSize().height())) * 2;
+    const int limit = QImageReader::allocationLimit();
+    if (limit > 0 && qint64(pixels.width()) * pixels.height() * 4 > qint64(limit) * 1048576) return {};
+    QImage image(pixels, QImage::Format_ARGB32_Premultiplied);
     if (image.isNull()) return {};
     image.fill(Qt::white);
     QPainter painter(&image);

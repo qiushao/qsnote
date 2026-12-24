@@ -383,7 +383,7 @@ int benchmarkInplace() {
         const int previous = requests;
         const bool local = lang == "layer-arch" || lang == "plot" || lang == "function-plot"
             || lang == "flow" || lang == "flowchart"
-            || lang == "wave" || lang == "wavedrom"
+            || lang == "wave" || lang == "wavedrom" || lang == "markmap"
             || (GraphvizRenderer::isGraphvizLanguage(lang) && !DiagramRuntime::graphviz().isEmpty());
         const int expectedRequests = local ? 0 : 1;
         clock.restart();

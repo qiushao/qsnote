@@ -960,7 +960,7 @@ static int checkFlowchartCards(bool expectWeb) {
     return 0;
 }
 
-static int checkWaveDromCards(bool expectWeb) {
+static int checkDiagramCards(bool expectWeb, bool markmap) {
     MarkdownEditor editor;
     editor.resize(840, 620);
     editor.setLivePreviewMode(true);
@@ -973,8 +973,8 @@ static int checkWaveDromCards(bool expectWeb) {
     auto capture = [&](const QString &name, int expectCount, bool expectCached = false) {
         settle(450);
         for (int i = 0; i < 400 && preview->isBusy(); ++i) settle(20);
-        if (preview->isBusy()) qFatal("WaveDrom card stayed busy on %s", qPrintable(name));
-        const int wantReq = (expectWeb && !expectCached) ? qMax(1, expectCount) : 0;
+        if (preview->isBusy()) qFatal("Diagram card stayed busy on %s", qPrintable(name));
+        const int wantReq = (expectWeb && !expectCached) ? qMax(1, expectCount) : (name == "mixed" ? 1 : 0);
         if (webRequests != wantReq) qFatal("Unexpected webRequests=%d (want=%d) on %s", webRequests, wantReq, qPrintable(name));
         QList<std::pair<QImage, QSize>> cards;
         for (auto block = editor.document()->begin(); block.isValid(); block = block.next()) {
@@ -984,7 +984,7 @@ static int checkWaveDromCards(bool expectWeb) {
                 const auto *image = item->getImageData();
                 if (!image) continue;
                 const auto *pixmap = editor.findImageFromDocumentResourceMgr(image->m_imageName);
-                if (!pixmap) qFatal("Missing WaveDrom pixmap on %s", qPrintable(name));
+                if (!pixmap) qFatal("Missing diagram pixmap on %s", qPrintable(name));
                 cards.append({pixmap->toImage(), image->m_imageSize});
             }
         }
@@ -1013,6 +1013,27 @@ static int checkWaveDromCards(bool expectWeb) {
         fflush(stdout);
         return cards.isEmpty() ? std::make_pair(QImage{}, QSize{}) : cards.first();
     };
+
+    if (markmap) {
+        const QString basic = "```markmap\n# Root\n- Branch\n```\n";
+        const QString project = "```markmap\n# 项目计划\n\n## 需求\n- 用户调研\n  - 访谈\n  - 问卷\n\n## 开发\n- 编码\n- 测试\n```\n";
+        editor.setText(project);
+        const auto card = capture("project", 1);
+        webRequests = 0;
+        editor.setText(project + "\nProse.\n");
+        if (capture("cached-edit", 1, true) != card) qFatal("Markmap prose edit changed image");
+        editor.zoom(2);
+        if (capture("zoom", 1).first.width() <= card.first.width()) qFatal("Markmap did not zoom");
+        webRequests = 0;
+        editor.zoom(0);
+        if (capture("unzoom", 1, true) != card) qFatal("Markmap unzoom changed image");
+        editor.setText(basic + "\n```markmap\n# **Root**\n- Branch\n```\n");
+        capture("mixed", 2);
+        webRequests = 0;
+        editor.setText("```markmap\n# Root\n- Branch\n  - Leaf\n```\n");
+        capture("edited", 1);
+        return 0;
+    }
 
     const QString basicDoc =
         "```wave\n"
@@ -2293,7 +2314,8 @@ int main(int argc, char **argv) {
     if (mode == "plot-cards") return checkPlotCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "function-plot-cards") return checkFunctionPlotCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "flowchart-cards") return checkFlowchartCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
-    if (mode == "wavedrom-cards") return checkWaveDromCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
+    if (mode == "wavedrom-cards" || mode == "markmap-cards")
+        return checkDiagramCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web", mode == "markmap-cards");
     if (mode == "card-cache") return checkCardCache();
     if (mode == "article-cards" && argc == 4) return checkArticleCards(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[3]) == "web");
     if (mode == "code-cards" && argc == 3) return checkCodeCards(QString::fromLocal8Bit(argv[2]));

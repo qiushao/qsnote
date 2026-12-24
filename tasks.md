@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　F10b，Markmap 就地卡片。
-- **下一项**　F10c，Markmap 交互阅读。
-- **最近通过**　2026-12-24，F10a 默认主题纯文本 Markmap 静态导出，8 组原生与 4 组回退各测严格和宽松，导出回归 3/3。正式版阅读仍为 WebEngine。
+- **当前任务**　F10c，Markmap 交互阅读。
+- **下一项**　F11，Mermaid。
+- **最近通过**　2026-12-24，F10b Markmap 纯文本就地卡片，离屏与 X11 的逻辑及像素尺寸一致，混排只回退富文本卡片，预览回归 5/5。正式版阅读仍为 WebEngine。
 - **阻塞项**　F09（缺离线 C++ TeX 数学排版库与 OpenType MATH 字体，暂保留 KaTeX 走 WebEngine 回退）、E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -356,7 +356,8 @@
   - [x] **F10a**　默认主题纯文本树形布局与静态导出。
     - 2026-12-24 | `dfd44d6` + MarkmapRenderer、ArticleParser、ArticleRenderer、ArticleDom | Linux Qt 6.4.2 Release。按内置 Markmap 1.1.1 的 classic 主题实现无递归树形布局、分支颜色与重复标签序号、贝塞尔曲线、圆形开关及 2× PNG。支持普通 ATX 标题和每层两空格的无序列表。仅接收可识别的纯文本，配置、富文本、空围栏等交回原路径，整篇判断先于外部工具执行。保留 Markmap 脚本与许可。
     - 8 组各测严格和宽松，网页 1 → 0。英文最小图 240×69，文档中文示例 539×130，单节点 92×64，间隔兄弟 327×142，非对称树 527×197，重名 177×113，无标题 299×93，同页 3 图。改用 Arial 与高精度字宽后，图号、逻辑与 2× 像素尺寸全部一致，灰度文字、彩色连线双向位置偏差 ≤ 1 逻辑像素，抗锯齿有差异。公式混排、自定义主题、同页富文本和空输入分别隔离，均仍创建网页。过滤、缓存、离线帮助、导出回归 3/3 与常规 clang-tidy 构建通过。[改前、字体偏差、最终图与日志](tests/perf/results/F10a-dfd44d6-linux/)。
-  - [ ] **F10b**　就地卡片。
+  - [x] **F10b**　默认主题纯文本就地卡片。
+    - 2026-12-24 | `8b26e5d` + InplacePreview、MarkmapRenderer | Linux Qt 6.4.2 Release。旧版中文项目计划 `Unexpected webRequests=1 (want=0) on project`。改为直接缓存 QPixmap，按原卡片规则在缩放后取整。离屏与 X11 实窗分别核对 7 张卡片，文字与连线位置偏差 ≤ 1 逻辑像素，逻辑与像素尺寸全部一致。项目计划 539×130（1078×259 / 1291×310），放大至 629×151（1257×302 / 1506×362），正文修改及恢复缩放图像相同。纯文本图表请求 1 → 0，同页纯文本与粗体两图 2 → 1，改回纯文本 0。Prism 高亮仍保留网页。复跑 WaveDrom 卡片、F10a 导出、预览组 5/5 与常规 clang-tidy 构建通过。[基线、失败、界面和日志](tests/perf/results/F10b-8b26e5d-linux/)。
   - [ ] **F10c**　交互阅读。
 - [ ] **F11 Mermaid**　按流程、时序、类、甘特、饼、脑图、坐标等图类建子项。核对节点和边、换行、字体及 [粗斜体标签处理](src/resources/web/mermaid-labels.js)。单个图类通过不能代表全部通过。
   - A07 的 [labels.md](tests/perf/risk/labels.md) 使用 b、strong、i 和 em。旧版两节点换行、样式和箭头正确。Qt Markdown 仅显示源码。将同一份已处理的 SVG 按原始矩形交给 QSvgRenderer，isValid 为真，但标签挤在框顶、连线缺失。该试验仍依赖 Mermaid 生成 SVG，不能替代解析和布局。
@@ -665,6 +666,8 @@ F09 可行性对照需 Pillow，运行 `python3 -B tests/perf/math_feasibility.p
 ### Markmap · F10
 
 F10a 需 Pillow，运行 `python3 -B tests/perf/markmap_export.py build-perf/results/markmap-export-$(date +%Y%m%d-%H%M%S)`，比较强制 Web 与正常导出的图号、尺寸、文字与连线。
+
+F10b 运行 `python3 -B tests/perf/markmap_cards.py build-perf/results/markmap-cards-$(date +%Y%m%d-%H%M%S)`，实窗加 `--platform xcb`。解包 F10b 的 logs.tar.gz 后加 `--compare 解包目录/web-offscreen` 或 `--compare 解包目录/web-xcb` 对照旧版。
 
 ### 回归组
 

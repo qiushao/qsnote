@@ -1,0 +1,35 @@
+"""Exercise Markmap card caching, zoom, and independent rich-text fallback."""
+import argparse
+from pathlib import Path
+import subprocess
+
+from markmap_export import compare_images
+from run import launch_environment
+from wavedrom_cards import parse_sizes
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--platform", default="offscreen")
+    parser.add_argument("--build", type=Path, default=Path("build-perf"))
+    parser.add_argument("--web", action="store_true", help="Expect the pre-F10b binary")
+    parser.add_argument("--compare", type=Path)
+    args = parser.parse_args()
+    root = args.output.resolve()
+    root.mkdir(parents=True)
+    binary = args.build.resolve() / "src/qsnote_perf"
+    env = launch_environment(root)
+    env["QT_QPA_PLATFORM"] = args.platform
+    with (root / "stdout.log").open("w") as out, (root / "stderr.log").open("w") as err:
+        subprocess.run([binary, "markmap-cards"] + (["web"] if args.web else []),
+                       cwd=root, env=env, check=True, timeout=90, stdout=out, stderr=err)
+    output = (root / "stdout.log").read_text()
+    print(output.strip())
+    sizes = parse_sizes(output)
+    assert len(sizes) == 7
+    if args.compare:
+        expected = parse_sizes((args.compare / "stdout.log").read_text())
+        for name, size in expected.items():
+            assert sizes[name] == size, (name, sizes[name], size)
+            compare_images(args.compare / f"{name}.png", root / f"{name}.png")

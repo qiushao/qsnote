@@ -1,0 +1,14 @@
+project 1078x259 logical 539x130 webReq 0 pages 1
+cached-edit 1078x259 logical 539x130 webReq 0 pages 1
+zoom 1257x302 logical 629x151 webReq 0 pages 1
+unzoom 1078x259 logical 539x130 webReq 0 pages 1
+mixed-0 480x138 logical 240x69 webReq 1 pages 1
+mixed-1 485x138 logical 243x69 webReq 1 pages 1
+edited 734x138 logical 367x69 webReq 0 pages 1
+project 1291x310 logical 539x130 webReq 0 pages 1
+cached-edit 1291x310 logical 539x130 webReq 0 pages 1
+zoom 1506x362 logical 629x151 webReq 0 pages 1
+unzoom 1291x310 logical 539x130 webReq 0 pages 1
+mixed-0 575x165 logical 240x69 webReq 1 pages 1
+mixed-1 581x165 logical 243x69 webReq 1 pages 1
+edited 879x165 logical 367x69 webReq 0 pages 1

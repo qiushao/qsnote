@@ -9,7 +9,8 @@ class MarkmapRenderer {
 public:
     explicit MarkmapRenderer(const QString &source);
     [[nodiscard]] bool isValid() const { return !nodes_.isEmpty(); }
-    [[nodiscard]] QImage snapshot() const;
+    [[nodiscard]] QSizeF viewSize() const;
+    [[nodiscard]] QImage snapshot(QSize pixels = {}) const;
 
 private:
     struct Node {
