@@ -9,6 +9,7 @@
 #include "WaveDromRenderer.h"
 #include "MarkmapRenderer.h"
 #include "MermaidFlowRenderer.h"
+#include "MermaidSequenceRenderer.h"
 #include "MathStylesheet.h"
 #include "PlantUmlRenderer.h"
 #include "PyplotRenderer.h"
@@ -217,7 +218,7 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
     QVariantList functionPlotBlocks;
     QVariantList flowchartBlocks;
     QVariantList waveDromBlocks;
-    using Snapshot = std::variant<MarkmapRenderer, MermaidFlowRenderer>;
+    using Snapshot = std::variant<MarkmapRenderer, MermaidFlowRenderer, MermaidSequenceRenderer>;
     QHash<QString, Snapshot> snapshots;
     if (native) {
         int pyplotIndex = 0;
@@ -240,7 +241,11 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
             } else if (node.isMarkmap() || node.isMermaid()) {
                 const auto id = node.language + '\n' + node.text;
                 if (snapshots.contains(id)) continue;
-                const Snapshot diagram = node.isMarkmap() ? Snapshot(MarkmapRenderer(node.text)) : Snapshot(MermaidFlowRenderer(node.text));
+                const Snapshot diagram = [&]() -> Snapshot {
+                    if (node.isMarkmap()) return MarkmapRenderer(node.text);
+                    if (MermaidFlowRenderer flow(node.text); flow.isValid()) return flow;
+                    return MermaidSequenceRenderer(node.text);
+                }();
                 if (!std::visit([](const auto &renderer) { return renderer.isValid(); }, diagram)) {
                     native = false;
                     break;

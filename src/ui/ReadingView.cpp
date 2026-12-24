@@ -4,6 +4,7 @@
 #include "core/GraphvizRenderer.h"
 #include "core/LayerArchRenderer.h"
 #include "core/MermaidFlowRenderer.h"
+#include "core/MermaidSequenceRenderer.h"
 #include "core/PlantUmlRenderer.h"
 #include "core/PlotRenderer.h"
 #include "core/PyplotRenderer.h"
@@ -830,11 +831,19 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
                 const auto wave = WaveDromRenderer::render(node.text, 2.0, 1.0);
                 diagramEntry = {wave.png, wave.image, wave.error, wave.naturalSize};
             } else if (mermaidBlock) {
-                const MermaidFlowRenderer flow(node.text, MermaidFlowRenderer::Target::Reading, view.devicePixelRatioF());
-                const auto image = flow.snapshot();
+                QImage image;
+                QSizeF natural;
+                if (const MermaidFlowRenderer flow(node.text, MermaidFlowRenderer::Target::Reading, view.devicePixelRatioF()); flow.isValid()) {
+                    image = flow.snapshot();
+                    natural = flow.viewSize();
+                } else {
+                    const MermaidSequenceRenderer seq(node.text, MermaidSequenceRenderer::Target::Reading, view.devicePixelRatioF());
+                    image = seq.snapshot();
+                    natural = seq.viewSize();
+                }
                 QBuffer buffer;
                 image.save(&buffer, "PNG");
-                diagramEntry = {buffer.data(), image, {}, flow.viewSize()};
+                diagramEntry = {buffer.data(), image, {}, natural};
                 block.setProperty(MermaidSource, node.text);
             } else if (pyplotBlock) {
                 const auto entry = pyplot.value(pyplotIndex++);
@@ -1454,7 +1463,11 @@ QVariantMap ReadingView::findText() {
         searchStarts_.append(int(text.size()));
         const auto map = maps_.constFind(block.blockFormat().stringProperty(DiagramId));
         if (map != maps_.cend()) text += map->map.visibleText();
-        else if (block.blockFormat().hasProperty(MermaidSource)) text += MermaidFlowRenderer(block.blockFormat().stringProperty(MermaidSource)).visibleText();
+        else if (block.blockFormat().hasProperty(MermaidSource)) {
+            const auto source = block.blockFormat().stringProperty(MermaidSource);
+            if (const MermaidFlowRenderer flow(source); flow.isValid()) text += flow.visibleText();
+            else text += MermaidSequenceRenderer(source).visibleText();
+        }
         else if (!block.blockFormat().boolProperty(CodeControl)) text += block.text();
     }
     auto offset = [this](int position) {
@@ -1481,9 +1494,12 @@ void ReadingView::selectMatch(int start, int end) {
         if (block.blockFormat().hasProperty(MermaidSource)) {
             const auto id = block.blockFormat().stringProperty(DiagramId);
             if (matchedFlowId_ != id) {
-                const MermaidFlowRenderer flow(block.blockFormat().stringProperty(MermaidSource), MermaidFlowRenderer::Target::Reading, devicePixelRatioF());
+                const auto source = block.blockFormat().stringProperty(MermaidSource);
                 matchedFlowId_ = id;
-                matchedFlow_ = flow.snapshot({}, start - *it, end - *it);
+                if (const MermaidFlowRenderer flow(source, MermaidFlowRenderer::Target::Reading, devicePixelRatioF()); flow.isValid())
+                    matchedFlow_ = flow.snapshot({}, start - *it, end - *it);
+                else
+                    matchedFlow_ = MermaidSequenceRenderer(source, MermaidSequenceRenderer::Target::Reading, devicePixelRatioF()).snapshot({}, start - *it, end - *it);
             }
             return block.position();
         }

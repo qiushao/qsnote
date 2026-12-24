@@ -3069,6 +3069,12 @@ int probeReadingMermaidFlow(const QString &backend) {
     findDiagramLabel(preview, web, "Italic", true, true);
     capture("labels-found", 1);
     copyAndSaveDiagram(preview, reader, web, labels.center().toPoint(), "labels-");
+    render(preview, "```mermaid\nsequenceDiagram\n    participant U as 用户\n    participant N as QSNote\n    U->>N: 修改正文\n    N-->>U: 实时更新预览\n```\n", "sequence");
+    if (native && !preview.findChild<ReadingView *>()) qFatal("Mermaid sequence fell back to WebEngine");
+    const auto seq = capture("sequence", 1);
+    findDiagramLabel(preview, web, "修改正文", true, true);
+    capture("sequence-found", 1);
+    copyAndSaveDiagram(preview, reader, web, seq.center().toPoint(), "sequence-");
     if (native) {
         render(preview, basic + "\n```mermaid\nflowchart TD\nA-->B{Ready}\n```\n", "mixed");
         if (preview.findChild<ReadingView *>() || evaluate(webView(preview), "document.querySelectorAll('.diagram svg').length").toInt() != 2)

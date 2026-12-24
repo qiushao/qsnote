@@ -4,6 +4,7 @@
 #include "core/ArticleParser.h"
 #include "core/DiagramRuntime.h"
 #include "core/MermaidFlowRenderer.h"
+#include "core/MermaidSequenceRenderer.h"
 #include <algorithm>
 #endif
 #include "FindReplaceDialog.h"
@@ -640,7 +641,9 @@ void MarkdownPreview::setMarkdown(const QString &markdown, const QString &docume
         const bool allowGraphviz = !DiagramRuntime::graphviz().isEmpty();
         const bool nativeOk = canRenderArticle(markdown_, article, true, true, allowGraphviz, true, true, true, true, true, true, true)
             && std::all_of(article.nodes.cbegin(), article.nodes.cend(), [](const ArticleNode &node) {
-                if (node.isMermaid()) return MermaidFlowRenderer(node.text, MermaidFlowRenderer::Target::Reading).isValid();
+                if (node.isMermaid())
+                    return MermaidFlowRenderer(node.text, MermaidFlowRenderer::Target::Reading).isValid()
+                        || MermaidSequenceRenderer(node.text, MermaidSequenceRenderer::Target::Reading).isValid();
                 return !node.isMarkmap() || MarkmapRenderer(node.text).isValid();
             })
             && (!hasPyplot || PyplotEnvironment::executionError(notebookRoot_, directory_).isEmpty());

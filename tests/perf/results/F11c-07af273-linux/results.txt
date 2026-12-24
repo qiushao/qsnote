@@ -1,0 +1,72 @@
+native docs strict False [('diagram-5', 450, 347)]
+native ascii2 strict False [('diagram-1', 450, 347)]
+native ascii3 strict False [('diagram-3', 650, 463)]
+native plain-arrows strict False [('diagram-13', 450, 347)]
+native non-adjacent strict False [('diagram-11', 650, 347)]
+native multi strict False [('diagram-7', 450, 347), ('diagram-8', 360, 57)]
+native long-msg strict True [('diagram-1', 685, 289)]
+native long-actor strict True [('diagram-1', 489, 289)]
+native self-msg strict True [('diagram-1', 251, 319)]
+native actor-kw strict True [('diagram-1', 450, 289)]
+native note strict True [('diagram-1', 550, 336)]
+native loop strict True [('diagram-1', 450, 348)]
+native activate strict True [('diagram-1', 450, 347)]
+native mixed-pie strict True [('diagram-1', 450, 347), ('diagram-2', 546, 450)]
+native error strict True []
+offscreen
+project 900x670 logical 450x335 webReq 0 pages 1
+cached-edit 900x670 logical 450x335 webReq 0 pages 1
+zoom 1050x782 logical 525x391 webReq 0 pages 1
+unzoom 900x670 logical 450x335 webReq 0 pages 1
+mixed-0 1300x886 logical 650x443 webReq 1 pages 1
+mixed-1 900x676 logical 450x338 webReq 1 pages 1
+sequence-0 16.00 32.00 288.00 222.08
+sequence-found-0 16.00 32.00 288.00 222.08
+web sequence-PNG (900, 694)
+web sequence-found (138, 103, 179, 115)
+sequence-0 16.00 32.00 288.00 222.08
+sequence-found-0 16.00 32.00 288.00 222.08
+native sequence-PNG (900, 694)
+native sequence-found (137, 103, 179, 115)
+xcb
+project 1079x803 logical 450x335 webReq 0 pages 1
+cached-edit 1079x803 logical 450x335 webReq 0 pages 1
+zoom 1258x937 logical 525x391 webReq 0 pages 1
+unzoom 1079x803 logical 450x335 webReq 0 pages 1
+mixed-0 1558x1062 logical 650x443 webReq 1 pages 1
+mixed-1 1079x810 logical 450x338 webReq 1 pages 1
+sequence-0 15.99 31.98 288.57 218.67
+sequence-found-0 15.99 31.98 288.57 218.67
+web sequence-PNG (900, 682)
+web sequence-found (165, 122, 215, 137)
+sequence-0 16.00 32.00 288.56 218.66
+sequence-found-0 16.00 32.00 288.56 218.66
+native sequence-PNG (900, 682)
+native sequence-found (165, 123, 214, 137)
+1.25
+sequence-0 16.00 32.00 288.00 218.24
+sequence-found-0 16.00 32.00 288.00 218.24
+web sequence-PNG (900, 682)
+web sequence-found (172, 127, 223, 143)
+sequence-0 16.00 32.00 288.00 218.24
+sequence-found-0 16.00 32.00 288.00 218.24
+native sequence-PNG (900, 682)
+native sequence-found (172, 128, 223, 143)
+1.5
+sequence-0 16.00 32.00 288.00 218.24
+sequence-found-0 16.00 32.00 288.00 218.24
+web sequence-PNG (900, 682)
+web sequence-found (206, 154, 268, 172)
+sequence-0 16.00 32.00 288.00 218.24
+sequence-found-0 16.00 32.00 288.00 218.24
+native sequence-PNG (900, 682)
+native sequence-found (206, 153, 268, 171)
+2
+sequence-0 16.00 32.00 288.00 218.23
+sequence-found-0 16.00 32.00 288.00 218.23
+web sequence-PNG (900, 682)
+web sequence-found (275, 204, 358, 228)
+sequence-0 16.00 32.00 288.00 218.24
+sequence-found-0 16.00 32.00 288.00 218.24
+native sequence-PNG (900, 682)
+native sequence-found (275, 204, 357, 228)

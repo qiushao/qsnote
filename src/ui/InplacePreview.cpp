@@ -8,6 +8,7 @@
 #include "core/LayerArchRenderer.h"
 #include "core/MarkmapRenderer.h"
 #include "core/MermaidFlowRenderer.h"
+#include "core/MermaidSequenceRenderer.h"
 #include "core/MathStylesheet.h"
 #include "core/PlantUmlRenderer.h"
 #include "core/PlotRenderer.h"
@@ -262,7 +263,12 @@ InplacePreview::Image InplacePreview::diagramCard(const Request &request) const 
         auto image = renderer.snapshot({qCeil(pixels.width()), qCeil(pixels.height())});
         return {QPixmap::fromImage(std::move(image)), QSize(qCeil(logical.width()), qCeil(logical.height()))};
     };
-    if (request.language == "mermaid") return paint(MermaidFlowRenderer(request.text, MermaidFlowRenderer::Target::Card));
+    if (request.language == "mermaid") {
+        if (auto card = paint(MermaidFlowRenderer(request.text, MermaidFlowRenderer::Target::Card)); !card.pixmap.isNull())
+            return card;
+        return paint(MermaidSequenceRenderer(request.text, MermaidSequenceRenderer::Target::Card,
+                                             renderStyle_.value("scale").toDouble(1.0)));
+    }
     return paint(MarkmapRenderer(request.text));
 }
 

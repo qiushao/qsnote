@@ -108,6 +108,8 @@ add_executable(qsnote WIN32 MACOSX_BUNDLE
         core/MarkmapRenderer.h
         core/MermaidFlowRenderer.cpp
         core/MermaidFlowRenderer.h
+        core/MermaidSequenceRenderer.cpp
+        core/MermaidSequenceRenderer.h
         core/DiagramRuntime.cpp
         core/DiagramRuntime.h
         core/StaticSite.cpp
