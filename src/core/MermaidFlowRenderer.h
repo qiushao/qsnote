@@ -16,6 +16,7 @@ private:
     Target target_;
     bool fork_ = false;
     bool join_ = false;
+    bool cycle_ = false;
     QString direction_;
     QStringList labels_;
     QList<QRectF> nodes_;

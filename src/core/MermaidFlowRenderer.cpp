@@ -43,7 +43,7 @@ QImage nodeShadow(int nodeHeight) {
 }
 
 MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, qreal readingScale) : target_(target) {
-    // Accept a chain or one level of branches from a single root.
+    // Accept a chain, a two-node cycle or one level of branches from a single root.
     // Reject the whole block on any unconsumed syntax, including reserved keywords.
     static const QRegularExpression header(R"(^(?:graph|flowchart)[ \t]+(TD|TB|BT|LR|RL)$)");
     static const QRegularExpression node(R"(^([A-Z])(?:\[([\p{L}\p{N}]+(?: [\p{L}\p{N}]+)*)\])?$)");
@@ -73,7 +73,12 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
             const auto match = node.match(parts[j].trimmed());
             if (!match.hasMatch()) return;
             const auto id = match.captured(1);
-            if (ids.contains(id)) return;
+            if (ids.contains(id)) {
+                if (fork_ || ids.size() != 2 || id != ids.first() || match.capturedLength(2) > 0
+                    || i != lines.size() - 1 || j != parts.size() - 1) return;
+                cycle_ = true;
+                continue;
+            }
             ids.append(id);
             const auto label = match.capturedLength(2) > 0 ? match.captured(2) : id;
             if (metrics.horizontalAdvance(label) > nodeWidth - 24) return;
@@ -158,7 +163,7 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
     const auto shadow = nodeShadow(card ? cardHeight : exportHeight);
     painter.setFont(labelFont(card));
     const QFontMetricsF metrics(painter.font());
-    auto drawEdge = [&](const QRectF &from, const QRectF &to, qreal startPort, qreal endPort) {
+    auto drawEdge = [&](const QRectF &from, const QRectF &to, qreal startPort, qreal endPort, bool backward = false) {
         painter.save();
         painter.translate(from.center());
         // Draw along the local x axis. The y axis follows the order of children.
@@ -166,7 +171,7 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
             painter.rotate(90);
             painter.scale(1, -1);
         }
-        if (reverse) painter.scale(-1, 1);
+        if (reverse != backward) painter.scale(-1, 1);
         painter.translate((horizontal ? nodeWidth : from.height()) / 2., 0);
         const auto delta = to.center() - from.center();
         const qreal endY = endPort + (horizontal ? delta.y() : delta.x());
@@ -193,7 +198,11 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
         auto port = [&](const QRectF &box) {
             return ((horizontal ? box.height() : nodeWidth) - 20) * (qreal(i) / limit - .5);
         };
-        if (fork_) drawEdge(nodes_.first(), nodes_[i], port(nodes_.first()), 0);
+        if (cycle_) {
+            const qreal lane = ((horizontal ? nodes_.first().height() : nodeWidth) - 20) / 6.;
+            drawEdge(nodes_.first(), nodes_.last(), -lane, -lane);
+            drawEdge(nodes_.last(), nodes_.first(), lane, lane, true);
+        } else if (fork_) drawEdge(nodes_.first(), nodes_[i], port(nodes_.first()), 0);
         else drawEdge(nodes_[i - 1], nodes_[i], 0, 0);
         if (join_) drawEdge(nodes_[i], nodes_.last(), 0, port(nodes_.last()));
     }

@@ -3040,6 +3040,11 @@ int probeReadingMermaidFlow(const QString &backend) {
     const auto join = capture("join", 1);
     findDiagramLabel(preview, web, "End", true);
     copyAndSaveDiagram(preview, reader, web, join.center().toPoint(), "join-");
+    render(preview, "```mermaid\nflowchart TD\nA[开始]-->B[结束]\nB-->A\n```\n", "cycle");
+    if (native && !preview.findChild<ReadingView *>()) qFatal("Mermaid cycle fell back to WebEngine");
+    const auto cycle = capture("cycle", 1);
+    findDiagramLabel(preview, web, "开始", true);
+    copyAndSaveDiagram(preview, reader, web, cycle.center().toPoint(), "cycle-");
     if (native) {
         render(preview, basic + "\n```mermaid\nflowchart TD\nA-->B{Ready}\n```\n", "mixed");
         if (preview.findChild<ReadingView *>() || evaluate(webView(preview), "document.querySelectorAll('.diagram svg').length").toInt() != 2)

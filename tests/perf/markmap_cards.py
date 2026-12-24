@@ -16,6 +16,7 @@ if __name__ == "__main__":
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
     parser.add_argument("--web", action="store_true", help="Expect the pre-migration binary")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--cycles", action="store_true", help="Test Mermaid two-node cycles")
     group.add_argument("--forks", action="store_true", help="Test Mermaid forks")
     group.add_argument("--mermaid", action="store_true", help="Test Mermaid flowcharts instead of Markmap")
     parser.add_argument("--compare", type=Path)
@@ -25,22 +26,27 @@ if __name__ == "__main__":
     binary = args.build.resolve() / "src/qsnote_perf"
     env = launch_environment(root)
     env["QT_QPA_PLATFORM"] = args.platform
-    mode = "mermaid-flow-cards" if args.mermaid else "markmap-cards"
-    if args.forks:
-        mode = "mermaid-fork-cards"
+    if args.cycles:
+        mode, records = "mermaid-cycle-cards", 6
+    elif args.forks:
+        mode, records = "mermaid-fork-cards", 9
+    elif args.mermaid:
+        mode, records = "mermaid-flow-cards", 8
+    else:
+        mode, records = "markmap-cards", 7
     with (root / "stdout.log").open("w") as out, (root / "stderr.log").open("w") as err:
         subprocess.run([binary, mode] + (["web"] if args.web else []),
                        cwd=root, env=env, check=True, timeout=90, stdout=out, stderr=err)
     output = (root / "stdout.log").read_text()
     print(output.strip())
     sizes = parse_sizes(output)
-    if not (args.web or args.forks or args.mermaid):
+    if mode == "markmap-cards" and not args.web:
         assert sizes.pop("mindmap") == sizes["project"]
-    assert len(sizes) == (9 if args.forks else 8 if args.mermaid else 7)
+    assert len(sizes) == records
     if args.mermaid:
         assert "Parse error" in (root / "stderr.log").read_text()
     if args.compare:
-        compare = check_pixels if args.mermaid or args.forks else compare_images
+        compare = compare_images if mode == "markmap-cards" else check_pixels
         expected = parse_sizes((args.compare / "stdout.log").read_text())
         for name, size in expected.items():
             assert sizes[name] == size, (name, sizes[name], size)

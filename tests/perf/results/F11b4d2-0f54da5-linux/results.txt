@@ -1,0 +1,60 @@
+native fork-td strict False [('diagram-13', 360, 138)]
+native fork-lr strict False [('diagram-3', 360, 138)]
+native fork-rl strict False [('diagram-11', 360, 138)]
+native fork-bt strict False [('diagram-1', 360, 138)]
+native fork-three strict False [('diagram-15', 552, 138)]
+native join strict False [('diagram-23', 360, 219)]
+native join-lr strict False [('diagram-19', 552, 138)]
+native join-rl strict False [('diagram-21', 552, 138)]
+native join-bt strict False [('diagram-17', 360, 219)]
+native three-lr strict False [('diagram-27', 360, 219)]
+native three-bt strict False [('diagram-25', 552, 138)]
+native fork-multi strict False [('diagram-5', 360, 138), ('diagram-6', 360, 57), ('diagram-7', 360, 138)]
+native cycle strict False [('diagram-11', 360, 57)]
+native cycle-td strict False [('diagram-9', 168, 138)]
+native cycle-rl strict False [('diagram-7', 360, 57)]
+native cycle-bt strict False [('diagram-5', 168, 138)]
+native alias strict False [('diagram-1', 360, 57)]
+native basic strict False [('diagram-3', 360, 57)]
+native single strict False [('diagram-23', 168, 57)]
+native down strict False [('diagram-13', 168, 219)]
+native up strict False [('diagram-27', 168, 138)]
+native left strict False [('diagram-15', 360, 57)]
+native split strict False [('diagram-25', 552, 57)]
+native multi strict False [('diagram-17', 360, 57), ('diagram-18', 360, 57), ('diagram-19', 360, 57)]
+native decision strict True [('diagram-1', 360, 325)]
+native different-ends strict True [('diagram-1', 360, 219)]
+native nested strict True [('diagram-1', 360, 219)]
+native chain-branch strict True [('diagram-1', 360, 219)]
+native branch strict True [('diagram-1', 183, 467)]
+native rich strict True [('diagram-1', 360, 93)]
+native error strict True []
+native mixed strict True [('diagram-1', 360, 57), ('diagram-2', 546, 450)]
+native long-cycle strict True [('diagram-1', 552, 78)]
+native self-cycle strict True [('diagram-1', 168, 77)]
+native fork-self strict True [('diagram-1', 188, 138)]
+native wrapped strict True [('diagram-1', 360, 75)]
+native roots strict True []
+native math strict True [('diagram-1', 360, 57)]
+offscreen
+project 720x128 logical 360x64 webReq 0 pages 1
+cached-edit 720x128 logical 360x64 webReq 0 pages 1
+zoom 840x150 logical 420x75 webReq 0 pages 1
+unzoom 720x128 logical 360x64 webReq 0 pages 1
+mixed-0 336x304 logical 168x152 webReq 1 pages 1
+mixed-1 432x480 logical 216x240 webReq 1 pages 1
+cycle-0 76.00 32.00 168.00 138.00
+web cycle-PNG (336, 276)
+cycle-0 76.00 32.00 168.00 138.00
+native cycle-PNG (336, 276)
+xcb
+project 863x154 logical 360x64 webReq 0 pages 1
+cached-edit 863x154 logical 360x64 webReq 0 pages 1
+zoom 1007x179 logical 420x75 webReq 0 pages 1
+unzoom 863x154 logical 360x64 webReq 0 pages 1
+mixed-0 403x365 logical 168x152 webReq 1 pages 1
+mixed-1 518x575 logical 216x240 webReq 1 pages 1
+cycle-0 76.28 31.98 168.00 140.73
+web cycle-PNG (336, 282)
+cycle-0 76.00 32.00 168.00 140.73
+native cycle-PNG (336, 282)

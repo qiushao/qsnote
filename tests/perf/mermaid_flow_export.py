@@ -18,6 +18,10 @@ def fence(body):
 
 baseline = samples()
 chains = {
+    "cycle": fence("graph LR\nA-->B-->A"),
+    "cycle-td": fence("flowchart TD\nA[开始]-->B[结束]\nB-->A"),
+    "cycle-rl": fence("flowchart RL\nA[Start]-->B[End]-->A"),
+    "cycle-bt": fence("graph BT\nX-->Y\nY-->X"),
     "alias": baseline["alias"],
     "basic": baseline["basic"],
     "single": fence("flowchart TD\nA[Start]"),
@@ -45,7 +49,9 @@ fallback = {
     "chain-branch": fence("graph TD\nA-->B-->C\nA-->D"),
     "branch": baseline["flowchart"], "rich": baseline["labels"], "error": baseline["error"],
     "mixed": baseline["basic"] + "\n" + baseline["pie"],
-    "cycle": fence("graph LR\nA-->B-->A"),
+    "long-cycle": fence("graph LR\nA-->B-->C-->A"),
+    "self-cycle": fence("graph LR\nA-->A"),
+    "fork-self": fence("flowchart TD\nA-->B\nA-->A"),
     "wrapped": fence("flowchart LR\n A[Long sample label for node] --> B[End]"),
     "roots": fence("mindmap\n    A\n    B"),
     "math": "$x$\n\n" + baseline["basic"],
