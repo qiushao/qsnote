@@ -2,10 +2,10 @@
 
 ## 接手时先读这里
 
-- **当前任务**　F09，数学公式。
-- **下一项**　F10，Markmap。
+- **当前任务**　F10，Markmap。
+- **下一项**　F11，Mermaid。
 - **最近通过**　2026-12-24，F08c WaveDrom 交互阅读（完成全部 F08），离屏 1×/2× 单图、同页 3 图与错误布局偏差 ≤ 0.20 px（同页 3 图 0.00 px）、2× PNG 复制/另存逐像素一致且修复旧版另存同页第 2 图缺波形问题，缩放、查找、X11 实窗、预览 5/5 与原生阅读回归 4/4 均通过。正式版阅读仍为 WebEngine。
-- **阻塞项**　E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
+- **阻塞项**　F09（缺离线 C++ TeX 数学排版库与 OpenType MATH 字体，暂保留 KaTeX 走 WebEngine 回退）、E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
 ### 每次执行
@@ -347,8 +347,11 @@
   - [x] **F08c**　交互阅读。
     - 2026-12-24 | `2567680` + PERF ReadingView / MarkdownPreview | Linux Qt 6.4.2 Release。改前 `canRenderArticle` 拒绝 `wave`/`wavedrom` 并回退至 WebEngine（`Wrong backend after WaveDrom (native=1, reader=0)`）。现整篇可原生渲染时由 `ReadingView::setArticle` 同步调用 `WaveDromRenderer::render(source, 2.0, 1.0)`，居中展示并在窄视口按比例缩放，保留 2× PNG 复制/另存、左键 `ImageViewer` 放大与错误源码/红字回显；混有 `$x$` 时回退 WebEngine。
     - 离屏 1× 与 2× 对照 WebEngine 全量通过：`basic`（`wave` 别名，`400×90`，偏差 ≤ 0.20 px）与暗色同页 3 图 `multi-0`/`multi-1`/`multi-2`（`300×156`、`360×60`、`609×85`，全部 0.00 px 偏差）；超宽 `wide-reg`（自然 `809×85`）在 700 px 视口按宽 660 px 缩限且原生按比例高 `69.34 px`（无旧版固定 85 px 上下留空），同时 2× 另存保留完整 `1618×170`；复制与另存 2× PNG（`800×180`、`720×120`、`1618×170`）逐像素一致，且原生另存同页第 2 图 `saved-multi-1.png` 波形完整（旧版 WebEngine 另存单张 `<svg>` 丢失图 0 的 `<defs>`/`<style>` 导致波形缺失）；左键放大打开/关闭正常；深/浅色错误 `<pre>` 与 `.render-error` 偏差 ≤ 0.02 px（1× `114.80` vs `114.78`、2× `111.80` vs `111.78`，`<p>` 均为 `28.00`），查找命中源码与 `图表渲染失败：` 且不命中已渲染图的 `"signal"`；错误恢复与混 `$x$` 回退均通过。X11 实窗（`xcb`，本机分数缩放 1.2×）全部功能、图表布局（偏差 ≤ 0.39 px）及 2× PNG 复制/另存逐像素一致，仅 3 行错误 `<pre>` 高差 2.51 px（`113.81` vs `111.30`，同 F01c/F04c，未放宽断言）。预览组 5/5、原生阅读回归 4/4 与常规 clang-tidy `qsnote` 构建均通过。正式版阅读仍为 WebEngine，`wavedrom.min.js` 与 `theme-default.js` 仍保留。[改前基线与失败、实测数据和日志](tests/perf/results/F08c-2567680-linux/)。
-- [ ] **F09 数学公式**　按 KaTeX 样本验证 C++ 候选库的语法、字体、行内基线、块级、矩阵、对齐环境、mathjax 围栏、颜色与错误处理。按语法记录可替换范围。
+- [ ] **F09 数学公式**　**受阻**。按 KaTeX 样本验证 C++ 候选库的语法、字体、行内基线、块级、矩阵、对齐环境、mathjax 围栏、颜色与错误处理。按语法记录可替换范围。
   - A07 的 [matrix.md](tests/perf/risk/matrix.md) 为含负数的 2 × 2 bmatrix。KaTeX 显示方括号和两行两列，QTextDocument.setMarkdown 留下定界符和命令，矩阵未排版。保留 KaTeX 及字体，尚需验证专用数学排版库。
+  - 2026-12-24 | `ee162f1` | Linux Qt 6.4.2 Release | WebEngine KaTeX 回退（原生未接入）。
+  - 候选库与基线排查：`third_party/` 与本机系统（`pkg-config --list-all`、`dpkg-query`）均无可用 C++ TeX 数学排版库（`MicroTeX`、`cLaTeXMath`、`lasem` 均不存在，仅有 Java `libjlatexmath-java` 与 JS `libjs-mathjax`）；仓库现有 KaTeX 资源为 `katex.min.js`（276,701 B）、`katex.min.css`（23,352 B）及 60 个字体文件（20 套 `KaTeX_*` 字体，覆盖 AMS/Caligraphic/Fraktur/Main/Math/SansSerif/Script/Size1-4/Typewriter）。使用 `python3 -B tests/perf/math_feasibility.py` 采集 9 类 KaTeX 基线样本（`inline-baseline`、`display-block`、`matrix` 含 `bmatrix`/`pmatrix`/`cases`、`align`、`mathjax-fence`、`fonts-and-cjk` 含 `\mathbb`/`\mathcal`/`\mathfrak`/`\text{中文说明}`、`color` 含 `\color`/`\textcolor`/`\colorbox`、`dollar-disambig` 区分 `$5`/`${VAR}` 与 `$x+1$`、`err-unknown` 严格与宽松均阻断并报 `KaTeX parse error`），原生模式均安全回退 WebEngine（9/9 `page=True`）。[候选探测、KaTeX 基线与日志](tests/perf/results/F09-ee162f1-linux/)。
+  - 阻塞原因与恢复条件：除需引入离线可跨平台（Linux/macOS/Windows）编译且许可兼容的专用 C++ TeX 排版库（如 MicroTeX + OpenType MATH 字体）外，还需在 `ArticleParser` 中实现与 `article.js` 等价的 `$...$` 语法探测消歧，以及在 `ReadingView` 中用自定义 `QTextObjectInterface` 对齐行内公式负下降基线。当前保持 KaTeX 与全部字体资源完整保留，全部公式样本安全回退 WebEngine，不计为原生通过。恢复条件：引入并验证跨平台离线 C++ TeX 数学排版库与字体后，复跑 `python3 -B tests/perf/math_feasibility.py build-perf/results/f09-$(date +%Y%m%d-%H%M%S)` 逐类对照 `page=False`、尺寸与视觉一致性。
 - [ ] **F10 Markmap**　分别对照树形布局、静态快照、拖动、折叠与滚轮传递。
 - [ ] **F11 Mermaid**　按流程、时序、类、甘特、饼、脑图、坐标等图类建子项。核对节点和边、换行、字体及 [粗斜体标签处理](src/resources/web/mermaid-labels.js)。单个图类通过不能代表全部通过。
   - A07 的 [labels.md](tests/perf/risk/labels.md) 使用 b、strong、i 和 em。旧版两节点换行、样式和箭头正确。Qt Markdown 仅显示源码。将同一份已处理的 SVG 按原始矩形交给 QSvgRenderer，isValid 为真，但标签挤在框顶、连线缺失。该试验仍依赖 Mermaid 生成 SVG，不能替代解析和布局。
@@ -649,6 +652,10 @@ F08a 需 Pillow，运行 `python3 -B tests/perf/wavedrom_export.py build-perf/re
 F08b 需 Pillow，运行 `python3 -B tests/perf/wavedrom_cards.py build-perf/results/wavedrom-cards-$(date +%Y%m%d-%H%M%S)`，实窗另加 `--platform xcb`（可用 `--compare` 核对改前 Web 基线目录）。
 
 F08c 需 Pillow，运行 `python3 -B tests/perf/wavedrom_reading.py build-perf/results/wavedrom-reading-$(date +%Y%m%d-%H%M%S)`，2× 另加 `QT_SCALE_FACTOR=2`，实窗另加 `--platform xcb`。对照强制 Web（`wavedrom.min.js` + `theme-default.js`）与原生 `ReadingView`（含同页多图与超宽位域寄存器）。
+
+### 数学公式 · F09
+
+F09 可行性对照需 Pillow，运行 `python3 -B tests/perf/math_feasibility.py build-perf/results/f09-$(date +%Y%m%d-%H%M%S)`，检查 C++ 数学候选库与 9 类 KaTeX 样本基线及回退状态。
 
 ### 回归组
 

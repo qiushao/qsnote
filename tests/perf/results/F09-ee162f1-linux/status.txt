@@ -1,0 +1,3 @@
+?? tests/perf/__pycache__/
+?? tests/perf/math_feasibility.py
+?? tests/perf/results/F09-ee162f1-linux/
