@@ -1,14 +1,14 @@
 #pragma once
 
 #include <QHash>
+#include <QObject>
 #include <QUrl>
-#include <QWebEngineUrlSchemeHandler>
 #include <memory>
 
 class QZipReader;
 struct chmFile;
 
-class BookArchive : public QWebEngineUrlSchemeHandler {
+class BookArchive : public QObject {
     Q_OBJECT
 public:
     struct Entry {
@@ -16,11 +16,14 @@ public:
         QUrl url;
         int depth;
     };
+    struct Resource {
+        QByteArray bytes;
+        QByteArray mime;
+    };
     BookArchive();
     ~BookArchive() override;
-    static void registerScheme();
     QString open(const QString &path);
-    void requestStarted(QWebEngineUrlRequestJob *job) override;
+    Resource resource(const QUrl &url) const;
     QList<QUrl> chapters;
     QList<Entry> contents;
     QUrl home;

@@ -1,3 +1,4 @@
+#include "core/BookArchive.h"
 #include "core/EbookExporter.h"
 #include "core/SiteNavigationIcons.h"
 #include "ui/EbookReader.h"
@@ -185,6 +186,50 @@ static QVariant evaluateWorld(QWebEnginePage &page, const QString &code) {
     QTimer::singleShot(5000, &loop, &QEventLoop::quit);
     loop.exec();
     return result;
+}
+
+int probeBookArchive() {
+    for (const QString &format : {"epub", "chm"}) {
+        const auto path = QDir::current().absoluteFilePath("test." + format);
+        BookArchive book;
+        if (!book.open(path).isEmpty() || book.chapters.size() != 2 || book.contents.size() != 2
+            || book.contents.at(1).depth != 1 || book.home != QUrl("qsbook://archive/text/start.html"))
+            qFatal("Bad archive index");
+        const auto home = book.resource(book.home);
+        const auto end = book.resource(book.home.resolved(QUrl("../end.html#part")));
+        const auto image = book.resource(book.home.resolved(QUrl("../icon.png?v=1")));
+        if (home.mime != "text/html" || !home.bytes.contains("中文首页") || !end.bytes.contains("第二章")
+            || image.mime != "image/png" || !image.bytes.startsWith("\x89PNG"))
+            qFatal("Bad archive resource");
+        for (const auto *url : {"file:///icon.png", "https://archive/icon.png", "qsbook://other/icon.png",
+                                "qsbook://user@archive/icon.png", "qsbook://archive:80/icon.png",
+                                "qsbook://archive/missing.png", "qsbook://archive/%23SYSTEM",
+                                "qsbook://archive/icon.png%00x", "qsbook://archive/%2e%2e/icon.png"}) {
+            if (!book.resource(QUrl(url)).bytes.isEmpty()) qFatal("Unexpected access to %s", url);
+        }
+        qInfo() << format << "archive" << home.mime << end.mime << image.mime << image.bytes.size();
+        EbookReader reader(path, nullptr);
+        reader.resize(900, 640);
+        reader.show();
+        auto *view = reader.findChild<QWebEngineView *>();
+        captureBrowser(view, format);
+        QTreeWidget tree;
+        reader.populateOutline(&tree);
+        auto *first = tree.topLevelItem(0);
+        auto *second = first ? first->child(0) : nullptr;
+        if (tree.topLevelItemCount() != 1 || !second || first->text(0) != "首页" || second->text(0) != "子章"
+            || view->url() != QUrl("qsbook://archive/text/start.html")
+            || second->data(0, Qt::UserRole + 2).toUrl() != QUrl("qsbook://archive/end.html#part"))
+            qFatal("Bad %s outline or home", qPrintable(format));
+        const auto state = evaluateWorld(*view->page(), R"JS([
+            document.querySelector("h1").textContent, document.title === "ran", document.links[0].href,
+            ...Array.from(document.images, image => image.naturalWidth > 0)
+        ])JS").toList();
+        qInfo() << format << first->text(0) << second->text(0) << state;
+        if (state != QVariantList{"中文首页", false, "qsbook://archive/end.html#part", true, false, false, false})
+            qFatal("Bad %s encoding, link, script or image access", qPrintable(format));
+    }
+    return 0;
 }
 
 int probeIconPreview(const QString &mode) {

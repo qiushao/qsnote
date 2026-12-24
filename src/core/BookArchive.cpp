@@ -1,5 +1,4 @@
 #include "BookArchive.h"
-#include <QBuffer>
 #include <QDomDocument>
 #include <QFile>
 #include <QFileInfo>
@@ -7,8 +6,6 @@
 #include <QRegularExpression>
 #include <QTextCodec>
 #include <QTextDocumentFragment>
-#include <QWebEngineUrlRequestJob>
-#include <QWebEngineUrlScheme>
 #include <QtEndian>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -17,6 +14,10 @@
 #include <private/qzipreader_p.h>
 
 namespace {
+bool isArchiveUrl(const QUrl &url) {
+    return url.isValid() && url.scheme() == "qsbook" && url.authority() == "archive";
+}
+
 QUrl entryUrl(const QString &path) {
     QUrl url("qsbook://archive/");
     url.setPath(path.startsWith('/') ? path : '/' + path);
@@ -52,12 +53,6 @@ BookArchive::BookArchive() = default;
 
 BookArchive::~BookArchive() {
     if (chm_) chm_close(chm_);
-}
-
-void BookArchive::registerScheme() {
-    QWebEngineUrlScheme scheme("qsbook");
-    scheme.setSyntax(QWebEngineUrlScheme::Syntax::Host);
-    QWebEngineUrlScheme::registerScheme(scheme);
 }
 
 QString BookArchive::open(const QString &path) {
@@ -102,7 +97,7 @@ bool BookArchive::readEpub(const QString &path, QString &error) {
     const auto refs = doc.elementsByTagName("itemref");
     for (int i = 0; i < refs.size(); ++i) {
         const auto target = manifest.value(refs.at(i).toElement().attribute("idref"));
-        if (!sizes_.contains(target.path())) return false;
+        if (!isArchiveUrl(target) || !sizes_.contains(target.path())) return false;
         chapters.append(target);
     }
     const auto navs = xml(data(nav)).elementsByTagName("nav");
@@ -194,7 +189,9 @@ bool BookArchive::readChm(const QString &path) {
 }
 
 QByteArray BookArchive::data(const QUrl &url) const {
+    if (!isArchiveUrl(url)) return {};
     const auto path = url.path();
+    if (path.contains(QChar::Null) || path.contains('\\') || path.split('/').contains("..")) return {};
     constexpr qint64 maxSize = 128 * 1024 * 1024;
     if (zip_) {
         const auto size = sizes_.value(path, -1);
@@ -209,18 +206,13 @@ QByteArray BookArchive::data(const QUrl &url) const {
     return bytes;
 }
 
-void BookArchive::requestStarted(QWebEngineUrlRequestJob *job) {
-    const auto url = job->requestUrl();
+BookArchive::Resource BookArchive::resource(const QUrl &url) const {
+    // CHM enumeration can omit regular entries that resolve by name. Keep metadata private.
+    if (chm_ && (url.path().startsWith("/#") || url.path().startsWith("/$"))) return {};
     auto bytes = data(url);
-    if (url.host() != "archive" || bytes.isEmpty()) {
-        job->fail(QWebEngineUrlRequestJob::UrlNotFound);
-        return;
-    }
+    if (bytes.isEmpty()) return {};
     auto mime = QMimeDatabase().mimeTypeForFile(url.fileName(), QMimeDatabase::MatchExtension).name().toLatin1();
     if (mime == "application/xhtml+xml") mime = "text/html";
     if (chm_ && mime == "text/html") bytes = QByteArray::fromHex("efbbbf") + decodeChm(bytes).toUtf8();
-    auto *buffer = new QBuffer(job);
-    buffer->setData(bytes);
-    buffer->open(QIODevice::ReadOnly);
-    job->reply(mime, buffer);
+    return {std::move(bytes), std::move(mime)};
 }

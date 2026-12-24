@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　G04，归档读取。
-- **下一项**　G05，书籍显示。
-- **最近通过**　2026-12-24，G03 PDF 书签并切换至 `QPdfWriter` 原生打印（`EbookExporter` 清零 `QWebEngine`，多级书签坐标、链接与 `EbookReader` 离屏/X11 重开恢复及回归 5/5 全部通过）。
+- **当前任务**　G05，书籍显示。
+- **下一项**　G06，书籍搜索（依赖 G05）。
+- **最近通过**　2026-12-24，G04 归档读取，EPUB / CHM 离屏与 X11 对照、千章阅读回归和常规构建通过。
 - **阻塞项**　F09（缺离线 C++ TeX 数学排版库与 OpenType MATH 字体，暂保留 KaTeX 走 WebEngine 回退）、E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。G01b（Qt 6.4.2 QtSvg 仅支持 SVG Tiny 1.2，忽略 `<mask>`/`<animate>` 且 `<animateTransform>` 帧/旋转中心不匹配，暂保留 `QWebEngineView` 回退）。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -445,7 +445,9 @@
 - [x] **G03 PDF 书签**　依赖 G02。现有 `addPdfBookmarks` 假定 Skia 的特定交叉引用表。验证新格式和实际分页坐标，核对每级书签、跳转页与位置、链接、文件重新打开后再切换打印。
   - 2026-12-24 | `41832f8` + EbookExporter | Linux Qt 6.4.2 Release | 纯 `QPdfWriter`（`EbookExporter` 已清零 `QWebEngine`）。按 Qt `QPdfWriter` 生成的经典 PDF 1.4 交叉引用表与 `/Pages /Kids` 页对象表实现 `finalizeQtPdf`：单次增量更新同步将内部 `/URI (#anchor)` 链接改写为 `/S /GoTo` 精确目标，并写入多级 `/Outlines` 书签与 `/PageMode /UseOutlines`（UTF-16BE 书签名、`/Dest [pageObj 0 R /XYZ xPt yPt null]` 精确分页坐标）。
   - 切换前先并行对照旧版 `printToPdf` 验证三级目录（`book-light`/`book-dark`：`第一章 概览` p1、`第二部分 数据` p2 → `长表与宽图` p3、`第三级子节目录` p7 → `附节 细节校验` p8，x=42.52 pt、y=57.24–57.27 pt）、单章同页二级标题（`single-outline`：`简介与排版` p1 y=103.77 pt → `代码与图表` p1 y=274.02 pt）及 `math`（p1）全部一致后，将 `EbookExporter::exportBook(..., Format::Pdf)` 切换为 `printPdfQt` 并移除旧 `QWebEnginePage` / `addPdfBookmarks`。离屏与 X11 实窗 `verify` 全量通过：书签层级与坐标、内部 `/GoTo` 链接、外链 `https://example.com/qsnote`、`EbookReader` 打开读取多级大纲、跳至末级书签（第 8 页）关闭并重开恢复均通过；常规 clang-tidy 构建、离线帮助及 `startup_session`/`article_export`/`chm_export`/`render_docs`/`ebook_readers` 5/5 回归通过。[并行对照、离屏与 X11 验收及日志](tests/perf/results/G03-41832f8-linux/)。
-- [ ] **G04 归档读取**　把 [BookArchive](src/core/BookArchive.h) 的 EPUB、CHM 数据访问与 Web 协议处理分开。验证目录、相对链接、编码、缺失资源和访问边界。保留禁止书内脚本及越界读取的行为。
+- [x] **G04 归档读取**　把 [BookArchive](src/core/BookArchive.h) 的 EPUB、CHM 数据访问与 Web 协议处理分开。验证目录、相对链接、编码、缺失资源和访问边界。保留禁止书内脚本及越界读取的行为。
+  - 2026-12-24 | `b03d6f5` + BookArchive、EbookReader、两个程序入口 | Linux Qt 6.4.2 Release。归档层不再依赖 WebEngine，按完整 `qsbook://archive` 地址返回内容和 MIME，限制路径、CHM 内部元数据和原有 128 MiB 上限。注册与请求应答移至阅读器，保留脚本、插件及外部资源限制。
+  - EPUB UTF-8 与 CHM GB18030 检查层级目录、跨目录链接与锚点、图片查询串、缺失文件和非法地址。离屏 / X11 实际 WebEngine 视图书内脚本均未执行，四张截图改前后逐字节一致。首次仅允许枚举项导致千章 CHM 首页打不开，独立验证 chmcmd 样本只枚举到 784 章，按名能读取第 1 章。保留原按名查找，未改第三方枚举行为（G06 注意扫描范围）。复测 ebook_readers 1/1、常规 clang-tidy 和离线帮助通过。[样本、失败和复测](tests/perf/results/G04-b03d6f5-linux/)。
 - [ ] **G05 书籍显示**　依赖 G04。分别验证 EPUB 和 CHM 的 CSS、图片、表格、跨章导航、缩放和重开位置。跑阅读组，复杂 CSS 未对齐前保留原内置视图。
   - A07 用 [css.epub](tests/perf/results/A07-4c365d5-linux/css.epub) 在真实 EbookReader 读出并排两列。相同 XHTML 交给 QTextDocument 后仍有蓝底白字，但 flex 布局变成上下两行，间距和内边距丢失。继续保留内置阅读视图。
 - [ ] **G06 书籍搜索**　依赖 G05。替换 [find.js](src/resources/reader/find.js) 与扫描页。核对跨标签短语、重复命中、中文摘要、选择范围、跳转和取消，切章后无过期结果。
@@ -456,7 +458,7 @@
 ## H · 解除依赖和发布验收
 
 - [ ] **H01 核实旧入口清零**　依赖 A06、M2、F01～F11、G01～G07。搜索 `QWebEngine|QWebChannel|runJavaScript|WebEngineWidgets|WebChannel|qtwebengine`，结合测试中的回退计数逐一核对生产、测试、资源、翻译、构建与打包。任一功能仍需旧后端则列出对应编号，停止移除依赖，继续处理未通过项。
-- [ ] **H02 验证无 WebEngine 构建**　依赖 H01。保留旧版程序供对照，先在试验构建剥离旧入口。覆盖 `src/main.cpp` 和测试中的 `BookArchive::registerScheme`、两级 CMake、`PreviewBenchmark.cpp`、`ReaderBenchmark.cpp`、`ApplicationLanguage`、`WebTranslations.h`、qrc 和翻译。保留导出 CSS、站点资产、许可证和公共断言。
+- [ ] **H02 验证无 WebEngine 构建**　依赖 H01。保留旧版程序供对照，先在试验构建剥离旧入口。覆盖 `src/main.cpp` 和测试中的 `EbookReader::registerBookScheme`、两级 CMake、`PreviewBenchmark.cpp`、`ReaderBenchmark.cpp`、`ApplicationLanguage`、`WebTranslations.h`、qrc 和翻译。保留导出 CSS、站点资产、许可证和公共断言。
 - [ ] **H03 完整构建与离线帮助**　依赖 H02。在无 WebEngine、WebChannel 开发包的干净环境启用常规 clang-tidy，构建默认目标。检查 `qsnote_user_docs ALL` 经 [build-user-docs.py](scripts/build-user-docs.py) 运行 `--render-docs`，重建帮助后核对图表、图片、链接和搜索。将 [check-package.py](scripts/check-package.py) 的离线 DOT 断言保留，补公式、Mermaid、PDF 和阅读器。
 - [ ] **H04 Linux**　依赖 H03。更新 [Linux CI](.github/workflows/linux.yml)、CPack 依赖。检查 DEB、`readelf`、`ldd`、干净安装新增依赖及真实窗口。单列归档、解包与新增系统库大小。
 - [ ] **H05 Windows**　依赖 H03。核对 [打包脚本](scripts/windows-build.ps1) 和 [CI](.github/workflows/windows-msvc2022.yml)。检查 ZIP、7z、导入表、DLL、辅助进程、pak 和 locales。脱离开发路径实测离线图表、语言、软件渲染和升级。
@@ -791,6 +793,10 @@ F11h 导出运行 `python3 -B tests/perf/mermaid_xychart_export.py build-perf/re
 ### PDF 排版与书签 · G02 / G03
 
 需 `pdftoppm`、`pdftotext` 与 Pillow，离屏运行 `python3 -B tests/perf/pdf_layout.py build-perf/results/pdf-layout-$(date +%Y%m%d-%H%M%S) --verify`，X11 实窗另加 `--platform xcb`。核对 4 组样本（浅/深色三级目录、单章同页大纲、公式）的 A4 尺寸、15 mm 边距、80 行分页表头、图表、背景、中英文检索、内部 `/GoTo` 链接、多级书签坐标以及 `EbookReader` 重开恢复。
+
+### 归档读取 · G04
+
+需 chmcmd，运行 `python3 -B tests/perf/book_archive.py build-perf/results/archive-$(date +%Y%m%d-%H%M%S)`，实窗加 `--platform xcb`。千章复测用下方阅读组。复查枚举时用 `tests/perf/readers.py` 的 create_books 生成 test.chm，将本项日志中 enumerate.c 与 third_party/chmlib/{chm_lib,lzx}.c 一起编译（-Ithird_party/chmlib），传入该 CHM 路径。
 
 ### 回归组
 

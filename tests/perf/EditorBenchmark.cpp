@@ -1,4 +1,4 @@
-#include "core/BookArchive.h"
+#include "ui/EbookReader.h"
 #include "core/PyplotRenderer.h"
 #include "ui/EditorWorkspace.h"
 #include "ui/MainWindow.h"
@@ -2336,6 +2336,7 @@ static void prepareSession() {
 int benchmarkPreview();
 int benchmarkInplace();
 int riskProbe();
+int probeBookArchive();
 int probeMermaid();
 int probeIconPreview(const QString &mode);
 int probePdfLayout();
@@ -2376,7 +2377,7 @@ int main(int argc, char **argv) {
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
     QCoreApplication::setApplicationName("qsnote-perf");
     QCoreApplication::setOrganizationName("qsnote-test");
-    BookArchive::registerScheme();
+    EbookReader::registerBookScheme();
     if (argc > 1 && (QString::fromLocal8Bit(argv[1]) == "reading-graphics"
                      || QString::fromLocal8Bit(argv[1]) == "reading-plantuml"
                      || QString::fromLocal8Bit(argv[1]) == "reading-pyplot"
@@ -2451,6 +2452,7 @@ int main(int argc, char **argv) {
     if (mode == "metadata") return checkMetadata();
     if (mode == "highlight-transition" && argc == 3) return checkHighlightTransition(QString::fromLocal8Bit(argv[2]) == "native");
     if (mode == "highlight" && argc == 4) return benchmarkHighlight(QString::fromLocal8Bit(argv[2]) == "native", QString::fromLocal8Bit(argv[3]));
+    if (mode == "book-archive") return probeBookArchive();
     if (mode == "risk") return riskProbe();
     if (mode == "mermaid-baseline") return probeMermaid();
     if (mode == "icon-preview") return probeIconPreview(argc >= 3 ? QString::fromLocal8Bit(argv[2]) : QString());

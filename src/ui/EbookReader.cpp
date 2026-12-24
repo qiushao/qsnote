@@ -1,5 +1,6 @@
 #include "EbookReader.h"
 #include "core/BookArchive.h"
+#include <QBuffer>
 #include <QPdfBookmarkModel>
 #include <QTreeWidget>
 #include <QCryptographicHash>
@@ -21,10 +22,33 @@
 #include <QWebEngineScript>
 #include <QWebEngineSettings>
 #include <QWebEngineUrlRequestInterceptor>
+#include <QWebEngineUrlRequestJob>
+#include <QWebEngineUrlScheme>
+#include <QWebEngineUrlSchemeHandler>
 #include <QWebEngineView>
 #include <functional>
 
 namespace {
+class BookSchemeHandler : public QWebEngineUrlSchemeHandler {
+public:
+    explicit BookSchemeHandler(BookArchive *archive) : QWebEngineUrlSchemeHandler(archive), archive_(archive) {}
+
+    void requestStarted(QWebEngineUrlRequestJob *job) override {
+        const auto resource = archive_->resource(job->requestUrl());
+        if (resource.bytes.isEmpty()) {
+            job->fail(QWebEngineUrlRequestJob::UrlNotFound);
+            return;
+        }
+        auto *buffer = new QBuffer(job);
+        buffer->setData(resource.bytes);
+        buffer->open(QIODevice::ReadOnly);
+        job->reply(resource.mime, buffer);
+    }
+
+private:
+    const BookArchive *archive_;
+};
+
 class BookRequests : public QWebEngineUrlRequestInterceptor {
 public:
     using QWebEngineUrlRequestInterceptor::QWebEngineUrlRequestInterceptor;
@@ -33,6 +57,12 @@ public:
         info.block(scheme != "qsbook" && scheme != "data");
     }
 };
+}
+
+void EbookReader::registerBookScheme() {
+    QWebEngineUrlScheme scheme("qsbook");
+    scheme.setSyntax(QWebEngineUrlScheme::Syntax::Host);
+    QWebEngineUrlScheme::registerScheme(scheme);
 }
 
 EbookReader::EbookReader(const QString &path, QWidget *parent)
@@ -74,7 +104,7 @@ void EbookReader::buildArchiveView(const QVariantMap &state) {
         chapterTargets_.insert(target.adjusted(QUrl::RemoveFragment | QUrl::RemoveQuery), index);
     }
     auto *profile = new QWebEngineProfile(this);
-    profile->installUrlSchemeHandler("qsbook", archive_);
+    profile->installUrlSchemeHandler("qsbook", new BookSchemeHandler(archive_));
     profile->setUrlRequestInterceptor(new BookRequests(profile));
     auto *settings = profile->settings();
     settings->setAttribute(QWebEngineSettings::JavascriptEnabled, false);

@@ -1,0 +1,20 @@
+b03d6f5e56d6ea5f348ac7a5da5dff005359b24e
+ M src/core/BookArchive.cpp
+ M src/core/BookArchive.h
+ M src/main.cpp
+ M src/ui/EbookReader.cpp
+ M src/ui/EbookReader.h
+ M tasks.md
+ M tests/perf/EditorBenchmark.cpp
+ M tests/perf/RiskBenchmark.cpp
+?? tests/perf/book_archive.py
+?? tests/perf/results/G04-b03d6f5-linux/
+Linux 6.17.0-22-generic x86_64
+QMake version 3.1
+Using Qt version 6.4.2 in /usr/lib/x86_64-linux-gnu
+cmake version 3.28.3
+g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+Python 3.12.3
+CMAKE_BUILD_TYPE:STRING=Release
+QSNOTE_BUILD_PERF:BOOL=ON
+QSNOTE_CLANG_TIDY_ENABLE:BOOL=OFF

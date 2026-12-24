@@ -17,6 +17,7 @@ class QListWidget;
 class EbookReader : public QWidget {
     Q_OBJECT
 public:
+    static void registerBookScheme();
     EbookReader(const QString &path, QWidget *parent);
     ~EbookReader() override;
     const QString &filePath() const { return path_; }

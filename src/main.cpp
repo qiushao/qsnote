@@ -1,7 +1,7 @@
 #include "core/ApplicationLanguage.h"
 #include "core/ArticleRenderer.h"
 #include "core/AtomicFile.h"
-#include "core/BookArchive.h"
+#include "ui/EbookReader.h"
 #include "core/DesktopSession.h"
 #include "core/PyplotRenderer.h"
 #include "ui/MainWindow.h"
@@ -177,7 +177,7 @@ int main(int argc, char *argv[]) {
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
     QCoreApplication::setApplicationName("qsnote");
     QCoreApplication::setOrganizationName("qiushao");
-    BookArchive::registerScheme();
+    EbookReader::registerBookScheme();
 
     for (int i = 1; i + 1 < argc; ++i) {
         if (std::strcmp(argv[i], "--render-docs") == 0) {
