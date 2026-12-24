@@ -9,11 +9,13 @@
 #include <cmath>
 
 namespace {
-QFont labelFont(bool card = false) {
+QFont labelFont(bool card = false, bool bold = false, bool italic = false) {
     QFont font("Arial");
     // The HTML cards use system fallback, the SVG labels use the Chinese face.
     if (!card) font.setFamilies({QFontInfo(font).family(), "Noto Sans CJK SC"});
     font.setPixelSize(16);
+    font.setBold(bold);
+    font.setItalic(italic);
     font.setHintingPreference(QFont::PreferVerticalHinting);
     return font;
 }
@@ -49,46 +51,191 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
     // Accept a chain, a two-node cycle with optional exit or one level of branches from a single root.
     // Reject the whole block on any unconsumed syntax, including reserved keywords.
     static const QRegularExpression header(R"(^(?:graph|flowchart)[ \t]+(TD|TB|BT|LR|RL)$)");
-    static const QRegularExpression node(R"(^([A-Z])(?:\[([\p{L}\p{N}]+(?: [\p{L}\p{N}]+)*)\]|\{([\p{L}\p{N}]+(?: [\p{L}\p{N}]+)*[?？]?)\})?$)");
+    static const QRegularExpression node(R"(^([A-Z])(?:\[([^\[\]\n]+)\]|\{([\p{L}\p{N}]+(?: [\p{L}\p{N}]+)*[?？]?)\})?$)");
     static const QRegularExpression edge(R"(^\|([\p{L}\p{N}]+)\|\s*)");
+    static const QRegularExpression tokenRe(R"(([ ]*)(?:<(\/?)(b|strong|i|em)>|([\p{L}\p{N}]+)))", QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression tagRe(R"(^<(\/?)(b|strong|i|em)>$)", QRegularExpression::CaseInsensitiveOption);
     const auto lines = source.trimmed().split('\n');
     direction_ = header.match(lines.first().trimmed()).captured(1);
     if (direction_.isEmpty()) return;
-    QList<QStringList> labels;
+    QList<QList<Line>> labels;
     QStringList ids;
-    const QFontMetricsF metrics(labelFont(target == Target::Card));
-    auto wrapLabel = [&](const QString &label, bool diamond) -> QStringList {
-        if (metrics.horizontalAdvance(label) <= wrapWidth) return {label};
-        if (diamond) return {};
-        QStringList wrapped;
-        QString current;
-        for (const auto &word : label.split(' ')) {
-            const auto candidate = current.isEmpty() ? word : current + ' ' + word;
-            if (metrics.horizontalAdvance(candidate) <= wrapWidth) {
-                current = candidate;
-                continue;
-            }
-            if (!current.isEmpty()) {
-                // HTML cards use white-space: break-spaces, keeping the trailing space in line width.
-                wrapped.append(target == Target::Card ? current + ' ' : current);
-                current.clear();
-            }
-            if (metrics.horizontalAdvance(word) <= wrapWidth) {
-                current = word;
-                continue;
-            }
-            // Only split pure CJK runs without spaces, where HTML and SVG break identically.
-            if (!std::all_of(word.cbegin(), word.cend(), [](QChar ch) { return ch.unicode() >= 0x4E00 && ch.unicode() <= 0x9FFF; }))
+    const bool isCard = target == Target::Card;
+    const QFontMetricsF metrics(labelFont(isCard));
+    auto isCjk = [](const QString &word) {
+        return std::all_of(word.cbegin(), word.cend(), [](QChar ch) { return ch.unicode() >= 0x4E00 && ch.unicode() <= 0x9FFF; });
+    };
+    auto wrapLabel = [&](const QString &raw, bool diamond) -> QList<Line> {
+        if (diamond) {
+            return metrics.horizontalAdvance(raw) <= wrapWidth ? QList<Line>{{{raw, false, false}}} : QList<Line>{};
+        }
+        QString content = raw;
+        if (content.size() >= 2 && content.startsWith('"') && content.endsWith('"')) {
+            content = content.mid(1, content.size() - 2);
+        }
+        if (content.contains('"')) return {};
+        struct Token {
+            QString raw;
+            bool isTag = false;
+            bool closing = false;
+            bool isBold = false;
+            bool bold = false;
+            bool italic = false;
+        };
+        QList<Token> tokens;
+        QStringList tagStack;
+        bool bold = false;
+        bool italic = false;
+        bool hasTag = false;
+        bool hasWord = false;
+        bool sawSpaceSinceWord = false;
+        qsizetype pos = 0;
+        while (pos < content.size()) {
+            const auto m = tokenRe.match(content, pos, QRegularExpression::NormalMatch, QRegularExpression::AnchorAtOffsetMatchOption);
+            if (!m.hasMatch()) {
+                if (content.mid(pos).trimmed().isEmpty()) break;
                 return {};
-            for (const QChar ch : word) {
-                if (!current.isEmpty() && metrics.horizontalAdvance(current + ch) > wrapWidth) {
-                    wrapped.append(current);
-                    current.clear();
+            }
+            pos = m.capturedEnd();
+            const bool spaceBefore = !m.captured(1).isEmpty();
+            if (spaceBefore) sawSpaceSinceWord = true;
+            if (!m.captured(2).isNull() || !m.captured(3).isNull()) {
+                hasTag = true;
+                const bool closing = !m.captured(2).isEmpty();
+                const QString tagName = m.captured(3).toLower();
+                const bool isBoldTag = tagName == "b" || tagName == "strong";
+                if (!closing) {
+                    if (isBoldTag ? bold : italic) return {};
+                    tagStack.append(tagName);
+                    (isBoldTag ? bold : italic) = true;
+                } else {
+                    if (tagStack.isEmpty() || tagStack.last() != tagName) return {};
+                    tagStack.removeLast();
+                    (isBoldTag ? bold : italic) = false;
                 }
-                current += ch;
+                tokens.append({m.captured(0).trimmed(), true, closing, isBoldTag, bold, italic});
+            } else {
+                const QString word = m.captured(4);
+                // Reject adjacent tag-separated words without whitespace, where HTML and SVG differ.
+                if (hasWord && !sawSpaceSinceWord) return {};
+                if (!hasTag && (m.captured(1).size() > 1 || (!hasWord && spaceBefore))) return {};
+                hasWord = true;
+                sawSpaceSinceWord = false;
+                tokens.append({word, false, false, false, bold, italic});
             }
         }
-        if (!current.isEmpty()) wrapped.append(current);
+        if (!hasWord || !tagStack.isEmpty()) return {};
+        if (!hasTag && content.endsWith(' ')) return {};
+        if (isCard) {
+            // HTML cards render real <b>/<strong>/<i>/<em> elements with styled metrics and collapsed spaces.
+            QList<Line> wrapped;
+            Line current;
+            qreal currentWidth = 0;
+            auto spanWidth = [](const Span &s) { return QFontMetricsF(labelFont(true, s.bold, s.italic)).horizontalAdvance(s.text); };
+            auto finishLine = [&](bool trailingSpace) {
+                if (current.isEmpty()) return;
+                if (trailingSpace) current.last().text += ' ';
+                wrapped.append(current);
+                current.clear();
+                currentWidth = 0;
+            };
+            for (const auto &tok : tokens) {
+                if (tok.isTag) continue;
+                const Span candidate{(current.isEmpty() ? QString() : QStringLiteral(" ")) + tok.raw, tok.bold, tok.italic};
+                const qreal w = spanWidth(candidate);
+                if (currentWidth + w <= wrapWidth) {
+                    current.append(candidate);
+                    currentWidth += w;
+                    continue;
+                }
+                if (!current.isEmpty()) finishLine(true);
+                const Span solo{tok.raw, tok.bold, tok.italic};
+                const qreal soloWidth = spanWidth(solo);
+                if (soloWidth <= wrapWidth) {
+                    current.append(solo);
+                    currentWidth = soloWidth;
+                    continue;
+                }
+                if (!isCjk(tok.raw)) return {};
+                const QFontMetricsF styledMetrics(labelFont(true, tok.bold, tok.italic));
+                QString chunk;
+                for (const QChar ch : tok.raw) {
+                    if (!chunk.isEmpty() && styledMetrics.horizontalAdvance(chunk + ch) > wrapWidth) {
+                        wrapped.append({{chunk, tok.bold, tok.italic}});
+                        chunk.clear();
+                    }
+                    chunk += ch;
+                }
+                if (!chunk.isEmpty()) {
+                    current.append({chunk, tok.bold, tok.italic});
+                    currentWidth = styledMetrics.horizontalAdvance(chunk);
+                }
+            }
+            finishLine(false);
+            return wrapped;
+        }
+        // SVG export and reading wrap raw tokens (including tag literals) with normal metrics,
+        // then qsnoteMermaidLabels strips tag tokens while preserving empty rows.
+        QList<QStringList> rawRows;
+        QStringList currentRaw;
+        QString currentText;
+        for (const auto &tok : tokens) {
+            const QString candidate = currentText.isEmpty() ? tok.raw : currentText + ' ' + tok.raw;
+            if (metrics.horizontalAdvance(candidate) <= wrapWidth) {
+                currentRaw.append(tok.raw);
+                currentText = candidate;
+                continue;
+            }
+            if (!currentRaw.isEmpty()) {
+                rawRows.append(currentRaw);
+                currentRaw.clear();
+                currentText.clear();
+            }
+            if (metrics.horizontalAdvance(tok.raw) <= wrapWidth) {
+                currentRaw.append(tok.raw);
+                currentText = tok.raw;
+                continue;
+            }
+            if (tok.isTag || !isCjk(tok.raw)) return {};
+            QString chunk;
+            for (const QChar ch : tok.raw) {
+                if (!chunk.isEmpty() && metrics.horizontalAdvance(chunk + ch) > wrapWidth) {
+                    rawRows.append({chunk});
+                    chunk.clear();
+                }
+                chunk += ch;
+            }
+            if (!chunk.isEmpty()) {
+                currentRaw.append(chunk);
+                currentText = chunk;
+            }
+        }
+        if (!currentRaw.isEmpty()) rawRows.append(currentRaw);
+        QList<Line> wrapped;
+        bool curBold = false;
+        bool curItalic = false;
+        for (const auto &row : rawRows) {
+            Line styledRow;
+            bool firstWord = true;
+            for (const auto &item : row) {
+                const auto tm = tagRe.match(item);
+                if (tm.hasMatch()) {
+                    const bool closing = !tm.captured(1).isEmpty();
+                    const QString name = tm.captured(2).toLower();
+                    if (name == "b" || name == "strong") curBold = !closing;
+                    else curItalic = !closing;
+                    continue;
+                }
+                const QString text = firstWord ? item : ' ' + item;
+                firstWord = false;
+                if (!styledRow.isEmpty() && styledRow.last().bold == curBold && styledRow.last().italic == curItalic) {
+                    styledRow.last().text += text;
+                } else {
+                    styledRow.append({text, curBold, curItalic});
+                }
+            }
+            wrapped.append(styledRow);
+        }
         return wrapped;
     };
     bool firstLabelled = false;
@@ -162,11 +309,15 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
     };
     qreal extent = margin;
     qreal maxHeight = 0;
-    for (const auto &lines : labels) {
-        const auto extra = static_cast<qreal>(lines.size() - 1);
+    for (const auto &nodeLines : labels) {
+        QString plain;
+        for (const auto &row : nodeLines) {
+            for (const auto &span : row) plain += span.text;
+        }
+        const auto extra = static_cast<qreal>(nodeLines.size() - 1);
         const qreal height = target == Target::Card
             ? cardHeight + extra * 24.
-            : lineHeight(lines.join(QString())) + extra * svgLineStep + 24;
+            : lineHeight(plain) + extra * svgLineStep + 24;
         maxHeight = qMax(maxHeight, height);
         nodes_.append(QRectF(horizontal ? extent : margin, horizontal ? margin : extent, nodeWidth, height));
         extent += (horizontal ? nodeWidth : height) + gap;
@@ -268,7 +419,11 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, q
 
 QString MermaidFlowRenderer::visibleText() const {
     QString text = edgeLabels_.join(QString());
-    for (const auto &lines : labels_) text += lines.join(QString());
+    for (const auto &nodeLines : labels_) {
+        for (const auto &row : nodeLines) {
+            for (const auto &span : row) text += span.text;
+        }
+    }
     return text;
 }
 
@@ -349,22 +504,34 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
         if (join_) drawEdge(i, count - 1, 0, port(nodes_.last()));
     }
     int offset = 0;
-    auto drawLabel = [&](const QString &label, const QRectF &rect, qreal baseline, qreal lineTop, qreal height, bool edge) {
-        const auto origin = rect.center() + QPointF(-metrics.horizontalAdvance(label) / 2, baseline);
-        const int length = static_cast<int>(label.size());
-        if (start < end && start < offset + length && end > offset) {
-            const auto left = metrics.horizontalAdvance(label, qMax(0, start - offset));
-            const auto right = metrics.horizontalAdvance(label, qMin(length, end - offset));
-            painter.fillRect(QRectF(origin.x() + left, lineTop, right - left, height), QColor(edge ? "#1571e2" : "#2f8bff"));
+    auto drawLine = [&](const Line &row, const QRectF &rect, qreal baseline, qreal lineTop, qreal height, bool edge) {
+        qreal totalWidth = 0;
+        for (const auto &span : row) {
+            const QFontMetricsF spanMetrics(labelFont(card, span.bold, span.italic));
+            totalWidth += spanMetrics.horizontalAdvance(span.text);
         }
-        offset += length;
-        painter.setPen(ink);
-        painter.drawText(origin, label);
+        qreal x = rect.center().x() - totalWidth / 2;
+        const qreal y = rect.center().y() + baseline;
+        for (const auto &span : row) {
+            const QFont font = labelFont(card, span.bold, span.italic);
+            const QFontMetricsF spanMetrics(font);
+            const int length = static_cast<int>(span.text.size());
+            if (start < end && start < offset + length && end > offset) {
+                const auto left = spanMetrics.horizontalAdvance(span.text, qMax(0, start - offset));
+                const auto right = spanMetrics.horizontalAdvance(span.text, qMin(length, end - offset));
+                painter.fillRect(QRectF(x + left, lineTop, right - left, height), QColor(edge ? "#1571e2" : "#2f8bff"));
+            }
+            offset += length;
+            painter.setFont(font);
+            painter.setPen(ink);
+            painter.drawText(QPointF(x, y), span.text);
+            x += spanMetrics.horizontalAdvance(span.text);
+        }
     };
     for (int i = 0; i < edgeLabels_.size(); ++i) {
         const auto &box = edgeBoxes_[i];
         painter.fillRect(box, QColor(232, 232, 232, 102));
-        drawLabel(edgeLabels_[i], box, 16. - box.height() / 2, box.top() + 2, box.height() - 4, true);
+        drawLine({{edgeLabels_[i], false, false}}, box, 16. - box.height() / 2, box.top() + 2, box.height() - 4, true);
     }
     for (int i = 0; i < count; ++i) {
         const auto &rect = nodes_[i];
@@ -396,9 +563,11 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
         for (int k = 0; k < lineCount; ++k) {
             const qreal baseline = card ? 5. + (k - (lineCount - 1) / 2.) * 24. : 16. - textHeight / 2 + k * svgLineStep;
             const qreal lineCenterY = rect.center().y() - textHeight / 2 + singleHeight / 2 + k * step;
-            const qreal lineTop = lineCenterY + (qRound(singleHeight) - singleHeight) / 2 - qRound(metrics.ascent() / 2.);
-            const qreal highlightHeight = lineCount > 1 ? qMax(singleHeight, metrics.lineSpacing()) : singleHeight;
-            drawLabel(lines[k], rect, baseline, lineTop, highlightHeight, false);
+            const qreal lineTop = lineCount > 1
+                ? rect.center().y() + baseline - (metrics.ascent() - 1)
+                : lineCenterY + (qRound(singleHeight) - singleHeight) / 2 - qRound(metrics.ascent() / 2.);
+            const qreal highlightHeight = lineCount > 1 ? qMax(singleHeight, metrics.height()) : singleHeight;
+            drawLine(lines[k], rect, baseline, lineTop, highlightHeight, false);
         }
     }
     return image;

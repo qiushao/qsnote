@@ -67,6 +67,15 @@ wrapped = {
     "wrapped-cycle": fence("flowchart LR\nA[Long sample label for node] --> B[End] --> A"),
     "wrapped-retry": fence("flowchart TD\nA[Long sample label for node] --> B{OK?}\nB -->|yes| C[Post]\nB -->|no| A"),
 }
+rich = {
+    "rich": baseline["labels"],
+    "rich-tight": fence('flowchart LR\nA["<b>Bold</b>"] --> B["<i>Italic</i>"]'),
+    "rich-unquoted": fence("flowchart LR\nA[<b>Bold</b>] --> B[<i>Italic</i>]"),
+    "rich-both": fence('flowchart LR\nA["<b>Bold</b> and <i>Italic</i>"] --> B["<b><i>Both</i></b>"]'),
+    "rich-cn": fence('flowchart TD\nA["<b>加粗</b>"] --> B["<i>斜体</i>"]'),
+    "rich-strong-em": fence('flowchart TD\nA["<strong>重点</strong> <em>提示</em>"] --> B[结束]'),
+    "rich-upper": fence('flowchart LR\nA["<B>Bold</B>"] --> B["<I>Italic</I>"]'),
+}
 fallback = {
     "retry-partial": fence("graph TD\nA-->B{OK}\nB-->|yes|C\nB-->A"),
     "retry-misplaced": fence("graph TD\nA-->|go|B\nB-->C\nB-->|no|A"),
@@ -77,7 +86,9 @@ fallback = {
     "different-ends": fence("graph TD\nA-->B\nA-->C\nB-->D\nC-->E"),
     "nested": fence("graph TD\nA-->B\nA-->C\nC-->D"),
     "chain-branch": fence("graph TD\nA-->B-->C\nA-->D"),
-    "rich": baseline["labels"], "error": baseline["error"],
+    "rich-unclosed": fence('flowchart LR\nA["<b>Bold"] --> B[End]'),
+    "rich-other-tag": fence('flowchart LR\nA["<u>Under</u>"] --> B[End]'),
+    "error": baseline["error"],
     "mixed": baseline["basic"] + "\n" + baseline["pie"],
     "long-cycle": fence("graph LR\nA-->B-->C-->A"),
     "self-cycle": fence("graph LR\nA-->A"),
@@ -147,7 +158,7 @@ if __name__ == "__main__":
     binary = args.build.resolve() / "src/qsnote_perf"
     root = args.output.resolve()
     # The probe keeps its page once created, so each fallback needs a fresh process.
-    for group, cases in [("wrapped", wrapped), ("decisions", decisions), ("forks", forks), ("chains", chains)] + [(key, {key: value}) for key, value in fallback.items()]:
+    for group, cases in [("rich", rich), ("wrapped", wrapped), ("decisions", decisions), ("forks", forks), ("chains", chains)] + [(key, {key: value}) for key, value in fallback.items()]:
         web, native = (root / group / b for b in ("web", "native"))
         reference = capture(web, cases, True)
         actual = capture(native, cases, False)

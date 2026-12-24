@@ -13,6 +13,13 @@ public:
     [[nodiscard]] QImage snapshot(QSize pixels = {}, int start = 0, int end = 0) const;
 
 private:
+    struct Span {
+        QString text;
+        bool bold = false;
+        bool italic = false;
+    };
+    using Line = QList<Span>;
+
     Target target_;
     bool fork_ = false;
     bool join_ = false;
@@ -21,7 +28,7 @@ private:
     QString direction_;
     QStringList edgeLabels_;
     QList<QRectF> edgeBoxes_;
-    QList<QStringList> labels_;
+    QList<QList<Line>> labels_;
     QList<QRectF> nodes_;
     QSizeF size_;
 };

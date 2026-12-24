@@ -3063,6 +3063,12 @@ int probeReadingMermaidFlow(const QString &backend) {
     findDiagramLabel(preview, web, "label", true, true);
     capture("wrapped-found", 1);
     copyAndSaveDiagram(preview, reader, web, wrapped.center().toPoint(), "wrapped-");
+    render(preview, "```mermaid\nflowchart LR\n    A[\"<b> Bold </b> and <i> Italic </i>\"] --> B[\"<strong> Strong </strong> <em> Em </em>\"]\n```\n", "labels");
+    if (native && !preview.findChild<ReadingView *>()) qFatal("Mermaid labels fell back to WebEngine");
+    const auto labels = capture("labels", 1);
+    findDiagramLabel(preview, web, "Italic", true, true);
+    capture("labels-found", 1);
+    copyAndSaveDiagram(preview, reader, web, labels.center().toPoint(), "labels-");
     if (native) {
         render(preview, basic + "\n```mermaid\nflowchart TD\nA-->B{Ready}\n```\n", "mixed");
         if (preview.findChild<ReadingView *>() || evaluate(webView(preview), "document.querySelectorAll('.diagram svg').length").toInt() != 2)

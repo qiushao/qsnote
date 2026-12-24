@@ -1,0 +1,129 @@
+native rich strict False [('diagram-13', 360, 93)]
+native rich-tight strict False [('diagram-7', 360, 57)]
+native rich-unquoted strict False [('diagram-9', 360, 57)]
+native rich-both strict False [('diagram-1', 360, 93)]
+native rich-cn strict False [('diagram-3', 168, 138)]
+native rich-strong-em strict False [('diagram-5', 168, 174)]
+native rich-upper strict False [('diagram-11', 360, 57)]
+native wrapped strict False [('diagram-21', 360, 75)]
+native wrapped-td strict False [('diagram-19', 168, 156)]
+native wrapped-bt strict False [('diagram-3', 168, 156)]
+native wrapped-rl strict False [('diagram-17', 360, 75)]
+native wrapped-cn strict False [('diagram-5', 360, 93)]
+native wrapped-4lines strict False [('diagram-1', 360, 110)]
+native wrapped-fork-td strict False [('diagram-11', 360, 156)]
+native wrapped-fork-lr strict False [('diagram-9', 360, 156)]
+native wrapped-join strict False [('diagram-13', 360, 237)]
+native wrapped-cycle strict False [('diagram-7', 380, 75)]
+native wrapped-retry strict False [('diagram-15', 183, 485)]
+native branch strict False [('diagram-1', 183, 467)]
+native retry-up strict False [('diagram-19', 183, 467)]
+native retry-plain strict False [('diagram-15', 183, 345)]
+native retry-rect strict False [('diagram-17', 168, 219)]
+native retry-labels strict False [('diagram-13', 168, 341)]
+native decision strict False [('diagram-9', 360, 325)]
+native decision-up strict False [('diagram-7', 360, 325)]
+native decision-cn strict False [('diagram-3', 360, 325)]
+native decision-plain strict False [('diagram-5', 360, 264)]
+native rect-labels strict False [('diagram-11', 360, 199)]
+native fork-td strict False [('diagram-13', 360, 138)]
+native fork-lr strict False [('diagram-3', 360, 138)]
+native fork-rl strict False [('diagram-11', 360, 138)]
+native fork-bt strict False [('diagram-1', 360, 138)]
+native fork-three strict False [('diagram-15', 552, 138)]
+native join strict False [('diagram-23', 360, 219)]
+native join-lr strict False [('diagram-19', 552, 138)]
+native join-rl strict False [('diagram-21', 552, 138)]
+native join-bt strict False [('diagram-17', 360, 219)]
+native three-lr strict False [('diagram-27', 360, 219)]
+native three-bt strict False [('diagram-25', 552, 138)]
+native fork-multi strict False [('diagram-5', 360, 138), ('diagram-6', 360, 57), ('diagram-7', 360, 138)]
+native cycle strict False [('diagram-11', 360, 57)]
+native cycle-td strict False [('diagram-9', 168, 138)]
+native cycle-rl strict False [('diagram-7', 360, 57)]
+native cycle-bt strict False [('diagram-5', 168, 138)]
+native alias strict False [('diagram-1', 360, 57)]
+native basic strict False [('diagram-3', 360, 57)]
+native single strict False [('diagram-23', 168, 57)]
+native down strict False [('diagram-13', 168, 219)]
+native up strict False [('diagram-27', 168, 138)]
+native left strict False [('diagram-15', 360, 57)]
+native split strict False [('diagram-25', 552, 57)]
+native multi strict False [('diagram-17', 360, 57), ('diagram-18', 360, 57), ('diagram-19', 360, 57)]
+native retry-partial strict True [('diagram-1', 183, 406)]
+native retry-misplaced strict True [('diagram-1', 168, 280)]
+native retry-lr strict True [('diagram-1', 688, 183)]
+native decision-partial strict True [('diagram-1', 299, 345)]
+native decision-lr strict True [('diagram-1', 444, 183)]
+native decision-extra strict True [('diagram-1', 360, 345)]
+native different-ends strict True [('diagram-1', 360, 219)]
+native nested strict True [('diagram-1', 360, 219)]
+native chain-branch strict True [('diagram-1', 360, 219)]
+native rich-unclosed strict True [('diagram-1', 360, 57)]
+native rich-other-tag strict True [('diagram-1', 360, 57)]
+native error strict True []
+native mixed strict True [('diagram-1', 360, 57), ('diagram-2', 546, 450)]
+native long-cycle strict True [('diagram-1', 552, 78)]
+native self-cycle strict True [('diagram-1', 168, 77)]
+native fork-self strict True [('diagram-1', 188, 138)]
+native wrapped-word strict True [('diagram-1', 360, 75)]
+native wrapped-diamond strict True [('diagram-1', 360, 343)]
+native roots strict True []
+native math strict True [('diagram-1', 360, 57)]
+offscreen
+project 720x128 logical 360x64 webReq 0 pages 1
+cached-edit 720x128 logical 360x64 webReq 0 pages 1
+zoom 840x150 logical 420x75 webReq 0 pages 1
+unzoom 720x128 logical 360x64 webReq 0 pages 1
+mixed-0 336x304 logical 168x152 webReq 1 pages 1
+mixed-1 720x128 logical 360x64 webReq 1 pages 1
+labels-0 16.00 32.00 288.00 73.75
+labels-found-0 16.00 32.00 288.00 73.75
+web labels-PNG (720, 186)
+web labels-found (82, 63, 110, 79)
+labels-0 16.00 32.00 288.00 73.76
+labels-found-0 16.00 32.00 288.00 73.76
+native labels-PNG (720, 186)
+native labels-found (82, 64, 109, 79)
+xcb
+project 863x154 logical 360x64 webReq 0 pages 1
+cached-edit 863x154 logical 360x64 webReq 0 pages 1
+zoom 1007x179 logical 420x75 webReq 0 pages 1
+unzoom 863x154 logical 360x64 webReq 0 pages 1
+mixed-0 403x365 logical 168x152 webReq 1 pages 1
+mixed-1 863x154 logical 360x64 webReq 1 pages 1
+labels-0 15.99 31.98 288.57 74.32
+labels-found-0 15.99 31.98 288.57 74.32
+web labels-PNG (720, 186)
+web labels-found (98, 76, 131, 94)
+labels-0 16.00 32.00 288.56 74.33
+labels-found-0 16.00 32.00 288.56 74.33
+native labels-PNG (720, 186)
+native labels-found (99, 76, 131, 95)
+1.25
+labels-0 16.00 32.00 288.00 74.24
+labels-found-0 16.00 32.00 288.00 74.24
+web labels-PNG (720, 186)
+web labels-found (103, 81, 137, 99)
+labels-0 16.00 32.00 288.00 74.24
+labels-found-0 16.00 32.00 288.00 74.24
+native labels-PNG (720, 186)
+native labels-found (103, 80, 136, 99)
+1.5
+labels-0 16.00 32.00 288.00 74.55
+labels-found-0 16.00 32.00 288.00 74.55
+web labels-PNG (720, 188)
+web labels-found (123, 96, 163, 118)
+labels-0 16.00 32.00 288.00 74.56
+labels-found-0 16.00 32.00 288.00 74.56
+native labels-PNG (720, 188)
+native labels-found (123, 96, 164, 118)
+2
+labels-0 16.00 32.00 288.00 74.55
+labels-found-0 16.00 32.00 288.00 74.55
+web labels-PNG (720, 188)
+web labels-found (165, 127, 218, 156)
+labels-0 16.00 32.00 288.00 74.56
+labels-found-0 16.00 32.00 288.00 74.56
+native labels-PNG (720, 188)
+native labels-found (164, 128, 218, 158)

@@ -1028,6 +1028,13 @@ static int checkDiagramCards(bool expectWeb, const QString &mode) {
         return card;
     };
 
+    if (mode == "mermaid-labels-cards") {
+        checkZoom("```mermaid\nflowchart LR\n    A[\"<b> Bold </b> and <i> Italic </i>\"] --> B[\"<strong> Strong </strong> <em> Em </em>\"]\n```\n");
+        editor.setText("```mermaid\nflowchart TD\nA[\"<b>加粗</b>\"] --> B[\"<i>斜体</i>\"]\n```\n\n```mermaid\nflowchart LR\nA[\"<u>Under</u>\"] --> B[End]\n```\n");
+        capture("mixed", 2, false, 1);
+        return 0;
+    }
+
     if (mode == "mermaid-wrapped-cards") {
         checkZoom("```mermaid\nflowchart LR\nA[Long sample label for node] --> B[End]\n```\n");
         editor.setText("```mermaid\nflowchart TD\nA[这是一个用于测试自动换行的中文长节点标签] --> B[结束]\n```\n\n```mermaid\nflowchart TD\nA{Long sample decision label?} -->|yes| B[Go]\nA -->|no| C[Stop]\n```\n");
@@ -2386,7 +2393,8 @@ int main(int argc, char **argv) {
     if (mode == "function-plot-cards") return checkFunctionPlotCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "flowchart-cards") return checkFlowchartCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "wavedrom-cards" || mode == "markmap-cards" || mode == "mermaid-flow-cards" || mode == "mermaid-fork-cards" || mode == "mermaid-cycle-cards"
-        || mode == "mermaid-decision-cards" || mode == "mermaid-retry-cards" || mode == "mermaid-wrapped-cards")
+        || mode == "mermaid-decision-cards" || mode == "mermaid-retry-cards" || mode == "mermaid-wrapped-cards"
+        || mode == "mermaid-labels-cards")
         return checkDiagramCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web", mode);
     if (mode == "card-cache") return checkCardCache();
     if (mode == "article-cards" && argc == 4) return checkArticleCards(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[3]) == "web");
