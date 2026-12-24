@@ -16,6 +16,7 @@ if __name__ == "__main__":
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
     parser.add_argument("--web", action="store_true", help="Expect the pre-migration binary")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--class-diagram", action="store_true", help="Test Mermaid class diagrams")
     group.add_argument("--sequence", action="store_true", help="Test Mermaid sequence diagrams")
     group.add_argument("--labels", action="store_true", help="Test Mermaid bold and italic labels")
     group.add_argument("--wrapped", action="store_true", help="Test Mermaid wrapped rectangular labels")
@@ -31,7 +32,9 @@ if __name__ == "__main__":
     binary = args.build.resolve() / "src/qsnote_perf"
     env = launch_environment(root)
     env["QT_QPA_PLATFORM"] = args.platform
-    if args.sequence:
+    if args.class_diagram:
+        mode, records = "mermaid-class-cards", 6
+    elif args.sequence:
         mode, records = "mermaid-sequence-cards", 6
     elif args.labels:
         mode, records = "mermaid-labels-cards", 6

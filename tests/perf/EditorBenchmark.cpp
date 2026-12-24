@@ -1028,6 +1028,13 @@ static int checkDiagramCards(bool expectWeb, const QString &mode) {
         return card;
     };
 
+    if (mode == "mermaid-class-cards") {
+        checkZoom("```mermaid\nclassDiagram\n    Notebook \"1\" --> \"many\" Note\n    class Note {\n        +String title\n        +save()\n    }\n```\n");
+        editor.setText("```mermaid\nclassDiagram\n    class Animal {\n        +int age\n        +isMammal()\n    }\n    class Duck {\n        +swim()\n    }\n    Animal <|-- Duck\n```\n\n```mermaid\nclassDiagram\n    class Shape {\n        <<interface>>\n        +draw()\n    }\n```\n");
+        capture("mixed", 2, false, 1);
+        return 0;
+    }
+
     if (mode == "mermaid-sequence-cards") {
         checkZoom("```mermaid\nsequenceDiagram\n    participant U as 用户\n    participant N as QSNote\n    U->>N: 修改正文\n    N-->>U: 实时更新预览\n```\n");
         editor.setText("```mermaid\nsequenceDiagram\n    Alice->>Bob: Request\n    Bob->>Charlie: Query\n    Charlie-->>Bob: Rows\n    Bob-->>Alice: Response\n```\n\n```mermaid\nsequenceDiagram\n    loop Every minute\n        A->>B: Ping\n    end\n```\n");
@@ -2401,7 +2408,7 @@ int main(int argc, char **argv) {
     if (mode == "flowchart-cards") return checkFlowchartCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "wavedrom-cards" || mode == "markmap-cards" || mode == "mermaid-flow-cards" || mode == "mermaid-fork-cards" || mode == "mermaid-cycle-cards"
         || mode == "mermaid-decision-cards" || mode == "mermaid-retry-cards" || mode == "mermaid-wrapped-cards"
-        || mode == "mermaid-labels-cards" || mode == "mermaid-sequence-cards")
+        || mode == "mermaid-labels-cards" || mode == "mermaid-sequence-cards" || mode == "mermaid-class-cards")
         return checkDiagramCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web", mode);
     if (mode == "card-cache") return checkCardCache();
     if (mode == "article-cards" && argc == 4) return checkArticleCards(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[3]) == "web");

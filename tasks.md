@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　F11d，类图。
-- **下一项**　F11e，甘特图。
-- **最近通过**　2026-12-24，F11c 时序图，严格与宽松各 15 组，预览与导出回归 8/8。正式版阅读仍为 WebEngine。
+- **当前任务**　F11e，甘特图。
+- **下一项**　F11f，饼图。
+- **最近通过**　2026-12-24，F11d 类图，严格与宽松各 15 组，预览与导出回归 8/8。正式版阅读仍为 WebEngine。
 - **阻塞项**　F09（缺离线 C++ TeX 数学排版库与 OpenType MATH 字体，暂保留 KaTeX 走 WebEngine 回退）、E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -410,7 +410,9 @@
   - [x] **F11c**　时序图。
     - 2026-12-24 | `07af273` + MermaidSequenceRenderer、ArticleRenderer、InplacePreview、MarkdownPreview、ReadingView | Linux Qt 6.4.2 Release。支持 `sequenceDiagram` 显式/隐式 `participant`（含 `as` 别名）与 `->>`/`-->>`/`->`/`-->` 跨角色消息，按标准 150 宽与 50 间距绘制顶底圆角角色框、2 像素生命线、实虚消息线与箭头；按离屏导出（24）、缩放阅读（23）与卡片（22）匹配原 Mermaid 文本行高。超宽角色或消息、自发消息、`actor`、`Note`、`loop`/控制块、激活标记及语法错误均保持整篇回退。
     - 严格与宽松各 15 组，6 组原生（文档样本 450×347、双/三角色、无箭头线、跨角色、与流程图混排）、9 组回退，像素偏差 ≤2 物理像素。离屏与 X11 卡片各 6 条，450×335、缩放 525×391、三角色 650×443，请求 1→0，混排 2→1（首轮缩放箭头偏移及 X11 文本基线修正后全部通过）。离屏 1（900×694）、1.25、1.5、2 倍与 X11（900×682）阅读查找 `修改正文`（采用透明蓝 `rgba(0,115,255,0.8)` 匹配暗色背景选区色）、高亮位置误差 ≤1 逻辑像素，复制与另存一致。常规 clang-tidy 构建、离线帮助、直链卡片与回归组 8/8 通过。[原始数据](tests/perf/results/F11c-07af273-linux/)
-  - [ ] **F11d**　类图。
+  - [x] **F11d**　类图。
+    - 2026-12-24 | `945f231` + MermaidClassRenderer、ArticleRenderer、InplacePreview、MarkdownPreview、ReadingView | Linux Qt 6.4.2 Release。支持 `classDiagram` 单类与竖向/横向（`direction TD/TB/LR`）线性关系链，含类块成员与方法、`-->`/`<--`/`..>`/`<..`/`--|>`/`<|--`/`..|>`/`<|..`/`*--`/`--*`/`o--`/`--o` 四类实虚关系箭头、成对基数标注与竖向边标签。按原 Mermaid 三段类盒（含空成员有方法类第二分隔线、1.3 像素边线与投影）、不透明 `#ECECFF` 边标签底色、2 像素虚线及卡片 24 像素行高排版。注解 `<<...>>`、分叉、泛型、注释、中文基数及语法错误均保持整篇回退。
+    - 严格与宽松各 15 组，9 组原生（文档样本 139×300、继承、成员方法 189×342、四类关系链 52×444、虚线 98×327、边标签 84×271、横向 197×93、单类与混排时序图）、6 组回退，像素偏差 ≤2 物理像素。离屏与 X11 卡片各 6 条，139×328、缩放 163×383、继承混排 160×326，请求 1→0，混排 2→1（X11 实窗一次初帧代码卡抢占重跑通过）。离屏 1（278×600）、1.25（278×606）、1.5（278×608）、2（278×610）倍及 X11（278×608）阅读查找成员 `title`、高亮位置误差 ≤1 逻辑像素，复制与另存一致。常规 clang-tidy 构建、离线帮助、直链卡片与回归组 8/8 通过。[原始数据](tests/perf/results/F11d-945f231-linux/)
   - [ ] **F11e**　甘特图。
   - [ ] **F11f**　饼图。
   - [x] **F11g**　常用单根脑图。按用户要求保留 Mermaid `mindmap` 输入，改用 Markmap 布局与交互，按等价 Markmap 树对照节点、层级、卡片、阅读和导出，不要求与原 Mermaid 脑图视觉一致。
@@ -758,6 +760,8 @@ F11b4d3c1 复用 F11b1、F11b3。卡片解包 `tests/perf/results/F11b4d3c1-9e35
 F11b4d3c2 复用 F11b1、F11b3。卡片解包 `tests/perf/results/F11b4d3c2-e01faca-linux/logs.tar.gz`，按 F11b2 命令改用 `--labels` 和本项的 web-offscreen、web-xcb 目录。
 
 F11c 导出运行 `python3 -B tests/perf/mermaid_sequence_export.py build-perf/results/mermaid-sequence-export-$(date +%Y%m%d-%H%M%S)`，阅读复用 F11b3。卡片解包 `tests/perf/results/F11c-07af273-linux/logs.tar.gz`，按 F11b2 命令改用 `--sequence` 和本项的 web-offscreen、web-xcb 目录。
+
+F11d 导出运行 `python3 -B tests/perf/mermaid_class_export.py build-perf/results/mermaid-class-export-$(date +%Y%m%d-%H%M%S)`，阅读复用 F11b3。卡片解包 `tests/perf/results/F11d-945f231-linux/logs.tar.gz`，按 F11b2 命令改用 `--class-diagram` 和本项的 web-offscreen、web-xcb 目录。
 
 ### 回归组
 

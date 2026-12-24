@@ -5,6 +5,7 @@
 #include "core/LayerArchRenderer.h"
 #include "core/MermaidFlowRenderer.h"
 #include "core/MermaidSequenceRenderer.h"
+#include "core/MermaidClassRenderer.h"
 #include "core/PlantUmlRenderer.h"
 #include "core/PlotRenderer.h"
 #include "core/PyplotRenderer.h"
@@ -836,10 +837,13 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
                 if (const MermaidFlowRenderer flow(node.text, MermaidFlowRenderer::Target::Reading, view.devicePixelRatioF()); flow.isValid()) {
                     image = flow.snapshot();
                     natural = flow.viewSize();
-                } else {
-                    const MermaidSequenceRenderer seq(node.text, MermaidSequenceRenderer::Target::Reading, view.devicePixelRatioF());
+                } else if (const MermaidSequenceRenderer seq(node.text, MermaidSequenceRenderer::Target::Reading, view.devicePixelRatioF()); seq.isValid()) {
                     image = seq.snapshot();
                     natural = seq.viewSize();
+                } else {
+                    const MermaidClassRenderer cls(node.text, MermaidClassRenderer::Target::Reading, view.devicePixelRatioF());
+                    image = cls.snapshot();
+                    natural = cls.viewSize();
                 }
                 QBuffer buffer;
                 image.save(&buffer, "PNG");
@@ -1466,7 +1470,8 @@ QVariantMap ReadingView::findText() {
         else if (block.blockFormat().hasProperty(MermaidSource)) {
             const auto source = block.blockFormat().stringProperty(MermaidSource);
             if (const MermaidFlowRenderer flow(source); flow.isValid()) text += flow.visibleText();
-            else text += MermaidSequenceRenderer(source).visibleText();
+            else if (const MermaidSequenceRenderer seq(source); seq.isValid()) text += seq.visibleText();
+            else text += MermaidClassRenderer(source).visibleText();
         }
         else if (!block.blockFormat().boolProperty(CodeControl)) text += block.text();
     }
@@ -1498,8 +1503,10 @@ void ReadingView::selectMatch(int start, int end) {
                 matchedFlowId_ = id;
                 if (const MermaidFlowRenderer flow(source, MermaidFlowRenderer::Target::Reading, devicePixelRatioF()); flow.isValid())
                     matchedFlow_ = flow.snapshot({}, start - *it, end - *it);
+                else if (const MermaidSequenceRenderer seq(source, MermaidSequenceRenderer::Target::Reading, devicePixelRatioF()); seq.isValid())
+                    matchedFlow_ = seq.snapshot({}, start - *it, end - *it);
                 else
-                    matchedFlow_ = MermaidSequenceRenderer(source, MermaidSequenceRenderer::Target::Reading, devicePixelRatioF()).snapshot({}, start - *it, end - *it);
+                    matchedFlow_ = MermaidClassRenderer(source, MermaidClassRenderer::Target::Reading, devicePixelRatioF()).snapshot({}, start - *it, end - *it);
             }
             return block.position();
         }
