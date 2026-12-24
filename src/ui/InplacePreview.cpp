@@ -262,7 +262,7 @@ InplacePreview::Image InplacePreview::diagramCard(const Request &request) const 
         auto image = renderer.snapshot({qCeil(pixels.width()), qCeil(pixels.height())});
         return {QPixmap::fromImage(std::move(image)), QSize(qCeil(logical.width()), qCeil(logical.height()))};
     };
-    if (request.language == "mermaid") return paint(MermaidFlowRenderer(request.text));
+    if (request.language == "mermaid") return paint(MermaidFlowRenderer(request.text, MermaidFlowRenderer::Target::Card));
     return paint(MarkmapRenderer(request.text));
 }
 

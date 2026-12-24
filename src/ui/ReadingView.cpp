@@ -3,6 +3,7 @@
 #include "core/FlowchartRenderer.h"
 #include "core/GraphvizRenderer.h"
 #include "core/LayerArchRenderer.h"
+#include "core/MermaidFlowRenderer.h"
 #include "core/PlantUmlRenderer.h"
 #include "core/PlotRenderer.h"
 #include "core/PyplotRenderer.h"
@@ -203,6 +204,8 @@ void ReadingView::setSource(const QString &source, const QString &directory, boo
     anchoredLine_ = -1;
     copiedLine_ = -1;
     pressedLink_.clear();
+    matchedFlowId_.clear();
+    matchedFlow_ = {};
     mapAnimation_.stop();
     previousMap_.reset();
     dragMapId_.clear();
@@ -502,8 +505,9 @@ void ReadingView::paintEvent(QPaintEvent *event) {
             const auto box = style.property(FigureRect).toRectF().translated(rect.topLeft());
             const auto diagId = style.stringProperty(DiagramId);
             const auto interactiveIt = interactivePlots_.constFind(diagId);
-            const auto image = interactiveIt != interactivePlots_.cend()
+            auto image = interactiveIt != interactivePlots_.cend()
                 ? interactiveIt->image : style.property(FigureImage).value<QImage>();
+            if (!matchedFlow_.isNull() && diagId == matchedFlowId_) image = matchedFlow_;
             const bool scaled = box.size() != QSizeF(image.size());
             if (scaled) painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
             painter.drawImage(box, image);
@@ -783,6 +787,7 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
             const bool functionPlotBlock = node.isFunctionPlot();
             const bool flowchartBlock = node.isFlowchart();
             const bool waveDromBlock = node.isWaveDrom();
+            const bool mermaidBlock = node.isMermaid();
             const bool pyplotBlock = node.isPyplot();
             if (node.type == CMARK_NODE_CODE_BLOCK) ++diagramIndex;
             const qreal baseLeft = block.leftMargin();
@@ -818,11 +823,18 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
             } else if (waveDromBlock) {
                 const auto wave = WaveDromRenderer::render(node.text, 2.0, 1.0);
                 diagramEntry = {wave.png, wave.image, wave.error, wave.naturalSize};
+            } else if (mermaidBlock) {
+                const MermaidFlowRenderer flow(node.text, MermaidFlowRenderer::Target::Reading, view.devicePixelRatioF());
+                const auto image = flow.snapshot();
+                QBuffer buffer;
+                image.save(&buffer, "PNG");
+                diagramEntry = {buffer.data(), image, {}, flow.viewSize()};
+                block.setProperty(MermaidSource, node.text);
             } else if (pyplotBlock) {
                 const auto entry = pyplot.value(pyplotIndex++);
                 diagramEntry = {entry.first, entry.second.first, entry.second.second, QSizeF(entry.second.first.size())};
             }
-            const bool diagramSuccess = (plantUmlBlock || graphvizBlock || layerArchBlock || simplePlotBlock || functionPlotBlock || flowchartBlock || waveDromBlock || pyplotBlock)
+            const bool diagramSuccess = (plantUmlBlock || graphvizBlock || layerArchBlock || simplePlotBlock || functionPlotBlock || flowchartBlock || waveDromBlock || mermaidBlock || pyplotBlock)
                 && diagramEntry.error.isEmpty() && !diagramEntry.image.isNull();
             const bool rawError = (plantUmlBlock || graphvizBlock || layerArchBlock || simplePlotBlock || functionPlotBlock || flowchartBlock || waveDromBlock) && !diagramSuccess;
             const bool graphic = diagramSuccess || node.isMarkmap();
@@ -1440,6 +1452,7 @@ QVariantMap ReadingView::findText() {
         searchStarts_.append(int(text.size()));
         const auto map = maps_.constFind(block.blockFormat().stringProperty(DiagramId));
         if (map != maps_.cend()) text += map->map.visibleText();
+        else if (block.blockFormat().hasProperty(MermaidSource)) text += MermaidFlowRenderer(block.blockFormat().stringProperty(MermaidSource)).visibleText();
         else if (!block.blockFormat().boolProperty(CodeControl)) text += block.text();
     }
     auto offset = [this](int position) {
@@ -1450,6 +1463,9 @@ QVariantMap ReadingView::findText() {
 }
 
 void ReadingView::selectMatch(int start, int end) {
+    const bool clearFlow = !matchedFlow_.isNull();
+    matchedFlowId_.clear();
+    matchedFlow_ = {};
     for (auto &map : maps_) map.matchStart = map.matchEnd = 0;
     auto position = [this, start, end](int offset) {
         const auto it = std::upper_bound(searchStarts_.cbegin(), searchStarts_.cend(), offset) - 1;
@@ -1458,6 +1474,15 @@ void ReadingView::selectMatch(int start, int end) {
         if (map != maps_.end()) {
             map->matchStart = start - *it;
             map->matchEnd = end - *it;
+            return block.position();
+        }
+        if (block.blockFormat().hasProperty(MermaidSource)) {
+            const auto id = block.blockFormat().stringProperty(DiagramId);
+            if (matchedFlowId_ != id) {
+                const MermaidFlowRenderer flow(block.blockFormat().stringProperty(MermaidSource), MermaidFlowRenderer::Target::Reading, devicePixelRatioF());
+                matchedFlowId_ = id;
+                matchedFlow_ = flow.snapshot({}, start - *it, end - *it);
+            }
             return block.position();
         }
         return block.position() + offset - *it;
@@ -1470,7 +1495,7 @@ void ReadingView::selectMatch(int start, int end) {
     cursor.setPosition(last, QTextCursor::KeepAnchor);
     setTextCursor(cursor);
     ensureCursorVisible();
-    if (!maps_.isEmpty()) viewport()->update();
+    if (!maps_.isEmpty() || clearFlow || !matchedFlow_.isNull()) viewport()->update();
 }
 
 void ReadingView::mouseMoveEvent(QMouseEvent *event) {

@@ -5,12 +5,17 @@
 
 class MermaidFlowRenderer {
 public:
-    explicit MermaidFlowRenderer(const QString &source);
+    enum class Target { Export, Card, Reading };
+    explicit MermaidFlowRenderer(const QString &source, Target target = Target::Export, qreal scale = 1);
     [[nodiscard]] bool isValid() const { return !labels_.isEmpty(); }
-    [[nodiscard]] QSizeF viewSize() const;
-    [[nodiscard]] QImage snapshot(QSize cardPixels = {}) const;
+    [[nodiscard]] QSizeF viewSize() const { return size_; }
+    [[nodiscard]] QString visibleText() const { return labels_.join(QString()); }
+    [[nodiscard]] QImage snapshot(QSize pixels = {}, int start = 0, int end = 0) const;
 
 private:
+    Target target_;
     QString direction_;
     QStringList labels_;
+    QList<QRectF> nodes_;
+    QSizeF size_;
 };

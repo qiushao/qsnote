@@ -1,0 +1,52 @@
+"""Check Mermaid chain reading geometry, label search, PNG actions and fallback."""
+import argparse
+from pathlib import Path
+import subprocess
+
+from PIL import Image, ImageChops
+from mermaid_flow_export import check_pixels
+from run import launch_environment
+
+
+def run(folder, backend):
+    folder.mkdir(parents=True)
+    env = launch_environment(folder)
+    env["QT_QPA_PLATFORM"] = args.platform
+    binary = args.build.resolve() / "src/qsnote_perf"
+    with (folder / "stdout.txt").open("w") as out, (folder / "stderr.log").open("w") as err:
+        subprocess.run([binary, "reading-mermaid-flow", backend], cwd=folder, env=env,
+                       stdout=out, stderr=err, check=True, timeout=90)
+    text = (folder / "stdout.txt").read_text()
+    print(backend, text, flush=True)
+    for prefix in ("", "down-"):
+        copied = Image.open(folder / (prefix + "copied.png")).convert("RGBA")
+        saved = Image.open(folder / (prefix + "saved.png")).convert("RGBA")
+        print(backend, prefix + "PNG", copied.size, flush=True)
+        assert copied.size == saved.size and copied.getbbox() and copied.tobytes() == saved.tobytes()
+    multi, found = (Image.open(folder / (name + ".png")).convert("RGB") for name in ("multi", "found"))
+    selection = ImageChops.difference(multi, found).getbbox()
+    print(backend, "highlight", selection, flush=True)
+    assert selection and (47, 139, 255) in found.crop(selection).getdata()
+    rows = {row.split()[0]: list(map(float, row.split()[1:])) for row in text.splitlines()}
+    rows["highlight"] = [v * 320 / multi.width for v in selection]
+    return rows
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--build", type=Path, default=Path("build-perf"))
+    parser.add_argument("--platform", default="offscreen")
+    parser.add_argument("--only", choices=("web", "native"))
+    args = parser.parse_args()
+    root = args.output.resolve()
+    results = {b: run(root / b, b) for b in ([args.only] if args.only else ["web", "native"])}
+    if not args.only:
+        for name, web in results["web"].items():
+            native = results["native"][name]
+            for a, b in zip(web, native):
+                assert abs(a - b) <= 1, (name, web, native)
+        for name in ("saved.png", "down-saved.png"):
+            web, native = (root / backend / name for backend in ("web", "native"))
+            assert Image.open(web).size == Image.open(native).size
+            check_pixels(web, native)

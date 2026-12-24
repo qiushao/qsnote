@@ -4,6 +4,7 @@
 #include <QPainter>
 #include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -41,7 +42,7 @@ QImage nodeShadow(int nodeHeight) {
 }
 }
 
-MermaidFlowRenderer::MermaidFlowRenderer(const QString &source) {
+MermaidFlowRenderer::MermaidFlowRenderer(const QString &source, Target target, qreal readingScale) : target_(target) {
     // A chain has no joins, cycles, label redefinitions, edge annotations or directives.
     // Reject the whole block on any unconsumed syntax, including reserved keywords.
     static const QRegularExpression header(R"(^(?:graph|flowchart)[ \t]+(TD|TB|BT|LR|RL)$)");
@@ -68,59 +69,77 @@ MermaidFlowRenderer::MermaidFlowRenderer(const QString &source) {
         }
     }
     labels_ = labels;
-}
-
-QSizeF MermaidFlowRenderer::viewSize() const {
-    const int steps = static_cast<int>(labels_.size()) - 1;
     const bool horizontal = direction_ == "LR" || direction_ == "RL";
-    return QSize(nodeWidth + 2 * margin + (horizontal ? steps * (nodeWidth + gap) : 0),
-                 cardHeight + 2 * margin + (horizontal ? 0 : steps * (cardHeight + gap)));
+    const bool reverse = direction_ == "BT" || direction_ == "RL";
+    qreal extent = margin;
+    qreal maxHeight = 0;
+    for (const auto &label : labels_) {
+        qreal height = target == Target::Card ? cardHeight : exportHeight;
+        if (target == Target::Reading) {
+            // SVG text snaps ascent and descent independently. CJK fallback uses
+            // a whole-device-pixel em before computing the line box.
+            const bool fallback = std::any_of(label.cbegin(), label.cend(), [](QChar ch) { return ch.unicode() > 255; });
+            const qreal scale = fallback ? qCeil(16 * readingScale) / 16. : readingScale;
+            height = 24 + (qRound(metrics.ascent() * scale) + qRound(metrics.descent() * scale)) / readingScale;
+        }
+        maxHeight = qMax(maxHeight, height);
+        nodes_.append(QRectF(horizontal ? extent : margin, horizontal ? margin : extent, nodeWidth, height));
+        extent += (horizontal ? nodeWidth : height) + gap;
+    }
+    size_ = QSizeF(horizontal ? extent - gap + margin : nodeWidth + 2 * margin,
+                   horizontal ? maxHeight + 2 * margin : extent - gap + margin);
+    for (auto &rect : nodes_) {
+        if (horizontal) rect.moveCenter({rect.center().x(), size_.height() / 2});
+        if (reverse) rect.moveCenter(QPointF(size_.width(), size_.height()) - rect.center());
+    }
 }
 
-QImage MermaidFlowRenderer::snapshot(QSize cardPixels) const {
-    const bool card = !cardPixels.isEmpty();
-    const int nodeHeight = card ? cardHeight : exportHeight;
+QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
+    const bool card = target_ == Target::Card;
     const bool horizontal = direction_ == "LR" || direction_ == "RL";
     const bool reverse = direction_ == "RL" || direction_ == "BT";
     const int count = static_cast<int>(labels_.size());
-    const QPoint stride = horizontal ? QPoint(nodeWidth + gap, 0) : QPoint(0, nodeHeight + gap);
-    const auto extent = stride * (count - 1);
-    const QSize size(extent.x() + nodeWidth + 2 * margin, extent.y() + nodeHeight + 2 * margin);
-    QImage image(card ? cardPixels : size * 2, QImage::Format_ARGB32_Premultiplied);
+    if (pixels.isEmpty()) pixels = QSize(qCeil(size_.width()), qCeil(size_.height())) * 2;
+    QImage image(pixels, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
     QPainter painter(&image);
-    painter.scale(qreal(image.width()) / size.width(), qreal(image.height()) / size.height());
+    painter.scale(qreal(image.width()) / size_.width(), qreal(image.height()) / size_.height());
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
     painter.setRenderHint(QPainter::Antialiasing);
     const QColor ink("#333333");
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(ink);
-    for (int i = 0; i + 1 < count; ++i) {
-        painter.save();
-        painter.translate(QPointF(margin + nodeWidth / 2., margin + nodeHeight / 2.) + stride * i);
-        if (!horizontal) painter.rotate(90);
-        painter.translate((horizontal ? nodeWidth : nodeHeight) / 2., 0);
-        if (reverse) {
-            painter.translate(gap, 0);
-            painter.rotate(180);
-        }
-        painter.fillRect(QRectF(0, -.5, 32, 1), ink);
-        painter.drawPolygon(QPolygonF{{25.5, -6.39}, {36, 0}, {25.5, 6.39}});
-        painter.restore();
-    }
-    const auto shadow = nodeShadow(nodeHeight);
+    const auto shadow = nodeShadow(card ? cardHeight : exportHeight);
     painter.setFont(labelFont(card));
+    const QFontMetricsF metrics(painter.font());
+    int offset = 0;
     for (int i = 0; i < count; ++i) {
-        const auto pos = stride * i;
-        painter.drawImage(QRectF(pos, QSizeF(shadow.size()) / 2), shadow);
-        const QRectF rect(pos + QPoint(margin, margin), QSizeF(nodeWidth, nodeHeight));
+        const auto &rect = nodes_[i];
+        if (i + 1 < count) {
+            painter.save();
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(ink);
+            painter.translate(rect.center());
+            if (!horizontal) painter.rotate(90);
+            if (reverse) painter.rotate(180);
+            painter.translate((horizontal ? nodeWidth : rect.height()) / 2., 0);
+            painter.fillRect(QRectF(0, -.5, 32, 1), ink);
+            painter.drawPolygon(QPolygonF{{25.5, -6.39}, {36, 0}, {25.5, 6.39}});
+            painter.restore();
+        }
+        painter.drawImage(rect.adjusted(-margin, -margin, margin, margin), shadow);
         painter.setBrush(QColor("#ECECFF"));
         painter.setPen(QColor("#9370DB"));
         painter.drawRect(rect);
         painter.setPen(ink);
-        const auto &label = labels_[reverse ? count - 1 - i : i];
-        const qreal width = QFontMetricsF(painter.font()).horizontalAdvance(label);
-        painter.drawText(rect.center() + QPointF(-width / 2, card ? 5. : 7.5), label);
+        const auto &label = labels_[i];
+        const auto origin = rect.center() + QPointF(-metrics.horizontalAdvance(label) / 2, card ? 5. : 7.5);
+        const int length = static_cast<int>(label.size());
+        if (start < end && start < offset + length && end > offset) {
+            const auto left = metrics.horizontalAdvance(label, qMax(0, start - offset));
+            const auto right = metrics.horizontalAdvance(label, qMin(length, end - offset));
+            painter.fillRect(QRectF(origin + QPointF(left, -metrics.ascent()), QSizeF(right - left, metrics.height())), QColor("#2f8bff"));
+        }
+        offset += length;
+        painter.drawText(origin, label);
     }
     return image;
 }

@@ -16,7 +16,7 @@ class GraphvizRenderer;
 class PlantUmlRenderer;
 class PyplotRenderer;
 
-enum BlockProperty { ListNumber = QTextFormat::UserProperty, QuoteBorder, FigureImage, FigureRect, DiagramId, DiagramSize, RawCodeHeight, TableGrid, TableHeader, CodeLanguage, CodeText, CodeHeight, CodeControl, CodeLine, SourceLine, HeadingId, TaskChecked };
+enum BlockProperty { ListNumber = QTextFormat::UserProperty, QuoteBorder, FigureImage, FigureRect, DiagramId, DiagramSize, RawCodeHeight, TableGrid, TableHeader, CodeLanguage, CodeText, CodeHeight, CodeControl, CodeLine, SourceLine, HeadingId, TaskChecked, MermaidSource };
 
 class ReadingView : public QTextEdit {
     Q_OBJECT
@@ -98,6 +98,8 @@ private:
     QHash<QString, GraphicResult> graphviz_;
     QList<GraphicResult> pyplotResults_;
     QHash<QString, QByteArray> diagrams_;
+    QString matchedFlowId_;
+    QImage matchedFlow_;
     QHash<QString, InteractivePlot> interactivePlots_;
     struct InteractiveMap {
         QString source;

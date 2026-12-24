@@ -2957,6 +2957,83 @@ static void triggerDiagramMenu(MarkdownPreview &preview, ReadingView *reader, QW
     if (!triggered || !saved) qFatal("Context menu action timed out: %s", qPrintable(actionText));
 }
 
+static void findDiagramLabel(MarkdownPreview &preview, QWebEngineView *web, const QString &label, bool visible, bool select = false) {
+    preview.showFind();
+    if (web) evaluate(*web, "true");
+    auto *dialog = preview.findChild<FindReplaceDialog *>();
+    dialog->findChild<QComboBox *>("findText")->setEditText(label);
+    dialog->findChild<QPushButton *>("findAction2")->click();
+    const auto count = dialog->findChild<QLabel *>("findResult")->text();
+    if (!count.startsWith(visible ? "1 " : "0 ")) qFatal("Wrong visible label count: %s", qPrintable(count));
+    if (select) dialog->findChild<QPushButton *>("findAction1")->click();
+    dialog->close();
+    preview.setFocus();
+    waitForEvents(100);
+}
+
+static void copyAndSaveDiagram(MarkdownPreview &preview, ReadingView *reader, QWebEngineView *web, const QPoint &pos,
+                               const QString &prefix = {}) {
+    QApplication::clipboard()->clear();
+    triggerDiagramMenu(preview, reader, web, pos, "复制图片");
+    for (int i = 0; i < 200 && QApplication::clipboard()->image().isNull(); ++i) waitForEvents(15);
+    if (!QApplication::clipboard()->image().save(prefix + "copied.png")) qFatal("Missing copied diagram");
+    const auto path = QDir::current().absoluteFilePath(prefix + "saved.png");
+    triggerDiagramMenu(preview, reader, web, pos, "保存图片…", path);
+    for (int i = 0; i < 200 && !QFileInfo::exists(path); ++i) waitForEvents(15);
+    if (QImage(path).isNull()) qFatal("Missing saved diagram");
+}
+
+int probeReadingMermaidFlow(const QString &backend) {
+    const bool native = backend == "native";
+    QSettings().setValue("Appearance/mode", "light");
+    qApp->setProperty("nativeReading", native);
+    MarkdownPreview preview;
+    preview.resize(700, 560);
+    preview.show();
+    preview.setFocus();
+    const QString basic = "# Plan\n\n```mermaid\ngraph LR\nA[Start] --> B[End]\n```\n";
+    const QString down = "\n```mermaid\nflowchart TD\nA[开始] --> B[编写文档] --> C[发布]\n```\n";
+    render(preview, basic, "basic");
+    auto *reader = preview.findChild<ReadingView *>();
+    if (bool(reader) != native || bool(preview.findChild<QWebEngineView *>()) == native)
+        qFatal("Wrong backend after Mermaid (native=%d, reader=%d)", int(native), int(bool(reader)));
+    auto *web = native ? nullptr : &webView(preview);
+    auto capture = [&](const QString &name, int count) {
+        waitForEvents(400);
+        const auto rects = readingDiagramRects(reader, web);
+        if (rects.size() != count) qFatal("Wrong Mermaid diagram count");
+        for (int i = 0; i < count; ++i) {
+            const auto box = rects[i];
+            printf("%s-%d %.2f %.2f %.2f %.2f\n", qPrintable(name), i, box.x(), box.y(), box.width(), box.height());
+        }
+        fflush(stdout);
+        if (!preview.grab().save(name + ".png")) qFatal("Cannot capture Mermaid");
+        if (web) {
+            QFile file(name + ".html");
+            if (!file.open(QIODevice::WriteOnly)) qFatal("Cannot save Mermaid HTML");
+            file.write(evaluate(*web, "document.querySelector('main').innerHTML").toString().toUtf8());
+        }
+        return rects.first();
+    };
+    const auto box = capture("basic", 1);
+    copyAndSaveDiagram(preview, reader, web, box.center().toPoint());
+    QSettings().setValue("Appearance/mode", "dark");
+    preview.applyReaderSettings();
+    preview.resize(320, 560);
+    capture("narrow", 1);
+    render(preview, basic + down, "multi");
+    capture("multi", 2);
+    findDiagramLabel(preview, web, "编写", true, true);
+    capture("found", 2);
+    copyAndSaveDiagram(preview, reader, web, readingDiagramRects(reader, web).last().center().toPoint(), "down-");
+    if (native) {
+        render(preview, basic + "\n```mermaid\nflowchart TD\nA-->B{Ready}\n```\n", "mixed");
+        if (preview.findChild<ReadingView *>() || evaluate(webView(preview), "document.querySelectorAll('.diagram svg').length").toInt() != 2)
+            qFatal("Expected full Mermaid WebEngine fallback");
+    }
+    return 0;
+}
+
 int probeReadingMarkmap(const QString &backend) {
     const bool native = backend == "native";
     QSettings().setValue("Appearance/mode", "light");
@@ -3002,37 +3079,18 @@ int probeReadingMarkmap(const QString &backend) {
     // Toggle the first branch. Its anchor stays fixed across the layout change.
     const qreal scale = (box.width() - 48) / 498.6875;
     const auto toggle = (box.center() + QPointF(-4, 0) + QPointF(208 - 247.34375, -10 - .875) * scale).toPoint();
-    auto findLabel = [&](bool visible) {
-        preview.showFind();
-        if (web) evaluate(*web, "true");
-        auto *dialog = preview.findChild<FindReplaceDialog *>();
-        dialog->findChild<QComboBox *>("findText")->setEditText("访谈");
-        dialog->findChild<QPushButton *>("findAction2")->click();
-        const auto count = dialog->findChild<QLabel *>("findResult")->text();
-        if (!count.startsWith(visible ? "1 " : "0 ")) qFatal("Wrong visible label count: %s", qPrintable(count));
-        dialog->close();
-        preview.setFocus();
-        waitForEvents(100);
-    };
     gesture(toggle);
     capture("folded");
-    findLabel(false);
+    findDiagramLabel(preview, web, "访谈", false);
     gesture(toggle);
     capture("expanded");
-    findLabel(true);
+    findDiagramLabel(preview, web, "访谈", true);
     gesture(box.center().toPoint(), {12, 36});
     capture("dragged");
     gesture(toggle + QPoint(12, 36));
     capture("drag-folded");
 
-    QApplication::clipboard()->clear();
-    triggerDiagramMenu(preview, reader, web, box.center().toPoint(), "复制图片");
-    for (int i = 0; i < 200 && QApplication::clipboard()->image().isNull(); ++i) waitForEvents(15);
-    if (!QApplication::clipboard()->image().save("copied.png")) qFatal("Missing copied map");
-    const auto path = QDir::current().absoluteFilePath("saved.png");
-    triggerDiagramMenu(preview, reader, web, box.center().toPoint(), "保存图片…", path);
-    for (int i = 0; i < 200 && !QFileInfo::exists(path); ++i) waitForEvents(15);
-    if (QImage(path).isNull()) qFatal("Missing saved map");
+    copyAndSaveDiagram(preview, reader, web, box.center().toPoint());
 
     QSettings().setValue("Appearance/mode", "dark");
     preview.applyReaderSettings();
