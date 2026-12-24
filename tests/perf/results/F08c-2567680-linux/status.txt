@@ -1,0 +1,8 @@
+ M src/ui/MarkdownPreview.cpp
+ M src/ui/ReadingView.cpp
+ M tasks.md
+ M tests/perf/EditorBenchmark.cpp
+ M tests/perf/PreviewBenchmark.cpp
+?? tests/perf/__pycache__/
+?? tests/perf/results/F08c-2567680-linux/
+?? tests/perf/wavedrom_reading.py

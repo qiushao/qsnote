@@ -1,0 +1,98 @@
+=== before-native (2567680) ===
+
+This plugin does not support propagateSizeHints()
+Wrong backend after WaveDrom (native=1, reader=0)
+=== final 1x web ===
+basic 150.00 100.19 400.00 90.00
+copied 800x180
+saved-basic 800x180
+multi-0 200.00 32.00 300.00 156.00
+multi-1 170.00 211.00 360.00 60.00
+multi-2 45.50 294.00 609.00 85.00
+saved-multi-1 720x120
+wide-reg 20.00 32.00 660.00 85.00
+saved-wide-reg 1618x170
+err-dark PRE 20.00 32.00 660.00 114.78
+err-dark P 20.00 162.78 660.00 28.00
+err-light PRE 20.00 32.00 660.00 114.78
+err-light P 20.00 162.78 660.00 28.00
+=== final 1x native ===
+basic 150.00 100.39 400.00 90.00
+copied 800x180
+saved-basic 800x180
+multi-0 200.00 32.00 300.00 156.00
+multi-1 170.00 211.00 360.00 60.00
+multi-2 45.50 294.00 609.00 85.00
+saved-multi-1 720x120
+wide-reg 20.00 32.00 660.00 69.34
+saved-wide-reg 1618x170
+err-dark PRE 20.00 32.00 660.00 114.80
+err-dark P 20.00 162.78 660.00 28.00
+err-light PRE 20.00 32.00 660.00 114.80
+err-light P 20.00 162.78 660.00 28.00
+mixed fallback OK
+=== final 2x web ===
+basic 150.00 100.20 400.00 90.00
+copied 800x180
+saved-basic 800x180
+multi-0 200.00 32.00 300.00 156.00
+multi-1 170.00 211.50 360.00 60.00
+multi-2 45.50 295.00 609.00 85.00
+saved-multi-1 720x120
+wide-reg 20.00 32.00 660.00 85.00
+saved-wide-reg 1618x170
+err-dark PRE 20.00 32.00 660.00 111.78
+err-dark P 20.00 159.78 660.00 28.00
+err-light PRE 20.00 32.00 660.00 111.78
+err-light P 20.00 159.78 660.00 28.00
+=== final 2x native ===
+basic 150.00 100.39 400.00 90.00
+copied 800x180
+saved-basic 800x180
+multi-0 200.00 32.00 300.00 156.00
+multi-1 170.00 211.50 360.00 60.00
+multi-2 45.50 295.00 609.00 85.00
+saved-multi-1 720x120
+wide-reg 20.00 32.00 660.00 69.34
+saved-wide-reg 1618x170
+err-dark PRE 20.00 32.00 660.00 111.80
+err-dark P 20.00 159.78 660.00 28.00
+err-light PRE 20.00 32.00 660.00 111.80
+err-light P 20.00 159.78 660.00 28.00
+mixed fallback OK
+=== final xcb web ===
+basic 150.20 100.17 399.99 90.00
+copied 800x180
+saved-basic 800x180
+multi-0 200.19 31.98 300.00 156.00
+multi-1 170.19 211.94 360.00 60.00
+multi-2 45.69 295.90 609.00 84.99
+saved-multi-1 720x120
+wide-reg 20.00 31.98 660.39 84.99
+saved-wide-reg 1618x170
+err-dark PRE 20.00 31.98 660.39 111.30
+err-dark P 20.00 159.27 660.39 28.00
+err-light PRE 20.00 31.98 660.39 111.30
+err-light P 20.00 159.27 660.39 28.00
+=== final xcb native ===
+basic 150.00 100.39 400.00 90.00
+copied 800x180
+saved-basic 800x180
+multi-0 200.00 32.00 300.00 156.00
+multi-1 170.00 211.95 360.00 60.00
+multi-2 45.50 295.91 609.00 85.00
+saved-multi-1 720x120
+wide-reg 20.00 32.00 660.00 69.34
+saved-wide-reg 1618x170
+err-dark PRE 20.00 32.00 660.00 113.81
+err-dark P 20.00 161.80 660.00 28.00
+err-light PRE 20.00 32.00 660.00 113.81
+err-light P 20.00 161.80 660.00 28.00
+mixed fallback OK
+=== preview-ctest ===
+1/5 Test  #4: web_preview ......................   Passed   10.23 sec
+2/5 Test  #5: card_cache .......................   Passed    4.38 sec
+3/5 Test  #6: inplace_preview ..................   Passed    5.91 sec
+4/5 Test  #7: preview_cycles ...................   Passed    8.95 sec
+5/5 Test #18: startup_session ..................   Passed    1.98 sec
+Total Test time (real) =  31.45 sec

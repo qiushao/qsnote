@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　F08c，WaveDrom 交互阅读。
-- **下一项**　F09，数学公式。
-- **最近通过**　2026-12-24，F08b WaveDrom 就地卡片，离屏与 X11（`xcb`）10 步用例（含分组/头尾刻度、边箭头/tspan、位域寄存器、同页双图、缩放缓存、JSON 错误与恢复）全部 `webReq 0` 且与改前 Web 基准在逻辑与像素尺寸上逐像素一致（零像素偏差），预览组 5/5 通过。正式版阅读仍为 WebEngine。
+- **当前任务**　F09，数学公式。
+- **下一项**　F10，Markmap。
+- **最近通过**　2026-12-24，F08c WaveDrom 交互阅读（完成全部 F08），离屏 1×/2× 单图、同页 3 图与错误布局偏差 ≤ 0.20 px（同页 3 图 0.00 px）、2× PNG 复制/另存逐像素一致且修复旧版另存同页第 2 图缺波形问题，缩放、查找、X11 实窗、预览 5/5 与原生阅读回归 4/4 均通过。正式版阅读仍为 WebEngine。
 - **阻塞项**　E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -337,14 +337,16 @@
   - [x] **F07c**　交互阅读。
     - 2026-12-24 | `0860945` + PERF ReadingView / MarkdownPreview | Linux Qt 6.4.2 Release。改前 `canRenderArticle` 拒绝 `flow`/`flowchart` 并回退至 WebEngine（`Wrong backend after Flowchart (native=1, reader=0)`）。现整篇可原生渲染时由 `ReadingView::setArticle` 同步调用 `FlowchartRenderer::render(source, 2.0, 1.0)`，居中展示并在窄视口按比例缩放，保留 2× PNG 复制/另存、左键 `ImageViewer` 放大与错误源码/红字回显；混有 `$x$` 时回退 WebEngine。
     - 离屏 1× 与 2× 对照 WebEngine 全量通过：`basic`（`flow` 别名，`151.35×377.15` vs `151.70×378.12`）与暗色多方向标注 `complex`（`522.95×287.97` vs `523.80×288.77`）边界偏差 ≤ 0.97 px（2× ≤ 0.55 px）；复制与另存 2× PNG 尺寸差 ≤ 2 px（`304×756` vs `304×758`、`1046×576` vs `1048×578`）；左键放大打开/关闭正常；深/浅色错误 `<pre>` 与 `.render-error` 偏差 ≤ 0.02 px（1× `114.80` vs `114.78`、2× `111.80` vs `111.78`，`<p>` 均为 `28.00`），查找命中源码与 `图表渲染失败：` 且不命中已渲染图的 `=>condition:`；错误恢复与混 `$x$` 回退均通过。X11 实窗（`xcb`，本机分数缩放 1.2×）全部功能、图表布局（偏差 ≤ 0.95 px）及复制/另存（`304×756` 逐像素一致）均通过，仅 3 行错误 `<pre>` 高差 2.51 px（`113.81` vs `111.30`，同 F01c/F04c，未放宽断言）。预览组 5/5、原生阅读回归 4/4 与常规 clang-tidy `qsnote` 构建均通过。正式版阅读仍为 WebEngine，`flowchart.min.js` 与 `raphael.min.js` 仍保留。[改前基线与失败、实测数据和日志](tests/perf/results/F07c-0860945-linux/)。
-- [ ] **F08 WaveDrom**　对照 wave 和 wavedrom 的时序、标签、样式和同页多图。
+- [x] **F08 WaveDrom**　对照 wave 和 wavedrom 的时序、标签、样式和同页多图。
   - [x] **F08a**　静态导出。
     - 2026-12-24 | `a27540e` + WaveDromRenderer / ArticleRenderer | Linux Qt 6.4.2 Release。改前所有 `wave`/`wavedrom` 文章均创建网页走 `wavedrom.min.js` + `theme-default.js`（`AssertionError: ('native', 'all-symbols', 'strict', True)`）。按 `wavedrom.min.js` 与 `theme-default.js` 新增非递归纯 C++ `WaveDromRenderer`：严格 JSON 解析、精确字符宽表对齐 `xg` 左侧栏宽、迭代式分组遍历与旋转分组括号、全部 123 种 `20×20` 波形砖程序化矢量绘制（含 `gap` 断波线、`period`/`phase`/`hscale`/`hbounds`/虚线刻痕）、`head`/`foot` 标题与 `tick`/`tock`、全部 19 种 `edge` 曲线/折线与蓝箭头/节点标签、`tspan` 富文本（`<b>`/`<i>`/`<o>`/`<ins>`/`<s>`/`<sub>`/`<sup>`/`<tt>`）及 `reg` 位域寄存器图；接入 `ArticleParser` / `ArticleRenderer` / `ArticleDom`。
     - 10 组样本（`basic-wave`、`all-symbols`、`groups-head-foot`、`edges-and-tspan`、`multi-diagram` 同页 3 图、`reg-bitfield`、混 `$x$` 的 `fallback` 及 3 组严格 JSON 错误）各测严格与宽松模式：9 组纯样本网页数 1 → 0，`fallback` 正常回退 1 页；全部 7 组有效图与 WebEngine 逻辑及 2× PNG 尺寸逐像素一致（`400×90`、`400×150`、`600×282`、`440×90`、`[(280,60),(280,80),(220,60)]`、`809×85`、`220×30`，零像素偏差），且原生每图自包含绘制，解决了旧版 WebEngine 导出时 `wavedrom.min.js` 仅在第 0 图写 `<defs>`/`<style>` 导致同页第 2、3 图丢失波形与样式的缺陷；3 组 JSON 错误在严格模式阻断并保持 `wave`/`wavedrom 图表渲染失败：` 前缀，宽松模式输出源码与 `.render-error`。过滤、缓存、离线帮助、导出组 3/3 与常规 clang-tidy `qsnote` 构建均通过。`third_party/vnote-web.qrc` 内 `wavedrom.min.js` 与 `theme-default.js` 仍保留供正式版 WebEngine 阅读与混排回退。[改前基线与失败、实测数据和日志](tests/perf/results/F08a-a27540e-linux/)。
   - [x] **F08b**　就地卡片。
     - 2026-12-24 | `8c74db2` + InplacePreview | Linux Qt 6.4.2 Release。改前 `wave`/`wavedrom` 经网页请求交由 `inplace-preview.js` 渲染（`Unexpected webRequests=1 (want=0) on basic`）。现由 `InplacePreview::renderNext` 直接同步调用 `WaveDromRenderer::render(source, scale * 2, zoom)`，零图表网页请求，同时更新 `benchmarkInplace` 断言 `wave`/`wavedrom` 网页请求为 0。
     - 离屏与 X11（`xcb`，本机分数缩放 1.2×）全量通过并对照改前 Web 基准：`basic`（`400×90`）、`zoom`（`467×105`，离屏 `934×210`、X11 `1119×252`）、`groups`（`600×282`）、`edges`（`440×90`）、`reg`（`798×83`，按编辑区宽等比缩限）、`multi` 同文档双图（`280×60` 与 `280×80`）与 `recovered` 均与改前 Web 基准在逻辑及像素尺寸上逐像素一致（零像素偏差）；无关正文编辑与还原缩放均命中缓存；严格 JSON 错误 `{ signal: [ }` 输出 `unterminated object` 警告、不生成卡片并可恢复。全部 10 步 `webReq 0`，预览组 5/5 与常规 clang-tidy `qsnote` 构建均通过。Prism 源码高亮仍使用网页路径。[改前基准与失败、实测数据和日志](tests/perf/results/F08b-8c74db2-linux/)。
-  - [ ] **F08c**　交互阅读。
+  - [x] **F08c**　交互阅读。
+    - 2026-12-24 | `2567680` + PERF ReadingView / MarkdownPreview | Linux Qt 6.4.2 Release。改前 `canRenderArticle` 拒绝 `wave`/`wavedrom` 并回退至 WebEngine（`Wrong backend after WaveDrom (native=1, reader=0)`）。现整篇可原生渲染时由 `ReadingView::setArticle` 同步调用 `WaveDromRenderer::render(source, 2.0, 1.0)`，居中展示并在窄视口按比例缩放，保留 2× PNG 复制/另存、左键 `ImageViewer` 放大与错误源码/红字回显；混有 `$x$` 时回退 WebEngine。
+    - 离屏 1× 与 2× 对照 WebEngine 全量通过：`basic`（`wave` 别名，`400×90`，偏差 ≤ 0.20 px）与暗色同页 3 图 `multi-0`/`multi-1`/`multi-2`（`300×156`、`360×60`、`609×85`，全部 0.00 px 偏差）；超宽 `wide-reg`（自然 `809×85`）在 700 px 视口按宽 660 px 缩限且原生按比例高 `69.34 px`（无旧版固定 85 px 上下留空），同时 2× 另存保留完整 `1618×170`；复制与另存 2× PNG（`800×180`、`720×120`、`1618×170`）逐像素一致，且原生另存同页第 2 图 `saved-multi-1.png` 波形完整（旧版 WebEngine 另存单张 `<svg>` 丢失图 0 的 `<defs>`/`<style>` 导致波形缺失）；左键放大打开/关闭正常；深/浅色错误 `<pre>` 与 `.render-error` 偏差 ≤ 0.02 px（1× `114.80` vs `114.78`、2× `111.80` vs `111.78`，`<p>` 均为 `28.00`），查找命中源码与 `图表渲染失败：` 且不命中已渲染图的 `"signal"`；错误恢复与混 `$x$` 回退均通过。X11 实窗（`xcb`，本机分数缩放 1.2×）全部功能、图表布局（偏差 ≤ 0.39 px）及 2× PNG 复制/另存逐像素一致，仅 3 行错误 `<pre>` 高差 2.51 px（`113.81` vs `111.30`，同 F01c/F04c，未放宽断言）。预览组 5/5、原生阅读回归 4/4 与常规 clang-tidy `qsnote` 构建均通过。正式版阅读仍为 WebEngine，`wavedrom.min.js` 与 `theme-default.js` 仍保留。[改前基线与失败、实测数据和日志](tests/perf/results/F08c-2567680-linux/)。
 - [ ] **F09 数学公式**　按 KaTeX 样本验证 C++ 候选库的语法、字体、行内基线、块级、矩阵、对齐环境、mathjax 围栏、颜色与错误处理。按语法记录可替换范围。
   - A07 的 [matrix.md](tests/perf/risk/matrix.md) 为含负数的 2 × 2 bmatrix。KaTeX 显示方括号和两行两列，QTextDocument.setMarkdown 留下定界符和命令，矩阵未排版。保留 KaTeX 及字体，尚需验证专用数学排版库。
 - [ ] **F10 Markmap**　分别对照树形布局、静态快照、拖动、折叠与滚轮传递。
@@ -645,6 +647,8 @@ F07c 需 Pillow，运行 `python3 -B tests/perf/flowchart_reading.py build-perf/
 F08a 需 Pillow，运行 `python3 -B tests/perf/wavedrom_export.py build-perf/results/wavedrom-export-$(date +%Y%m%d-%H%M%S)`。对照强制 Web（`wavedrom.min.js` + `theme-default.js`）与原生 `WaveDromRenderer` 的 10 组 `wave`/`wavedrom` 严格/宽松导出样本（含同页多图与位域寄存器）。
 
 F08b 需 Pillow，运行 `python3 -B tests/perf/wavedrom_cards.py build-perf/results/wavedrom-cards-$(date +%Y%m%d-%H%M%S)`，实窗另加 `--platform xcb`（可用 `--compare` 核对改前 Web 基线目录）。
+
+F08c 需 Pillow，运行 `python3 -B tests/perf/wavedrom_reading.py build-perf/results/wavedrom-reading-$(date +%Y%m%d-%H%M%S)`，2× 另加 `QT_SCALE_FACTOR=2`，实窗另加 `--platform xcb`。对照强制 Web（`wavedrom.min.js` + `theme-default.js`）与原生 `ReadingView`（含同页多图与超宽位域寄存器）。
 
 ### 回归组
 
