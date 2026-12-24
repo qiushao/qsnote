@@ -43,6 +43,9 @@ struct ArticleNode {
     [[nodiscard]] bool isFunctionPlot() const {
         return type == CMARK_NODE_CODE_BLOCK && language == "function-plot";
     }
+    [[nodiscard]] bool isFlowchart() const {
+        return type == CMARK_NODE_CODE_BLOCK && (language == "flow" || language == "flowchart");
+    }
 };
 
 struct ArticleImage {
@@ -76,4 +79,4 @@ struct ParsedArticle {
 };
 
 ParsedArticle parseArticleMarkdown(const QString &source);
-bool canRenderArticle(const QString &source, const ParsedArticle &article, bool allowPlantUml = false, bool allowPyplot = false, bool allowGraphviz = false, bool allowLayerArch = false, bool allowSimplePlot = false, bool allowFunctionPlot = false);
+bool canRenderArticle(const QString &source, const ParsedArticle &article, bool allowPlantUml = false, bool allowPyplot = false, bool allowGraphviz = false, bool allowLayerArch = false, bool allowSimplePlot = false, bool allowFunctionPlot = false, bool allowFlowchart = false);

@@ -38,6 +38,7 @@ private:
     bool renderLayerArch(const QVariantList &blocks, QJsonObject &diagrams, QString *error);
     bool renderSimplePlot(const QVariantList &blocks, QJsonObject &diagrams, QString *error);
     bool renderFunctionPlot(const QVariantList &blocks, QJsonObject &diagrams, QString *error);
+    bool renderFlowchart(const QVariantList &blocks, QJsonObject &diagrams, QString *error);
     QDomDocument renderNative(const ParsedArticle &article, const QJsonObject &plantUml, const QJsonObject &pyplot = {}, const QJsonObject &graphviz = {});
     int diagramId_ = 0;
     bool renderUncached(const QString &markdown, const QString &directory, QDomDocument &document, QString *error, bool &cacheable,

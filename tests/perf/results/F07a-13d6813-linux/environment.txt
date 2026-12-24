@@ -1,0 +1,7 @@
+Linux sandbox 6.17.0-22-generic #22~24.04.1-Ubuntu SMP PREEMPT_DYNAMIC Thu Mar 26 15:25:54 UTC 2 x86_64 x86_64 x86_64 GNU/Linux
+Linux Mint 22.2
+g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+cmake version 3.28.3
+libqt6core6t64 6.4.2+dfsg-21.1build5
+libqt6webenginecore6 6.4.2-final+dfsg-12ubuntu9
+libqt6widgets6t64 6.4.2+dfsg-21.1build5

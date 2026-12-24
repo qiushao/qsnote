@@ -156,10 +156,11 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
                 image.setAttribute("src", "data:image/png;base64," + pyplot.value(QString::number(pyplotIndex++)).toString());
                 break;
             }
-            if (node.isGraphviz() || node.isLayerArch() || node.isSimplePlot() || node.isFunctionPlot()) {
+            if (node.isGraphviz() || node.isLayerArch() || node.isSimplePlot() || node.isFunctionPlot() || node.isFlowchart()) {
                 const auto prefix = node.isLayerArch() ? QStringLiteral("layer-arch")
                     : (node.isSimplePlot() ? QStringLiteral("plot")
-                       : (node.isFunctionPlot() ? QStringLiteral("function-plot") : GraphvizRenderer::engineForLanguage(node.language)));
+                       : (node.isFunctionPlot() ? QStringLiteral("function-plot")
+                          : (node.isFlowchart() ? QStringLiteral("flowchart") : GraphvizRenderer::engineForLanguage(node.language))));
                 const auto result = graphviz.value(prefix + '\n' + node.text).toObject();
                 if (result.contains("error")) {
                     text(add(add(parent, "pre"), "code", "language-" + node.language), node.text);

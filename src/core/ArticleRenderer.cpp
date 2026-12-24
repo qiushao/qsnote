@@ -5,6 +5,7 @@
 #include "LayerArchRenderer.h"
 #include "PlotRenderer.h"
 #include "FunctionPlotRenderer.h"
+#include "FlowchartRenderer.h"
 #include "MathStylesheet.h"
 #include "PlantUmlRenderer.h"
 #include "PyplotRenderer.h"
@@ -199,7 +200,7 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
     bool cacheable = !markdown.contains("plantuml", Qt::CaseInsensitive) && !markdown.contains("puml", Qt::CaseInsensitive) && !markdown.contains("pyplot", Qt::CaseInsensitive);
     const auto path = cachePath(documentId);
     const auto article = parseArticleMarkdown(markdown);
-    bool native = canRenderArticle(markdown, article, true, true, !DiagramRuntime::graphviz().isEmpty(), true, true, true);
+    bool native = canRenderArticle(markdown, article, true, true, !DiagramRuntime::graphviz().isEmpty(), true, true, true, true);
 #ifdef QSNOTE_BUILD_PERF
     if (forceWeb_) native = false;
 #endif
@@ -209,6 +210,7 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
     QVariantList layerArchBlocks;
     QVariantList simplePlotBlocks;
     QVariantList functionPlotBlocks;
+    QVariantList flowchartBlocks;
     if (native) {
         int pyplotIndex = 0;
         for (const auto &node : article.nodes) {
@@ -225,6 +227,8 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
                 simplePlotBlocks.append(node.text);
             } else if (node.isFunctionPlot()) {
                 functionPlotBlocks.append(node.text);
+            } else if (node.isFlowchart()) {
+                flowchartBlocks.append(QVariantMap{{"language", node.language}, {"source", node.text}});
             }
         }
         if (!sources.isEmpty() || !pyplotBlocks.isEmpty()) cacheable = false;
@@ -255,7 +259,8 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
             && renderGraphviz(graphvizBlocks, graphviz, error)
             && renderLayerArch(layerArchBlocks, graphviz, error)
             && renderSimplePlot(simplePlotBlocks, graphviz, error)
-            && renderFunctionPlot(functionPlotBlocks, graphviz, error);
+            && renderFunctionPlot(functionPlotBlocks, graphviz, error)
+            && renderFlowchart(flowchartBlocks, graphviz, error);
         if (rendered) {
             if (pyplotError) {
                 // Reuse already-computed graphics so fallback does not re-execute Python or PlantUML.
@@ -446,6 +451,32 @@ bool ArticleRenderer::renderFunctionPlot(const QVariantList &blocks, QJsonObject
             continue;
         }
         writeRenderLog(logFile_, "FunctionPlot completed: bytes=" + QString::number(result.png.size()));
+        diagrams[key] = QJsonObject{{"png", QString::fromLatin1(result.png.toBase64())},
+                                    {"width", result.logicalSize.width()},
+                                    {"height", result.logicalSize.height()}};
+    }
+    return true;
+}
+
+bool ArticleRenderer::renderFlowchart(const QVariantList &blocks, QJsonObject &diagrams, QString *error) {
+    for (const auto &value : blocks) {
+        const auto block = value.toMap();
+        const auto language = block.value("language").toString();
+        const auto source = block.value("source").toString();
+        const auto key = QStringLiteral("flowchart\n") + source;
+        if (diagrams.contains(key)) continue;
+        writeRenderLog(logFile_, "Flowchart begin: " + language);
+        const auto result = FlowchartRenderer::render(source, 2.0, 1.0);
+        if (!result.error.isEmpty()) {
+            if (strict_) {
+                *error = language + ' ' + QCoreApplication::translate("Web", "图表渲染失败：") + result.error;
+                return false;
+            }
+            writeRenderLog(logFile_, "Flowchart fallback: " + result.error);
+            diagrams[key] = QJsonObject{{"error", result.error}};
+            continue;
+        }
+        writeRenderLog(logFile_, "Flowchart completed: bytes=" + QString::number(result.png.size()));
         diagrams[key] = QJsonObject{{"png", QString::fromLatin1(result.png.toBase64())},
                                     {"width", result.logicalSize.width()},
                                     {"height", result.logicalSize.height()}};
