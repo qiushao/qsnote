@@ -339,7 +339,7 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
     return article;
 }
 
-bool canRenderArticle(const QString &source, const ParsedArticle &article, bool allowPlantUml, bool allowPyplot, bool allowGraphviz, bool allowLayerArch, bool allowSimplePlot, bool allowFunctionPlot, bool allowFlowchart, bool allowWaveDrom) {
+bool canRenderArticle(const QString &source, const ParsedArticle &article, bool allowPlantUml, bool allowPyplot, bool allowGraphviz, bool allowLayerArch, bool allowSimplePlot, bool allowFunctionPlot, bool allowFlowchart, bool allowWaveDrom, bool allowMarkmap) {
     // Decide for the whole document before running any graphics or external tools.
     // KaTeX distinguishes ambiguous dollars, and markdown-it also recognizes raw TeX.
     if (source.contains('$') || source.contains("\\(") || source.contains("\\[") || source.contains(":::")
@@ -369,6 +369,7 @@ bool canRenderArticle(const QString &source, const ParsedArticle &article, bool 
             if (allowFunctionPlot && node.isFunctionPlot()) break;
             if (allowFlowchart && node.isFlowchart()) break;
             if (allowWaveDrom && node.isWaveDrom()) break;
+            if (allowMarkmap && node.isMarkmap()) break;
             if (!node.language.isEmpty() && node.language != "text") return false;
             break;
         case CMARK_NODE_TEXT:

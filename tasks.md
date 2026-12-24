@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　F10，Markmap。
-- **下一项**　F11，Mermaid。
-- **最近通过**　2026-12-24，F08c WaveDrom 交互阅读（完成全部 F08），离屏 1×/2× 单图、同页 3 图与错误布局偏差 ≤ 0.20 px（同页 3 图 0.00 px）、2× PNG 复制/另存逐像素一致且修复旧版另存同页第 2 图缺波形问题，缩放、查找、X11 实窗、预览 5/5 与原生阅读回归 4/4 均通过。正式版阅读仍为 WebEngine。
+- **当前任务**　F10b，Markmap 就地卡片。
+- **下一项**　F10c，Markmap 交互阅读。
+- **最近通过**　2026-12-24，F10a 默认主题纯文本 Markmap 静态导出，8 组原生与 4 组回退各测严格和宽松，导出回归 3/3。正式版阅读仍为 WebEngine。
 - **阻塞项**　F09（缺离线 C++ TeX 数学排版库与 OpenType MATH 字体，暂保留 KaTeX 走 WebEngine 回退）、E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -353,6 +353,11 @@
   - 候选库与基线排查：`third_party/` 与本机系统（`pkg-config --list-all`、`dpkg-query`）均无可用 C++ TeX 数学排版库（`MicroTeX`、`cLaTeXMath`、`lasem` 均不存在，仅有 Java `libjlatexmath-java` 与 JS `libjs-mathjax`）；仓库现有 KaTeX 资源为 `katex.min.js`（276,701 B）、`katex.min.css`（23,352 B）及 60 个字体文件（20 套 `KaTeX_*` 字体，覆盖 AMS/Caligraphic/Fraktur/Main/Math/SansSerif/Script/Size1-4/Typewriter）。使用 `python3 -B tests/perf/math_feasibility.py` 采集 9 类 KaTeX 基线样本（`inline-baseline`、`display-block`、`matrix` 含 `bmatrix`/`pmatrix`/`cases`、`align`、`mathjax-fence`、`fonts-and-cjk` 含 `\mathbb`/`\mathcal`/`\mathfrak`/`\text{中文说明}`、`color` 含 `\color`/`\textcolor`/`\colorbox`、`dollar-disambig` 区分 `$5`/`${VAR}` 与 `$x+1$`、`err-unknown` 严格与宽松均阻断并报 `KaTeX parse error`），原生模式均安全回退 WebEngine（9/9 `page=True`）。[候选探测、KaTeX 基线与日志](tests/perf/results/F09-ee162f1-linux/)。
   - 阻塞原因与恢复条件：除需引入离线可跨平台（Linux/macOS/Windows）编译且许可兼容的专用 C++ TeX 排版库（如 MicroTeX + OpenType MATH 字体）外，还需在 `ArticleParser` 中实现与 `article.js` 等价的 `$...$` 语法探测消歧，以及在 `ReadingView` 中用自定义 `QTextObjectInterface` 对齐行内公式负下降基线。当前保持 KaTeX 与全部字体资源完整保留，全部公式样本安全回退 WebEngine，不计为原生通过。恢复条件：引入并验证跨平台离线 C++ TeX 数学排版库与字体后，复跑 `python3 -B tests/perf/math_feasibility.py build-perf/results/f09-$(date +%Y%m%d-%H%M%S)` 逐类对照 `page=False`、尺寸与视觉一致性。
 - [ ] **F10 Markmap**　分别对照树形布局、静态快照、拖动、折叠与滚轮传递。
+  - [x] **F10a**　默认主题纯文本树形布局与静态导出。
+    - 2026-12-24 | `dfd44d6` + MarkmapRenderer、ArticleParser、ArticleRenderer、ArticleDom | Linux Qt 6.4.2 Release。按内置 Markmap 1.1.1 的 classic 主题实现无递归树形布局、分支颜色与重复标签序号、贝塞尔曲线、圆形开关及 2× PNG。支持普通 ATX 标题和每层两空格的无序列表。仅接收可识别的纯文本，配置、富文本、空围栏等交回原路径，整篇判断先于外部工具执行。保留 Markmap 脚本与许可。
+    - 8 组各测严格和宽松，网页 1 → 0。英文最小图 240×69，文档中文示例 539×130，单节点 92×64，间隔兄弟 327×142，非对称树 527×197，重名 177×113，无标题 299×93，同页 3 图。改用 Arial 与高精度字宽后，图号、逻辑与 2× 像素尺寸全部一致，灰度文字、彩色连线双向位置偏差 ≤ 1 逻辑像素，抗锯齿有差异。公式混排、自定义主题、同页富文本和空输入分别隔离，均仍创建网页。过滤、缓存、离线帮助、导出回归 3/3 与常规 clang-tidy 构建通过。[改前、字体偏差、最终图与日志](tests/perf/results/F10a-dfd44d6-linux/)。
+  - [ ] **F10b**　就地卡片。
+  - [ ] **F10c**　交互阅读。
 - [ ] **F11 Mermaid**　按流程、时序、类、甘特、饼、脑图、坐标等图类建子项。核对节点和边、换行、字体及 [粗斜体标签处理](src/resources/web/mermaid-labels.js)。单个图类通过不能代表全部通过。
   - A07 的 [labels.md](tests/perf/risk/labels.md) 使用 b、strong、i 和 em。旧版两节点换行、样式和箭头正确。Qt Markdown 仅显示源码。将同一份已处理的 SVG 按原始矩形交给 QSvgRenderer，isValid 为真，但标签挤在框顶、连线缺失。该试验仍依赖 Mermaid 生成 SVG，不能替代解析和布局。
 
@@ -656,6 +661,10 @@ F08c 需 Pillow，运行 `python3 -B tests/perf/wavedrom_reading.py build-perf/r
 ### 数学公式 · F09
 
 F09 可行性对照需 Pillow，运行 `python3 -B tests/perf/math_feasibility.py build-perf/results/f09-$(date +%Y%m%d-%H%M%S)`，检查 C++ 数学候选库与 9 类 KaTeX 样本基线及回退状态。
+
+### Markmap · F10
+
+F10a 需 Pillow，运行 `python3 -B tests/perf/markmap_export.py build-perf/results/markmap-export-$(date +%Y%m%d-%H%M%S)`，比较强制 Web 与正常导出的图号、尺寸、文字与连线。
 
 ### 回归组
 

@@ -7,10 +7,12 @@
 #include "FunctionPlotRenderer.h"
 #include "FlowchartRenderer.h"
 #include "WaveDromRenderer.h"
+#include "MarkmapRenderer.h"
 #include "MathStylesheet.h"
 #include "PlantUmlRenderer.h"
 #include "PyplotRenderer.h"
 #include "WebTranslations.h"
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDataStream>
@@ -201,7 +203,7 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
     bool cacheable = !markdown.contains("plantuml", Qt::CaseInsensitive) && !markdown.contains("puml", Qt::CaseInsensitive) && !markdown.contains("pyplot", Qt::CaseInsensitive);
     const auto path = cachePath(documentId);
     const auto article = parseArticleMarkdown(markdown);
-    bool native = canRenderArticle(markdown, article, true, true, !DiagramRuntime::graphviz().isEmpty(), true, true, true, true, true);
+    bool native = canRenderArticle(markdown, article, true, true, !DiagramRuntime::graphviz().isEmpty(), true, true, true, true, true, true);
 #ifdef QSNOTE_BUILD_PERF
     if (forceWeb_) native = false;
 #endif
@@ -213,6 +215,7 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
     QVariantList functionPlotBlocks;
     QVariantList flowchartBlocks;
     QVariantList waveDromBlocks;
+    QHash<QString, MarkmapRenderer> markmaps;
     if (native) {
         int pyplotIndex = 0;
         for (const auto &node : article.nodes) {
@@ -231,6 +234,13 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
                 functionPlotBlocks.append(node.text);
             } else if (node.isFlowchart()) {
                 flowchartBlocks.append(QVariantMap{{"language", node.language}, {"source", node.text}});
+            } else if (node.isMarkmap() && !markmaps.contains(node.text)) {
+                MarkmapRenderer map(node.text);
+                if (!map.isValid()) {
+                    native = false;
+                    break;
+                }
+                markmaps.insert(node.text, map);
             } else if (node.isWaveDrom()) {
                 waveDromBlocks.append(QVariantMap{{"language", node.language}, {"source", node.text}});
             }
@@ -257,6 +267,16 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
         QJsonObject plantUml;
         QJsonObject pyplot;
         QJsonObject graphviz;
+        for (auto it = markmaps.cbegin(); it != markmaps.cend(); ++it) {
+            const auto image = it->snapshot();
+            QBuffer buffer;
+            if (!image.save(&buffer, "PNG")) {
+                *error = QCoreApplication::translate("Web", "图片转换失败。");
+                return false;
+            }
+            graphviz["markmap\n" + it.key()] = QJsonObject{{"png", QString::fromLatin1(buffer.data().toBase64())},
+                                                           {"width", image.width() / 2}, {"height", image.height() / 2}};
+        }
         bool pyplotError = false;
         rendered = renderPlantUml(sources, plantUml, error)
             && renderPyplot(pyplotBlocks, directory, pyplot, error, &pyplotError)

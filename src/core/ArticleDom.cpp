@@ -156,8 +156,8 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
                 image.setAttribute("src", "data:image/png;base64," + pyplot.value(QString::number(pyplotIndex++)).toString());
                 break;
             }
-            if (node.isGraphviz() || node.isLayerArch() || node.isSimplePlot() || node.isFunctionPlot() || node.isFlowchart() || node.isWaveDrom()) {
-                const auto prefix = node.isLayerArch() ? QStringLiteral("layer-arch")
+            if (node.isGraphviz() || node.isLayerArch() || node.isSimplePlot() || node.isFunctionPlot() || node.isFlowchart() || node.isWaveDrom() || node.isMarkmap()) {
+                const auto prefix = node.isLayerArch() || node.isMarkmap() ? node.language
                     : (node.isSimplePlot() ? QStringLiteral("plot")
                        : (node.isFunctionPlot() ? QStringLiteral("function-plot")
                           : (node.isFlowchart() ? QStringLiteral("flowchart")
