@@ -1,0 +1,73 @@
+native docs strict False [('diagram-3', 1024, 148)]
+native sections strict False [('diagram-13', 1024, 244)]
+native statuses strict False [('diagram-15', 1024, 244)]
+native outside strict False [('diagram-11', 1024, 172)]
+native axis strict False [('diagram-1', 1024, 148)]
+native today strict False [('diagram-17', 1024, 124)]
+native long strict False [('diagram-5', 1024, 148)]
+native multi strict False [('diagram-7', 1024, 148), ('diagram-8', 139, 300)]
+native excludes strict True [('diagram-1', 1024, 124)]
+native inclusive-end strict True [('diagram-1', 1024, 124)]
+native tick-interval strict True [('diagram-1', 1024, 124)]
+native time-format strict True [('diagram-1', 1024, 124)]
+native today-style strict True [('diagram-1', 1024, 124)]
+native vert strict True [('diagram-1', 1024, 124)]
+native mixed-state strict True [('diagram-1', 1024, 148), ('diagram-2', 152, 103)]
+native error strict True []
+offscreen
+project 1596x296 logical 798x148 webReq 0 pages 1
+cached-edit 1596x296 logical 798x148 webReq 0 pages 1
+zoom 1863x346 logical 798x148 webReq 0 pages 1
+unzoom 1596x296 logical 798x148 webReq 0 pages 1
+mixed-0 1596x344 logical 798x172 webReq 1 pages 1
+mixed-1 1596x248 logical 798x124 webReq 1 pages 1
+gantt-0 16.00 32.00 288.00 133.19
+gantt-found-0 16.00 32.00 288.00 133.19
+web gantt-PNG (640, 296)
+web gantt-found (110, 79, 150, 91)
+gantt-0 16.00 32.00 288.00 133.20
+gantt-found-0 16.00 32.00 288.00 133.20
+native gantt-PNG (640, 296)
+native gantt-found (109, 80, 149, 92)
+xcb
+project 1912x355 logical 798x148 webReq 0 pages 1
+cached-edit 1912x355 logical 798x148 webReq 0 pages 1
+zoom 2231x414 logical 798x148 webReq 0 pages 1
+unzoom 1912x355 logical 798x148 webReq 0 pages 1
+mixed-0 1912x413 logical 798x172 webReq 1 pages 1
+mixed-1 1912x298 logical 798x124 webReq 1 pages 1
+gantt-0 15.99 31.98 288.57 133.04
+gantt-found-0 15.99 31.98 288.57 133.04
+web gantt-PNG (642, 296)
+web gantt-found (132, 95, 180, 110)
+gantt-0 16.00 32.00 288.56 133.04
+gantt-found-0 16.00 32.00 288.56 133.04
+native gantt-PNG (642, 296)
+native gantt-found (131, 96, 179, 110)
+1.25
+gantt-0 16.00 32.00 288.00 133.20
+gantt-found-0 16.00 32.00 288.00 133.20
+web gantt-PNG (640, 296)
+web gantt-found (137, 100, 186, 115)
+gantt-0 16.00 32.00 288.00 133.20
+gantt-found-0 16.00 32.00 288.00 133.20
+native gantt-PNG (640, 296)
+native gantt-found (137, 100, 187, 115)
+1.5
+gantt-0 16.00 32.00 288.00 133.20
+gantt-found-0 16.00 32.00 288.00 133.20
+web gantt-PNG (640, 296)
+web gantt-found (164, 122, 225, 139)
+gantt-0 16.00 32.00 288.00 133.20
+gantt-found-0 16.00 32.00 288.00 133.20
+native gantt-PNG (640, 296)
+native gantt-found (164, 121, 224, 138)
+2
+gantt-0 16.00 32.00 288.00 133.20
+gantt-found-0 16.00 32.00 288.00 133.20
+web gantt-PNG (640, 296)
+web gantt-found (219, 160, 299, 183)
+gantt-0 16.00 32.00 288.00 133.20
+gantt-found-0 16.00 32.00 288.00 133.20
+native gantt-PNG (640, 296)
+native gantt-found (219, 161, 299, 184)

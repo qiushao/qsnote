@@ -5,10 +5,11 @@ import subprocess
 
 from PIL import Image, ImageChops
 from mermaid_flow_export import check_pixels
+from mermaid_gantt_export import check_gantt_pixels
 from run import launch_environment
 
 
-PNG_PREFIXES = ("", "down-", "fork-", "three-", "join-", "cycle-", "decision-", "retry-", "wrapped-", "labels-", "sequence-", "classdiag-")
+PNG_PREFIXES = ("", "down-", "fork-", "three-", "join-", "cycle-", "decision-", "retry-", "wrapped-", "labels-", "sequence-", "classdiag-", "gantt-")
 
 
 def run(folder, backend):
@@ -27,11 +28,11 @@ def run(folder, backend):
         print(backend, prefix + "PNG", copied.size, flush=True)
         assert copied.size == saved.size and copied.getbbox() and copied.tobytes() == saved.tobytes()
     rows = {row.split()[0]: list(map(float, row.split()[1:])) for row in text.splitlines()}
-    for before, after in (("multi", "found"), ("forks", "fork-found"), ("decision", "decision-found"), ("retry", "retry-found"), ("wrapped", "wrapped-found"), ("labels", "labels-found"), ("sequence", "sequence-found"), ("classdiag", "classdiag-found")):
+    for before, after in (("multi", "found"), ("forks", "fork-found"), ("decision", "decision-found"), ("retry", "retry-found"), ("wrapped", "wrapped-found"), ("labels", "labels-found"), ("sequence", "sequence-found"), ("classdiag", "classdiag-found"), ("gantt", "gantt-found")):
         original, selected = (Image.open(folder / (name + ".png")).convert("RGB") for name in (before, after))
         match = ImageChops.difference(original, selected).getbbox()
         # Edge labels have a translucent gray backdrop under the selection.
-        color = (4, 96, 209) if before == "sequence" else (21, 113, 226) if before in ("decision", "retry") else (47, 139, 255)
+        color = (4, 96, 209) if before == "sequence" else (21, 113, 226) if before in ("decision", "retry") else (27, 121, 248) if before == "gantt" else (47, 139, 255)
         assert match and color in selected.crop(match).getdata()
         rows[after + "-highlight"] = [v * 320 / original.width for v in match]
         print(backend, after, match, flush=True)
@@ -56,4 +57,4 @@ if __name__ == "__main__":
             name = prefix + "saved.png"
             web, native = (root / backend / name for backend in ("web", "native"))
             assert Image.open(web).size == Image.open(native).size
-            check_pixels(web, native)
+            (check_gantt_pixels if prefix == "gantt-" else check_pixels)(web, native)

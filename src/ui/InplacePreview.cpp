@@ -10,6 +10,7 @@
 #include "core/MermaidFlowRenderer.h"
 #include "core/MermaidSequenceRenderer.h"
 #include "core/MermaidClassRenderer.h"
+#include "core/MermaidGanttRenderer.h"
 #include "core/MathStylesheet.h"
 #include "core/PlantUmlRenderer.h"
 #include "core/PlotRenderer.h"
@@ -270,7 +271,9 @@ InplacePreview::Image InplacePreview::diagramCard(const Request &request) const 
         if (auto card = paint(MermaidSequenceRenderer(request.text, MermaidSequenceRenderer::Target::Card,
                                                       renderStyle_.value("scale").toDouble(1.0))); !card.pixmap.isNull())
             return card;
-        return paint(MermaidClassRenderer(request.text, MermaidClassRenderer::Target::Card));
+        if (auto card = paint(MermaidClassRenderer(request.text, MermaidClassRenderer::Target::Card)); !card.pixmap.isNull())
+            return card;
+        return paint(MermaidGanttRenderer(request.text, MermaidGanttRenderer::Target::Card, graphWidth()));
     }
     return paint(MarkmapRenderer(request.text));
 }

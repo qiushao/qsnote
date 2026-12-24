@@ -5,6 +5,7 @@ import subprocess
 
 from markmap_export import compare_images
 from mermaid_flow_export import check_pixels
+from mermaid_gantt_export import check_gantt_pixels
 from run import launch_environment
 from wavedrom_cards import parse_sizes
 
@@ -16,6 +17,7 @@ if __name__ == "__main__":
     parser.add_argument("--build", type=Path, default=Path("build-perf"))
     parser.add_argument("--web", action="store_true", help="Expect the pre-migration binary")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--gantt", action="store_true", help="Test Mermaid gantt charts")
     group.add_argument("--class-diagram", action="store_true", help="Test Mermaid class diagrams")
     group.add_argument("--sequence", action="store_true", help="Test Mermaid sequence diagrams")
     group.add_argument("--labels", action="store_true", help="Test Mermaid bold and italic labels")
@@ -32,7 +34,9 @@ if __name__ == "__main__":
     binary = args.build.resolve() / "src/qsnote_perf"
     env = launch_environment(root)
     env["QT_QPA_PLATFORM"] = args.platform
-    if args.class_diagram:
+    if args.gantt:
+        mode, records = "mermaid-gantt-cards", 6
+    elif args.class_diagram:
         mode, records = "mermaid-class-cards", 6
     elif args.sequence:
         mode, records = "mermaid-sequence-cards", 6
@@ -64,7 +68,7 @@ if __name__ == "__main__":
     if args.mermaid:
         assert "Parse error" in (root / "stderr.log").read_text()
     if args.compare:
-        compare = compare_images if mode == "markmap-cards" else check_pixels
+        compare = compare_images if mode == "markmap-cards" else check_gantt_pixels if mode == "mermaid-gantt-cards" else check_pixels
         expected = parse_sizes((args.compare / "stdout.log").read_text())
         for name, size in expected.items():
             assert sizes[name] == size, (name, sizes[name], size)

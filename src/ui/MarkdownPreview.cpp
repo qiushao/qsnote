@@ -6,6 +6,7 @@
 #include "core/MermaidFlowRenderer.h"
 #include "core/MermaidSequenceRenderer.h"
 #include "core/MermaidClassRenderer.h"
+#include "core/MermaidGanttRenderer.h"
 #include <algorithm>
 #endif
 #include "FindReplaceDialog.h"
@@ -645,7 +646,8 @@ void MarkdownPreview::setMarkdown(const QString &markdown, const QString &docume
                 if (node.isMermaid())
                     return MermaidFlowRenderer(node.text, MermaidFlowRenderer::Target::Reading).isValid()
                         || MermaidSequenceRenderer(node.text, MermaidSequenceRenderer::Target::Reading).isValid()
-                        || MermaidClassRenderer(node.text, MermaidClassRenderer::Target::Reading).isValid();
+                        || MermaidClassRenderer(node.text, MermaidClassRenderer::Target::Reading).isValid()
+                        || MermaidGanttRenderer(node.text, MermaidGanttRenderer::Target::Reading).isValid();
                 return !node.isMarkmap() || MarkmapRenderer(node.text).isValid();
             })
             && (!hasPyplot || PyplotEnvironment::executionError(notebookRoot_, directory_).isEmpty());

@@ -3081,6 +3081,12 @@ int probeReadingMermaidFlow(const QString &backend) {
     findDiagramLabel(preview, web, "title", true, true);
     capture("classdiag-found", 1);
     copyAndSaveDiagram(preview, reader, web, cls.center().toPoint(), "classdiag-");
+    render(preview, "```mermaid\ngantt\n    title 迭代计划\n    dateFormat YYYY-MM-DD\n    section 开发\n    核心功能 :a, 2026-12-01, 3d\n    文档整理 :b, after a, 2d\n```\n", "gantt");
+    if (native && !preview.findChild<ReadingView *>()) qFatal("Mermaid gantt fell back to WebEngine");
+    const auto gantt = capture("gantt", 1);
+    findDiagramLabel(preview, web, "核心功能", true, true);
+    capture("gantt-found", 1);
+    copyAndSaveDiagram(preview, reader, web, gantt.center().toPoint(), "gantt-");
     if (native) {
         render(preview, basic + "\n```mermaid\nflowchart TD\nA-->B{Ready}\n```\n", "mixed");
         if (preview.findChild<ReadingView *>() || evaluate(webView(preview), "document.querySelectorAll('.diagram svg').length").toInt() != 2)
