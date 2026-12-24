@@ -2,10 +2,10 @@
 
 ## 接手时先读这里
 
-- **当前任务**　H01，核对残余入口与受阻前置。
-- **下一项**　按 H01 结果继续未通过项。
+- **当前任务**　F10d，Markmap 自定义主题对照。
+- **下一项**　F10 富文本与未覆盖布局。
 - **最近通过**　2026-12-24，G08a 适宽、滚动、重开与依赖评估，搜索页码和书签改宽未通过（G08b）。
-- **阻塞项**　F09（缺离线 C++ TeX 数学排版库与 OpenType MATH 字体，暂保留 KaTeX 走 WebEngine 回退）、E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。G05b 原生双栏排版不符，G06 等 G05。G01b（Qt 6.4.2 QtSvg 仅支持 SVG Tiny 1.2，忽略 `<mask>`/`<animate>` 且 `<animateTransform>` 帧/旋转中心不匹配，暂保留 `QWebEngineView` 回退）。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07b 的 WebKitGTK 嵌入试验仅适用 X11，暂保留 WebEngine。
+- **阻塞项**　F09（缺离线 C++ TeX 数学排版库与 OpenType MATH 字体，暂保留 KaTeX 走 WebEngine 回退）、E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。G05b 原生双栏排版不符，G06 等 G05。G01b（Qt 6.4.2 QtSvg 仅支持 SVG Tiny 1.2，忽略 `<mask>`/`<animate>` 且 `<animateTransform>` 帧/旋转中心不匹配，暂保留 `QWebEngineView` 回退）。H01 仍有实际网页入口，H02～H06 与 M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07b 的 WebKitGTK 嵌入试验仅适用 X11，暂保留 WebEngine。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
 ### 每次执行
@@ -470,7 +470,10 @@
 
 ## H · 解除依赖和发布验收
 
-- [ ] **H01 核实旧入口清零**　依赖 A06、M2、F01～F11、G01～G07。搜索 `QWebEngine|QWebChannel|runJavaScript|WebEngineWidgets|WebChannel|qtwebengine`，结合测试中的回退计数逐一核对生产、测试、资源、翻译、构建与打包。任一功能仍需旧后端则列出对应编号，停止移除依赖，继续处理未通过项。
+- [ ] **H01 核实旧入口清零**　**受阻**。依赖 A06、M2、F01～F11、G01～G07。搜索 `QWebEngine|QWebChannel|runJavaScript|WebEngineWidgets|WebChannel|qtwebengine`，结合测试中的回退计数逐一核对生产、测试、资源、翻译、构建与打包。任一功能仍需旧后端则列出对应编号，停止移除依赖，继续处理未通过项。
+  - 2026-12-24 | `8bdc931` | Linux Qt 6.4.2 Release。前置未齐，仅做残余入口核对，停止移除。按关键词检查 31 个文件 261 行（含语法高亮定义、注释、测试），[原始匹配、打包及实测](tests/perf/results/H01-8bdc931-linux/)。正式 ELF 直接需要 WebEngineWidgets、WebEngineCore、WebChannel。
+  - E04e / E05 / M2：正式 MarkdownPreview 仍使用 WebEngine + WebChannel，ReadingView 只接 PERF。公式混排请求原生与 Web 均为 actual WebEngine。3 篇 C++ / 公式空闲时各 1 个阅读页、4 个 Web 后代，切换后 InplacePreview 页创建/销毁分别为 4/3、1/0，关闭后 4/4、1/1。F09～F11 和未支持语法仍需 ArticleRenderer、InplacePreview 原回退，严格与宽松各测 Markmap 13 组原生 / 7 组网页、Mermaid 流程 52 组原生 / 20 组网页。G01b 动画图标、G05b/G06 书籍视图与扫描页、G07b 站点对话框均保留。
+  - 测试中 EditorBenchmark、PreviewBenchmark、ReaderBenchmark、ReadingProbe、RiskBenchmark 仍直接调用。保留两级 CMake、三平台 CI、两平台部署脚本、check-package.py、ui.qrc、vnote-web.qrc、ApplicationLanguage、translations.qrc.in、WebTranslations.h 和应用 Web 等词条。VTextEdit 的 cpp.xml 是语法词库，PyplotRenderer.h 为注释。H02～H06 和 M3 均不具备前置条件；待以上入口与 M2 通过后重跑 H01。
 - [ ] **H02 验证无 WebEngine 构建**　依赖 H01。保留旧版程序供对照，先在试验构建剥离旧入口。覆盖 `src/main.cpp` 和测试中的 `EbookReader::registerBookScheme`、两级 CMake、`PreviewBenchmark.cpp`、`ReaderBenchmark.cpp`、`ApplicationLanguage`、`WebTranslations.h`、qrc 和翻译。保留导出 CSS、站点资产、许可证和公共断言。
 - [ ] **H03 完整构建与离线帮助**　依赖 H02。在无 WebEngine、WebChannel 开发包的干净环境启用常规 clang-tidy，构建默认目标。检查 `qsnote_user_docs ALL` 经 [build-user-docs.py](scripts/build-user-docs.py) 运行 `--render-docs`，重建帮助后核对图表、图片、链接和搜索。将 [check-package.py](scripts/check-package.py) 的离线 DOT 断言保留，补公式、Mermaid、PDF 和阅读器。
 - [ ] **H04 Linux**　依赖 H03。更新 [Linux CI](.github/workflows/linux.yml)、CPack 依赖。检查 DEB、`readelf`、`ldd`、干净安装新增依赖及真实窗口。单列归档、解包与新增系统库大小。
@@ -822,6 +825,10 @@ G07b 需 X11、Qt6Widgets、Qt6Network、webkit2gtk-4.1 开发包。解包本项
 ### PDF 阅读器 · G08
 
 需 gs。运行 `python3 -B tests/perf/pdf_reader.py build-perf/results/pdf-reader-$(date +%Y%m%d-%H%M%S)`，X11 另加 `--platform xcb`，已知 G08b 失败时返回非零。依赖对照将本项 logs.tar.gz 解包至 build-perf/g08，仓库根目录运行 `bash build-perf/g08/deps.sh`、`bash build-perf/g08/widget.sh`（需 Qt6PdfWidgets 与 Qt6Quick 开发包）。
+
+### 残余依赖 · H01
+
+解包本项 logs.tar.gz 到临时目录，仓库根目录新建空的 build-perf/h01，依次运行 `bash 解包目录/audit.sh` 和 `bash 解包目录/check.sh`。需常规 build 和 PERF 的 build-perf 两个构建目录。
 
 ### 回归组
 
