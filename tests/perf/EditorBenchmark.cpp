@@ -1028,6 +1028,13 @@ static int checkDiagramCards(bool expectWeb, const QString &mode) {
         return card;
     };
 
+    if (mode == "mermaid-pie-cards") {
+        checkZoom("```mermaid\npie title 时间分配\n    \"研发\" : 6\n    \"文档\" : 3\n    \"发布\" : 1\n```\n");
+        editor.setText("```mermaid\npie showData\n    title Budget\n    \"Ops\" : 65\n    \"R&D\" : 35\n```\n\n```mermaid\n%%{init: {'pie': {'textPosition': 0.5}}}%%\npie\n    \"A\" : 1\n    \"B\" : 1\n```\n");
+        capture("mixed", 2, false, 1);
+        return 0;
+    }
+
     if (mode == "mermaid-gantt-cards") {
         checkZoom("```mermaid\ngantt\n    title 迭代计划\n    dateFormat YYYY-MM-DD\n    section 开发\n    核心功能 :a, 2026-12-01, 3d\n    文档整理 :b, after a, 2d\n```\n");
         editor.setText("```mermaid\ngantt\n    title Sprint\n    dateFormat YYYY-MM-DD\n    section Core\n    Design :done, d1, 2026-12-01, 2d\n    Build :active, b1, after d1, 3d\n    section QA\n    Test :crit, t1, after b1, 2d\n```\n\n```mermaid\ngantt\n    dateFormat YYYY-MM-DD\n    excludes weekends\n    Task A :a, 2026-12-01, 5d\n```\n");
@@ -2415,7 +2422,7 @@ int main(int argc, char **argv) {
     if (mode == "flowchart-cards") return checkFlowchartCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web");
     if (mode == "wavedrom-cards" || mode == "markmap-cards" || mode == "mermaid-flow-cards" || mode == "mermaid-fork-cards" || mode == "mermaid-cycle-cards"
         || mode == "mermaid-decision-cards" || mode == "mermaid-retry-cards" || mode == "mermaid-wrapped-cards"
-        || mode == "mermaid-labels-cards" || mode == "mermaid-sequence-cards" || mode == "mermaid-class-cards" || mode == "mermaid-gantt-cards")
+        || mode == "mermaid-labels-cards" || mode == "mermaid-sequence-cards" || mode == "mermaid-class-cards" || mode == "mermaid-gantt-cards" || mode == "mermaid-pie-cards")
         return checkDiagramCards(argc == 3 && QString::fromLocal8Bit(argv[2]) == "web", mode);
     if (mode == "card-cache") return checkCardCache();
     if (mode == "article-cards" && argc == 4) return checkArticleCards(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[3]) == "web");

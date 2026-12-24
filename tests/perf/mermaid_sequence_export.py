@@ -32,7 +32,7 @@ fallback = {
     "note": fence("sequenceDiagram\n    A->>B: Hi\n    Note right of B: Reply"),
     "loop": fence("sequenceDiagram\n    loop Every minute\n        A->>B: Ping\n    end"),
     "activate": fence("sequenceDiagram\n    A->>+B: Call\n    B-->>-A: Done"),
-    "mixed-pie": baseline["sequenceDiagram"] + "\n" + baseline["pie"],
+    "mixed-pie": baseline["sequenceDiagram"] + "\n" + fence("stateDiagram-v2\n    [*] --> Active"),
     "error": fence("sequenceDiagram\n    A->>B: OK\n    bad syntax here"),
 }
 

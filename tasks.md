@@ -2,9 +2,9 @@
 
 ## 接手时先读这里
 
-- **当前任务**　F11f，饼图。
-- **下一项**　F11h，坐标轴图。
-- **最近通过**　2026-12-24，F11e 甘特图，严格与宽松各 16 组，预览与导出回归 8/8。正式版阅读仍为 WebEngine。
+- **当前任务**　F11h，坐标轴图。
+- **下一项**　G01，图标预览。
+- **最近通过**　2026-12-24，F11f 饼图，严格与宽松各 14 组，预览与导出回归 8/8。正式版阅读仍为 WebEngine。
 - **阻塞项**　F09（缺离线 C++ TeX 数学排版库与 OpenType MATH 字体，暂保留 KaTeX 走 WebEngine 回退）、E04e 等 F09、F11 支持原生交互，E05、M2 待 E04。M3 受阻。A07 证实当前 Qt 富文本候选无法执行站点脚本。G07 保留 WebEngine，待可嵌入方案通过任意 CSS、JS 和离线站点验收。
 - **执行目标**　逐步用 C++ 替换应用内 WebEngine 和 JS，降低多标签内存、输入与预览延迟、安装包体积。渲染、交互和离线能力保持一致。
 
@@ -416,7 +416,9 @@
   - [x] **F11e**　甘特图。
     - 2026-12-24 | `7259977` + MermaidGanttRenderer、ArticleRenderer、InplacePreview、MarkdownPreview、ReadingView | Linux Qt 6.4.2 Release。支持 `gantt` 标题、`dateFormat`（`YYYY-MM-DD`/`YYYY/MM/DD`）、`axisFormat`、`todayMarker off`、多 `section` 分组循环条纹与竖向标题、常规/`active`/`done`/`crit`/`milestone` 任务状态、显式日期/时长/`after`/`until`/隐式衔接及长标签左右外置。按容器宽度对齐导出（1024）、卡片（`graphWidth`）与阅读视口（含 X11 分数缩放取整 321），移植 d3 时间轴刻度算法并以目标物理像素直接栅格化小号文字。`excludes`/`includes`/`inclusiveEndDates`/`tickInterval`/`topAxis`/`displayMode`/自定义 `todayMarker` 样式/`vert`/非法日期等均保持整篇回退。
     - 严格与宽松各 16 组，8 组原生（文档样本 1024×148、四分组 1024×244、五状态与里程碑 1024×244、外置标签 1024×172、轴格式 1024×148、当日红线 1024×124、跨季度长跨度 1024×148、与类图混排）、8 组回退，紫/红/深色文字及网格/白色标签四掩码偏差 ≤2 物理像素。离屏与 X11 卡片各 6 条，798×148（缩放 1863×346 / 2231×414）、混排 798×172，请求 1→0，混排 2→1。离屏 1（640×296）、1.25、1.5、2 倍与 X11（642×296）阅读查找任务 `核心功能`、高亮位置误差 ≤1 逻辑像素，复制与另存一致。常规 clang-tidy 构建、离线帮助、直链卡片与回归组 8/8 通过。[原始数据](tests/perf/results/F11e-7259977-linux/)
-  - [ ] **F11f**　饼图。
+  - [x] **F11f**　饼图。
+    - 2026-12-24 | `56867c5` + MermaidPieRenderer、ArticleRenderer、InplacePreview、MarkdownPreview、ReadingView | Linux Qt 6.4.2 Release。支持 `pie` 首行与次行 `title`/`showData`、完整 12 色默认主题色板（`pie1`～`pie12`）、0.7 透明扇区与外圈描边、单扇区整圆、`<1%` 扇区从饼图过滤并保留于图例、重复标签首项优先、超长标题负起点 `viewBox` 对齐以及右侧图例。以 16× 无提示度量与右边缘字形扩展对齐 Chromium `getBoundingClientRect()`，并在阅读缩放下匹配 26.6 定点中文宽度取整。`%%{init:...}%%` 指令、YAML frontmatter 配置、负值与语法错误保持整篇回退（同步将既有流程/时序/类图导出脚本中的未支持混排用例改用 `stateDiagram-v2` 并全量复跑通过）。
+    - 严格与宽松各 14 组，9 组原生（文档样本 546×450、`showData` 657×450、无标题 557×450、单扇区 548×450、含 `<1%` 项 554×450、重复标签 524×450、12 色满扇区 543×450、超长标题 740×450、与甘特图混排）、5 组回退，轮廓文字、填充掩码与内部 RGB 配色偏差均通过（≤2 物理像素）。离屏与 X11 卡片各 6 条，546×450（缩放 637×525）、混排 581×450，请求 1→0，混排 2→1。离屏 1（1092×900）、1.25（1094×900）、1.5（1094×900）、2（1092×900）倍与 X11（1092×900）阅读查找图例 `研发`、高亮位置误差 ≤1 逻辑像素，复制与另存一致。常规 clang-tidy 构建、离线帮助、直链卡片与回归组 8/8 通过。[原始数据](tests/perf/results/F11f-56867c5-linux/)
   - [x] **F11g**　常用单根脑图。按用户要求保留 Mermaid `mindmap` 输入，改用 Markmap 布局与交互，按等价 Markmap 树对照节点、层级、卡片、阅读和导出，不要求与原 Mermaid 脑图视觉一致。
     - 2026-12-24 | `6b93308` + MarkmapRenderer、ArticleParser、InplacePreview、MarkdownPreview、ArticleRenderer 和网页桥接 | Linux Qt 6.4.2 Release。保留原始围栏和源行，C++ 根据缩进、根标签和常见形状提取等价 Markmap 树。形状、样式类和图标不绘制。工具栏样本由 [旧版 Mermaid](tests/perf/results/F11g-6b93308-linux/mermaid.png) 变为 [Markmap](tests/perf/results/F11g-6b93308-linux/markmap.png)，7 个文字节点、6 条分支、CSS 高度 320。X11 DOM 高度 319.9957，保留初次按整数断言的失败记录，改为同时检查 CSS 320px 和同视口两树的 DOM 矩形完全相同。独立阅读未加载 Mermaid 脚本。
     - 工具栏导出 312×392 → 411×142，网页 1 → 0，帮助样本和六种形状 427×117。严格与宽松均与各自后端的等价 Markmap 逐像素相同。含样式类、图标及粗体的样本、混公式样本分别走网页版 Markmap，不计原生。双根错误保留原 Mermaid 严格阻断、宽松原文与提示。无法安全转换的语法仍走原 Mermaid，未验收任意指令、HTML、复杂 Markdown 或非标准缩进。
@@ -766,6 +768,8 @@ F11c 导出运行 `python3 -B tests/perf/mermaid_sequence_export.py build-perf/r
 F11d 导出运行 `python3 -B tests/perf/mermaid_class_export.py build-perf/results/mermaid-class-export-$(date +%Y%m%d-%H%M%S)`，阅读复用 F11b3。卡片解包 `tests/perf/results/F11d-945f231-linux/logs.tar.gz`，按 F11b2 命令改用 `--class-diagram` 和本项的 web-offscreen、web-xcb 目录。
 
 F11e 导出运行 `python3 -B tests/perf/mermaid_gantt_export.py build-perf/results/mermaid-gantt-export-$(date +%Y%m%d-%H%M%S)`，阅读复用 F11b3。卡片解包 `tests/perf/results/F11e-7259977-linux/logs.tar.gz`，按 F11b2 命令改用 `--gantt` 和本项的 web-offscreen、web-xcb 目录。
+
+F11f 导出运行 `python3 -B tests/perf/mermaid_pie_export.py build-perf/results/mermaid-pie-export-$(date +%Y%m%d-%H%M%S)`，阅读复用 F11b3。卡片解包 `tests/perf/results/F11f-56867c5-linux/logs.tar.gz`，按 F11b2 命令改用 `--pie` 和本项的 web-offscreen、web-xcb 目录。
 
 ### 回归组
 

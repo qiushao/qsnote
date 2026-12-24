@@ -31,7 +31,7 @@ fallback = {
     "branch": fence("classDiagram\n    Animal <|-- Duck\n    Animal <|-- Fish"),
     "generic": fence("classDiagram\n    class List~T~ {\n        +add(T)\n    }"),
     "note": fence("classDiagram\n    Animal <|-- Duck\n    note for Duck \"can swim\""),
-    "mixed-pie": baseline["classDiagram"] + "\n" + baseline["pie"],
+    "mixed-pie": baseline["classDiagram"] + "\n" + fence("stateDiagram-v2\n    [*] --> Active"),
     "error": fence("classDiagram\n    class Note {\n        +broken"),
 }
 

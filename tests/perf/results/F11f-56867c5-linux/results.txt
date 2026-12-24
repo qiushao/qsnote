@@ -1,0 +1,71 @@
+native docs strict False [('diagram-1', 546, 450)]
+native showdata strict False [('diagram-13', 657, 450)]
+native notitle strict False [('diagram-11', 557, 450)]
+native single strict False [('diagram-15', 548, 450)]
+native tiny strict False [('diagram-17', 554, 450)]
+native duplicate strict False [('diagram-3', 524, 450)]
+native twelve strict False [('diagram-19', 543, 450)]
+native longtitle strict False [('diagram-5', 740, 450)]
+native multi strict False [('diagram-7', 546, 450), ('diagram-8', 1024, 148)]
+native init strict True [('diagram-1', 524, 450)]
+native frontmatter strict True [('diagram-1', 524, 450)]
+native mixed-state strict True [('diagram-1', 546, 450), ('diagram-2', 152, 103)]
+native negative strict True []
+native error strict True []
+offscreen
+project 1092x900 logical 546x450 webReq 0 pages 1
+cached-edit 1092x900 logical 546x450 webReq 0 pages 1
+zoom 1274x1050 logical 637x525 webReq 0 pages 1
+unzoom 1092x900 logical 546x450 webReq 0 pages 1
+mixed-0 1162x900 logical 581x450 webReq 1 pages 1
+mixed-1 1048x900 logical 524x450 webReq 1 pages 1
+pie-0 16.00 32.00 288.00 237.36
+pie-found-0 16.00 32.00 288.00 237.36
+web pie-PNG (1092, 900)
+web pie-found (260, 132, 279, 143)
+pie-0 16.00 32.00 288.00 237.36
+pie-found-0 16.00 32.00 288.00 237.36
+native pie-PNG (1092, 900)
+native pie-found (260, 133, 278, 143)
+xcb
+project 1309x1079 logical 546x450 webReq 0 pages 1
+cached-edit 1309x1079 logical 546x450 webReq 0 pages 1
+zoom 1527x1258 logical 637x525 webReq 0 pages 1
+unzoom 1309x1079 logical 546x450 webReq 0 pages 1
+mixed-0 1392x1079 logical 581x450 webReq 1 pages 1
+mixed-1 1256x1079 logical 524x450 webReq 1 pages 1
+pie-0 15.99 31.98 288.57 237.83
+pie-found-0 15.99 31.98 288.57 237.83
+web pie-PNG (1092, 900)
+web pie-found (312, 159, 334, 172)
+pie-0 16.00 32.00 288.56 237.83
+pie-found-0 16.00 32.00 288.56 237.83
+native pie-PNG (1092, 900)
+native pie-found (312, 159, 334, 171)
+1.25
+pie-0 16.00 32.00 288.00 237.35
+pie-found-0 16.00 32.00 288.00 237.35
+web pie-PNG (1094, 900)
+web pie-found (325, 166, 348, 179)
+pie-0 16.00 32.00 288.00 237.36
+pie-found-0 16.00 32.00 288.00 237.36
+native pie-PNG (1094, 900)
+native pie-found (325, 166, 348, 179)
+1.5
+pie-0 16.00 32.00 288.00 237.35
+pie-found-0 16.00 32.00 288.00 237.35
+web pie-PNG (1094, 900)
+web pie-found (389, 198, 417, 214)
+pie-0 16.00 32.00 288.00 237.36
+pie-found-0 16.00 32.00 288.00 237.36
+native pie-PNG (1094, 900)
+native pie-found (390, 199, 417, 214)
+2
+pie-0 16.00 32.00 288.00 237.36
+pie-found-0 16.00 32.00 288.00 237.36
+web pie-PNG (1092, 900)
+web pie-found (520, 265, 557, 286)
+pie-0 16.00 32.00 288.00 237.36
+pie-found-0 16.00 32.00 288.00 237.36
+native pie-PNG (1092, 900)
+native pie-found (520, 265, 557, 286)

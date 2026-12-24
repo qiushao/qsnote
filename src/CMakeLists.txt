@@ -114,6 +114,8 @@ add_executable(qsnote WIN32 MACOSX_BUNDLE
         core/MermaidClassRenderer.h
         core/MermaidGanttRenderer.cpp
         core/MermaidGanttRenderer.h
+        core/MermaidPieRenderer.cpp
+        core/MermaidPieRenderer.h
         core/DiagramRuntime.cpp
         core/DiagramRuntime.h
         core/StaticSite.cpp

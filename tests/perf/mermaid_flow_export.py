@@ -89,7 +89,7 @@ fallback = {
     "rich-unclosed": fence('flowchart LR\nA["<b>Bold"] --> B[End]'),
     "rich-other-tag": fence('flowchart LR\nA["<u>Under</u>"] --> B[End]'),
     "error": baseline["error"],
-    "mixed": baseline["basic"] + "\n" + baseline["pie"],
+    "mixed": baseline["basic"] + "\n" + fence("stateDiagram-v2\n    [*] --> Active"),
     "long-cycle": fence("graph LR\nA-->B-->C-->A"),
     "self-cycle": fence("graph LR\nA-->A"),
     "fork-self": fence("flowchart TD\nA-->B\nA-->A"),

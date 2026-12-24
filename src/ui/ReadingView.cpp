@@ -7,6 +7,7 @@
 #include "core/MermaidSequenceRenderer.h"
 #include "core/MermaidClassRenderer.h"
 #include "core/MermaidGanttRenderer.h"
+#include "core/MermaidPieRenderer.h"
 #include "core/PlantUmlRenderer.h"
 #include "core/PlotRenderer.h"
 #include "core/PyplotRenderer.h"
@@ -844,13 +845,15 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
                 } else if (const MermaidClassRenderer cls(node.text, MermaidClassRenderer::Target::Reading, view.devicePixelRatioF()); cls.isValid()) {
                     image = cls.snapshot();
                     natural = cls.viewSize();
-                } else {
-                    const qreal dpr = view.devicePixelRatioF();
-                    const qreal bodyWidth = qRound((qCeil(view.width() * dpr) - qFloor((view.width() - viewportWidth) * dpr)) / dpr);
-                    const MermaidGanttRenderer gantt(node.text, MermaidGanttRenderer::Target::Reading,
-                                                     bodyWidth, dpr);
+                } else if (const MermaidGanttRenderer gantt(node.text, MermaidGanttRenderer::Target::Reading,
+                                                            qRound((qCeil(view.width() * view.devicePixelRatioF()) - qFloor((view.width() - viewportWidth) * view.devicePixelRatioF())) / view.devicePixelRatioF()),
+                                                            view.devicePixelRatioF()); gantt.isValid()) {
                     image = gantt.snapshot();
                     natural = gantt.viewSize();
+                } else {
+                    const MermaidPieRenderer pie(node.text, MermaidPieRenderer::Target::Reading, view.devicePixelRatioF());
+                    image = pie.snapshot();
+                    natural = pie.viewSize();
                 }
                 QBuffer buffer;
                 image.save(&buffer, "PNG");
@@ -1479,9 +1482,10 @@ QVariantMap ReadingView::findText() {
             if (const MermaidFlowRenderer flow(source); flow.isValid()) text += flow.visibleText();
             else if (const MermaidSequenceRenderer seq(source); seq.isValid()) text += seq.visibleText();
             else if (const MermaidClassRenderer cls(source); cls.isValid()) text += cls.visibleText();
-            else text += MermaidGanttRenderer(source, MermaidGanttRenderer::Target::Reading,
-                                              block.blockFormat().property(DiagramSize).toSizeF().width(),
-                                              devicePixelRatioF()).visibleText();
+            else if (const MermaidGanttRenderer gantt(source, MermaidGanttRenderer::Target::Reading,
+                                                      block.blockFormat().property(DiagramSize).toSizeF().width(),
+                                                      devicePixelRatioF()); gantt.isValid()) text += gantt.visibleText();
+            else text += MermaidPieRenderer(source, MermaidPieRenderer::Target::Reading, devicePixelRatioF()).visibleText();
         }
         else if (!block.blockFormat().boolProperty(CodeControl)) text += block.text();
     }
@@ -1517,10 +1521,12 @@ void ReadingView::selectMatch(int start, int end) {
                     matchedFlow_ = seq.snapshot({}, start - *it, end - *it);
                 else if (const MermaidClassRenderer cls(source, MermaidClassRenderer::Target::Reading, devicePixelRatioF()); cls.isValid())
                     matchedFlow_ = cls.snapshot({}, start - *it, end - *it);
+                else if (const MermaidGanttRenderer gantt(source, MermaidGanttRenderer::Target::Reading,
+                                                          block.blockFormat().property(DiagramSize).toSizeF().width(),
+                                                          devicePixelRatioF()); gantt.isValid())
+                    matchedFlow_ = gantt.snapshot({}, start - *it, end - *it);
                 else
-                    matchedFlow_ = MermaidGanttRenderer(source, MermaidGanttRenderer::Target::Reading,
-                                                        block.blockFormat().property(DiagramSize).toSizeF().width(),
-                                                        devicePixelRatioF()).snapshot({}, start - *it, end - *it);
+                    matchedFlow_ = MermaidPieRenderer(source, MermaidPieRenderer::Target::Reading, devicePixelRatioF()).snapshot({}, start - *it, end - *it);
             }
             return block.position();
         }
