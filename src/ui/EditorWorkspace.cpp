@@ -103,14 +103,6 @@ protected:
 
     void tabInserted(int index) override {
         QTabBar::tabInserted(index);
-        // Keep the close button on the right on every platform. The macOS style
-        // reports SH_TabBar_CloseButtonPosition as LeftSide and has already
-        // created its own close button there by the time this hook runs, so
-        // drop that button to avoid two of them.
-        if (auto *styleClose = tabButton(index, QTabBar::LeftSide)) {
-            setTabButton(index, QTabBar::LeftSide, nullptr);
-            styleClose->deleteLater();
-        }
         auto *close = button(QString(), "noteTabClose", this);
         close->setProperty("iconButton", true);
         close->setIcon(Theme::icon("close"));
@@ -193,7 +185,6 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
     tabs_ = new NoteTabBar(strip);
     tabs_->setObjectName("noteTabs");
     tabs_->setDocumentMode(true);
-    tabs_->setTabsClosable(true);
     tabs_->setMovable(true);
     tabs_->setExpanding(false);
     tabs_->setElideMode(Qt::ElideRight);
