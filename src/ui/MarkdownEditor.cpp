@@ -184,10 +184,6 @@ QSharedPointer<vte::MarkdownEditorConfig> editorConfig(bool livePreview = false)
         styles[vte::Theme::LIST_ENUMERATOR].m_textColor = Theme::color("textSecondary").rgb();
     }
     config->m_webCodeBlockHighlighterEnabled = false;
-#ifdef QSNOTE_BUILD_PERF
-    const auto ksyntaxProp = qApp->property("benchmarkKSyntax");
-    if (ksyntaxProp.isValid()) config->m_webCodeBlockHighlighterEnabled = !ksyntaxProp.toBool();
-#endif
     config->m_inplacePreviewSources |= vte::MarkdownEditorConfig::Table;
     config->m_inplacePreviewSources.setFlag(vte::MarkdownEditorConfig::ImageLink, livePreview || settings.value("previewImages", true).toBool());
     config->m_inplacePreviewSources.setFlag(vte::MarkdownEditorConfig::Table, livePreview || settings.value("previewTables", true).toBool());

@@ -1,7 +1,0 @@
- M src/core/PlantUmlRenderer.h
- M src/ui/InplacePreview.cpp
- M src/ui/InplacePreview.h
- M tasks.md
- M tests/perf/EditorBenchmark.cpp
-?? tests/perf/plantuml_cards.py
-?? tests/perf/results/F01b-d54fbdd-linux/

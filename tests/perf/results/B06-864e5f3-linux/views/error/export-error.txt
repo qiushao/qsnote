@@ -1,5 +1,0 @@
-无法渲染章节（正文）：Mermaid 图表渲染失败：Parse error on line 4:
-...chart LR    A -->
---------------------^
-Expecting 'AMP', 'COLON', 'PIPE', 'TESTSTR', 'DOWN', 'DEFAULT', 'NUM', 'COMMA', 'NODE_STRING', 'BRKT', 'MINUS', 'MULT', 'UNICODE_TEXT', got 'EOF'
-渲染日志：/tmp/qsnote-perf-ta9sd8ps/cache/qsnote-test/qsnote-perf/render-logs/notebooks-d93029bba46dd5e8b7d55f50275dc9a46c37c8eba557b0c2e9c60447deee8740.log

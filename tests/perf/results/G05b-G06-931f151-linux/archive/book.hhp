@@ -1,9 +1,0 @@
-[OPTIONS]
-Compiled file=test.chm
-Contents file=contents.hhc
-Default topic=text/start.html
-Title=Test
-[FILES]
-text/start.html
-end.html
-icon.png

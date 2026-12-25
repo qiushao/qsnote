@@ -166,17 +166,6 @@ target_include_directories(qsnote PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(qsnote PRIVATE qsnote_chm litehtml Qt6::QuickWidgets Qt6::Pdf qsnote_i18n SingleApplication Qt6::Core Qt6::Core5Compat Qt6::Gui Qt6::GuiPrivate Qt6::Widgets Qt6::Svg Qt6::Network Qt6::Xml Qt6::Concurrent VTextEdit cmark VSyntaxHighlighting qsnote_tree_sitter)
 target_compile_definitions(qsnote PRIVATE APP_VERSION="${APP_VERSION}")
 
-option(QSNOTE_BUILD_PERF "Build the isolated editor benchmark" OFF)
-if (QSNOTE_BUILD_PERF)
-    get_target_property(perf_sources qsnote SOURCES)
-    list(REMOVE_ITEM perf_sources main.cpp)
-    get_target_property(perf_libs qsnote LINK_LIBRARIES)
-    add_executable(qsnote_perf ../tests/perf/EditorBenchmark.cpp ../tests/perf/PreviewBenchmark.cpp ../tests/perf/ExportBenchmark.cpp ../tests/perf/ReaderBenchmark.cpp ../tests/perf/LargeTextPrototype.cpp ${perf_sources})
-    target_include_directories(qsnote_perf PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(qsnote_perf PRIVATE ${perf_libs})
-    target_compile_definitions(qsnote_perf PRIVATE QSNOTE_BUILD_PERF APP_VERSION="${APP_VERSION}")
-endif ()
-
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 file(GLOB_RECURSE QSNOTE_USER_DOCS_INPUTS CONFIGURE_DEPENDS
         "${PROJECT_SOURCE_DIR}/docs/user/*.md"

@@ -1,6 +1,0 @@
-# ed7ea6d-dirty Linux-6.17.0-22-generic-x86_64-with-glibc2.39 x86_64 offscreen GPU=off OS-cache=uncontrolled
-page startup 416.15 ms
-first {"bytes":86825,"deliveryMs":0.99365234375,"domMs":0.39999999944120646,"draws":1,"graphsMs":631.5,"imageMs":0.7999999998137355,"mainKiB":194620,"markdownMs":210.5,"rendererKiB":206164,"replaceMs":0,"totalMs":880.639163}
-edit {"bytes":84263,"deliveryMs":0.72900390625,"draws":0,"graphsMs":0.20000000018626451,"imageMs":0.5,"mainKiB":194784,"markdownMs":190,"rendererKiB":219792,"replaceMs":0.30000000074505806,"totalMs":208.626377}
-40 scroll pairs including debounce 3525 ms
-40 scroll pairs including debounce 3522 ms

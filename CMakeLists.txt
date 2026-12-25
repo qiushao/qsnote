@@ -80,9 +80,3 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(CPACK_PACKAGING_INSTALL_PREFIX "/usr")
     include(CPack)
 endif ()
-
-
-if (QSNOTE_BUILD_PERF)
-    enable_testing()
-    add_subdirectory(tests/perf)
-endif ()

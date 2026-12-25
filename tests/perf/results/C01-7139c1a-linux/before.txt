@@ -1,6 +1,0 @@
-1 light size 678x45 font Noto Sans CJK SC,12,-1,5,400,0,0,0,0,0,0,0,0,0,0,1 pages 1 click/restore ok
-dark size 678x45 font Noto Sans CJK SC,12,-1,5,400,0,0,0,0,0,0,0,0,0,0,1 pages 1 click/restore ok
-warm size 678x45 font Noto Sans CJK SC,12,-1,5,400,0,0,0,0,0,0,0,0,0,0,1 pages 1 click/restore ok
-2 light size 678x45 font Noto Sans CJK SC,12,-1,5,400,0,0,0,0,0,0,0,0,0,0,1 pages 1 click/restore ok
-dark size 678x45 font Noto Sans CJK SC,12,-1,5,400,0,0,0,0,0,0,0,0,0,0,1 pages 1 click/restore ok
-warm size 678x45 font Noto Sans CJK SC,12,-1,5,400,0,0,0,0,0,0,0,0,0,0,1 pages 1 click/restore ok

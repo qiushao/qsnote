@@ -1,6 +1,0 @@
- M src/ui/InplacePreview.cpp
- M tasks.md
- M tests/perf/EditorBenchmark.cpp
- M tests/perf/PreviewBenchmark.cpp
-?? tests/perf/function_plot_cards.py
-?? tests/perf/results/F06b-de3d6c0-linux/

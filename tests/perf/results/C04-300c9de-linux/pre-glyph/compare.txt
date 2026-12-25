@@ -1,4 +1,0 @@
-cards/edit.png: pixels (18, 491, 604, 543), see build-perf/results/C04-300c9de-linux/views/diff/cards/edit.png
-cards/livePreview.png: pixels (18, 128, 656, 544), see build-perf/results/C04-300c9de-linux/views/diff/cards/livePreview.png
-outline/livePreview.png: pixels (19, 120, 125, 196), see build-perf/results/C04-300c9de-linux/views/diff/outline/livePreview.png
-78 comparisons, 3 differences

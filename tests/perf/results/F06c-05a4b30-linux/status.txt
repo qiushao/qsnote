@@ -1,8 +1,0 @@
- M src/ui/MarkdownPreview.cpp
- M src/ui/ReadingView.cpp
- M src/ui/ReadingView.h
- M tasks.md
- M tests/perf/EditorBenchmark.cpp
- M tests/perf/PreviewBenchmark.cpp
-?? tests/perf/function_plot_reading.py
-?? tests/perf/results/F06c-05a4b30-linux/

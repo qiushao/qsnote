@@ -1,7 +1,0 @@
- M src/core/ArticleRenderer.cpp
- M src/core/ArticleRenderer.h
- M tasks.md
- M tests/perf/ArticleProbe.cpp
- M tests/perf/EditorBenchmark.cpp
-?? tests/perf/article_cache.py
-?? tests/perf/results/D05-c757deb-linux/

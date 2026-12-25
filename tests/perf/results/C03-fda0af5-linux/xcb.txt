@@ -1,9 +1,0 @@
-initial dpi 96 scale 1.20 size 1624x108 id 1_inplace-qt-v1-7f3da5bdf44c4c18fd996116e983fad1c09fe1952c32e4178aa663b36602c9ea pixels 21474836482 historyKiB 1375 activeBytes 701568
-width dpi 96 scale 1.20 size 1217x108 id 1_inplace-qt-v1-55492f07a8ac0a991ebfab61b324749f2216065b93e6f886b89813069d5f9a29 pixels 47244640258 historyKiB 1889 activeBytes 525744
-restore dpi 96 scale 1.20 size 1624x108 id 1_inplace-qt-v1-7f3da5bdf44c4c18fd996116e983fad1c09fe1952c32e4178aa663b36602c9ea pixels 21474836482 historyKiB 1889 activeBytes 701568
-zoom dpi 96 scale 1.20 size 1624x117 id 1_inplace-qt-v1-26182d20434d4499e1b5bb80e403839f29104049c052a120c60b0cb6c0d86a6d pixels 94489280514 historyKiB 2632 activeBytes 760032
-font dpi 96 scale 1.20 size 1624x108 id 1_inplace-qt-v1-6822200cd81c873ffb066845a75641833244bcced474f1aca9962fd72a293f75 pixels 115964116994 historyKiB 3318 activeBytes 701568
-dark dpi 96 scale 1.20 size 1624x108 id 1_inplace-qt-v1-e86356e8923f122c5b36b4b7b242646806e1311c0ae1141919f9c5e10075d5ba pixels 137438953474 historyKiB 4004 activeBytes 701568
-warm dpi 96 scale 1.20 size 1624x108 id 1_inplace-qt-v1-225734f6b026ccdfc3b8577fda4c1b751d8d3fe647d4611f8f42cd8a02b31c36 pixels 163208757250 historyKiB 4690 activeBytes 701568
-overflow dpi 96 scale 1.20 size 1624x108 id 1_inplace-qt-v1-225734f6b026ccdfc3b8577fda4c1b751d8d3fe647d4611f8f42cd8a02b31c36 pixels 163208757250 historyKiB 15800 activeBytes 29816640
-retained dpi 96 scale 1.20 size 1624x108 id 1_inplace-qt-v1-225734f6b026ccdfc3b8577fda4c1b751d8d3fe647d4611f8f42cd8a02b31c36 pixels 163208757250 historyKiB 15800 activeBytes 29816640

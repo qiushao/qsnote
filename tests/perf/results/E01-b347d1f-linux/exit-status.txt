@@ -1,8 +1,0 @@
-A05 1
-before 0
-after 8 (hidden WebEngine view after close)
-verify 0
-xcb cycles 0
-snapshots 0
-risk 0
-qsnote_user_docs 0

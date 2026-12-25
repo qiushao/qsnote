@@ -1,9 +1,0 @@
-1/5 Test  #4: web_preview ......................   Passed    9.65 sec
-2/5 Test  #5: card_cache .......................   Passed    4.28 sec
-3/5 Test  #6: inplace_preview ..................   Passed    5.25 sec
-7: Preview focus and context menu passed
-7: cycle 40 main 225212 KiB renderer 138720 KiB processes 4 pending 0 stale 0
-4/5 Test  #7: preview_cycles ...................   Passed    7.70 sec
-5/5 Test #18: startup_session ..................   Passed    1.40 sec
-The following tests passed:
-100% tests passed, 0 tests failed out of 5

@@ -1,8 +1,0 @@
-Internal ctest changing into directory: /home/qiushao/sources/clion-projects/qsnote/build-perf
-Test project /home/qiushao/sources/clion-projects/qsnote/build-perf
-    Start 21: article_export
-1/1 Test #21: article_export ...................   Passed    9.03 sec
-
-100% tests passed, 0 tests failed out of 1
-
-Total Test time (real) =   9.03 sec

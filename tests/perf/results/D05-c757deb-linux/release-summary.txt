@@ -1,3 +1,0 @@
-[100%] Built target qsnote
-[100%] Generating static HTML user documentation with qsnote...
-[100%] Built target qsnote_user_docs

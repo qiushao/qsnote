@@ -1,6 +1,0 @@
-pid 31164 kind plain tabs 3
-read 3 edit 3 restored 2 closed 3
-pid 31244 kind cpp tabs 3
-read 3 edit 3 restored 2 closed 3
-pid 31384 kind math tabs 3
-read 3 edit 3 restored 2 closed 3

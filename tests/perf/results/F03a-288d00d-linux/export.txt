@@ -1,4 +1,0 @@
-article_export Passed
-chm_export Passed
-render_docs Passed
-3/3 Passed

@@ -1,3 +1,0 @@
-cross.md canonical DOM identical
-ids.md canonical DOM identical
-missing.md canonical DOM identical

@@ -1,8 +1,0 @@
-table-qt.txt page 1 rows 30 ['Row001'] ['Row030'] header True
-table-qt.txt page 2 rows 34 ['Row031'] ['Row064'] header True
-table-qt.txt page 3 rows 16 ['Row065'] ['Row080'] header True
-table-web.txt page 1 rows 0 [] [] header False
-table-web.txt page 2 rows 22 ['Row001'] ['Row022'] header True
-table-web.txt page 3 rows 25 ['Row023'] ['Row047'] header True
-table-web.txt page 4 rows 25 ['Row048'] ['Row072'] header True
-table-web.txt page 5 rows 8 ['Row073'] ['Row080'] header True

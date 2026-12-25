@@ -1,2 +1,0 @@
-cards/edit.png identical to C04
-cards/livePreview.png identical to C04

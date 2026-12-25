@@ -1,5 +1,0 @@
-# d538bac-dirty Linux-6.17.0-22-generic-x86_64-with-glibc2.39 x86_64 offscreen GPU=off OS-cache=uncontrolled
-native reading 702x554 line 80
-native full 567x800 line 80
-native restored 702x554 line 80
-Editor line 80, selection, source and undo OK

@@ -1,5 +1,0 @@
-#0  0x00005555557048f0 in InplacePreview::ensurePage() ()
-#1  0x0000555555708248 in InplacePreview::renderNext() ()
-#2  0x00007fffeb583d9b in ??? () at /lib/x86_64-linux-gnu/libQt6Core.so.6
-#3  0x00007fffeb58ed6d in QTimer::timeout(QTimer::QPrivateSignal) () at /lib/x86_64-linux-gnu/libQt6Core.so.6
-#4  0x00007fffeb576576 in QObject::event(QEvent*) () at /lib/x86_64-linux-gnu/libQt6Core.so.6

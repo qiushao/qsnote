@@ -1,5 +1,0 @@
-The following NEW packages will be installed:
-  qsnote
-0 upgraded, 1 newly installed, 0 to remove and 755 not upgraded.
-Inst qsnote (1.0.10 local-deb [amd64])
-Conf qsnote (1.0.10 local-deb [amd64])

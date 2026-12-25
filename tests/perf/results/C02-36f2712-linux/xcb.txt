@@ -1,5 +1,0 @@
-indent size 678x114 requests 0 pages 0
-fence size 678x152 requests 0 pages 0
-label size 678x152 requests 0 pages 0
-long size 678x176 requests 1 pages 1
-cpp size 678x128 requests 1 pages 1

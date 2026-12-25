@@ -1,8 +1,0 @@
- M src/ui/MarkdownPreview.cpp
- M src/ui/ReadingView.cpp
- M src/ui/ReadingView.h
- M tasks.md
- M tests/perf/EditorBenchmark.cpp
- M tests/perf/PreviewBenchmark.cpp
- M tests/perf/run.py
-?? tests/perf/results/E04a-da22657-linux/

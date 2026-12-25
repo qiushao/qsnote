@@ -22,11 +22,6 @@ public:
     static QString html(const QDomDocument &document);
 
 private:
-#ifdef QSNOTE_BUILD_PERF
-    friend int probeArticleCache();
-    friend int probeArticles(bool filters, bool forceWeb);
-    friend int probePyplotExport(bool forceWeb);
-#endif
     [[nodiscard]] QByteArray cacheKey(const QString &markdown) const;
     [[nodiscard]] QString cachePath(const QString &documentId) const;
     bool renderPlantUml(const QVariantList &sources, QJsonObject &plantUml, QString *error);

@@ -1,3 +1,0 @@
-$$
-\unknowncommand{x}
-$$

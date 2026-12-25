@@ -23,14 +23,6 @@ public:
     void setRenderingActive(bool active, bool split);
     void refresh();
     void setPyplotContext(const QString &root, const QString &directory);
-#ifdef QSNOTE_BUILD_PERF
-    [[nodiscard]] qsizetype historyKiB() const { return cache_.totalCost(); }
-    [[nodiscard]] qint64 activeBytes() const {
-        qint64 total = 0;
-        for (const auto &image : activeImages_) total += image.pixmap.width() * qint64(image.pixmap.height()) * 4;
-        return total;
-    }
-#endif
     [[nodiscard]] bool isBusy() const {
         return runningGeneration_ >= 0 || renderTimer_.isActive() || publishTimer_.isActive() || resizeTimer_.isActive() || next_ < requests_.size();
     }

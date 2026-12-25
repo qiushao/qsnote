@@ -1,2 +1,0 @@
-# d538bac-dirty Linux-6.17.0-22-generic-x86_64-with-glibc2.39 x86_64 offscreen GPU=off OS-cache=uncontrolled
-native local URL and fragment OK, zoom open/close OK, code 16 UTF-16 units, anchor line 50

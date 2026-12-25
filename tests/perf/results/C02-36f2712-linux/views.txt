@@ -1,6 +1,0 @@
-book blocks 6 reading 702x554 editor 698x554 export html
-cards blocks 15 reading 702x554 editor 698x554 export html
-diagrams blocks 20 reading 702x554 editor 698x554 export html
-error blocks 7 reading 702x554 editor 698x554 export strict-error
-outline blocks 16 reading 702x554 editor 698x554 export html
-long blocks 582 reading 702x554 editor 698x554 export html
