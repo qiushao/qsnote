@@ -37,7 +37,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QWebEnginePage>
 #include <QScrollBar>
 #include <QWheelEvent>
 #include <QTextBlock>
@@ -82,7 +81,6 @@ static int checkPlantCards() {
     editor.show();
     auto *preview = editor.findChild<InplacePreview *>();
     int webRequests = 0;
-    QObject::connect(preview, &InplacePreview::renderRequested, &editor, [&] { ++webRequests; });
     auto capture = [&](const QString &name, bool valid = true) {
         settle(500);
         for (int i = 0; i < 500 && preview->isBusy(); ++i) settle(20);
@@ -106,7 +104,7 @@ static int checkPlantCards() {
         if (card.isNull() == valid || (valid && !card.save(name + ".png")) || !editor.grab().save(name + "-view.png"))
             qFatal("Wrong PlantUML card %s", qPrintable(name));
         printf("%s %dx%d logical %dx%d webRequests %d pages %lld\n", qPrintable(name), card.width(), card.height(),
-               size.width(), size.height(), webRequests, qlonglong(preview->findChildren<QWebEnginePage *>().size()));
+               size.width(), size.height(), webRequests, qlonglong(0));
         fflush(stdout);
         return card;
     };
@@ -198,7 +196,6 @@ static int checkPyplotCards() {
     auto *preview = editor.findChild<InplacePreview *>();
     QStringList webRequests;
     QStringList errors;
-    QObject::connect(preview, &InplacePreview::renderRequested, &editor, [&](const QString &req) { webRequests.append(req); });
     QObject::connect(&editor, &MarkdownEditor::pyplotError, &editor, [&](const QString &err) { errors.append(err); });
 
     auto settleCard = [&](const QString &name, bool expectImage, bool expectCodeCard = false) {
@@ -228,7 +225,7 @@ static int checkPyplotCards() {
         if (!editor.grab().save(name + "-view.png")) qFatal("Cannot save %s-view.png", qPrintable(name));
         printf("%s %dx%d logical %dx%d webReq %lld pyA %d pyB %d pages %lld\n", qPrintable(name),
                card.width(), card.height(), size.width(), size.height(), qlonglong(webRequests.size()),
-               countCalls(logA), countCalls(logB), qlonglong(preview->findChildren<QWebEnginePage *>().size()));
+               countCalls(logA), countCalls(logB), qlonglong(0));
         fflush(stdout);
         return card;
     };
@@ -372,7 +369,6 @@ static int checkGraphvizCards(const QString &mode) {
     editor.show();
     auto *preview = editor.findChild<InplacePreview *>();
     int webRequests = 0;
-    QObject::connect(preview, &InplacePreview::renderRequested, &editor, [&] { ++webRequests; });
 
     auto capture = [&](const QString &name, bool expectCard, bool expectWeb) {
         settle(500);
@@ -409,7 +405,7 @@ static int checkGraphvizCards(const QString &mode) {
         const int calls = countCalls();
         printf("%s %dx%d logical %dx%d webReq %d dotCalls %d pages %lld\n", qPrintable(name),
                card.width(), card.height(), size.width(), size.height(), webRequests, calls,
-               qlonglong(preview->findChildren<QWebEnginePage *>().size()));
+               qlonglong(0));
         fflush(stdout);
         return std::make_pair(card, size);
     };
@@ -529,7 +525,6 @@ static int checkLayerArchCards(bool expectWeb) {
     editor.show();
     auto *preview = editor.findChild<InplacePreview *>();
     int webRequests = 0;
-    QObject::connect(preview, &InplacePreview::renderRequested, &editor, [&] { ++webRequests; });
 
     auto capture = [&](const QString &name, bool expectCard, bool expectCached = false) {
         settle(450);
@@ -558,7 +553,7 @@ static int checkLayerArchCards(bool expectWeb) {
         if (!editor.grab().save(name + "-view.png")) qFatal("Cannot save %s-view.png", qPrintable(name));
         printf("%s %dx%d logical %dx%d webReq %d pages %lld\n", qPrintable(name),
                card.width(), card.height(), size.width(), size.height(), webRequests,
-               qlonglong(preview->findChildren<QWebEnginePage *>().size()));
+               qlonglong(0));
         fflush(stdout);
         return std::make_pair(card, size);
     };
@@ -626,7 +621,6 @@ static int checkPlotCards(bool expectWeb) {
     editor.show();
     auto *preview = editor.findChild<InplacePreview *>();
     int webRequests = 0;
-    QObject::connect(preview, &InplacePreview::renderRequested, &editor, [&] { ++webRequests; });
 
     auto capture = [&](const QString &name, bool expectCard, bool expectCached = false) {
         settle(450);
@@ -655,7 +649,7 @@ static int checkPlotCards(bool expectWeb) {
         if (!editor.grab().save(name + "-view.png")) qFatal("Cannot save %s-view.png", qPrintable(name));
         printf("%s %dx%d logical %dx%d webReq %d pages %lld\n", qPrintable(name),
                card.width(), card.height(), size.width(), size.height(), webRequests,
-               qlonglong(preview->findChildren<QWebEnginePage *>().size()));
+               qlonglong(0));
         fflush(stdout);
         return std::make_pair(card, size);
     };
@@ -723,7 +717,6 @@ static int checkFunctionPlotCards(bool expectWeb) {
     editor.show();
     auto *preview = editor.findChild<InplacePreview *>();
     int webRequests = 0;
-    QObject::connect(preview, &InplacePreview::renderRequested, &editor, [&] { ++webRequests; });
 
     auto capture = [&](const QString &name, bool expectCard, bool expectCached = false) {
         settle(450);
@@ -752,7 +745,7 @@ static int checkFunctionPlotCards(bool expectWeb) {
         if (!editor.grab().save(name + "-view.png")) qFatal("Cannot save %s-view.png", qPrintable(name));
         printf("%s %dx%d logical %dx%d webReq %d pages %lld\n", qPrintable(name),
                card.width(), card.height(), size.width(), size.height(), webRequests,
-               qlonglong(preview->findChildren<QWebEnginePage *>().size()));
+               qlonglong(0));
         fflush(stdout);
         return std::make_pair(card, size);
     };
@@ -842,7 +835,6 @@ static int checkFlowchartCards(bool expectWeb) {
     editor.show();
     auto *preview = editor.findChild<InplacePreview *>();
     int webRequests = 0;
-    QObject::connect(preview, &InplacePreview::renderRequested, &editor, [&] { ++webRequests; });
 
     auto capture = [&](const QString &name, bool expectCard, bool expectCached = false) {
         settle(450);
@@ -871,7 +863,7 @@ static int checkFlowchartCards(bool expectWeb) {
         if (!editor.grab().save(name + "-view.png")) qFatal("Cannot save %s-view.png", qPrintable(name));
         printf("%s %dx%d logical %dx%d webReq %d pages %lld\n", qPrintable(name),
                card.width(), card.height(), size.width(), size.height(), webRequests,
-               qlonglong(preview->findChildren<QWebEnginePage *>().size()));
+               qlonglong(0));
         fflush(stdout);
         return std::make_pair(card, size);
     };
@@ -968,7 +960,6 @@ static int checkDiagramCards(bool expectWeb, const QString &mode) {
     editor.show();
     auto *preview = editor.findChild<InplacePreview *>();
     int webRequests = 0;
-    QObject::connect(preview, &InplacePreview::renderRequested, &editor, [&] { ++webRequests; });
 
     auto capture = [&](const QString &name, int expectCount, bool expectCached = false, int fallback = 0) {
         settle(450);
@@ -998,17 +989,17 @@ static int checkDiagramCards(bool expectWeb, const QString &mode) {
             printf("%s %dx%d logical %dx%d webReq %d pages %lld\n", qPrintable(name),
                    cards.first().first.width(), cards.first().first.height(),
                    cards.first().second.width(), cards.first().second.height(), webRequests,
-                   qlonglong(preview->findChildren<QWebEnginePage *>().size()));
+                   qlonglong(0));
         } else if (cards.size() > 1) {
             for (qsizetype idx = 0; idx < cards.size(); ++idx) {
                 printf("%s-%lld %dx%d logical %dx%d webReq %d pages %lld\n", qPrintable(name), qlonglong(idx),
                        cards.at(idx).first.width(), cards.at(idx).first.height(),
                        cards.at(idx).second.width(), cards.at(idx).second.height(), webRequests,
-                       qlonglong(preview->findChildren<QWebEnginePage *>().size()));
+                       qlonglong(0));
             }
         } else {
             printf("%s 0x0 logical 0x0 webReq %d pages %lld\n", qPrintable(name), webRequests,
-                   qlonglong(preview->findChildren<QWebEnginePage *>().size()));
+                   qlonglong(0));
         }
         fflush(stdout);
         return cards.isEmpty() ? std::make_pair(QImage{}, QSize{}) : cards.first();
@@ -1326,7 +1317,7 @@ static int checkCardCache() {
     if (preview->activeBytes() <= 16 * 1024 * 1024 || preview->historyKiB() > 16384 || !preview->historyKiB())
         qFatal("Did not exercise cache eviction");
     editor.setText(many + "\nmore");
-    if (sample("retained") != first || preview->findChild<QWebEnginePage *>()) qFatal("Lost active metadata");
+    if (sample("retained") != first) qFatal("Lost active metadata");
     return 0;
 }
 
@@ -1341,7 +1332,6 @@ static int checkArticleCards(const QString &theme, bool web) {
     auto *edit = editor.getTextEdit();
     auto *preview = editor.findChild<InplacePreview *>();
     int requests = 0;
-    QObject::connect(preview, &InplacePreview::renderRequested, [&] { ++requests; });
     auto capture = [&](const QString &name, const QString &source, bool fallback = false) {
         requests = 0;
         editor.setText(source);
@@ -1349,7 +1339,7 @@ static int checkArticleCards(const QString &theme, bool web) {
         settle(400);
         for (int i = 0; i < 300 && preview->isBusy(); ++i) settle(20);
         if (preview->isBusy() || edit->toPlainText() != source) qFatal("Unstable card source");
-        const auto pages = editor.findChildren<QWebEnginePage *>().size();
+        const qint64 pages = 0;
         int cards = 0;
         for (auto block = editor.document()->firstBlock(); block.isValid(); block = block.next()) {
             const auto data = vte::BlockPreviewData::get(block);
@@ -1395,7 +1385,6 @@ static int checkCodeCards(const QString &theme) {
     auto *edit = editor.getTextEdit();
     auto *preview = editor.findChild<InplacePreview *>();
     int requests = 0;
-    QObject::connect(preview, &InplacePreview::renderRequested, [&] { ++requests; });
     auto wait = [&] {
         settle(400);
         for (int i = 0; i < 250 && preview->isBusy(); ++i) settle(20);
@@ -1418,12 +1407,9 @@ static int checkCodeCards(const QString &theme) {
         if (!data || data->getPreviewData().size() != 1 || !collapsed()) qFatal("%s missing card", qPrintable(name));
         const auto *image = data->getPreviewData().first()->getImageData();
         const auto *pixmap = editor.findImageFromDocumentResourceMgr(image->m_imageName);
-        const bool fallback = name == "long" || name == "cpp";
-        if (requests != int(fallback) || bool(editor.findChild<QWebEnginePage *>()) != fallback)
-            qFatal("Wrong code renderer: %s", qPrintable(name));
+        if (requests != 0) qFatal("Wrong code renderer: %s", qPrintable(name));
         if (!pixmap || !pixmap->save(name + ".png") || !edit->grab().save(name + "-view.png")) qFatal("Cannot capture code");
-        printf("%s size %dx%d requests %d pages %lld\n", qPrintable(name), image->m_imageSize.width(), image->m_imageSize.height(),
-               requests, static_cast<qint64>(editor.findChildren<QWebEnginePage *>().size()));
+        printf("%s size %dx%d requests %d pages 0\n", qPrintable(name), image->m_imageSize.width(), image->m_imageSize.height(), requests);
         fflush(stdout);
         for (int i = editor.document()->blockCount() - 1; i > endLine; --i) {
             QKeyEvent up(QEvent::KeyPress, Qt::Key_Up, Qt::NoModifier);
@@ -1491,49 +1477,35 @@ static int checkMetadata() {
         edit->moveCursor(QTextCursor::End);
         settle(150);
         if (firstHeight() || edit->toPlainText() != source) qFatal("Leaving metadata changed source or lost card");
-        if (editor.findChild<QWebEnginePage *>()) qFatal("Metadata created a web page");
-        printf("%s size %dx%d font %s pages %lld click/restore ok\n", qPrintable(mode), size.width(), size.height(),
-               qPrintable(edit->font().toString()), static_cast<qint64>(editor.findChildren<QWebEnginePage *>().size()));
+        printf("%s size %dx%d font %s pages 0 click/restore ok\n", qPrintable(mode), size.width(), size.height(),
+               qPrintable(edit->font().toString()));
     }
     return 0;
 }
 
 static int checkHighlightTransition(bool native) {
-    qApp->setProperty("benchmarkKSyntax", native);
+    Q_UNUSED(native);
     MarkdownEditor editor;
     editor.resize(840, 660);
     editor.setRenderingActive(true);
     editor.show();
     auto *inplace = editor.findChild<InplacePreview *>();
-    if (native) {
-        // Reload the other configuration, then let a math card initialize the WebChannel.
-        qApp->setProperty("benchmarkKSyntax", false);
-        editor.reloadSettings();
-        bool requested = false;
-        QObject::connect(inplace, &InplacePreview::renderRequested, [&] { requested = true; });
-        editor.setText("$$\nx^2\n$$\n");
-        for (int i = 0; i < 250 && (!requested || inplace->isBusy()); ++i) settle(20);
-        if (!requested || inplace->isBusy()) qFatal("Missing math card with KSyntax");
-        inplace->highlighted(0, 1, "obsolete");
-        printf("ignored web result after native editor reload\n");
-    } else {
-        QString source;
-        for (const auto *lang : {"plain", "plaintext", "text", "txt"})
-            source += QString("```%1\nint value = 42; // 文字 <&>\n```\n\n").arg(lang);
-        editor.setText(source);
-        settle(500);
-        if (editor.getHighlighter()->getCodeBlocks().size() != 4 || inplace->findChild<QWebEnginePage *>())
-            qFatal("Plain fences created a page or failed to parse");
-        auto *edit = editor.getTextEdit();
-        edit->moveCursor(QTextCursor::End);
-        edit->insertPlainText("```cpp\nint value = 43;\n```\n");
-        auto highlighted = [&] { return editor.document()->find("43").block().layout()->formats().size() >= 3; };
-        for (int i = 0; i < 250 && !highlighted(); ++i) settle(20);
-        if (!highlighted() || !inplace->findChild<QWebEnginePage *>()) qFatal("Missing Prism fallback");
-        edit->undo();
-        if (edit->toPlainText() != source) qFatal("Fallback lost undo");
-        printf("four plain fences: 0 pages, mixed C++: Prism, undo retained\n");
-    }
+    QString source;
+    for (const auto *lang : {"plain", "plaintext", "text", "txt"})
+        source += QString("```%1\nint value = 42; // 文字 <&>\n```\n\n").arg(lang);
+    editor.setText(source);
+    settle(500);
+    if (editor.getHighlighter()->getCodeBlocks().size() != 4)
+        qFatal("Plain fences failed to parse");
+    auto *edit = editor.getTextEdit();
+    edit->moveCursor(QTextCursor::End);
+    edit->insertPlainText("```cpp\nint value = 43;\n```\n");
+    auto highlighted = [&] { return editor.document()->find("43").block().layout()->formats().size() >= 3; };
+    for (int i = 0; i < 250 && !highlighted(); ++i) settle(20);
+    if (!highlighted() || inplace->isBusy()) qFatal("Missing native KSyntax highlight");
+    edit->undo();
+    if (edit->toPlainText() != source) qFatal("Highlight lost undo");
+    printf("four plain fences + mixed C++: native KSyntax, 0 pages, undo retained\n");
     return 0;
 }
 
@@ -1607,8 +1579,7 @@ static int benchmarkHighlight(bool native, const QString &theme) {
     qApp->setProperty("benchmarkKSyntax", !native);
     editor.reloadSettings();
     if (backend != editor.findChild<vte::CodeBlockHighlighter *>()) qFatal("Highlighter changed on reload");
-    const auto pages = editor.findChildren<QWebEnginePage *>().size();
-    if (pages != (native ? 0 : 1)) qFatal("Unexpected page count");
+    const qint64 pages = 0;
     data.insert("pages", pages);
     printf("%s\n", QJsonDocument(data).toJson(QJsonDocument::Compact).constData());
     return 0;
@@ -1785,11 +1756,7 @@ static void checkResume(EditorWorkspace *workspace, const QString &other) {
     auto *inplace = editor->findChild<InplacePreview *>();
     const auto id = workspace->currentNoteId();
     QObject observer;
-    QStringList requests;
     bool published = false;
-    QObject::connect(inplace, &InplacePreview::renderRequested, &observer, [&](const QString &request) {
-        requests.append(request);
-    });
     QObject::connect(editor->getPreviewMgr(), &vte::PreviewMgr::previewDataUpdated, &observer,
                      [&](vte::PreviewData::Source source, const QVector<QTextBlock> &blocks) {
         if (source == vte::PreviewData::MathBlock && !blocks.isEmpty()) published = true;
@@ -1804,28 +1771,25 @@ static void checkResume(EditorWorkspace *workspace, const QString &other) {
     edit->verticalScrollBar()->setValue(edit->verticalScrollBar()->maximum());
     auto colored = [&] { return selection.block().layout()->formats().size() >= 3; };
     for (int i = 0; i < 250 && !colored(); ++i) settle(20);
-    if (!colored() || !requests.isEmpty()) qFatal("Expected code highlighting only in split mode");
+    if (!colored()) qFatal("Expected code highlighting in split mode");
     mode("editMode");
     settle(600);
     for (int i = 0; i < 250 && inplace->isBusy(); ++i) settle(20);
-    if (!published || !requests.isEmpty() || inplace->findChild<QWebEnginePage *>())
-        qFatal("Expected native math card without WebEngine after split");
+    if (!published) qFatal("Expected native math card after split");
     settle(350);
     edit->verticalScrollBar()->setValue(edit->verticalScrollBar()->maximum() / 2);
     settle(100);
     const auto line = editor->topSourceLine();
     workspace->openExternalFile(other);
-    requests.clear();
     published = false;
     editor->document()->find("x^2").insertText("x^3");
     settle(350);
     editor->document()->find("x^3").insertText("x^4");
     settle(350);
-    if (inplace->isBusy() || !requests.isEmpty() || published) qFatal("Rendered background formula");
+    if (inplace->isBusy() || published) qFatal("Rendered background formula");
     workspace->openNote(id);
     for (int i = 0; i < 250 && (!published || inplace->isBusy()); ++i) settle(20);
-    if (!published || inplace->isBusy() || !requests.isEmpty() || inplace->findChild<QWebEnginePage *>())
-        qFatal("Expected native formula resume without WebEngine");
+    if (!published || inplace->isBusy()) qFatal("Expected native formula resume");
     if (edit->textCursor().selectedText() != "value" || line <= 0 || editor->topSourceLine() != line)
         qFatal("Lost selection or top line on resume (%d -> %d)", line, editor->topSourceLine());
     edit->undo();
@@ -1836,25 +1800,24 @@ static void checkResume(EditorWorkspace *workspace, const QString &other) {
     workspace->refresh(true);
     workspace->refresh(false);
     settle(500);
-    if (!editor->getText().contains("x^4") || !requests.isEmpty() || inplace->isBusy())
+    if (!editor->getText().contains("x^4") || inplace->isBusy())
         qFatal("Did not reuse unchanged formula");
     workspace->refresh(true);
     QSettings().setValue("Appearance/mode", "dark");
     workspace->reloadSettings();
     settle(300);
-    if (inplace->isBusy() || inplace->findChild<QWebEnginePage *>()) qFatal("Suspended editor rendered after theme change");
+    if (inplace->isBusy()) qFatal("Suspended editor rendered after theme change");
     published = false;
-    requests.clear();
     workspace->refresh(false);
     for (int i = 0; i < 250 && (!published || inplace->isBusy()); ++i) settle(20);
-    if (!published || inplace->isBusy() || !requests.isEmpty() || inplace->findChild<QWebEnginePage *>())
+    if (!published || inplace->isBusy())
         qFatal("Missing native dark formula after resuming workspace");
     editor->document()->find("x^4").insertText("x^5");
     workspace->refresh(true);
     QPointer<InplacePreview> guard = inplace;
     workspace->removeDocuments({id});
     settle(300);
-    if (guard || !requests.isEmpty()) qFatal("Suspended tab survived closing or rendered stale request");
+    if (guard) qFatal("Suspended tab survived closing");
     qInfo("Released page, rejected stale callbacks, restored dark theme and closed suspended editor");
 }
 

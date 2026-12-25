@@ -53,9 +53,8 @@ echo "==> Deploying Qt frameworks with macdeployqt (silent for a couple of minut
 macdeployqt qsnote.app "-qmldir=${projectDir}/src/resources/reader" -no-plugins "${pluginArgs[@]}"
 echo "==> Preparing $arch runtime"
 du -sh qsnote.app
-# Remove development resources and unused QML modules. Keep all Chromium locales,
-# high-DPI assets, and the native macOS/Fusion/Basic QML controls used by the PDF viewer.
-find qsnote.app/Contents/Frameworks/QtWebEngineCore.framework -type f -name qtwebengine_devtools_resources.pak -delete
+# Remove development resources and unused QML modules. Keep the native
+# macOS/Fusion/Basic QML controls used by the PDF viewer.
 find qsnote.app/Contents/Frameworks -type f -name '*.prl' -delete
 find qsnote.app/Contents/Resources/qml -type f -name '*.qmltypes' -delete
 for unusedQml in \
@@ -110,7 +109,6 @@ def resolve_bundled(dep: str):
 
 roots = [
     app / "MacOS/qsnote",
-    frameworks / "QtWebEngineCore.framework/Helpers/QtWebEngineProcess.app/Contents/MacOS/QtWebEngineProcess",
 ]
 for directory in (app / "PlugIns", app / "Resources/qml"):
     if directory.is_dir():
@@ -193,10 +191,11 @@ done < <(find qsnote.app/Contents/Frameworks -maxdepth 1 -type f -name 'libVText
 
 test -f qsnote.app/Contents/Resources/licenses/vtextedit/COPYING.LESSER
 test -f qsnote.app/Contents/Resources/licenses/chmlib/COPYING
+test -f qsnote.app/Contents/Resources/licenses/litehtml/LICENSE
+test -f qsnote.app/Contents/Resources/licenses/gumbo/LICENSE
+test -f qsnote.app/Contents/Resources/licenses/katex/LICENSE
 test -f qsnote.app/Contents/Resources/qml/QtQuick/Pdf/qmldir
-test -d qsnote.app/Contents/Frameworks/QtWebEngineCore.framework
-test -f qsnote.app/Contents/Frameworks/QtWebEngineCore.framework/Resources/qtwebengine_resources.pak
-test -x qsnote.app/Contents/Frameworks/QtWebEngineCore.framework/Helpers/QtWebEngineProcess.app/Contents/MacOS/QtWebEngineProcess
+test ! -d qsnote.app/Contents/Frameworks/QtWebEngineCore.framework
 test -x qsnote.app/Contents/MacOS/qsnote
 test -f qsnote.app/Contents/Resources/qsnote.icns
 test -f qsnote.app/Contents/Resources/docs/index.html

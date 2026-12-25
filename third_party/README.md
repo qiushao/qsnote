@@ -47,14 +47,9 @@ SHA256 记录在 `tree-sitter/sources.json`。
 
 上游源码、测试和文档均保留，便于后续对照更新。
 
-## VNote 阅读器资源
+## KaTeX 数学字体
 
-`vnote-web/` 直接复制自用户提供的 VNote
-`0802f7e6ea1dcaee88e0851898c5f399efbb8310` 的 `src/data/extra/web/js/`。
-保留 markdown-it 及扩展、KaTeX 字体与许可证、Mermaid、Flowchart/Raphaël、
-WaveDrom、Viz.js、Prism 的原始文件和内嵌版权说明；本地未改动这些 JS 库。
-`vnote-web.qrc` 把资源编入程序，运行不依赖 CDN。宿主渲染与通信代码位于
-`src/resources/web` 和 `src/ui/MarkdownPreview.*`。
+原生公式排版引擎（`src/core/MathRenderer.*`）使用来自 [KaTeX](https://github.com/KaTeX/KaTeX)（MIT 许可证）的 20 个 `.ttf` 数学字体文件，直接打包在 `src/resources/fonts/katex/`（经由 `src/resources/math-fonts.qrc` 嵌入程序），不依赖任何浏览器引擎或 JS，许可证随应用分发。
 
 ### VTextEdit 折叠优化记录
 

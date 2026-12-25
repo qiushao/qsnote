@@ -38,13 +38,9 @@
 #include <QTimer>
 #include <QTreeWidget>
 #include <QVBoxLayout>
-#include <QWebEngineScript>
-#include <QWebEngineView>
 
 QString readFixture(const QString &fileName);
 void saveFixture(const QString &fileName, const QString &text);
-QWebEngineView &webView(MarkdownPreview &preview);
-QVariant evaluate(QWebEngineView &view, const QString &code);
 double render(MarkdownPreview &view, const QString &text, const QString &id);
 void waitForEvents(int ms);
 
@@ -62,21 +58,6 @@ static void candidate(const QString &name, QSize size, const QString &text, bool
     painter.end();
     if (!image.save(name + "-qt.png")) qFatal("Cannot save Qt output");
     saveFixture(name + "-qt.txt", doc.toPlainText());
-}
-
-static void captureBrowser(QWebEngineView *view, const QString &name) {
-    if (!view) qFatal("No browser for %s", qPrintable(name));
-    QEventLoop loop;
-    bool loaded = false;
-    QObject::connect(view, &QWebEngineView::loadFinished, &loop, [&](bool ok) {
-        loaded = ok;
-        loop.quit();
-    });
-    QTimer::singleShot(10000, &loop, &QEventLoop::quit);
-    loop.exec();
-    if (!loaded) qFatal("Cannot load %s", qPrintable(name));
-    waitForEvents(250);
-    if (!view->grab().save(name + "-web.png")) qFatal("Cannot save browser screenshot");
 }
 
 static void table() {
@@ -100,42 +81,24 @@ static void table() {
 }
 
 int riskProbe() {
-    qApp->setProperty("nativeReading", false);
     MarkdownPreview view;
     view.resize(460, 260);
     view.show();
-    auto &web = webView(view);
     for (const QString &name : {"mixed", "matrix", "labels"}) {
         const auto text = readFixture(name + ".md");
         render(view, text, name);
-        waitForEvents(250);
-        if (!view.grab().save(name + "-web.png")) qFatal("Cannot save reading screenshot");
-        saveFixture(name + "-web.html", evaluate(web, "document.querySelector('#content').innerHTML").toString());
+        waitForEvents(100);
+        if (!view.grab().save(name + "-native.png")) qFatal("Cannot save reading screenshot");
         candidate(name, view.size(), text, true);
     }
-    const auto svg = evaluate(web, "document.querySelector('.diagram svg').outerHTML").toString();
-    saveFixture("labels.svg", svg);
-    QSvgRenderer renderer(svg.toUtf8());
-    if (renderer.isValid()) {
-        QImage image(view.size(), QImage::Format_RGB32);
-        image.fill(Qt::white);
-        QPainter painter(&image);
-        const auto rect = evaluate(web, R"JS((() => {
-            const r = document.querySelector('.diagram svg').getBoundingClientRect();
-            return [r.x, r.y, r.width, r.height];
-        })())JS").toList();
-        renderer.render(&painter, QRectF(rect.at(0).toDouble(), rect.at(1).toDouble(), rect.at(2).toDouble(), rect.at(3).toDouble()));
-        painter.end();
-        if (!image.save("labels-svg.png")) qFatal("Cannot save rendered SVG");
-    }
-    printf("QSvgRenderer valid %d\n", renderer.isValid());
     view.hide();
     table();
 
     EbookReader reader(QDir::current().absoluteFilePath("css.epub"), nullptr);
     reader.resize(460, 260);
     reader.show();
-    captureBrowser(reader.findChild<QWebEngineView *>(), "chapter");
+    waitForEvents(50);
+    if (auto *lite = reader.findChild<LiteHtmlWidget *>()) lite->grab().save("chapter-native.png");
     candidate("chapter", reader.size(), readFixture("chapter.xhtml"), false);
     reader.hide();
 
@@ -149,55 +112,22 @@ int riskProbe() {
     QString error;
     if (!dialog.start(&error, false)) qFatal("Cannot start site: %s", qPrintable(error));
     dialog.show();
-    if (dialog.findChild<QWebEngineView *>()) qFatal("SitePreviewDialog unexpectedly created WebEngineView");
     printf("site preview url %s\n", qPrintable(dialog.url().toString()));
     candidate("site", dialog.size(), readFixture("public/index.html"), false);
     return 0;
 }
 
 int probeMermaid() {
-    qApp->setProperty("nativeReading", false);
     MarkdownPreview view;
     view.resize(900, 760);
     view.show();
-    auto &web = webView(view);
     for (const auto &file : QDir().entryList({"*.md"}, QDir::Files, QDir::Name)) {
         const auto name = file.chopped(3);
         render(view, readFixture(file), name);
-        waitForEvents(250);
-        const auto result = evaluate(web, R"JS((() => {
-            const root = document.querySelector('.qsnote-article');
-            const svg = root.querySelector('.diagram svg');
-            if (!svg) return JSON.stringify({error: root.querySelector('.render-error')?.textContent,
-                                             source: root.querySelector('pre code')?.textContent});
-            const rect = el => {
-                const r = el.getBoundingClientRect();
-                return [r.x, r.y, r.width, r.height];
-            };
-            const labels = [...svg.querySelectorAll('text,tspan.text-inner-tspan')].map(el => {
-                const font = getComputedStyle(el);
-                return {text: el.textContent, rect: rect(el), family: font.fontFamily,
-                        size: font.fontSize, style: font.fontStyle, weight: font.fontWeight};
-            });
-            return JSON.stringify({rect: rect(svg), viewBox: svg.getAttribute('viewBox'), labels});
-        })())JS").toString();
-        saveFixture(name + ".json", result);
-        saveFixture(name + ".html", evaluate(web, "document.querySelector('.qsnote-article').outerHTML").toString());
+        waitForEvents(100);
         if (!view.grab().save(name + ".png")) qFatal("Cannot capture Mermaid preview");
     }
     return 0;
-}
-
-static QVariant evaluateWorld(QWebEnginePage &page, const QString &code) {
-    QEventLoop loop;
-    QVariant result;
-    page.runJavaScript(code, QWebEngineScript::ApplicationWorld, [&](const QVariant &value) {
-        result = value;
-        loop.quit();
-    });
-    QTimer::singleShot(5000, &loop, &QEventLoop::quit);
-    loop.exec();
-    return result;
 }
 
 int probeSitePreview() {
@@ -235,7 +165,6 @@ int probeSitePreview() {
             SitePreviewDialog dialog(book, &host);
             if (!dialog.start(&error, false)) qFatal("%s", qPrintable(error));
             dialog.show();
-            if (dialog.findChild<QWebEngineView *>()) qFatal("SitePreviewDialog unexpectedly created QWebEngineView");
             const auto root = dialog.url();
             port = root.port();
             if (root.host() != "127.0.0.1" || root.path() != "/notes/" || port <= 0) qFatal("Wrong preview root");
@@ -314,7 +243,6 @@ int probeBookArchive() {
         reader.resize(900, 640);
         reader.show();
         waitForEvents(50);
-        if (reader.findChild<QWebEngineView *>()) qFatal("EbookReader unexpectedly created QWebEngineView");
         auto *view = reader.findChild<LiteHtmlWidget *>();
         if (!view) qFatal("Missing LiteHtmlWidget");
         if (!view->grab().save(format + ".png")) qFatal("Cannot save %s screenshot", qPrintable(format));
@@ -398,7 +326,6 @@ int probeBookDisplay() {
             reader.resize(900, 640);
             reader.show();
             waitForEvents(50);
-            if (reader.findChild<QWebEngineView *>()) qFatal("EbookReader unexpectedly created QWebEngineView");
             auto *view = reader.findChild<LiteHtmlWidget *>();
             if (!view) qFatal("Missing LiteHtmlWidget");
             if (!view->grab().save(format + (restore ? "-restored.png" : "-home.png"))) qFatal("Cannot save screenshot");
@@ -479,44 +406,14 @@ int probeIconPreview(const QString &mode) {
         picker->apply(applied);
         entry["appliedHasSvg"] = !applied.value("iconSvg").toString().isEmpty();
         auto *preview = picker->findChild<QWidget *>("navigationIconPreview");
-        auto *web = qobject_cast<QWebEngineView *>(preview);
         entry["hasPreview"] = preview != nullptr && preview->isVisible();
-        entry["isWeb"] = web != nullptr;
+        entry["isWeb"] = false;
         if (preview) {
             entry["width"] = preview->width();
             entry["height"] = preview->height();
         }
 
-        if (web && preview->isVisible()) {
-            QEventLoop loop;
-            bool loaded = false;
-            QObject::connect(web, &QWebEngineView::loadFinished, &loop, [&](bool ok) {
-                loaded = ok;
-                loop.quit();
-            });
-            // In case loadFinished already fired before connect, check readyState too.
-            QTimer::singleShot(100, &loop, [&] {
-                if (evaluateWorld(*web->page(), "document.readyState").toString() == "complete") {
-                    loaded = true;
-                    loop.quit();
-                }
-            });
-            QTimer::singleShot(10000, &loop, &QEventLoop::quit);
-            loop.exec();
-            if (!loaded) qFatal("Icon web preview did not load for %s", qPrintable(name));
-            waitForEvents(150);
-            if (times.isEmpty()) {
-                if (!preview->grab().save(name + "-picker.png")) qFatal("Cannot save picker screenshot");
-            } else {
-                for (int i = 0; i < times.size(); ++i) {
-                    const double t = times.at(i).toDouble();
-                    evaluateWorld(*web->page(), QStringLiteral("(() => { const s = document.querySelector('svg'); if (s && s.pauseAnimations) { s.pauseAnimations(); s.setCurrentTime(%1); } return true; })()").arg(t, 0, 'f', 3));
-                    waitForEvents(150);
-                    if (!preview->grab().save(QStringLiteral("%1-picker-t%2.png").arg(name).arg(i)))
-                        qFatal("Cannot save timed picker screenshot");
-                }
-            }
-        } else if (preview && preview->isVisible()) {
+        if (preview && preview->isVisible()) {
             waitForEvents(80);
             if (times.isEmpty()) {
                 if (!preview->grab().save(name + "-picker.png")) qFatal("Cannot save native picker screenshot");

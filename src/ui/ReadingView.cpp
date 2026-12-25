@@ -44,6 +44,7 @@
 #include <QUrl>
 #include <algorithm>
 #include <cmath>
+#include <gumbo.h>
 
 enum InlineMathProperty {
     InlineMathImage = QTextFormat::UserProperty + 100,
@@ -106,6 +107,49 @@ QList<int> computeLineStarts(const QString &source) {
 
 int lineOfOffset(const QList<int> &starts, int offset) {
     return static_cast<int>(std::upper_bound(starts.cbegin(), starts.cend(), offset) - starts.cbegin()) - 1;
+}
+
+QPair<QColor, QColor> readingAlertColors(const QString &kind, bool dark) {
+    if (kind == "alert-note") return {QColor(dark ? "#1b2e44" : "#ddf4ff"), QColor("#0969da")};
+    if (kind == "alert-tip") return {QColor(dark ? "#183226" : "#dafbe1"), QColor("#1a7f37")};
+    if (kind == "alert-important") return {QColor(dark ? "#2b2042" : "#fbefff"), QColor("#8250df")};
+    if (kind == "alert-warning") return {QColor(dark ? "#362c16" : "#fff8c5"), QColor("#9a6700")};
+    if (kind == "alert-caution") return {QColor(dark ? "#3a1f24" : "#ffebe9"), QColor("#cf222e")};
+    return {QColor(dark ? "#25364e" : "#eef4ff"), QColor("#3b6fd4")};
+}
+
+QString stripHtmlToPlainText(const QString &rawHtml) {
+    const QByteArray wrapped = QByteArray("<div>") + rawHtml.toUtf8() + QByteArray("</div>");
+    GumboOutput *output = gumbo_parse_with_options(&kGumboDefaultOptions, wrapped.constData(), static_cast<size_t>(wrapped.size()));
+    if (!output || !output->root) {
+        if (output) gumbo_destroy_output(&kGumboDefaultOptions, output);
+        return {};
+    }
+    QString out;
+    QList<const GumboNode *> stack{output->root};
+    while (!stack.isEmpty()) {
+        const GumboNode *n = stack.takeLast();
+        if (!n) continue;
+        if (n->type == GUMBO_NODE_TEXT || n->type == GUMBO_NODE_WHITESPACE || n->type == GUMBO_NODE_CDATA) {
+            if (n->v.text.text) out += QString::fromUtf8(n->v.text.text);
+            continue;
+        }
+        if (n->type != GUMBO_NODE_ELEMENT && n->type != GUMBO_NODE_DOCUMENT) continue;
+        if (n->type == GUMBO_NODE_ELEMENT) {
+            const GumboTag tag = n->v.element.tag;
+            if (tag == GUMBO_TAG_SCRIPT || tag == GUMBO_TAG_STYLE || tag == GUMBO_TAG_IFRAME) continue;
+            if (tag == GUMBO_TAG_BR) {
+                out += QChar::LineSeparator;
+                continue;
+            }
+        }
+        const GumboVector &kids = (n->type == GUMBO_NODE_DOCUMENT) ? n->v.document.children : n->v.element.children;
+        for (unsigned int i = kids.length; i > 0; --i) {
+            stack.append(static_cast<const GumboNode *>(kids.data[i - 1]));
+        }
+    }
+    gumbo_destroy_output(&kGumboDefaultOptions, output);
+    return out;
 }
 } // namespace
 
@@ -275,87 +319,7 @@ void ReadingView::cancelGraphics() {
     }
 }
 
-bool ReadingView::canRender(const QString &source, const ParsedArticle &article, const QString &directory, const QString &notebookRoot) {
-    const bool allowGraphviz = !DiagramRuntime::graphviz().isEmpty();
-    if (!canRenderArticle(source, article, true, true, allowGraphviz, true, true, true, true, true, true, true, true)) return false;
-    if (!article.footnotes.isEmpty() || !article.metadata.isEmpty()) return false;
-    const QDir dir(directory);
-    for (int i = 0; i < article.nodes.size(); ++i) {
-        const auto &node = article.nodes.at(i);
-        switch (node.type) {
-        case CMARK_NODE_DOCUMENT:
-        case CMARK_NODE_BLOCK_QUOTE:
-        case CMARK_NODE_LIST:
-        case CMARK_NODE_ITEM:
-        case CMARK_NODE_PARAGRAPH:
-        case CMARK_NODE_HEADING:
-        case CMARK_NODE_THEMATIC_BREAK:
-        case CMARK_NODE_LINK:
-        case CMARK_NODE_STRONG:
-        case CMARK_NODE_EMPH:
-        case CMARK_NODE_STRIKETHROUGH:
-        case CMARK_NODE_MARK:
-        case CMARK_NODE_FORMULA_BLOCK:
-        case CMARK_NODE_FORMULA_INLINE:
-        case CMARK_NODE_CUSTOM_INLINE:
-        case CMARK_NODE_CODE:
-        case CMARK_NODE_TEXT:
-        case CMARK_NODE_SOFTBREAK:
-        case CMARK_NODE_LINEBREAK:
-        case CMARK_NODE_TABLE_ROW:
-        case CMARK_NODE_TABLE_CELL:
-            break;
-        case CMARK_NODE_HTML_BLOCK:
-            if (node.text.trimmed() != "<!-- more -->") return false;
-            break;
-        case CMARK_NODE_TABLE: {
-            if (node.children.size() < 2) return false;
-            const auto expectedCols = article.nodes.at(node.children.at(1)).children.size();
-            for (int r = 0; r < node.children.size(); ++r) {
-                if (r == 1) continue;
-                const auto &row = article.nodes.at(node.children.at(r));
-                if (row.children.size() != expectedCols) return false;
-                for (int cellIdx : row.children) {
-                    const auto &cell = article.nodes.at(cellIdx);
-                    for (int childIdx : cell.children) {
-                        if (article.nodes.at(childIdx).text.contains('\t')) return false;
-                    }
-                }
-            }
-            break;
-        }
-        case CMARK_NODE_IMAGE: {
-            const auto info = article.images.constFind(i);
-            if (info == article.images.cend() || !info->figure) return false;
-            const QUrl url(node.url);
-            if (!url.scheme().isEmpty()) return false;
-            const auto path = dir.filePath(QUrl::fromPercentEncoding(node.url.toUtf8()));
-            if (!QImageReader(path).canRead()) return false;
-            break;
-        }
-        case CMARK_NODE_CODE_BLOCK:
-            if (node.isPyplot()) {
-                if (!PyplotEnvironment::executionError(notebookRoot, directory).isEmpty()) return false;
-            } else if (node.isMermaid()) {
-                const bool supported = MermaidFlowRenderer(node.text, MermaidFlowRenderer::Target::Reading).isValid()
-                    || MermaidSequenceRenderer(node.text, MermaidSequenceRenderer::Target::Reading).isValid()
-                    || MermaidClassRenderer(node.text, MermaidClassRenderer::Target::Reading).isValid()
-                    || MermaidGanttRenderer(node.text, MermaidGanttRenderer::Target::Reading).isValid()
-                    || MermaidPieRenderer(node.text, MermaidPieRenderer::Target::Reading).isValid()
-                    || MermaidXYChartRenderer(node.text, MermaidXYChartRenderer::Target::Reading).isValid();
-                if (!supported) return false;
-            } else if (node.isMarkmap()) {
-                if (!MarkmapRenderer(node.text).supportsInteraction()) return false;
-            } else if (!node.isPlantUml() && !node.isGraphviz() && !node.isLayerArch() && !node.isSimplePlot()
-                       && !node.isFunctionPlot() && !node.isFlowchart() && !node.isWaveDrom() && !node.isMathJax()
-                       && !CodeSyntaxHighlighter::supportsLanguage(node.language)) {
-                return false;
-            }
-            break;
-        default:
-            return false;
-        }
-    }
+bool ReadingView::canRender(const QString &, const ParsedArticle &, const QString &, const QString &) {
     return true;
 }
 
@@ -398,12 +362,15 @@ void ReadingView::setSource(const QString &source, const QString &directory, boo
     for (const auto &node : article.nodes) {
         if (node.type == CMARK_NODE_CODE_BLOCK) ++diagramIndex;
         if (node.isMarkmap()) {
-            const auto id = QStringLiteral("diagram-%1").arg(diagramIndex);
-            const auto previous = previousMaps.constFind(id);
-            if (!reset && previous != previousMaps.cend() && previous->source == node.text)
-                maps_.insert(id, previous.value());
-            else
-                maps_.insert(id, {node.text, MarkmapRenderer(node.text), {}});
+            MarkmapRenderer map(node.text);
+            if (map.isValid()) {
+                const auto id = QStringLiteral("diagram-%1").arg(diagramIndex);
+                const auto previous = previousMaps.constFind(id);
+                if (!reset && previous != previousMaps.cend() && previous->source == node.text)
+                    maps_.insert(id, previous.value());
+                else
+                    maps_.insert(id, {node.text, std::move(map), {}});
+            }
         }
         if (node.isPlantUml() && !plantUmlPending_.contains(node.text)) {
             plantUmlPending_.append(node.text);
@@ -417,7 +384,11 @@ void ReadingView::setSource(const QString &source, const QString &directory, boo
                 graphvizPending_.append({node.language, node.text});
             }
         } else if (node.isPyplot()) {
-            pyplotPending_.append(node.text);
+            if (PyplotEnvironment::executionError(notebookRoot_, directory_).isEmpty()) {
+                pyplotPending_.append(node.text);
+            } else {
+                pyplotResults_.append({{}, {}, QStringLiteral("DISABLED"), {}});
+            }
         }
     }
     if (plantUmlPending_.isEmpty() && graphvizPending_.isEmpty() && pyplotPending_.isEmpty()) {
@@ -505,19 +476,6 @@ void ReadingView::renderNextGraphic() {
         return;
     }
     rendering_ = false;
-    if (pyplotHadError_) {
-        QHash<QString, QPair<QByteArray, QString>> plantMap;
-        for (auto it = plantUml_.cbegin(); it != plantUml_.cend(); ++it) {
-            plantMap.insert(it.key(), {it.value().png, it.value().error});
-        }
-        QList<QPair<QByteArray, QString>> pyList;
-        pyList.reserve(pyplotResults_.size());
-        for (const auto &entry : std::as_const(pyplotResults_)) {
-            pyList.append({entry.png, entry.error});
-        }
-        emit pyplotFallbackRequested(renderRevision_, plantMap, pyList);
-        return;
-    }
     finishRender();
     emit rendered(renderRevision_);
 }
@@ -710,6 +668,12 @@ void ReadingView::paintEvent(QPaintEvent *event) {
             if (scaled) painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
             painter.drawImage(box, image);
             if (scaled) painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
+        }
+        if (style.hasProperty(AlertBgColor)) {
+            const QRectF alertRect(rect.x(), rect.y() - 4, rect.width(), height + 8);
+            painter.fillRect(alertRect, style.property(AlertBgColor).value<QColor>());
+            painter.fillRect(QRectF(alertRect.left(), alertRect.top(), 4, alertRect.height()),
+                             style.property(AlertBorderColor).value<QColor>());
         }
         if (style.hasProperty(QuoteBorder)) {
             painter.fillRect(QRectF(rect.x() + style.leftMargin() - 20, rect.y(), 4, height), QColor(Theme::isDark() ? "#485463" : "#d8dce2"));
@@ -986,6 +950,32 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
         case CMARK_NODE_LIST:
         case CMARK_NODE_ITEM:
         case CMARK_NODE_HTML_BLOCK:
+            if (node.text.trimmed() != "<!-- more -->") {
+                const QString plain = stripHtmlToPlainText(node.text).trimmed();
+                if (!plain.isEmpty()) {
+                    const int line = lineOfOffset(state.lineStarts, node.start);
+                    QTextBlockFormat block;
+                    block.setProperty(SourceLine, line);
+                    block.setProperty(SourceLineOffset, line - topStartLine);
+                    block.setLineHeight(state.font.pixelSize() * state.spacing, QTextBlockFormat::FixedHeight);
+                    if (state.firstBlock) {
+                        state.firstBlock = false;
+                        state.frame.setTopMargin(16);
+                        state.view.document()->rootFrame()->setFrameFormat(state.frame);
+                        cursor.setBlockFormat(block);
+                    } else {
+                        block.setTopMargin(state.font.pixelSize());
+                        cursor.insertBlock(block, format);
+                    }
+                    recordFirstPos();
+                    cursor.insertText(plain, format);
+                    state.previousMargin = state.font.pixelSize();
+                    state.singleBreak = true;
+                }
+            }
+            break;
+        case CMARK_NODE_FRONTMATTER:
+        case CMARK_NODE_FOOTNOTE_DEFINITION:
             break;
         case CMARK_NODE_LINK:
             format.setAnchor(true);
@@ -1217,17 +1207,20 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                     } else if (const MermaidPieRenderer pie(node.text, MermaidPieRenderer::Target::Reading, dpr); pie.isValid()) {
                         image = pie.snapshot();
                         natural = pie.viewSize();
-                    } else {
-                        const MermaidXYChartRenderer xy(node.text, MermaidXYChartRenderer::Target::Reading, bodyWidth, dpr);
+                    } else if (const MermaidXYChartRenderer xy(node.text, MermaidXYChartRenderer::Target::Reading, bodyWidth, dpr); xy.isValid()) {
                         image = xy.snapshot();
                         natural = xy.viewSize();
                     }
-                    QBuffer buffer;
-                    image.save(&buffer, "PNG");
-                    diagramEntry = {buffer.data(), image, {}, natural};
-                    state.diagramCache.insert(key, diagramEntry);
+                    if (!image.isNull()) {
+                        QBuffer buffer;
+                        image.save(&buffer, "PNG");
+                        diagramEntry = {buffer.data(), image, {}, natural};
+                        state.diagramCache.insert(key, diagramEntry);
+                    } else {
+                        diagramEntry = {{}, {}, QCoreApplication::translate("ReadingView", "暂不支持此 Mermaid 语法或图表存在语法错误。"), {}};
+                    }
                 }
-                block.setProperty(MermaidSource, node.text);
+                if (diagramEntry.error.isEmpty()) block.setProperty(MermaidSource, node.text);
             } else if (pyplotBlock) {
                 diagramEntry = state.pyplot.value(pyplotIndex++);
                 if (!diagramEntry.displaySize.isValid() && !diagramEntry.image.isNull())
@@ -1251,11 +1244,16 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 }
                 block.setProperty(MathSource, tex);
             }
-            const bool diagramSuccess = (plantUmlBlock || graphvizBlock || layerArchBlock || simplePlotBlock || functionPlotBlock || flowchartBlock || waveDromBlock || mermaidBlock || pyplotBlock || displayMathBlock)
+            const bool pyplotDisabled = pyplotBlock && diagramEntry.error == QLatin1String("DISABLED");
+            const bool markmapValid = node.isMarkmap() && MarkmapRenderer(node.text).isValid();
+            const bool diagramSuccess = (plantUmlBlock || graphvizBlock || layerArchBlock || simplePlotBlock || functionPlotBlock || flowchartBlock || waveDromBlock || mermaidBlock || (pyplotBlock && !pyplotDisabled) || displayMathBlock)
                 && diagramEntry.error.isEmpty() && !diagramEntry.image.isNull();
-            const bool rawError = (plantUmlBlock || graphvizBlock || layerArchBlock || simplePlotBlock || functionPlotBlock || flowchartBlock || waveDromBlock) && !diagramSuccess;
+            const bool rawError = (plantUmlBlock || graphvizBlock || layerArchBlock || simplePlotBlock || functionPlotBlock || flowchartBlock || waveDromBlock || mermaidBlock || (node.isMarkmap() && !markmapValid) || (pyplotBlock && !pyplotDisabled)) && !diagramSuccess;
+            if (node.isMarkmap() && !markmapValid && diagramEntry.error.isEmpty()) {
+                diagramEntry.error = QCoreApplication::translate("ReadingView", "暂不支持此 Markmap 语法。");
+            }
             const bool mathError = displayMathBlock && !diagramSuccess;
-            const bool graphic = diagramSuccess || node.isMarkmap();
+            const bool graphic = diagramSuccess || markmapValid;
             const auto gap = list >= 0 && list == state.previousList ? 0 : qMax(state.previousMargin, graphic ? 16. : size * (heading ? 1.2 : 1.));
             block.setLineHeight(size * (heading ? 1.35 : state.spacing), QTextBlockFormat::FixedHeight);
             if (heading) {
@@ -1296,7 +1294,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 cursor.setBlockFormat(block);
                 tables.insert(i, cursor.block());
                 state.previousMargin += 1;
-            } else if (node.isMarkmap()) {
+            } else if (markmapValid) {
                 block.setProperty(DiagramId, QStringLiteral("diagram-%1").arg(diagramIndex));
                 block.setProperty(FigureRect, QRectF(baseLeft, 0, svgWidth(), 320));
                 block.setLineHeight(320, QTextBlockFormat::FixedHeight);
@@ -1374,9 +1372,42 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 cursor.insertText(block.stringProperty(MathSource), errorFormat);
                 state.singleBreak = false;
             } else if (node.type == CMARK_NODE_CODE_BLOCK) {
-                insertCode(cursor, node, state.font.pixelSize(), state.view.devicePixelRatioF(), topStartLine);
+                ArticleNode codeNode = node;
+                if (pyplotDisabled) codeNode.language = QStringLiteral("python");
+                insertCode(cursor, codeNode, state.font.pixelSize(), state.view.devicePixelRatioF(), topStartLine);
                 state.singleBreak = true;
-                if (node.language.isEmpty()) state.previousMargin += 16;
+                if (codeNode.language.isEmpty()) state.previousMargin += 16;
+            } else if (node.type == CMARK_NODE_PARAGRAPH && article.contents.contains(i)) {
+                // Render [[toc]] as clickable heading links.
+                int minLevel = 6;
+                for (int hIdx : article.headings) minLevel = qMin(minLevel, article.nodes.at(hIdx).level);
+                for (int h = 0; h < article.headings.size(); ++h) {
+                    const auto &hd = article.nodes.at(article.headings.at(h));
+                    QTextBlockFormat tocFmt = block;
+                    tocFmt.setTopMargin(h == 0 ? block.topMargin() : 2.0);
+                    tocFmt.setLeftMargin(baseLeft + qMax(0, hd.level - minLevel) * 18.0 + 12.0);
+                    QTextCharFormat linkFmt = format;
+                    linkFmt.setAnchor(true);
+                    linkFmt.setAnchorHref("#" + hd.id);
+                    linkFmt.setForeground(QColor(Theme::isDark() ? "#8cb4ff" : "#3567c7"));
+                    if (h > 0) cursor.insertBlock(tocFmt, linkFmt);
+                    else cursor.setBlockFormat(tocFmt);
+                    cursor.insertText(hd.text, linkFmt);
+                }
+                i = node.children.isEmpty() ? i : node.children.last();
+            } else if (node.type == CMARK_NODE_PARAGRAPH) {
+                for (const auto &cont : article.containers) {
+                    if (cont.kind.startsWith("alert-") && cont.blocks.contains(i)) {
+                        const auto [bg, bd] = readingAlertColors(cont.kind, Theme::isDark());
+                        block.setProperty(AlertBgColor, bg);
+                        block.setProperty(AlertBorderColor, bd);
+                        block.clearProperty(QuoteBorder);
+                        block.setLeftMargin(baseLeft + 14.0);
+                        block.setRightMargin(baseRight + 12.0);
+                        cursor.setBlockFormat(block);
+                        break;
+                    }
+                }
             }
             state.previousList = list;
             break;
@@ -1393,7 +1424,21 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 image = QImage(path);
                 if (!image.isNull()) state.imageCache.insert(path, {version, image});
             }
-            if (!imageInfo.figure || image.isNull()) break;
+            if (image.isNull()) break;
+            if (!imageInfo.figure) {
+                const qreal maxH = state.font.pixelSize() * 1.4;
+                const qreal ratio = image.height() > 0 ? static_cast<qreal>(image.width()) / image.height() : 1.0;
+                const qreal h = qMin(static_cast<qreal>(image.height()), maxH);
+                const qreal w = h * ratio;
+                QTextCharFormat objFmt = format;
+                objFmt.setObjectType(inlineMathObjectType);
+                objFmt.setProperty(InlineMathImage, image);
+                objFmt.setProperty(InlineMathSize, QSizeF(w, h));
+                objFmt.setProperty(InlineMathDescent, 2.0);
+                objFmt.setProperty(InlineMathTex, imageInfo.label);
+                cursor.insertText(QString(QChar::ObjectReplacementCharacter), objFmt);
+                break;
+            }
             const qreal available = state.viewportWidth - 2 * state.padding;
             const qreal ratio = qreal(image.width()) / image.height();
             qreal width = imageInfo.width.toDouble();
@@ -1425,6 +1470,23 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
             state.singleBreak = true;
             break;
         }
+        case CMARK_NODE_HTML_INLINE:
+            if (node.text.trimmed() != "<!-- more -->") {
+                const QString plain = stripHtmlToPlainText(node.text);
+                if (!plain.isEmpty()) cursor.insertText(plain, format);
+            }
+            break;
+        case CMARK_NODE_FOOTNOTE_REFERENCE:
+        case CMARK_NODE_INLINE_FOOTNOTE:
+            if (!node.url.isEmpty()) {
+                auto fnFmt = format;
+                fnFmt.setVerticalAlignment(QTextCharFormat::AlignSuperScript);
+                fnFmt.setAnchor(true);
+                fnFmt.setAnchorHref(node.url);
+                fnFmt.setForeground(QColor(Theme::isDark() ? "#8cb4ff" : "#3567c7"));
+                cursor.insertText("[" + node.url.mid(3) + "]", fnFmt);
+            }
+            break;
         case CMARK_NODE_STRONG: format.setFontWeight(QFont::Bold); break;
         case CMARK_NODE_EMPH: format.setFontItalic(true); break;
         case CMARK_NODE_STRIKETHROUGH: format.setFontStrikeOut(true); break;

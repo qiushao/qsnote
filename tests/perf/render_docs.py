@@ -42,5 +42,6 @@ with tempfile.TemporaryDirectory(prefix="qsnote-docs-") as home:
     log, = root.rglob("docs-*.log")
     text = log.read_text()
     print(text)
-    assert text.count("Rendering native article") == (2 if shutil.which("dot") else 1)
+    assert text.count("Rendering native article") == 4
+    assert "Loading renderer resources" not in text
     assert all(f"Cache hit: {name}\n" in text for name in ("plain", "graph", "fallback"))

@@ -11,12 +11,8 @@
 #include <QSettings>
 #include <QTextBlock>
 #include <QTextDocumentFragment>
-#include <QWebEngineView>
 
 QString readFixture(const QString &fileName);
-QWebEngineView &webView(MarkdownPreview &preview);
-QVariant evaluate(QWebEngineView &view, const QString &code);
-double render(MarkdownPreview &view, const QString &text, const QString &id);
 void waitForEvents(int ms);
 
 static QJsonObject nativeParagraph(const QString &source, int width, bool reflow) {
@@ -79,92 +75,6 @@ static QJsonObject nativeParagraph(const QString &source, int width, bool reflow
     return {{"resized", resized}, {"codeSelection", codeSelection}, {"scroll", scroll}, {"lines", lines}, {"fonts", QJsonArray::fromStringList(fonts)}, {"missing", missing}, {"selected", view.textCursor().selection().toPlainText()}};
 }
 
-static QJsonObject webParagraph(const QString &source, int width, bool reflow) {
-    qApp->setProperty("nativeReading", false);
-    MarkdownPreview view;
-    view.resize(width, 500);
-    view.show();
-    render(view, source, "paragraph");
-    auto &web = webView(view);
-    waitForEvents(200);
-    if (!view.grab().save("reading.png")) qFatal("Cannot save WebEngine reading");
-    QJsonArray resized;
-    if (reflow) {
-        for (int target : {width == 460 ? 900 : 460, width}) {
-            evaluate(web, R"JS((() => {
-                const p = document.querySelector('#content article p');
-                getSelection().setBaseAndExtent(p.firstChild, 0, p.querySelector('strong').firstChild, 7);
-                return true;
-            })())JS");
-            view.resize(target, view.height());
-            waitForEvents(200);
-            web.page()->triggerAction(QWebEnginePage::Copy);
-            for (int i = 0; i < 100 && QApplication::clipboard()->text().isEmpty(); ++i) waitForEvents(10);
-            resized.append(QApplication::clipboard()->text());
-            QApplication::clipboard()->clear();
-            evaluate(web, "getSelection().removeAllRanges(); true");
-            waitForEvents(100);
-            if (!view.grab().save(QString("resize-%1.png").arg(target))) qFatal("Cannot save WebEngine resize");
-        }
-    }
-    const auto code = evaluate(web, R"JS((() => {
-        const code = document.querySelector('#content article pre code');
-        if (!code) return false;
-        getSelection().setBaseAndExtent(code.firstChild, 0, code.lastChild, code.lastChild.length - 1);
-        return true;
-    })())JS").toBool();
-    QString codeSelection;
-    if (code) {
-        web.page()->triggerAction(QWebEnginePage::Copy);
-        for (int i = 0; i < 100 && QApplication::clipboard()->text().isEmpty(); ++i) waitForEvents(10);
-        codeSelection = QApplication::clipboard()->text();
-        QApplication::clipboard()->clear();
-    }
-    const auto result = evaluate(web, R"JS((() => {
-        const p = document.querySelector('#content article');
-        const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
-        const range = new Range();
-        const lines = [];
-        const halfLine = parseFloat(getComputedStyle(p).lineHeight) / 2;
-        let top, previousCell;
-        while (walker.nextNode()) {
-            const node = walker.currentNode;
-            if (node.parentNode === p || node.parentElement.matches('table,thead,tbody,tr') || node.parentElement.closest('button')) continue;
-            const cell = node.parentElement.closest('th,td');
-            if (cell && cell.cellIndex && cell !== previousCell) lines[lines.length - 1] += '\t';
-            previousCell = cell;
-            for (let i = 0; i < node.length; ++i) {
-                if (node.data[i] === '\n' && node.parentElement.closest('pre')) continue;
-                range.setStart(node, i);
-                range.setEnd(node, i + 1);
-                const rect = range.getBoundingClientRect();
-                if (!lines.length || rect.top > top + halfLine) {
-                    lines.push('');
-                    top = rect.top;
-                }
-                lines[lines.length - 1] += node.data[i];
-            }
-        }
-        getSelection().selectAllChildren(p);
-        return {blocks:[...p.querySelectorAll("p,figure,img,figcaption,th,td,button,pre")].map(el => {
-            const r = el.getBoundingClientRect();
-            return [el.tagName, r.x, r.y, r.width, r.height];
-        }), lines: lines.map(line => line.trim()), selected: getSelection().toString()};
-    })())JS");
-    web.page()->triggerAction(QWebEnginePage::Copy);
-    for (int i = 0; i < 100 && QApplication::clipboard()->text().isEmpty(); ++i) waitForEvents(10);
-    auto data = QJsonObject::fromVariantMap(result.toMap());
-    const auto scroll = evaluate(web, "getSelection().removeAllRanges(); window.scrollTo(0,document.documentElement.scrollHeight); window.scrollY").toDouble();
-    data["resized"] = resized;
-    data["codeSelection"] = codeSelection;
-    data["scroll"] = scroll;
-    if (scroll > 0) {
-        waitForEvents(150);
-        if (!view.grab().save("bottom.png")) qFatal("Cannot capture WebEngine scroll");
-    }
-    return data;
-}
-
 int probeReading(const QString &backend, const QString &theme, int width, const QString &sample) {
     const auto source = readFixture("source.md");
     QSettings settings;
@@ -183,9 +93,8 @@ int probeReading(const QString &backend, const QString &theme, int width, const 
         painter.end();
         if (!image.save("sample.png")) qFatal("Cannot save local image sample");
     }
-    if (backend != "web" && backend != "native") qFatal("Unknown reading backend");
     const bool reflow = sample == "reading-article";
-    auto result = backend == "web" ? webParagraph(source, width, reflow) : nativeParagraph(source, width, reflow);
+    auto result = nativeParagraph(source, width, reflow);
     result["clipboard"] = QApplication::clipboard()->text();
     result["backend"] = backend;
     printf("%s\n", QJsonDocument(result).toJson(QJsonDocument::Compact).constData());

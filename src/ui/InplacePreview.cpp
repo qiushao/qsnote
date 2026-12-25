@@ -15,12 +15,10 @@
 #include "core/MermaidPieRenderer.h"
 #include "core/MermaidXYChartRenderer.h"
 #include "core/MathRenderer.h"
-#include "core/MathStylesheet.h"
 #include "core/PlantUmlRenderer.h"
 #include "core/PlotRenderer.h"
 #include "core/PyplotRenderer.h"
 #include "core/WaveDromRenderer.h"
-#include "core/WebTranslations.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QEvent>
@@ -37,19 +35,11 @@
 #include <QSettings>
 #include <QTextBlock>
 #include <QTextLayout>
-#include <QWebChannel>
-#include <QWebEnginePage>
-#include <QWebEngineSettings>
 #include <vtextedit/markdownhighlighter.h>
 #include <vtextedit/theme.h>
 #include <vtextedit/vtextedit.h>
 
 namespace {
-
-bool plainLanguage(const QString &language) {
-    static const QStringList plain = {"plain", "plaintext", "text", "txt"};
-    return plain.contains(language);
-}
 
 QString graphLanguage(const QString &info) {
     const auto language = info.section(QRegularExpression("\\s+"), 0, 0).toLower();
@@ -58,8 +48,8 @@ QString graphLanguage(const QString &info) {
 }
 }// namespace
 
-InplacePreview::InplacePreview(MarkdownEditor *editor, bool webHighlighter)
-    : QObject(editor), editor_(editor), webHighlighter_(webHighlighter) {
+InplacePreview::InplacePreview(MarkdownEditor *editor, bool)
+    : QObject(editor), editor_(editor) {
     connect(&PyplotEnvironment::instance(), &PyplotEnvironment::changed, this, [this] {
         cache_.clear();
         activeImages_.clear();
@@ -86,17 +76,6 @@ InplacePreview::InplacePreview(MarkdownEditor *editor, bool webHighlighter)
     auto *manager = editor_->getPreviewMgr();
     connect(manager, &vte::PreviewMgr::requestUpdateCodeBlocks, this, &InplacePreview::refresh);
     connect(manager, &vte::PreviewMgr::requestUpdateMathBlocks, this, &InplacePreview::refresh);
-    connect(editor_, &MarkdownEditor::externalCodeBlockHighlightRequested, this,
-            [this](int index, quint64 timeStamp, const QString &text) {
-                if (!highlightActive_) return;
-                // These Prism aliases have an empty grammar. Preserve the editor's base style.
-                if (plainLanguage(editor_->getHighlighter()->getCodeBlocks().at(index).m_lang)) {
-                    editor_->handleExternalCodeBlockHighlightData(index, timeStamp, {});
-                    return;
-                }
-                ensurePage();
-                if (ready_) emit highlightRequested(index, timeStamp, text);
-            });
 }
 
 int InplacePreview::graphWidth() const {
@@ -134,7 +113,7 @@ void InplacePreview::invalidate() {
         cancelRender_();
         cancelRender_ = {};
     }
-    if (runningLocal_) runningGeneration_ = -1;
+    runningGeneration_ = -1;
     ++generation_;
     revision_ = 0;
     requests_.clear();
@@ -150,11 +129,7 @@ void InplacePreview::setRenderingActive(bool active, bool split) {
     cardsActive_ = cards;
     refresh();
     if (!active) {
-        delete page_;
-        page_ = nullptr;
-        ready_ = false;
         runningGeneration_ = -1;
-        mathStylesSent_ = false;
     }
 }
 
@@ -191,17 +166,16 @@ InplacePreview::Image InplacePreview::codeCard(const Request &request) const {
     const auto language = request.codeLanguage.toUpper();
     if (fenced && (QFontInfo(font).family() != font.family()
         || width < 2 * (21 + 52) + QFontMetricsF(label).horizontalAdvance(language))) return {};
-    // Keep browser shaping and wrapping for non-ASCII text or lines that do not fit.
+    // Expand tabs and preserve all Unicode characters natively.
     auto text = request.text;
     if (text.endsWith('\n')) text.chop(1);
     QStringList lines{QString()};
     for (const auto ch : text) {
         if (ch == '\n') lines.append(QString());
         else if (ch == '\t') lines.last().append(QString(8 - lines.last().size() % 8, ' '));
-        else if (ch >= ' ' && ch <= '~') lines.last().append(ch);
-        else return {};
-        if (lines.last().size() > columns) return {};
+        else lines.last().append(ch);
     }
+    Q_UNUSED(columns);
     // Indented code has an extra inline monospace line box inside the preformatted block.
     const int textHeight = qRound(pixels * 1.6);
     const int lineHeight = textHeight + (fenced ? 0 : 2);
@@ -459,10 +433,7 @@ void InplacePreview::update(const QVector<QSharedPointer<const vte::Preview>> &p
             else if (diagram) painted = diagramCard(request);
             else if (math) painted = mathCard(request);
             else painted = request.language == "frontmatter" ? metadataCard() : codeCard(request);
-            if (painted.pixmap.isNull()) {
-                request.key = "web-v1-" + digest;
-                image = cached(request.key);
-            } else {
+            if (!painted.pixmap.isNull()) {
                 cacheImage(request.key, painted);
                 image = &painted;
             }
@@ -471,6 +442,9 @@ void InplacePreview::update(const QVector<QSharedPointer<const vte::Preview>> &p
         if (image) {
             activeImages_.insert(request.key, *image);
             attach(static_cast<int>(requests_.size()) - 1, *image);
+        } else if (card) {
+            // Card did not produce an image (e.g., invalid Mermaid/Markmap syntax); skip async queue.
+            requests_.last().language.clear();
         }
     };
     for (const auto &preview: previews) {
@@ -680,42 +654,9 @@ void InplacePreview::update(const QVector<QSharedPointer<const vte::Preview>> &p
     if (!requests_.isEmpty()) renderTimer_.start();
 }
 
-void InplacePreview::ensurePage() {
-    if (page_) return;
-    page_ = new QWebEnginePage(this);
-    installWebTranslations(page_);
-    page_->settings()->setAttribute(QWebEngineSettings::JavascriptCanOpenWindows, false);
-    auto *channel = new QWebChannel(page_);
-    channel->registerObject("inplaceBridge", this);
-    page_->setWebChannel(channel);
-    page_->load(QUrl("qrc:/web/inplace-preview.html"));
-}
-
-void InplacePreview::ready(const QVariantMap &styles) {
-    if (!page_ || ready_) return;
-    MarkdownEditor::ExternalCodeBlockHighlightStyles formats;
-    for (auto it = styles.cbegin(); it != styles.cend(); ++it) {
-        const auto properties = it.value().toMap();
-        QTextCharFormat format;
-        if (properties.contains("color")) format.setForeground(QColor(properties.value("color").toString()));
-        if (properties.contains("bold")) format.setFontWeight(properties.value("bold").toBool() ? QFont::Bold : QFont::Normal);
-        if (properties.contains("italic")) format.setFontItalic(properties.value("italic").toBool());
-        formats.insert(it.key(), format);
-    }
-    MarkdownEditor::setExternalCodeBlockHighlihgtStyles(formats);
-    ready_ = true;
-    if (highlightActive_) editor_->getHighlighter()->updateHighlight();
-    renderNext();
-}
-
-void InplacePreview::highlighted(int index, quint64 timeStamp, const QString &html) {
-    if (!webHighlighter_ || !ready_ || !highlightActive_) return;
-    editor_->handleExternalCodeBlockHighlightData(index, timeStamp, html);
-}
-
 void InplacePreview::renderNext() {
     if (!cardsActive_ || requests_.isEmpty() || runningGeneration_ >= 0 || renderTimer_.isActive()) return;
-    while (next_ < requests_.size() && requests_[next_].item) ++next_;
+    while (next_ < requests_.size() && (requests_[next_].item || requests_[next_].language.isEmpty())) ++next_;
     if (next_ >= requests_.size()) {
         publish();
         // A fresh highlighter publication applies preview-driven source folding.
@@ -725,15 +666,6 @@ void InplacePreview::renderNext() {
     const auto &request = requests_[next_];
     const bool localGraphviz = GraphvizRenderer::isGraphvizLanguage(request.language)
         && (request.language == "sfdp" || !DiagramRuntime::graphviz().isEmpty());
-    runningLocal_ = request.language == "pyplot" || localGraphviz
-        || request.language == "layer-arch" || request.language == "plot" || request.language == "function-plot"
-        || request.language == "flow" || request.language == "flowchart"
-        || request.language == "wave" || request.language == "wavedrom"
-        || request.language == "plantuml" || request.language == "puml";
-    if (!runningLocal_) {
-        ensurePage();
-        if (!ready_) return;
-    }
     runningGeneration_ = generation_;
     runningIndex_ = next_;
     if (request.language == "pyplot") {
@@ -847,26 +779,7 @@ void InplacePreview::renderNext() {
         renderer->render(request.text);
         return;
     }
-    if ((request.language == "math" || request.language == "mathjax") && !mathStylesSent_) {
-        QString error;
-        const auto css = embeddedMathStylesheet(&error);
-        if (css.isEmpty()) {
-            rendered(generation_, next_, {}, 0, 0, error);
-            return;
-        }
-        mathStylesSent_ = true;
-        emit stylesheetReady(css);
-    }
-    auto data = renderStyle_;
-    data.insert("generation", generation_);
-    data.insert("index", next_);
-    data.insert("directory", directory_);
-    data.insert("interpreter", PyplotEnvironment::interpreter());
-    data.insert("language", request.language);
-    data.insert("codeLanguage", request.codeLanguage);
-    data.insert("text", request.text);
-    data.insert("display", request.display);
-    emit renderRequested(QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact)));
+    rendered(generation_, next_, {}, 0, 0, QCoreApplication::translate("InplacePreview", "当前图表引擎未安装或暂不支持：%1").arg(request.language));
 }
 
 void InplacePreview::rendered(int generation, int index, const QString &png, int width, int height, const QString &error) {

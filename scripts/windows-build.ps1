@@ -29,12 +29,11 @@ $binDir = Join-Path $packageDir 'bin'
 windeployqt --release --no-compiler-runtime --no-opengl-sw --qmldir "$projectDir/src/resources/reader" "$binDir/qsnote.exe" "$binDir/VTextEdit.dll"
 if ($LASTEXITCODE -ne 0) { throw 'Qt deployment failed' }
 
-# The application loads its own embedded translators. Keep all Chromium locales
-# and d3dcompiler_47.dll; prune development artifacts and unused plugins/QML modules.
+# The application loads its own embedded translators. Keep d3dcompiler_47.dll;
+# prune development artifacts and unused plugins/QML modules.
 Get-ChildItem "$binDir/translations" -File -Filter 'qt_*.qm' | Remove-Item
 Get-ChildItem $binDir -Recurse -File -Filter '*.qmltypes' | Remove-Item
 foreach ($item in @(
-    'resources/qtwebengine_devtools_resources.pak',
     'qmltooling', 'QtQuick/tooling',
     'QtQuick/Controls/Material', 'QtQuick/Controls/Imagine', 'QtQuick/Controls/Universal',
     'QtQuick/Pdf/+Material', 'QtQuick/Pdf/+Universal',
@@ -54,7 +53,7 @@ if ($dumpbin) {
     $keep = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $null = $keep.Add('d3dcompiler_47.dll')
     $queue = [System.Collections.Generic.Queue[string]]::new()
-    foreach ($entry in @("$binDir/qsnote.exe", "$binDir/QtWebEngineProcess.exe", "$binDir/VTextEdit.dll")) {
+    foreach ($entry in @("$binDir/qsnote.exe", "$binDir/VTextEdit.dll")) {
         if (Test-Path $entry) { $queue.Enqueue($entry) }
     }
     Get-ChildItem $binDir -Recurse -File -Filter '*.dll' | Where-Object { $_.DirectoryName -ne $binDir } | ForEach-Object {
@@ -95,15 +94,13 @@ if (Test-Path "$binDir/runtime") { throw 'Unexpected bundled runtime directory i
 if (Test-Path "$binDir/opengl32sw.dll") { throw 'Unexpected opengl32sw.dll in Windows package' }
 
 foreach ($file in @(
-    'qsnote.exe', 'VTextEdit.dll', 'Qt6Core.dll', 'Qt6WebEngineCore.dll',
+    'qsnote.exe', 'VTextEdit.dll', 'Qt6Core.dll',
     'd3dcompiler_47.dll',
     'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'vcruntime140.dll', 'vcruntime140_1.dll',
-    'QtWebEngineProcess.exe', 'platforms/qwindows.dll', 'tls/qschannelbackend.dll',
-    'resources/icudtl.dat', 'resources/qtwebengine_resources.pak',
-    'resources/qtwebengine_resources_100p.pak', 'resources/qtwebengine_resources_200p.pak',
-    'translations/qtwebengine_locales/en-US.pak', 'translations/qtwebengine_locales/zh-CN.pak',
+    'platforms/qwindows.dll', 'tls/qschannelbackend.dll',
     'Qt6Pdf.dll', 'Qt6PdfQuick.dll', 'licenses/chmlib/COPYING',
     'licenses/vtextedit/COPYING.LESSER',
+    'licenses/litehtml/LICENSE', 'licenses/gumbo/LICENSE', 'licenses/katex/LICENSE',
     'docs/index.html'
 )) {
     if (!(Test-Path "$binDir/$file")) { throw "Missing package file: $file" }

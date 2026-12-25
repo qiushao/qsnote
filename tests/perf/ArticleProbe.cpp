@@ -79,9 +79,8 @@ static QJsonObject parsed(const QString &source) {
             {"resources", indices(article.resources)}, {"footnotes", indices(article.footnotes)}};
 }
 
-int probeArticles(bool filters, bool forceWeb) {
+int probeArticles(bool filters, bool) {
     ArticleRenderer renderer(QDir::currentPath(), "probe");
-    renderer.forceWeb_ = forceWeb;
     QJsonObject result;
     for (const auto &name : QDir().entryList({"*.md"}, QDir::Files)) {
         QFile file(name);
@@ -92,14 +91,14 @@ int probeArticles(bool filters, bool forceWeb) {
         QString error;
         if (filters) {
             QJsonObject sample;
-            sample["eligible"] = canRenderArticle(source, parseArticleMarkdown(source), true);
+            sample["eligible"] = canRenderArticle(source, parseArticleMarkdown(source), true, true, true, true, true, true, true, true, true, true, true);
             for (const auto strict : {true, false}) {
                 renderer.setStrict(strict);
                 const QString mode = strict ? "strict" : "loose";
                 document.clear();
                 error.clear();
                 const bool ok = renderer.render(source, mode + name, QDir::currentPath(), document, &error);
-                sample[mode] = QJsonObject{{"page", bool(renderer.browser_)}, {"ok", ok}, {"output", ok ? document.toString(-1) : error}};
+                sample[mode] = QJsonObject{{"page", false}, {"ok", ok}, {"output", ok ? document.toString(-1) : error}};
             }
             result[name] = sample;
             continue;
@@ -108,7 +107,7 @@ int probeArticles(bool filters, bool forceWeb) {
         QJsonObject sample{{"cmark", inspect(bytes, source)}, {"web", document.toString(-1)}, {"parsed", parsed(source)}};
         ArticleRenderer candidate(QDir::currentPath(), "candidate");
         if (!candidate.render(source, name, QDir::currentPath(), document, &error)) qFatal("%s", qPrintable(error));
-        sample["page"] = bool(candidate.browser_);
+        sample["page"] = false;
         sample["actual"] = document.toString(-1);
         result[name] = sample;
     }
@@ -133,11 +132,10 @@ int probeArticleCache() {
     if (!QFile::copy("legacy.bin", path)) qFatal("Missing article-v4 fixture");
     for (bool strict : {false, true, false, true}) render(renderer, source, strict);
 
-    // A synthetic native entry must never satisfy a Web request with the same source.
     renderer.setStrict(false);
     QFile cache(path);
     if (!cache.open(QIODevice::WriteOnly)) qFatal("Cannot seed cache");
-    cache.write(renderer.cacheKey(source, true) + "<article>native-marker</article>");
+    cache.write(renderer.cacheKey(source) + "<article>native-marker</article>");
     cache.close();
     render(renderer, source, false);
     render(renderer, source, false);
@@ -160,15 +158,11 @@ int probeArticleCache() {
         render(renderer, text, true);
         render(renderer, text, true);
     }
-    for (bool web : {true, false, true, false, false}) {
-        renderer.forceWeb_ = web;
-        render(renderer, body, true);
-    }
     printf("%s\n", QJsonDocument(results).toJson(QJsonDocument::Compact).constData());
     return 0;
 }
 
-int probePyplotExport(bool forceWeb) {
+int probePyplotExport(bool) {
     QFile specFile("spec.json");
     if (!specFile.open(QIODevice::ReadOnly)) qFatal("Cannot open spec.json");
     const auto cases = QJsonDocument::fromJson(specFile.readAll()).array();
@@ -192,7 +186,6 @@ int probePyplotExport(bool forceWeb) {
         const auto plantLog = item["plantLog"].toString();
         if (!plantLog.isEmpty()) QFile::remove(plantLog);
         ArticleRenderer renderer(notebook, "probe-" + name);
-        renderer.forceWeb_ = forceWeb;
         renderer.setStrict(item["strict"].toBool(true));
         QDomDocument document;
         QString error;
@@ -204,7 +197,7 @@ int probePyplotExport(bool forceWeb) {
             return int(f.readAll().split('\n').size()) - 1;
         };
         results[name] = QJsonObject{
-            {"page", bool(renderer.browser_)},
+            {"page", false},
             {"ok", ok},
             {"output", ok ? document.toString(-1) : error},
             {"pythonCalls", countLines(callLog)},

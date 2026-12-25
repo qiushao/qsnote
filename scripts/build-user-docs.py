@@ -483,7 +483,6 @@ def render_with_qsnote(
         if sys.platform.startswith("linux"):
             if not env.get("DISPLAY") and not env.get("WAYLAND_DISPLAY"):
                 env["QT_QPA_PLATFORM"] = "offscreen"
-            env.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox --disable-gpu")
         elif sys.platform == "darwin":
             env.setdefault("QT_QPA_PLATFORM", "offscreen")
 

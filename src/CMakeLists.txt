@@ -92,8 +92,6 @@ add_executable(qsnote WIN32 MACOSX_BUNDLE
         core/CodeSyntaxHighlighter.h
         core/MathRenderer.cpp
         core/MathRenderer.h
-        core/MathStylesheet.cpp
-        core/MathStylesheet.h
         core/EbookExporter.cpp
         core/EbookExporter.h
         core/PyplotRenderer.cpp
@@ -157,7 +155,6 @@ add_executable(qsnote WIN32 MACOSX_BUNDLE
         resources/source-syntax.qrc
         resources/site.qrc
         ../third_party/vtextedit/demo/data/syntax/syntax.qrc
-        ../third_party/vnote-web.qrc
 )
 
 if (WIN32)
@@ -166,7 +163,7 @@ if (WIN32)
 endif ()
 
 target_include_directories(qsnote PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(qsnote PRIVATE qsnote_chm litehtml Qt6::QuickWidgets Qt6::Pdf qsnote_i18n SingleApplication Qt6::Core Qt6::Core5Compat Qt6::Gui Qt6::GuiPrivate Qt6::Widgets Qt6::Svg Qt6::WebEngineWidgets Qt6::WebChannel Qt6::Network Qt6::Xml Qt6::Concurrent VTextEdit cmark VSyntaxHighlighting qsnote_tree_sitter)
+target_link_libraries(qsnote PRIVATE qsnote_chm litehtml Qt6::QuickWidgets Qt6::Pdf qsnote_i18n SingleApplication Qt6::Core Qt6::Core5Compat Qt6::Gui Qt6::GuiPrivate Qt6::Widgets Qt6::Svg Qt6::Network Qt6::Xml Qt6::Concurrent VTextEdit cmark VSyntaxHighlighting qsnote_tree_sitter)
 target_compile_definitions(qsnote PRIVATE APP_VERSION="${APP_VERSION}")
 
 option(QSNOTE_BUILD_PERF "Build the isolated editor benchmark" OFF)
@@ -218,7 +215,7 @@ if (WIN32)
     configure_file(resources/windows-runtime.qrc.in windows-runtime.qrc @ONLY)
     target_sources(qsnote PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/windows-runtime.qrc")
     if (MSVC)
-        # App-local CRT for qsnote and QtWebEngineProcess in the portable package.
+        # App-local CRT for qsnote in the portable package.
         set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION "${CMAKE_INSTALL_BINDIR}")
         include(InstallRequiredSystemLibraries)
     endif ()

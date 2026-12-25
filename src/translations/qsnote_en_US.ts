@@ -141,6 +141,10 @@
             <translation>Unable to write render log: %1 (%2)</translation>
         </message>
         <message>
+            <source>不支持或语法错误的 %1 图表。</source>
+            <translation>Unsupported or invalid %1 diagram syntax.</translation>
+        </message>
+        <message>
             <location filename="../core/ArticleRenderer.cpp" line="+103" />
             <source>无法读取预览资源。</source>
             <translation>Unable to read preview resources.</translation>
@@ -412,6 +416,10 @@
             <location line="+44" />
             <source>就地预览渲染失败（%1）：</source>
             <translation>Inline preview rendering failed (%1): </translation>
+        </message>
+        <message>
+            <source>当前图表引擎未安装或暂不支持：%1</source>
+            <translation>Diagram engine is not installed or not supported yet: %1</translation>
         </message>
     </context>
     <context>
@@ -3248,6 +3256,14 @@ Waiting for transfer to finish; byte progress is unavailable with SCP.</translat
             <translation>Diagram rendering failed: </translation>
         </message>
         <message>
+            <source>图片转换失败。</source>
+            <translation>Failed to convert diagram image.</translation>
+        </message>
+        <message>
+            <source>公式渲染失败：</source>
+            <translation>Math rendering failed: </translation>
+        </message>
+        <message>
             <location line="+1" />
             <source>公式 / Markdown：</source>
             <translation>Math / Markdown: </translation>
@@ -3815,6 +3831,17 @@ Waiting for transfer to finish; byte progress is unavailable with SCP.</translat
         <message>
             <source>无法打开此 PDF。</source>
             <translation>Unable to open this PDF.</translation>
+        </message>
+    </context>
+    <context>
+        <name>ReadingView</name>
+        <message>
+            <source>暂不支持此 Mermaid 语法或图表存在语法错误。</source>
+            <translation>This Mermaid syntax is not supported yet or contains a syntax error.</translation>
+        </message>
+        <message>
+            <source>暂不支持此 Markmap 语法。</source>
+            <translation>This Markmap syntax is not supported yet.</translation>
         </message>
     </context>
 </TS>

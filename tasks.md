@@ -14,8 +14,9 @@
   - 8 类图表全部完成导出 / 卡片 / 阅读三端原生（PlantUML、Pyplot、Graphviz、LayerArch、plot、function-plot、Flowchart、WaveDrom）；Markmap 与 Mermaid 7 大常用图类也已完成常用语法（**F01–F08、F10a–e、F11a–h**）。
   - 原生阅读视图 `ReadingView` 已补齐增量更新、动态双向切换（Native ↔ WebEngine）和常见 Markdown 节点支持并切入正式版，**M2 阶段验收通过**（**E01–E05、M2**）：1,500 标题改段 P95 从 151.18 ms 降至 **13.82 ms（降 90.9%）**，8 篇普通笔记（**60.9 MiB**）与 8 篇 C++ 代码笔记（**64.7 MiB**）读写全程 **0 WebEngine 进程**。
   - SVG 图标预览（含 `<mask>`/`<clipPath>`/SMIL 动画）已完全原生化，电子书归档读取已与 Web 协议解耦，PDF 阅读器 3 个已知 Bug 已修复，站点预览已改为系统默认浏览器打开并彻底清除 WebEngine（**G01、G04、G07、G08**）。
-- **剩余卡点（决定能否“彻底删掉 WebEngine 依赖”）**
-  - 剩余 2 类 WebEngine 入口待替换：数学公式（**F09**）与 EPUB/CHM 复杂 CSS 排版与检索（**G05b/G06**），清零后即可执行 **H01–H06** 剥离依赖（**F10/F11** 语法增强安排在去 WebEngine 后推进）。
+- **剩余重点**
+  - **Qt WebEngine / WebChannel 依赖已彻底清零（H01–H03 已完成）**：二进制 `readelf`/`ldd`、Linux DEB 依赖、资源包、构建脚本与离线文档生成均 0 WebEngine/WebChannel；三平台完整 CI 打包验收见 **H04–H06 / M3**。
+  - 下一步推进 **F10 Markmap**（节点内混合富文本与阅读点击链接）与 **F11 Mermaid**（流程图通用 Sugiyama 分层布局、时序图/类图/状态图增强）。
 - **基本底线**
   - 不砍功能、不改现有笔记格式、不强制联网；原生未覆盖的语法必须自动回退到 WebEngine，且不重复执行 PlantUML / Pyplot 等外部命令。
   - 保护用户数据、选区、滚动位置和撤销栈；保留发布站点的主题/作者脚本、离线帮助 `docs.js` 和 JS 文件编辑支持。
@@ -156,19 +157,18 @@
 
 ---
 
-## H · 解除依赖和发布验收（全部受阻于前置清零）
+## H · 解除依赖和发布验收（H01–H03 已完成）
 
-- [ ] **H01 核实旧入口清零** — **进行中**
-  - **剩余阻塞点**：当前生产代码仅剩 1 处核心 WebEngine 依赖未清零——电子书显示与搜索（待 **G05b/G06**），其余零散回退（容器/TOC/脚注/安全 HTML）将在 H01 一并收口为原生实现。
-  - **推进路线**：
-    - **第一步（已完成）**：**G08b + E05 + B05 + M2 + G07b + G01b + F09** 全部落地验收。
-    - **第二步（当前推进，彻底去 WebEngine）**：依次落地 **G05b/G06 → H01–H03**，彻底删除 WebEngine 依赖后再继续 **F10/F11** 语法增强。
-- [ ] **H02 验证无 WebEngine 构建**：*依赖 H01*。剥离两级 CMake、源码、qrc、翻译和基准测试中的 WebEngine/WebChannel 引用。
-- [ ] **H03 干净环境构建与离线帮助**：*依赖 H02*。在未装 WebEngine 开发包的环境跑通 clang-tidy 构建、`--render-docs` 离线帮助生成，并更新 `scripts/check-package.py`。
-- [ ] **H04 Linux 打包验收**：*依赖 H03*。更新 Linux CI 和 CPack，核验 DEB、`readelf`/`ldd`、干净安装依赖和真机窗口。
-- [ ] **H05 Windows 打包验收**：*依赖 H03*。核对 `scripts/windows-build.ps1` 与 CI，实测 ZIP/7z、DLL 清单与离线运行。
-- [ ] **H06 macOS 打包验收**：*依赖 H03*。核对 `scripts/macos-build.sh` 与 CI，实测双架构 DMG、签名、离线运行与全屏。
-- [ ] **M3 最终发布验收**：*依赖 H04–H06*。三平台对比包体、内存、延迟与回归，确认 WebEngine 依赖和专属资源彻底清零，清理旧代码并更新文档。
+- [x] **H01 核实旧入口清零** — **已完成**
+  - 原生收口了剩余全部零散网页回退（Front Matter `<details>`、提示框与步骤、`[[toc]]`、脚注、Gumbo 白名单 HTML 净化、未支持图表与禁用的 Pyplot 安全降级、就地代码卡片全 Unicode 原生绘制），彻底删除 `MarkdownPreview` / `InplacePreview` / `ArticleRenderer` 中的 `QWebEngine*` 与 `QWebChannel*` 代码。
+- [x] **H02 验证无 WebEngine 构建** — **已完成**
+  - 从 `CMakeLists.txt`、`src/CMakeLists.txt`、`src/resources/ui.qrc`、`src/resources/translations.qrc.in`、`ApplicationLanguage.*`、基准测试与打包脚本中彻底剥离 `Qt6::WebEngineWidgets` / `Qt6::WebChannel`，删除 `third_party/vnote-web/`（~8.76 MiB）、`src/core/MathStylesheet.*`、`src/core/WebTranslations.h`、`src/resources/reader/find.js` 与废弃的 `src/resources/web/*`（仅保留静态导出用 `article.css` / `highlight.css`）。
+- [x] **H03 干净环境构建与离线帮助** — **已完成**
+  - Release（开启 clang-tidy，`WarningsAsErrors: '*'`）构建 `qsnote` 与 `qsnote_user_docs` 0 警告通过；`readelf -d build/src/qsnote` 与 `ldd build/src/qsnote` 均 **0 WebEngine / WebChannel / Chromium 依赖**；`scripts/check-package.py`、Linux 本地 CPack DEB（11 MB，`Depends` 0 WebEngine/WebChannel）、全套 33 项 CTest（含 `tabs-plain/cpp/math-1/3/8`、`preview_cycles`、`article_export`、`chm_export`、`render_docs`、`ebook_readers`、`test_textfolding`、`test_markdownfolding`、`test_markdownparser`、`test_markdowneditor`、`test_previewscrollstability`）以及 `math_feasibility.py`、`book_archive.py --display`、`site_preview.py`、`pdf_reader.py` 全通过。归档见 `tests/perf/results/H01-H03-bb00626-linux/`。
+- [ ] **H04 Linux 打包验收**：已同步 `.github/workflows/linux.yml` 与本地 DEB 核验，待 CI 实跑与真机窗口复验。
+- [ ] **H05 Windows 打包验收**：已同步 `scripts/windows-build.ps1` 与 `.github/workflows/windows-msvc2022.yml`，待 Windows 实机/CI 核验 ZIP/7z、DLL 清单与离线运行。
+- [ ] **H06 macOS 打包验收**：已同步 `scripts/macos-build.sh` 与 `.github/workflows/macos.yml`，待 macOS 实机/CI 核验双架构 DMG、签名与离线运行。
+- [ ] **M3 最终发布验收**：*依赖 H04–H06*。三平台对比包体、内存、延迟与回归，完成最终发布收口。
 
 ---
 

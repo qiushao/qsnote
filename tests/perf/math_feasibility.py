@@ -38,10 +38,8 @@ def probe_candidates():
         ]
     third_party = sorted(p.name for p in Path("third_party").iterdir())
     info["third_party_entries"] = third_party
-    katex_dir = Path("third_party/vnote-web/katex")
-    info["katex_js_bytes"] = (katex_dir / "katex.min.js").stat().st_size
-    info["katex_css_bytes"] = (katex_dir / "katex.min.css").stat().st_size
-    info["katex_font_files"] = len(list((katex_dir / "fonts").iterdir()))
+    katex_fonts_dir = Path("src/resources/fonts/katex")
+    info["katex_font_files"] = len(list(katex_fonts_dir.glob("*.ttf")))
     return info
 
 
@@ -58,7 +56,7 @@ if __name__ == "__main__":
     (root / "candidates.json").write_text(json.dumps(candidates, ensure_ascii=False, indent=2))
     print("candidates:", json.dumps(candidates, ensure_ascii=False), flush=True)
 
-    for backend, mode in (("web", "article-filter-web"), ("native", "article-filter")):
+    for backend, mode in (("native", "article-filter"),):
         folder = root / backend
         folder.mkdir()
         src_dir = folder / "samples"

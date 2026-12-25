@@ -4,12 +4,10 @@
 #include <QFile>
 #include <QJsonObject>
 #include <QString>
-#include <memory>
 
-class QWebEnginePage;
 struct ParsedArticle;
 
-// Uses the preview's Markdown, highlighting and graphics implementation.
+// Pure-native Markdown, syntax highlighting, math and diagram renderer for export and docs.
 class ArticleRenderer {
 public:
     // foreground 为导出正文的前景色，用于栅格化的公式；同一条笔记按不同前景色分别缓存。
@@ -28,12 +26,11 @@ private:
     friend int probeArticleCache();
     friend int probeArticles(bool filters, bool forceWeb);
     friend int probePyplotExport(bool forceWeb);
-    bool forceWeb_ = false;
 #endif
-    [[nodiscard]] QByteArray cacheKey(const QString &markdown, bool native) const;
+    [[nodiscard]] QByteArray cacheKey(const QString &markdown) const;
     [[nodiscard]] QString cachePath(const QString &documentId) const;
     bool renderPlantUml(const QVariantList &sources, QJsonObject &plantUml, QString *error);
-    bool renderPyplot(const QVariantList &blocks, const QString &directory, QJsonObject &pyplot, QString *error, bool *hadError = nullptr);
+    bool renderPyplot(const QVariantList &blocks, const QString &directory, QJsonObject &pyplot, QString *error);
     bool renderGraphviz(const QVariantList &blocks, QJsonObject &graphviz, QString *error);
     bool renderLayerArch(const QVariantList &blocks, QJsonObject &diagrams, QString *error);
     bool renderSimplePlot(const QVariantList &blocks, QJsonObject &diagrams, QString *error);
@@ -43,12 +40,9 @@ private:
     bool renderMath(const QList<QPair<bool, QString>> &formulas, QJsonObject &math, QString *error);
     QDomDocument renderNative(const ParsedArticle &article, const QJsonObject &plantUml, const QJsonObject &pyplot = {}, const QJsonObject &graphviz = {}, const QJsonObject &math = {});
     int diagramId_ = 0;
-    bool renderUncached(const QString &markdown, const QString &directory, QDomDocument &document, QString *error, bool &cacheable,
-                        const QJsonObject *precomputedPlantUml = nullptr, const QJsonObject *precomputedPyplot = nullptr);
     QFile logFile_;
     QString notebookRoot_;
     QString cacheDirectory_;
     QString foreground_;
     bool strict_ = true;
-    std::unique_ptr<QWebEnginePage> browser_;
 };

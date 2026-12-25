@@ -28,7 +28,7 @@ jobs:
         with:
           version: '6.4.2'
           arch: win64_msvc2019_64
-          modules: 'qt5compat qtpdf qtwebengine qtwebchannel qtpositioning'
+          modules: 'qt5compat qtpdf'
 
       - name: Setup MSVC
         uses: ilammy/msvc-dev-cmd@v1
@@ -54,7 +54,7 @@ jobs:
           ./scripts/windows-build.ps1 -Version $version
           if (!(Test-Path "build-windows/qsnote-$version-windows-x64.7z")) { throw 'Missing compact archive' }
 
-      - name: Test packaged WebEngine
+      - name: Test packaged binary
         run: python scripts/check-package.py build-windows/package/bin/qsnote.exe
 
       - uses: actions/upload-artifact@v4

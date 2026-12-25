@@ -37,7 +37,7 @@ jobs:
         with:
           version: '6.4.2'
           arch: clang_64
-          modules: 'qt5compat qtpdf qtwebengine qtwebchannel qtpositioning'
+          modules: 'qt5compat qtpdf'
 
       - name: Install Pillow for offline docs
         run: python3 -c "import PIL" 2>/dev/null || python3 -m pip install --user --break-system-packages pillow || python3 -m pip install --user pillow
@@ -50,7 +50,7 @@ jobs:
           fi
           ./scripts/macos-build.sh "$version"
 
-      - name: Test packaged WebEngine
+      - name: Test packaged binary
         run: python3 scripts/check-package.py build-macos/package/qsnote.app/Contents/MacOS/qsnote
 
       - name: Verify Homebrew Cask

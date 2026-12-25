@@ -38,7 +38,9 @@ enum BlockProperty {
     TaskChecked,
     MermaidSource,
     MathSource,
-    RuleLine
+    RuleLine,
+    AlertBgColor,
+    AlertBorderColor
 };
 
 class ReadingView : public QTextEdit {
@@ -106,8 +108,6 @@ public:
 
 signals:
     void rendered(int revision);
-    void pyplotFallbackRequested(int revision, const QHash<QString, QPair<QByteArray, QString>> &plantUml,
-                                 const QList<QPair<QByteArray, QString>> &pyplot);
     void sourceLineChanged(int line);
     void taskToggled(int line, bool checked);
     void localLinkActivated(const QUrl &url);
