@@ -375,7 +375,6 @@ ReadingView::ReadingView(QWidget *parent) : QTextEdit(parent) {
             if (!out.result.png.isEmpty()) diagrams_.insert(id, out.result.png);
             else diagrams_.remove(id);
             if (out.result.interactivePlot) interactivePlots_.insert(id, *out.result.interactivePlot);
-            maxBlockExtent_ = qMax(maxBlockExtent_, offset + height + out.lineHeight - out.baseline);
             changed = true;
         }
         editCursor.endEditBlock();
@@ -728,6 +727,14 @@ void ReadingView::showEvent(QShowEvent *event) {
     }
 }
 
+static qreal codePanelBottom(const QTextBlock &block, const QTextBlockFormat &style) {
+    // A source line can span several visual lines, including on the last row.
+    const auto *doc = block.document();
+    const auto last = doc->findBlockByNumber(block.blockNumber() + style.intProperty(CodeLastLineOffset));
+    const auto rect = doc->documentLayout()->blockBoundingRect(last);
+    return rect.top() + last.layout()->lineCount() * last.blockFormat().lineHeight() + 16;
+}
+
 void ReadingView::paintEvent(QPaintEvent *event) {
     QPainter painter(viewport());
     painter.translate(0, -verticalScrollBar()->value());
@@ -815,25 +822,24 @@ void ReadingView::paintEvent(QPaintEvent *event) {
         if (rect.top() > visibleBottom) break;
         const auto height = block.layout()->lineCount() * style.lineHeight();
         qreal extentBottom = qMax(rect.bottom(), rect.top() + height);
-        if (style.hasProperty(CodeHeight)) extentBottom = qMax(extentBottom, rect.top() + style.doubleProperty(CodeHeight));
-        if (style.hasProperty(RawCodeHeight)) extentBottom = qMax(extentBottom, rect.top() - 16 + style.doubleProperty(RawCodeHeight));
+        if (style.hasProperty(CodeLastLineOffset)) extentBottom = codePanelBottom(block, style);
         if (style.hasProperty(FigureRect)) extentBottom = qMax(extentBottom, rect.top() + style.property(FigureRect).toRectF().bottom());
         if (extentBottom < visibleTop) continue;
-        if (style.hasProperty(CodeHeight)) {
-            paintCodePanel(painter, QRectF(rect.topLeft(), QSizeF(rect.width(), style.doubleProperty(CodeHeight))),
+        if (style.hasProperty(CodeText)) {
+            paintCodePanel(painter, QRectF(rect.topLeft(), QSizeF(rect.width(), extentBottom - rect.top())),
                            style.lineHeight(), style.stringProperty(CodeLanguage), document()->defaultFont(),
                            copiedLine_ == sourceLineOf(block));
         }
         if (style.hasProperty(RuleLine)) {
             painter.fillRect(QRectF(rect.x(), rect.top() + height / 2.0, rect.width(), 1), border);
         }
-        if (style.hasProperty(RawCodeHeight)) {
+        if (style.hasProperty(RawCodeStart)) {
             painter.save();
             painter.setRenderHint(QPainter::Antialiasing);
             painter.setPen(Qt::NoPen);
             painter.setBrush(QColor(Theme::isDark() ? "#282c34" : "#fafafa"));
             painter.drawRoundedRect(QRectF(rect.x() + style.leftMargin() - 16, rect.y() - 16,
-                                           rect.width() + 32, style.doubleProperty(RawCodeHeight)), 6, 6);
+                                           rect.width() + 32, extentBottom - rect.top() + 16), 6, 6);
             painter.restore();
         }
         if (style.hasProperty(TableGrid)) {
@@ -1085,11 +1091,12 @@ static void insertCode(QTextCursor &cursor, const ArticleNode &node, int size, q
     const auto lineHeight = 1.6 * size + 2 / scale;
     auto code = node.text;
     if (code.endsWith('\n')) code.chop(1);
+    const auto codeLines = code.split('\n');
     auto block = cursor.blockFormat();
     block.setLineHeight(header, QTextBlockFormat::FixedHeight);
     block.setProperty(CodeLanguage, node.language);
     block.setProperty(CodeText, node.text);
-    block.setProperty(CodeHeight, header + 32 + static_cast<qreal>(1 + code.count('\n')) * lineHeight);
+    block.setProperty(CodeLastLineOffset, static_cast<int>(codeLines.size()));
     block.setProperty(CodeControl, true);
     cursor.setBlockFormat(block);
     // The Web selection contains both controls, even when Prism covers the first button.
@@ -1106,7 +1113,6 @@ static void insertCode(QTextCursor &cursor, const ArticleNode &node, int size, q
     line.setLeftMargin(16);
     line.setRightMargin(16);
     line.setLineHeight(lineHeight, QTextBlockFormat::FixedHeight);
-    const auto codeLines = code.split('\n');
     QList<QList<CodeSyntaxHighlighter::Token>> lineTokens;
     if (!CodeSyntaxHighlighter::isPlainLanguage(node.language)) {
         const QString synKey = QStringLiteral("%1\x1f%2\x1f%3")
@@ -1793,7 +1799,8 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 codeFormat.setFontFamilies({"Liberation Mono", "Noto Sans CJK SC", "monospace"});
                 codeFormat.setForeground(QColor(Theme::isDark() ? "#abb2bf" : "#383a42"));
                 block.setProperty(CodeLine, true);
-                block.setProperty(RawCodeHeight, 32 + static_cast<qreal>(lines.size()) * codeLineHeight);
+                block.setProperty(RawCodeStart, true);
+                block.setProperty(CodeLastLineOffset, static_cast<int>(lines.size()) - 1);
                 block.setLeftMargin(baseLeft + 16);
                 block.setRightMargin(baseRight + 16);
                 block.setLineHeight(codeLineHeight, QTextBlockFormat::FixedHeight);
@@ -2270,11 +2277,21 @@ void ReadingView::rebuildPoints() {
     // Both axes use the same block boundaries. Blank source lines interpolate
     // between neighbours, and line zero includes the document's top padding.
     points_ = {{0, 0, 0}};
+    maxBlockExtent_ = 200.0;
     for (auto block = document()->begin(); block.isValid(); block = block.next()) {
+        if (!block.isVisible()) continue;
         const auto style = block.blockFormat();
+        qreal ext = block.layout() ? block.layout()->lineCount() * style.lineHeight() : 0.0;
+        if (style.hasProperty(CodeLastLineOffset)) {
+            ext = codePanelBottom(block, style) - document()->documentLayout()->blockBoundingRect(block).top();
+        }
+        if (style.hasProperty(FigureRect)) ext = qMax(ext, style.property(FigureRect).toRectF().bottom());
+        if (style.hasProperty(AlertBgColor)) ext = qMax(ext, 600.0);
+        if (ext > maxBlockExtent_) maxBlockExtent_ = ext;
+
         const int line = sourceLineOf(block);
-        if (line <= points_.last().line || !block.isVisible()) continue;
-        const auto top = document()->documentLayout()->blockBoundingRect(block).top() - (style.hasProperty(RawCodeHeight) ? 16 : 0);
+        if (line <= points_.last().line) continue;
+        const auto top = document()->documentLayout()->blockBoundingRect(block).top() - (style.hasProperty(RawCodeStart) ? 16 : 0);
         points_.append({line, block.position(), top});
     }
     points_.append({static_cast<int>(source_.count('\n')) + 1, document()->characterCount() - 1, document()->size().height()});
@@ -2722,17 +2739,6 @@ void ReadingView::reflow() {
         if (line.textStart() == start) line.setPosition(line.position() + QPointF(4, 0));
     }
     rebuildPoints();
-    maxBlockExtent_ = 200.0;
-    for (auto block = document()->begin(); block.isValid(); block = block.next()) {
-        if (!block.isVisible()) continue;
-        const auto style = block.blockFormat();
-        qreal ext = block.layout() ? block.layout()->lineCount() * style.lineHeight() : 0.0;
-        if (style.hasProperty(CodeHeight)) ext = qMax(ext, style.doubleProperty(CodeHeight));
-        if (style.hasProperty(RawCodeHeight)) ext = qMax(ext, style.doubleProperty(RawCodeHeight));
-        if (style.hasProperty(FigureRect)) ext = qMax(ext, style.property(FigureRect).toRectF().bottom());
-        if (style.hasProperty(AlertBgColor)) ext = qMax(ext, 600.0);
-        if (ext > maxBlockExtent_) maxBlockExtent_ = ext;
-    }
     auto cursor = textCursor();
     const int end = document()->characterCount() - 1;
     cursor.setPosition(qMin(anchor, end));
