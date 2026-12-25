@@ -2,6 +2,7 @@
 
 #include <QFontInfo>
 #include <QHash>
+#include <QLinearGradient>
 #include <QPainter>
 #include <QPainterPath>
 #include <QQueue>
@@ -14,39 +15,77 @@
 namespace {
 QFont labelFont(bool card = false, bool bold = false, bool italic = false) {
     QFont font("Arial");
-    // The HTML cards use system fallback, the SVG labels use the Chinese face.
     if (!card) font.setFamilies({QFontInfo(font).family(), "Noto Sans CJK SC"});
     font.setPixelSize(16);
     font.setBold(bold);
     font.setItalic(italic);
-    font.setHintingPreference(QFont::PreferVerticalHinting);
+    font.setHintingPreference(QFont::PreferNoHinting);
     return font;
 }
 
-// Mermaid's default neo rectangle and CSS drop-shadow(1px 2px 2px #b9b9b9).
 constexpr int nodeWidth = 152;
 constexpr qreal wrapWidth = 120;
-// In-place Mermaid renders HTML labels (24 px line height), export uses SVG text.
 constexpr int cardHeight = 48;
 constexpr int exportHeight = 41;
 constexpr qreal svgLineStep = 17.6;
 constexpr int gap = 40;
-constexpr int margin = 8;
+constexpr int margin = 12;
 
-QImage nodeShadow(int nodeHeight, int width = nodeWidth) {
-    QImage shadow((width + 2 * margin) * 2, (nodeHeight + 2 * margin) * 2, QImage::Format_ARGB32);
-    // Integrate the Gaussian kernel along each axis of the stroked rectangle.
-    auto coverage = [](int pixel, int length, int offset) {
-        const qreal x = (pixel + .5) / 2 - margin - offset;
-        const qreal sigma = 2 * std::sqrt(2.);
-        return (std::erf((x + .5) / sigma) - std::erf((x - length - .5) / sigma)) / 2;
-    };
-    for (int y = 0; y < shadow.height(); ++y) {
-        const qreal alpha = 255 * coverage(y, nodeHeight, 2);
-        for (int x = 0; x < shadow.width(); ++x)
-            shadow.setPixel(x, y, qRgba(185, 185, 185, qRound(alpha * coverage(x, width, 1))));
+QPainterPath roundedPolygonPath(const QList<QPointF> &pts, qreal radius) {
+    QPainterPath path;
+    const int n = static_cast<int>(pts.size());
+    if (n < 3) return path;
+    for (int i = 0; i < n; ++i) {
+        const QPointF &prev = pts[(i + n - 1) % n];
+        const QPointF &curr = pts[i];
+        const QPointF &next = pts[(i + 1) % n];
+        const QPointF v1 = prev - curr;
+        const QPointF v2 = next - curr;
+        const qreal len1 = std::hypot(v1.x(), v1.y());
+        const qreal len2 = std::hypot(v2.x(), v2.y());
+        const qreal r = qMin(radius, qMin(len1, len2) * 0.35);
+        const QPointF p1 = len1 > 1e-4 ? curr + v1 * (r / len1) : curr;
+        const QPointF p2 = len2 > 1e-4 ? curr + v2 * (r / len2) : curr;
+        if (i == 0) path.moveTo(p1);
+        else path.lineTo(p1);
+        path.quadTo(curr, p2);
     }
-    return shadow;
+    path.closeSubpath();
+    return path;
+}
+
+void paintSoftShadow(QPainter &painter, const QPainterPath &shape) {
+    painter.save();
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(15, 23, 42, 10));
+    painter.drawPath(shape.translated(0.0, 2.5));
+    painter.setBrush(QColor(15, 23, 42, 16));
+    painter.drawPath(shape.translated(0.0, 1.2));
+    painter.restore();
+}
+
+QBrush defaultNodeFillBrush(const QRectF &rect) {
+    QLinearGradient grad(rect.topLeft(), rect.bottomLeft());
+    grad.setColorAt(0.0, QColor("#faf9ff"));
+    grad.setColorAt(1.0, QColor("#eeecff"));
+    return grad;
+}
+
+void drawArrowHead(QPainter &painter, const QPointF &tip, const QPointF &from, const QColor &color, qreal size = 9.0) {
+    const qreal dx = tip.x() - from.x();
+    const qreal dy = tip.y() - from.y();
+    const qreal len = std::hypot(dx, dy);
+    if (len < 1e-4) return;
+    const qreal ux = dx / len;
+    const qreal uy = dy / len;
+    const QPointF base = tip - QPointF(ux * size, uy * size);
+    const QPointF notch = tip - QPointF(ux * (size * 0.78), uy * (size * 0.78));
+    const QPointF perp(-uy * (size * 0.44), ux * (size * 0.44));
+    painter.save();
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color);
+    painter.drawPolygon(QPolygonF{tip, base + perp, notch, base - perp});
+    painter.restore();
 }
 }
 
@@ -350,26 +389,22 @@ bool MermaidFlowRenderer::parseSimple(const QString &source, qreal readingScale)
     }
     qreal labelRank = 0;
     for (const auto &text : edgeLabels_) {
-        edgeBoxes_.append(QRectF(0, 0, metrics.horizontalAdvance(text) + 4, lineHeight(text) + 4));
+        edgeBoxes_.append(QRectF(0, 0, metrics.horizontalAdvance(text) + 14, lineHeight(text) + 8));
         labelRank = qMax(labelRank, edgeBoxes_.last().height() + gap);
     }
     if (retry) {
         const auto &middle = nodes_[1];
-        // The diamond outline extends half a pixel to the right of the node axis.
-        const qreal axis = margin + middle.width() / 2 - (diamondIndex_ == 1 ? .5 : 0.);
+        const qreal axis = margin + middle.width() / 2;
         qreal top = margin;
         for (auto &rect : nodes_) {
             rect.moveTopLeft({axis - rect.width() / 2, top});
             top = rect.bottom() + gap + labelRank;
         }
-        // SVG transforms the final rectangle from its center in single precision.
-        // Rounding the resulting bottom up for PNG export can add a CSS pixel.
-        const auto lastHeight = static_cast<float>(nodes_.last().height());
-        const float lastTop = static_cast<float>(nodes_.last().center().y()) - lastHeight / 2;
-        size_ = QSizeF(middle.width() + 2 * margin, lastTop + lastHeight + margin);
+        size_ = QSizeF(middle.width() + 2 * margin, nodes_.last().bottom() + margin);
         if (!edgeBoxes_.isEmpty()) {
+            const qreal sharedLane = (qMin(nodes_.first().width(), middle.width()) - 20) / 6.;
             edgeBoxes_[0].moveCenter({axis, (middle.bottom() + nodes_.last().top()) / 2});
-            edgeBoxes_[1].moveCenter({axis + (middle.width() - 20) / 6, (nodes_.first().bottom() + middle.top()) / 2});
+            edgeBoxes_[1].moveCenter({axis + sharedLane, (nodes_.first().bottom() + middle.top()) / 2});
         }
     } else if (fork_) {
         auto &rootRect = nodes_.first();
@@ -380,8 +415,6 @@ bool MermaidFlowRenderer::parseSimple(const QString &source, qreal readingScale)
             auto &leaf = nodes_[i];
             if (horizontal) leaf.moveTopLeft({rootRect.right() + gap, cross});
             else leaf.moveTopLeft({cross, rootRect.bottom() + gap + labelRank});
-            if (!edgeBoxes_.isEmpty())
-                edgeBoxes_[i - 1].moveCenter({leaf.center().x(), rootRect.bottom() + (gap + labelRank) / 2});
             cross += (horizontal ? leaf.height() : nodeWidth) + gap;
             deepest = qMax(deepest, leaf.bottom());
         }
@@ -395,6 +428,17 @@ bool MermaidFlowRenderer::parseSimple(const QString &source, qreal readingScale)
             rootRect.moveCenter({rootRect.center().x(), centerY});
         } else {
             rootRect.moveCenter({cross / 2, rootRect.center().y()});
+            if (!edgeBoxes_.isEmpty()) {
+                const int limit = join_ ? static_cast<int>(nodes_.size()) - 1 : static_cast<int>(nodes_.size());
+                for (int i = 1; i <= lastBranch && i - 1 < edgeBoxes_.size(); ++i) {
+                    const qreal startPort = (rootRect.width() - 20) * (qreal(i) / limit - .5);
+                    const qreal x0 = rootRect.center().x() + startPort;
+                    const qreal y0 = rootRect.bottom() - (diamondIndex_ == 0 ? std::abs(startPort) : 0.);
+                    const qreal x1 = nodes_[i].center().x();
+                    const qreal y1 = nodes_[i].top();
+                    edgeBoxes_[i - 1].moveCenter({(x0 + x1) / 2.0, (y0 + y1) / 2.0});
+                }
+            }
         }
         if (join_) {
             if (!horizontal) {
@@ -424,11 +468,6 @@ bool MermaidFlowRenderer::parseSimple(const QString &source, qreal readingScale)
             for (auto &box : edgeBoxes_) box.moveTop(size_.height() - box.bottom());
         }
         return true;
-    }
-    if (cycle_ && horizontal && !qFuzzyCompare(nodes_.first().height(), nodes_[1].height())) {
-        // Unequal heights bend both cycle edges at separate x coordinates, adding 20 px separation.
-        nodes_[1].translate(20, 0);
-        extent += 20;
     }
     size_ = QSizeF(horizontal ? extent - gap + margin : nodeWidth + 2 * margin,
                    horizontal ? maxHeight + 2 * margin : extent - gap + margin);
@@ -460,32 +499,41 @@ QString MermaidFlowRenderer::visibleText() const {
     return text;
 }
 
+void MermaidFlowRenderer::paint(QPainter &painter, const QRectF &box, int start, int end) const {
+    if (!isValid() || size_.width() <= 0 || size_.height() <= 0 || box.isEmpty()) return;
+    painter.save();
+    painter.translate(box.topLeft());
+    painter.scale(box.width() / size_.width(), box.height() / size_.height());
+    if (general_) paintGeneral(painter, start, end);
+    else paintSimple(painter, start, end);
+    painter.restore();
+}
+
 QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
-    if (general_) return snapshotGeneral(pixels, start, end);
+    if (!isValid()) return {};
     const bool card = target_ == Target::Card;
-    const bool horizontal = direction_ == "LR" || direction_ == "RL";
-    const bool reverse = direction_ == "RL" || direction_ == "BT";
-    const int count = static_cast<int>(labels_.size());
     if (pixels.isEmpty()) pixels = QSize(qCeil(size_.width()), qCeil(size_.height())) * 2;
     QImage image(pixels, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
     QPainter painter(&image);
     if (card) {
-        painter.scale(qreal(image.width()) / size_.width(), qreal(image.height()) / size_.height());
+        paint(painter, QRectF(QPointF(0, 0), QSizeF(image.size())), start, end);
     } else {
-        // The SVG viewBox stays centered when the canvas rounds up to whole CSS pixels.
-        painter.translate(0, image.height() / 2. - size_.height());
-        painter.scale(2, 2);
+        const QRectF targetRect(0.0, image.height() / 2.0 - size_.height(), size_.width() * 2.0, size_.height() * 2.0);
+        paint(painter, targetRect, start, end);
     }
-    painter.setRenderHint(QPainter::SmoothPixmapTransform);
-    painter.setRenderHint(QPainter::Antialiasing);
-    const QColor ink("#333333");
-    QHash<int, QImage> shadows;
-    auto rectShadow = [&](int height) -> const QImage & {
-        auto it = shadows.find(height);
-        if (it == shadows.end()) it = shadows.insert(height, nodeShadow(height));
-        return it.value();
-    };
+    return image;
+}
+
+void MermaidFlowRenderer::paintSimple(QPainter &painter, int start, int end) const {
+    const bool card = target_ == Target::Card;
+    const bool horizontal = direction_ == "LR" || direction_ == "RL";
+    const bool reverse = direction_ == "RL" || direction_ == "BT";
+    const int count = static_cast<int>(labels_.size());
+    painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
+    const QColor ink("#2c3340");
+    const QColor edgeColor("#475569");
+    const QColor borderColor("#8b7ad8");
     painter.setFont(labelFont(card));
     const QFontMetricsF metrics(painter.font());
     auto drawEdge = [&](int source, int target, qreal startPort, qreal endPort) {
@@ -504,35 +552,33 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
         const auto delta = to.center() - from.center();
         const qreal endY = endPort + (horizontal ? delta.y() : delta.x());
         const qreal length = std::abs(horizontal ? delta.x() : delta.y()) - (horizontal ? nodeWidth : (from.height() + to.height()) / 2);
-        QPainterPath shaft(QPointF(source == diamondIndex_ ? -std::abs(startPort) : 0., startPort));
+        const qreal startX = source == diamondIndex_ ? -std::abs(startPort) : 0.;
+        const qreal tip = length + (target == diamondIndex_ ? std::abs(endPort) : 0.);
+        const qreal shaftEnd = tip - 7.5;
+        QPainterPath shaft(QPointF(startX, startPort));
         if (!qFuzzyIsNull(endY - startPort)) {
-            const qreal bend = std::copysign(qMin(10. / std::sqrt(2.), std::abs(endY - startPort) / 2), endY - startPort);
-            const qreal mid = (backward || (cycle_ && count == 2) || (join_ && target == count - 1)) ? length - gap / 2. : gap / 2.;
-            shaft.lineTo(mid - std::abs(bend), startPort);
-            shaft.quadTo(mid, startPort, mid, startPort + bend);
-            shaft.lineTo(mid, endY - bend);
-            shaft.quadTo(mid, endY, mid + std::abs(bend), endY);
+            const qreal midX = (startX + shaftEnd) / 2.0;
+            shaft.cubicTo(midX, startPort, midX, endY, shaftEnd, endY);
+        } else {
+            shaft.lineTo(shaftEnd, endY);
         }
-        const qreal tip = length + (target == diamondIndex_ ? std::abs(endPort) : 0);
-        shaft.lineTo(tip - 8, endY);
-        painter.strokePath(shaft, QPen(ink));
-        painter.translate(tip - gap, endY);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(ink);
-        painter.drawPolygon(QPolygonF{{25.5, -6.39}, {36, 0}, {25.5, 6.39}});
+        painter.setPen(QPen(edgeColor, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawPath(shaft);
+        drawArrowHead(painter, QPointF(tip, endY), QPointF(shaftEnd - 1.0, endY), edgeColor, 9.0);
         painter.restore();
     };
     const int limit = join_ ? count - 1 : count;
     for (int i = 1; i < limit; ++i) {
-        // Mermaid distributes the ports along the edge with 10 px inset at both ends.
         auto port = [&](const QRectF &box) {
             return ((horizontal ? box.height() : box.width()) - 20) * (qreal(i) / limit - .5);
         };
         if (cycle_ && i == 1) {
             const qreal lane = ((horizontal ? nodes_.first().height() : nodeWidth) - 20) / 6.;
             const qreal other = ((horizontal ? nodes_[1].height() : nodes_[1].width()) - 20) / 6.;
-            drawEdge(0, 1, -lane, -other);
-            drawEdge(1, 0, other, lane);
+            const qreal shared = qMin(lane, other);
+            drawEdge(0, 1, -shared, -shared);
+            drawEdge(1, 0, shared, shared);
         } else if (fork_) drawEdge(0, i, port(nodes_.first()), 0);
         else drawEdge(i - 1, i, 0, 0);
         if (join_) drawEdge(i, count - 1, 0, port(nodes_.last()));
@@ -545,7 +591,7 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
             totalWidth += spanMetrics.horizontalAdvance(span.text);
         }
         qreal x = rect.center().x() - totalWidth / 2;
-        const qreal y = rect.center().y() + baseline;
+        qreal y = rect.center().y() + baseline;
         for (const auto &span : row) {
             const QFont font = labelFont(card, span.bold, span.italic);
             const QFontMetricsF spanMetrics(font);
@@ -564,47 +610,47 @@ QImage MermaidFlowRenderer::snapshot(QSize pixels, int start, int end) const {
     };
     for (int i = 0; i < edgeLabels_.size(); ++i) {
         const auto &box = edgeBoxes_[i];
-        painter.fillRect(box, QColor(232, 232, 232, 102));
-        drawLine({{edgeLabels_[i], false, false}}, box, 16. - box.height() / 2, box.top() + 2, box.height() - 4, true);
+        painter.save();
+        painter.setPen(QPen(QColor(203, 213, 225, 190), 1.0));
+        painter.setBrush(QColor(255, 255, 255, 238));
+        painter.drawRoundedRect(box, 6.0, 6.0);
+        painter.restore();
+        const qreal edgeBaseline = (metrics.ascent() - metrics.descent()) / 2.0;
+        drawLine({{edgeLabels_[i], false, false}}, box, edgeBaseline, box.top() + 2, box.height() - 4, true);
     }
     for (int i = 0; i < count; ++i) {
         const auto &rect = nodes_[i];
-        painter.setBrush(QColor("#ECECFF"));
-        painter.setPen(QColor("#9370DB"));
         const bool diamond = diamondIndex_ == i;
+        QPainterPath shape;
         if (diamond) {
-            // The SVG polygon is shifted half a pixel to the right of its text.
-            const qreal side = rect.width() / std::sqrt(2.);
-            const int pixels = qRound(side);
-            const auto square = QRectF(-side / 2, -side / 2, side, side);
-            painter.save();
-            painter.translate(rect.center() + QPointF(.5, 0));
-            painter.rotate(45);
-            // Keep the CSS (1, 2) shadow offset in screen coordinates after rotation.
-            const QPointF offsetInSquare(3 / std::sqrt(2.) - 1, 1 / std::sqrt(2.) - 2);
-            painter.drawImage(square.adjusted(-margin, -margin, margin, margin).translated(offsetInSquare), nodeShadow(pixels, pixels));
-            painter.drawRect(square);
-            painter.restore();
+            shape = roundedPolygonPath({
+                {rect.center().x(), rect.top()},
+                {rect.right(), rect.center().y()},
+                {rect.center().x(), rect.bottom()},
+                {rect.left(), rect.center().y()}
+            }, 4.5);
         } else {
-            painter.drawImage(rect.adjusted(-margin, -margin, margin, margin), rectShadow(qRound(rect.height())));
-            painter.drawRect(rect);
+            shape.addRoundedRect(rect, 6.0, 6.0);
         }
+        paintSoftShadow(painter, shape);
+        painter.save();
+        painter.setBrush(defaultNodeFillBrush(rect));
+        painter.setPen(QPen(borderColor, 1.35, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.drawPath(shape);
+        painter.restore();
         const auto &lines = labels_[i];
         const int lineCount = static_cast<int>(lines.size());
         const qreal step = card ? 24. : svgLineStep;
         const qreal textHeight = rect.height() - (diamond ? 150 : 24);
         const qreal singleHeight = textHeight - (lineCount - 1) * step;
+        const qreal centerBaseline = (metrics.ascent() - metrics.descent()) / 2.0;
         for (int k = 0; k < lineCount; ++k) {
-            const qreal baseline = card ? 5. + (k - (lineCount - 1) / 2.) * 24. : 16. - textHeight / 2 + k * svgLineStep;
-            const qreal lineCenterY = rect.center().y() - textHeight / 2 + singleHeight / 2 + k * step;
-            const qreal lineTop = lineCount > 1
-                ? rect.center().y() + baseline - (metrics.ascent() - 1)
-                : lineCenterY + (qRound(singleHeight) - singleHeight) / 2 - qRound(metrics.ascent() / 2.);
-            const qreal highlightHeight = lineCount > 1 ? qMax(singleHeight, metrics.height()) : singleHeight;
+            const qreal baseline = centerBaseline + (k - (lineCount - 1) / 2.0) * step;
+            const qreal lineTop = rect.center().y() + baseline - metrics.ascent();
+            const qreal highlightHeight = qMax(singleHeight, metrics.height());
             drawLine(lines[k], rect, baseline, lineTop, highlightHeight, false);
         }
     }
-    return image;
 }
 
 namespace {
@@ -675,22 +721,6 @@ QPointF shapeBoundaryPoint(const QRectF &rect, const QPointF &target, bool isDia
     const qreal ty = qFuzzyIsNull(dy) ? 1e9 : ry / std::abs(dy);
     const qreal t = qMin(tx, ty);
     return c + QPointF(dx * t, dy * t);
-}
-
-void drawArrowHead(QPainter &painter, const QPointF &tip, const QPointF &from, const QColor &color, qreal size = 9.0) {
-    const qreal dx = tip.x() - from.x();
-    const qreal dy = tip.y() - from.y();
-    const qreal len = std::hypot(dx, dy);
-    if (len < 1e-4) return;
-    const qreal ux = dx / len;
-    const qreal uy = dy / len;
-    const QPointF base = tip - QPointF(ux * size, uy * size);
-    const QPointF perp(-uy * (size * 0.48), ux * (size * 0.48));
-    painter.save();
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(color);
-    painter.drawPolygon(QPolygonF{tip, base + perp, base - perp});
-    painter.restore();
 }
 } // namespace
 
@@ -1576,24 +1606,13 @@ void MermaidFlowRenderer::layoutGeneralGraph() {
     size_ = QSizeF(qCeil(totalBounds.width() + 32.0), qCeil(totalBounds.height() + 32.0));
 }
 
-QImage MermaidFlowRenderer::snapshotGeneral(QSize pixels, int start, int end) const {
+void MermaidFlowRenderer::paintGeneral(QPainter &painter, int start, int end) const {
     const bool card = target_ == Target::Card;
-    if (pixels.isEmpty()) pixels = QSize(qCeil(size_.width()), qCeil(size_.height())) * 2;
-    QImage image(pixels, QImage::Format_ARGB32_Premultiplied);
-    image.fill(Qt::transparent);
-    QPainter painter(&image);
-    if (card) {
-        painter.scale(qreal(image.width()) / size_.width(), qreal(image.height()) / size_.height());
-    } else {
-        painter.translate(0, image.height() / 2.0 - size_.height());
-        painter.scale(2.0, 2.0);
-    }
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
 
-    const QColor defaultInk("#333333");
-    const QColor defaultFill("#ECECFF");
-    const QColor defaultStroke("#9370DB");
+    const QColor defaultInk("#2c3340");
+    const QColor edgeColor("#475569");
+    const QColor defaultStroke("#8b7ad8");
 
     int offset = 0;
     auto drawHighlightableText = [&](const QString &text, const QFont &font, const QPointF &pos, qreal topY, qreal lineH, const QColor &color) {
@@ -1614,9 +1633,9 @@ QImage MermaidFlowRenderer::snapshotGeneral(QSize pixels, int start, int end) co
     for (const auto &sg : subgraphs_) {
         if (!sg.rect.isValid()) continue;
         painter.save();
-        painter.setBrush(sg.fill.isValid() ? sg.fill : QColor(0xff, 0xff, 0xde, 210));
-        painter.setPen(QPen(sg.stroke.isValid() ? sg.stroke : QColor("#aaaa33"), 1.2));
-        painter.drawRoundedRect(sg.rect, 6, 6);
+        painter.setBrush(sg.fill.isValid() ? sg.fill : QColor(0xff, 0xfd, 0xeb, 215));
+        painter.setPen(QPen(sg.stroke.isValid() ? sg.stroke : QColor("#c4b76e"), 1.25));
+        painter.drawRoundedRect(sg.rect, 8, 8);
         if (!sg.title.isEmpty()) {
             const QFont titleFont = labelFont(card, true, false);
             const qreal tx = sg.rect.left() + 12.0;
@@ -1629,15 +1648,15 @@ QImage MermaidFlowRenderer::snapshotGeneral(QSize pixels, int start, int end) co
     for (const auto &edge : graphEdges_) {
         if (edge.points.size() != 4) continue;
         painter.save();
-        const qreal penW = edge.style == EdgeStyle::Thick ? 2.6 : 1.4;
+        const qreal penW = edge.style == EdgeStyle::Thick ? 2.6 : 1.5;
         const Qt::PenStyle penStyle = edge.style == EdgeStyle::Dashed ? Qt::DashLine : Qt::SolidLine;
-        painter.setPen(QPen(defaultInk, penW, penStyle, Qt::RoundCap, Qt::RoundJoin));
+        painter.setPen(QPen(edgeColor, penW, penStyle, Qt::RoundCap, Qt::RoundJoin));
         painter.setBrush(Qt::NoBrush);
         QPainterPath path(edge.points[0]);
         path.cubicTo(edge.points[1], edge.points[2], edge.points[3]);
         painter.drawPath(path);
-        if (edge.arrowEnd) drawArrowHead(painter, edge.points[3], edge.points[2], defaultInk, edge.style == EdgeStyle::Thick ? 10.5 : 8.5);
-        if (edge.arrowStart) drawArrowHead(painter, edge.points[0], edge.points[1], defaultInk, edge.style == EdgeStyle::Thick ? 10.5 : 8.5);
+        if (edge.arrowEnd) drawArrowHead(painter, edge.points[3], edge.points[2], edgeColor, edge.style == EdgeStyle::Thick ? 10.5 : 9.0);
+        if (edge.arrowStart) drawArrowHead(painter, edge.points[0], edge.points[1], edgeColor, edge.style == EdgeStyle::Thick ? 10.5 : 9.0);
         painter.restore();
     }
 
@@ -1645,9 +1664,9 @@ QImage MermaidFlowRenderer::snapshotGeneral(QSize pixels, int start, int end) co
     for (const auto &edge : graphEdges_) {
         if (edge.label.isEmpty() || !edge.labelBox.isValid()) continue;
         painter.save();
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor(244, 244, 248, 225));
-        painter.drawRoundedRect(edge.labelBox, 4, 4);
+        painter.setPen(QPen(QColor(203, 213, 225, 190), 1.0));
+        painter.setBrush(QColor(255, 255, 255, 238));
+        painter.drawRoundedRect(edge.labelBox, 6.0, 6.0);
         const QFont font = labelFont(card);
         const QFontMetricsF fm(font);
         const qreal tx = edge.labelBox.center().x() - fm.horizontalAdvance(edge.label) / 2.0;
@@ -1660,12 +1679,14 @@ QImage MermaidFlowRenderer::snapshotGeneral(QSize pixels, int start, int end) co
     const qreal lineStep = card ? 22.0 : 20.0;
     for (const auto &node : graphNodes_) {
         const auto &r = node.rect;
-        const QColor fill = node.fill.isValid() ? node.fill : defaultFill;
+        const QBrush fillBrush = node.fill.isValid() ? QBrush(node.fill) : defaultNodeFillBrush(r);
         const QColor stroke = node.stroke.isValid() ? node.stroke : defaultStroke;
         const QColor textInk = node.textColor.isValid() ? node.textColor : defaultInk;
+        const qreal strokeW = qMax(node.strokeWidth, 1.35);
+
         painter.save();
-        painter.setPen(QPen(stroke, node.strokeWidth));
-        painter.setBrush(fill);
+        painter.setPen(QPen(stroke, strokeW, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.setBrush(fillBrush);
 
         switch (node.shape) {
         case NodeShape::StartCircle:
@@ -1681,20 +1702,36 @@ QImage MermaidFlowRenderer::snapshotGeneral(QSize pixels, int start, int end) co
             painter.setBrush(defaultInk);
             painter.drawEllipse(r.adjusted(5, 5, -5, -5));
             break;
-        case NodeShape::Rect:
-            painter.drawRect(r);
+        case NodeShape::Rect: {
+            QPainterPath shape;
+            shape.addRoundedRect(r, 6.0, 6.0);
+            paintSoftShadow(painter, shape);
+            painter.drawPath(shape);
             break;
-        case NodeShape::Rounded:
-            painter.drawRoundedRect(r, 8, 8);
+        }
+        case NodeShape::Rounded: {
+            QPainterPath shape;
+            shape.addRoundedRect(r, 10.0, 10.0);
+            paintSoftShadow(painter, shape);
+            painter.drawPath(shape);
             break;
-        case NodeShape::Stadium:
-            painter.drawRoundedRect(r, r.height() / 2.0, r.height() / 2.0);
+        }
+        case NodeShape::Stadium: {
+            QPainterPath shape;
+            shape.addRoundedRect(r, r.height() / 2.0, r.height() / 2.0);
+            paintSoftShadow(painter, shape);
+            painter.drawPath(shape);
             break;
-        case NodeShape::Subroutine:
-            painter.drawRect(r);
+        }
+        case NodeShape::Subroutine: {
+            QPainterPath shape;
+            shape.addRoundedRect(r, 5.0, 5.0);
+            paintSoftShadow(painter, shape);
+            painter.drawPath(shape);
             painter.drawLine(QPointF(r.left() + 8, r.top()), QPointF(r.left() + 8, r.bottom()));
             painter.drawLine(QPointF(r.right() - 8, r.top()), QPointF(r.right() - 8, r.bottom()));
             break;
+        }
         case NodeShape::Cylinder: {
             const qreal capH = 10.0;
             QPainterPath body;
@@ -1703,31 +1740,46 @@ QImage MermaidFlowRenderer::snapshotGeneral(QSize pixels, int start, int end) co
             body.arcTo(QRectF(r.left(), r.bottom() - capH, r.width(), capH), 180, 180);
             body.lineTo(r.right(), r.top() + capH / 2.0);
             body.arcTo(QRectF(r.left(), r.top(), r.width(), capH), 0, 180);
+            paintSoftShadow(painter, body);
             painter.drawPath(body);
             painter.drawEllipse(QRectF(r.left(), r.top(), r.width(), capH));
             break;
         }
-        case NodeShape::Circle:
-            painter.drawEllipse(r);
+        case NodeShape::Circle: {
+            QPainterPath shape;
+            shape.addEllipse(r);
+            paintSoftShadow(painter, shape);
+            painter.drawPath(shape);
             break;
-        case NodeShape::Diamond:
-            painter.drawPolygon(QPolygonF{{r.center().x(), r.top()}, {r.right(), r.center().y()}, {r.center().x(), r.bottom()}, {r.left(), r.center().y()}});
+        }
+        case NodeShape::Diamond: {
+            const auto shape = roundedPolygonPath({
+                {r.center().x(), r.top()}, {r.right(), r.center().y()},
+                {r.center().x(), r.bottom()}, {r.left(), r.center().y()}
+            }, 4.5);
+            paintSoftShadow(painter, shape);
+            painter.drawPath(shape);
             break;
+        }
         case NodeShape::Hexagon: {
             const qreal inset = 14.0;
-            painter.drawPolygon(QPolygonF{
+            const auto shape = roundedPolygonPath({
                 {r.left() + inset, r.top()}, {r.right() - inset, r.top()},
                 {r.right(), r.center().y()}, {r.right() - inset, r.bottom()},
                 {r.left() + inset, r.bottom()}, {r.left(), r.center().y()}
-            });
+            }, 3.5);
+            paintSoftShadow(painter, shape);
+            painter.drawPath(shape);
             break;
         }
         case NodeShape::Parallelogram: {
             const qreal skew = 14.0;
-            painter.drawPolygon(QPolygonF{
+            const auto shape = roundedPolygonPath({
                 {r.left() + skew, r.top()}, {r.right(), r.top()},
                 {r.right() - skew, r.bottom()}, {r.left(), r.bottom()}
-            });
+            }, 4.0);
+            paintSoftShadow(painter, shape);
+            painter.drawPath(shape);
             break;
         }
         }
@@ -1753,5 +1805,4 @@ QImage MermaidFlowRenderer::snapshotGeneral(QSize pixels, int start, int end) co
             }
         }
     }
-    return image;
 }

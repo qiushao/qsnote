@@ -3,7 +3,9 @@
 #include <QFontInfo>
 #include <QFontMetricsF>
 #include <QHash>
+#include <QLinearGradient>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPolygonF>
 #include <QRegularExpression>
 #include <QSet>
@@ -15,8 +17,38 @@ QFont sequenceFont(bool card = false) {
     QFont font("Arial");
     if (!card) font.setFamilies({QFontInfo(font).family(), "Noto Sans CJK SC"});
     font.setPixelSize(16);
-    font.setHintingPreference(QFont::PreferVerticalHinting);
+    font.setHintingPreference(QFont::PreferNoHinting);
     return font;
+}
+
+void paintSeqShadow(QPainter &painter, const QRectF &rect, qreal radius) {
+    painter.save();
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(15, 23, 42, 10));
+    painter.drawRoundedRect(rect.translated(0.0, 2.5), radius, radius);
+    painter.setBrush(QColor(15, 23, 42, 16));
+    painter.drawRoundedRect(rect.translated(0.0, 1.2), radius, radius);
+    painter.restore();
+}
+
+QBrush seqCardBrush(const QRectF &rect) {
+    QLinearGradient grad(rect.topLeft(), rect.bottomLeft());
+    grad.setColorAt(0.0, QColor("#faf9ff"));
+    grad.setColorAt(1.0, QColor("#eeecff"));
+    return grad;
+}
+
+void drawSeqArrowHead(QPainter &painter, const QPointF &tip, qreal dir, const QColor &color) {
+    painter.save();
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color);
+    painter.drawPolygon(QPolygonF{
+        tip,
+        tip + QPointF(-9.0 * dir, -4.4),
+        tip + QPointF(-7.0 * dir, 0.0),
+        tip + QPointF(-9.0 * dir, 4.4)
+    });
+    painter.restore();
 }
 
 constexpr int actorWidth = 150;
@@ -141,8 +173,18 @@ QString MermaidSequenceRenderer::visibleText() const {
     return text;
 }
 
+void MermaidSequenceRenderer::paint(QPainter &painter, const QRectF &box, int start, int end) const {
+    if (!isValid() || size_.width() <= 0 || size_.height() <= 0 || box.isEmpty()) return;
+    painter.save();
+    painter.translate(box.topLeft());
+    painter.scale(box.width() / size_.width(), box.height() / size_.height());
+    if (extended_) paintExtended(painter, start, end);
+    else paintSimple(painter, start, end);
+    painter.restore();
+}
+
 QImage MermaidSequenceRenderer::snapshot(QSize pixels, int start, int end) const {
-    if (extended_) return snapshotExtended(pixels, start, end);
+    if (!isValid()) return {};
     const bool card = target_ == Target::Card;
     if (pixels.isEmpty()) pixels = QSize(qCeil(size_.width()), qCeil(size_.height())) * 2;
     QImage image(pixels, QImage::Format_ARGB32_Premultiplied);
@@ -150,26 +192,33 @@ QImage MermaidSequenceRenderer::snapshot(QSize pixels, int start, int end) const
 
     QPainter painter(&image);
     if (card) {
-        painter.scale(qreal(image.width()) / size_.width(), qreal(image.height()) / size_.height());
+        paint(painter, QRectF(QPointF(0, 0), QSizeF(image.size())), start, end);
     } else {
-        painter.translate(0, image.height() / 2. - size_.height());
-        painter.scale(2, 2);
+        const QRectF targetRect(0.0, image.height() / 2.0 - size_.height(), size_.width() * 2.0, size_.height() * 2.0);
+        paint(painter, targetRect, start, end);
     }
+    return image;
+}
+
+void MermaidSequenceRenderer::paintSimple(QPainter &painter, int start, int end) const {
+    const bool card = target_ == Target::Card;
     painter.translate(diagramMarginX, diagramMarginY);
-    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
 
     const QFont font = sequenceFont(card);
     painter.setFont(font);
     const QFontMetricsF metrics(font);
-    const QColor border("#9370DB");
-    const QColor fill("#ECECFF");
-    const QColor ink("#333333");
+    const QColor border("#8b7ad8");
+    const QColor ink("#2c3340");
+    const QColor edgeColor("#475569");
+    const QColor lifelineColor("#cbd5e1");
 
     const int count = static_cast<int>(participants_.size());
     auto actorCenter = [](int index) { return index * actorStride + actorWidth / 2.; };
 
-    // Lifelines: CSS `line { stroke-width: 2px }` overrides the presentation 0.5px attribute.
-    painter.setPen(QPen(border, 2.0, Qt::SolidLine, Qt::FlatCap));
+    QPen lifelinePen(lifelineColor, 1.5, Qt::DashLine, Qt::RoundCap);
+    lifelinePen.setDashPattern({5.0, 4.0});
+    painter.setPen(lifelinePen);
     for (int i = 0; i < count; ++i) {
         const qreal cx = actorCenter(i);
         painter.drawLine(QPointF(cx, actorHeight_), QPointF(cx, bottomY_));
@@ -190,18 +239,19 @@ QImage MermaidSequenceRenderer::snapshot(QSize pixels, int start, int end) const
         painter.drawText(QPointF(x, baseline), label);
     };
 
+    const qreal centerBaseline = (metrics.ascent() - metrics.descent()) / 2.0;
     auto drawActorRow = [&](qreal top) {
         for (int i = count - 1; i >= 0; --i) {
             const QRectF box(i * actorStride, top, actorWidth, actorHeight_);
-            painter.setBrush(fill);
-            painter.setPen(QPen(border, 1.0));
-            painter.drawRoundedRect(box, 6, 6);
-            drawCenteredText(participants_[i].label, box.center().x(), box.center().y() + 6.0,
-                             box.center().y() - 8.5, Qt::black);
+            paintSeqShadow(painter, box, 7.0);
+            painter.setBrush(seqCardBrush(box));
+            painter.setPen(QPen(border, 1.35, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            painter.drawRoundedRect(box, 7.0, 7.0);
+            drawCenteredText(participants_[i].label, box.center().x(), box.center().y() + centerBaseline,
+                             box.center().y() - 8.5, ink);
         }
     };
 
-    // Match Mermaid's DOM order: bottom actors (reversed), top actors (reversed), then messages.
     drawActorRow(bottomY_);
     drawActorRow(0);
 
@@ -214,30 +264,22 @@ QImage MermaidSequenceRenderer::snapshot(QSize pixels, int start, int end) const
         const qreal fromX = actorCenter(msg.from);
         const qreal toX = actorCenter(msg.to);
         const bool rightward = toX > fromX;
-        const qreal x1 = fromX + (rightward ? 1. : -1.);
-        const qreal x2 = msg.arrow ? (toX + (rightward ? -7. : 7.)) : (toX + (rightward ? -1. : 4.));
-        const qreal textX = qRound((x1 + x2) / 2.);
+        const qreal dir = rightward ? 1. : -1.;
+        const qreal x1 = fromX + dir;
+        const qreal x2 = msg.arrow ? (toX - 7.5 * dir) : (toX - dir);
+        const qreal textX = (fromX + toX) / 2.0;
 
         drawCenteredText(msg.text, textX, textY + 20.0, textY + 6.2, ink);
 
-        QPen pen(ink, 1.5, Qt::SolidLine, Qt::FlatCap);
-        if (msg.dashed) pen.setDashPattern({2.0, 2.0});
+        QPen pen(edgeColor, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        if (msg.dashed) pen.setDashPattern({4.5, 3.5});
         painter.setPen(pen);
         painter.drawLine(QPointF(x1, lineY), QPointF(x2, lineY));
 
         if (msg.arrow) {
-            const qreal dir = rightward ? 1. : -1.;
-            painter.setPen(Qt::NoPen);
-            painter.setBrush(ink);
-            painter.drawPolygon(QPolygonF{
-                {x2 - 7.5 * dir, lineY - 5.},
-                {x2 + 2.5 * dir, lineY},
-                {x2 - 7.5 * dir, lineY + 5.}
-            });
+            drawSeqArrowHead(painter, QPointF(toX - dir, lineY), dir, edgeColor);
         }
     }
-
-    return image;
 }
 
 bool MermaidSequenceRenderer::parseExtended(const QString &source) {
@@ -575,27 +617,17 @@ bool MermaidSequenceRenderer::parseExtended(const QString &source) {
     return true;
 }
 
-QImage MermaidSequenceRenderer::snapshotExtended(QSize pixels, int start, int end) const {
+void MermaidSequenceRenderer::paintExtended(QPainter &painter, int start, int end) const {
     const bool card = target_ == Target::Card;
-    if (pixels.isEmpty()) pixels = QSize(qCeil(size_.width()), qCeil(size_.height())) * 2;
-    QImage image(pixels, QImage::Format_ARGB32_Premultiplied);
-    image.fill(Qt::transparent);
-
-    QPainter painter(&image);
-    if (card) {
-        painter.scale(qreal(image.width()) / size_.width(), qreal(image.height()) / size_.height());
-    } else {
-        painter.translate(0, image.height() / 2.0 - size_.height());
-        painter.scale(2.0, 2.0);
-    }
-    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
 
     const QFont font = sequenceFont(card);
     const QFont boldFont = [&] { auto f = font; f.setBold(true); return f; }();
     const QFontMetricsF metrics(font);
-    const QColor border("#9370DB");
-    const QColor fill("#ECECFF");
-    const QColor ink("#333333");
+    const QColor border("#8b7ad8");
+    const QColor fill("#f4f2ff");
+    const QColor ink("#2c3340");
+    const QColor edgeColor("#475569");
 
     int offset = 0;
     auto drawHighlightText = [&](const QString &label, const QFont &f, const QPointF &pos, qreal hlTop, const QColor &color) {
@@ -622,12 +654,18 @@ QImage MermaidSequenceRenderer::snapshotExtended(QSize pixels, int start, int en
     // 1. Background rect highlights.
     for (const auto &cb : blocks_) {
         if (cb.kind == "rect") {
-            painter.fillRect(QRectF(cb.leftX, cb.topY, cb.rightX - cb.leftX, cb.bottomY - cb.topY), cb.tint);
+            painter.save();
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(cb.tint);
+            painter.drawRoundedRect(QRectF(cb.leftX, cb.topY, cb.rightX - cb.leftX, cb.bottomY - cb.topY), 6.0, 6.0);
+            painter.restore();
         }
     }
 
     // 2. Lifelines.
-    painter.setPen(QPen(QColor("#999999"), 1.2, Qt::DashLine));
+    QPen lifelinePen(QColor("#cbd5e1"), 1.5, Qt::DashLine, Qt::RoundCap);
+    lifelinePen.setDashPattern({5.0, 4.0});
+    painter.setPen(lifelinePen);
     for (const auto &p : participants_) {
         painter.drawLine(QPointF(p.centerX, topOffset_ + actorHeight_), QPointF(p.centerX, bottomY_));
     }
@@ -636,9 +674,9 @@ QImage MermaidSequenceRenderer::snapshotExtended(QSize pixels, int start, int en
     for (const auto &act : activations_) {
         const qreal cx = participants_[act.participant].centerX + act.depth * 5.0;
         const QRectF bar(cx - 5.0, act.startY, 10.0, act.endY - act.startY);
-        painter.setBrush(QColor("#F4F4F4"));
-        painter.setPen(QPen(QColor("#666666"), 1.0));
-        painter.drawRect(bar);
+        painter.setBrush(QColor("#eef2ff"));
+        painter.setPen(QPen(border, 1.2));
+        painter.drawRoundedRect(bar, 3.0, 3.0);
     }
 
     // 4. Participant boxes / stick-figure actors (top & bottom).
@@ -646,7 +684,7 @@ QImage MermaidSequenceRenderer::snapshotExtended(QSize pixels, int start, int en
         for (const auto &p : participants_) {
             if (p.isActor) {
                 const qreal cx = p.centerX;
-                painter.setPen(QPen(border, 1.5));
+                painter.setPen(QPen(border, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
                 painter.setBrush(fill);
                 painter.drawEllipse(QPointF(cx, topY + 10.0), 8.0, 8.0);
                 painter.drawLine(QPointF(cx, topY + 18.0), QPointF(cx, topY + 32.0));
@@ -658,9 +696,10 @@ QImage MermaidSequenceRenderer::snapshotExtended(QSize pixels, int start, int en
                 else { painter.setFont(font); painter.setPen(ink); painter.drawText(QPointF(cx - tw / 2.0, topY + 60.0), p.label); }
             } else {
                 const QRectF box(p.centerX - p.boxWidth / 2.0, topY, p.boxWidth, actorHeight_);
-                painter.setBrush(fill);
-                painter.setPen(QPen(border, 1.2));
-                painter.drawRoundedRect(box, 5, 5);
+                paintSeqShadow(painter, box, 7.0);
+                painter.setBrush(seqCardBrush(box));
+                painter.setPen(QPen(border, 1.35, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                painter.drawRoundedRect(box, 7.0, 7.0);
                 const qreal tw = metrics.horizontalAdvance(p.label);
                 const qreal ty = box.center().y() + (metrics.ascent() - metrics.descent()) / 2.0;
                 if (countText) drawHighlightText(p.label, font, QPointF(box.center().x() - tw / 2.0, ty), box.center().y() - 9.0, ink);
@@ -677,31 +716,34 @@ QImage MermaidSequenceRenderer::snapshotExtended(QSize pixels, int start, int en
     for (const auto &cb : blocks_) {
         if (cb.kind == "rect") continue;
         const QRectF box(cb.leftX, cb.topY, cb.rightX - cb.leftX, cb.bottomY - cb.topY);
-        painter.setBrush(Qt::NoBrush);
-        painter.setPen(QPen(border, 1.2));
-        painter.drawRect(box);
+        painter.setBrush(QColor(248, 247, 255, 90));
+        painter.setPen(QPen(QColor("#b8ace8"), 1.25));
+        painter.drawRoundedRect(box, 6.0, 6.0);
 
-        // Top-left pentagon badge for block keyword.
-        const qreal badgeW = qMax(48.0, QFontMetricsF(smallBold).horizontalAdvance(cb.kind) + 18.0);
-        const qreal badgeH = 20.0;
-        const QPolygonF badge{
-            {box.left(), box.top()}, {box.left() + badgeW, box.top()},
-            {box.left() + badgeW, box.top() + badgeH - 6.0},
-            {box.left() + badgeW - 6.0, box.top() + badgeH},
-            {box.left(), box.top() + badgeH}
-        };
+        const qreal badgeW = qMax(50.0, QFontMetricsF(smallBold).horizontalAdvance(cb.kind) + 18.0);
+        const qreal badgeH = 21.0;
+        QPainterPath badge;
+        badge.moveTo(box.left(), box.top() + 6.0);
+        badge.quadTo(box.left(), box.top(), box.left() + 6.0, box.top());
+        badge.lineTo(box.left() + badgeW, box.top());
+        badge.lineTo(box.left() + badgeW, box.top() + badgeH - 6.0);
+        badge.lineTo(box.left() + badgeW - 6.0, box.top() + badgeH);
+        badge.lineTo(box.left(), box.top() + badgeH);
+        badge.closeSubpath();
         painter.setBrush(fill);
-        painter.setPen(QPen(border, 1.0));
-        painter.drawPolygon(badge);
-        drawHighlightText(cb.kind, smallBold, QPointF(box.left() + 6.0, box.top() + 14.5), box.top() + 2.0, ink);
+        painter.setPen(QPen(QColor("#b8ace8"), 1.1));
+        painter.drawPath(badge);
+        drawHighlightText(cb.kind, smallBold, QPointF(box.left() + 7.0, box.top() + 15.0), box.top() + 2.0, QColor("#4c3d8f"));
         if (!cb.label.isEmpty()) {
-            drawHighlightText('[' + cb.label + ']', smallFont, QPointF(box.left() + badgeW + 8.0, box.top() + 14.5), box.top() + 2.0, ink);
+            drawHighlightText('[' + cb.label + ']', smallFont, QPointF(box.left() + badgeW + 8.0, box.top() + 15.0), box.top() + 2.0, edgeColor);
         }
         for (const auto &dv : cb.dividers) {
-            painter.setPen(QPen(border, 1.0, Qt::DashLine));
+            QPen divPen(QColor("#b8ace8"), 1.1, Qt::DashLine);
+            divPen.setDashPattern({4.0, 3.0});
+            painter.setPen(divPen);
             painter.drawLine(QPointF(box.left(), dv.y), QPointF(box.right(), dv.y));
             if (!dv.label.isEmpty()) {
-                drawHighlightText('[' + dv.label + ']', smallFont, QPointF(box.left() + 8.0, dv.y + 15.0), dv.y + 2.0, ink);
+                drawHighlightText('[' + dv.label + ']', smallFont, QPointF(box.left() + 8.0, dv.y + 15.0), dv.y + 2.0, edgeColor);
             }
         }
     }
@@ -710,26 +752,25 @@ QImage MermaidSequenceRenderer::snapshotExtended(QSize pixels, int start, int en
     auto drawEndGlyph = [&](const QPointF &tip, qreal dir, ArrowKind kind) {
         painter.save();
         if (kind == ArrowKind::SolidCross || kind == ArrowKind::DashedCross) {
-            painter.setPen(QPen(ink, 1.8));
+            painter.setPen(QPen(edgeColor, 1.8, Qt::SolidLine, Qt::RoundCap));
             painter.drawLine(tip + QPointF(-4, -4), tip + QPointF(4, 4));
             painter.drawLine(tip + QPointF(-4, 4), tip + QPointF(4, -4));
         } else if (kind == ArrowKind::SolidAsync || kind == ArrowKind::DashedAsync) {
-            painter.setPen(QPen(ink, 1.5));
-            painter.drawLine(tip, tip + QPointF(-8.0 * dir, -4.5));
-            painter.drawLine(tip, tip + QPointF(-8.0 * dir, 4.5));
+            painter.setPen(QPen(edgeColor, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            painter.drawLine(tip, tip + QPointF(-8.5 * dir, -4.5));
+            painter.drawLine(tip, tip + QPointF(-8.5 * dir, 4.5));
         } else if (kind == ArrowKind::SolidArrow || kind == ArrowKind::DashedArrow || kind == ArrowKind::BiSolid || kind == ArrowKind::BiDashed) {
-            painter.setPen(Qt::NoPen);
-            painter.setBrush(ink);
-            painter.drawPolygon(QPolygonF{tip, tip + QPointF(-9.0 * dir, -4.8), tip + QPointF(-9.0 * dir, 4.8)});
+            drawSeqArrowHead(painter, tip, dir, edgeColor);
         }
         painter.restore();
     };
 
     for (const auto &ev : events_) {
         if (ev.kind == SeqEvent::Kind::Note) {
-            painter.setBrush(QColor("#FFF5AD"));
-            painter.setPen(QPen(QColor("#AAAA33"), 1.1));
-            painter.drawRect(ev.noteRect);
+            paintSeqShadow(painter, ev.noteRect, 6.0);
+            painter.setBrush(QColor("#fffbeb"));
+            painter.setPen(QPen(QColor("#d9b85c"), 1.25));
+            painter.drawRoundedRect(ev.noteRect, 6.0, 6.0);
             const auto noteLines = ev.text.split('\n');
             for (int k = 0; k < noteLines.size(); ++k) {
                 const qreal lw = metrics.horizontalAdvance(noteLines[k]);
@@ -741,20 +782,25 @@ QImage MermaidSequenceRenderer::snapshotExtended(QSize pixels, int start, int en
         }
         const bool dashed = ev.arrow == ArrowKind::DashedArrow || ev.arrow == ArrowKind::DashedLine
             || ev.arrow == ArrowKind::DashedCross || ev.arrow == ArrowKind::DashedAsync || ev.arrow == ArrowKind::BiDashed;
-        QPen pen(ink, 1.5, Qt::SolidLine, Qt::FlatCap);
-        if (dashed) pen.setDashPattern({4.0, 3.0});
+        QPen pen(edgeColor, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        if (dashed) pen.setDashPattern({4.5, 3.5});
 
         if (ev.from == ev.to) {
-            // Self-message loop on right side of lifeline.
             const qreal x0 = participants_[ev.from].centerX;
             const qreal loopW = 36.0;
             const qreal y1 = ev.y;
             const qreal y2 = ev.y + 26.0;
+            const qreal r = 6.0;
             drawHighlightText(ev.text, font, QPointF(x0 + 8.0, y1 - 6.0), y1 - 21.0, ink);
+            QPainterPath loopPath(QPointF(x0, y1));
+            loopPath.lineTo(x0 + loopW - r, y1);
+            loopPath.quadTo(x0 + loopW, y1, x0 + loopW, y1 + r);
+            loopPath.lineTo(x0 + loopW, y2 - r);
+            loopPath.quadTo(x0 + loopW, y2, x0 + loopW - r, y2);
+            loopPath.lineTo(x0 + 6.0, y2);
             painter.setPen(pen);
-            painter.drawLine(QPointF(x0, y1), QPointF(x0 + loopW, y1));
-            painter.drawLine(QPointF(x0 + loopW, y1), QPointF(x0 + loopW, y2));
-            painter.drawLine(QPointF(x0 + loopW, y2), QPointF(x0, y2));
+            painter.setBrush(Qt::NoBrush);
+            painter.drawPath(loopPath);
             drawEndGlyph(QPointF(x0, y2), -1.0, ev.arrow);
         } else {
             const qreal x1 = participants_[ev.from].centerX;
@@ -762,14 +808,17 @@ QImage MermaidSequenceRenderer::snapshotExtended(QSize pixels, int start, int en
             const qreal dir = x2 > x1 ? 1.0 : -1.0;
             const qreal tw = metrics.horizontalAdvance(ev.text);
             drawHighlightText(ev.text, font, QPointF((x1 + x2 - tw) / 2.0, ev.y - 7.0), ev.y - 22.0, ink);
+            const bool hasEndArrow = ev.arrow == ArrowKind::SolidArrow || ev.arrow == ArrowKind::DashedArrow
+                || ev.arrow == ArrowKind::BiSolid || ev.arrow == ArrowKind::BiDashed;
+            const bool hasStartArrow = ev.arrow == ArrowKind::BiSolid || ev.arrow == ArrowKind::BiDashed;
+            const qreal lineStart = hasStartArrow ? x1 + 6.5 * dir : x1;
+            const qreal lineEnd = hasEndArrow ? x2 - 6.5 * dir : x2;
             painter.setPen(pen);
-            painter.drawLine(QPointF(x1, ev.y), QPointF(x2, ev.y));
+            painter.drawLine(QPointF(lineStart, ev.y), QPointF(lineEnd, ev.y));
             drawEndGlyph(QPointF(x2, ev.y), dir, ev.arrow);
-            if (ev.arrow == ArrowKind::BiSolid || ev.arrow == ArrowKind::BiDashed) {
+            if (hasStartArrow) {
                 drawEndGlyph(QPointF(x1, ev.y), -dir, ev.arrow);
             }
         }
     }
-
-    return image;
 }

@@ -86,6 +86,7 @@ public:
         QString error;
         QSizeF displaySize;
         std::optional<InteractivePlot> interactivePlot;
+        QByteArray svg;
     };
     struct AsyncDiagramJob {
         enum class Kind { LayerArch, SimplePlot, FunctionPlot, MermaidGantt, MermaidXYChart };
@@ -214,10 +215,14 @@ private:
     qreal maxBlockExtent_ = 200.0;
     QElapsedTimer lastResizeElapsed_;
     QHash<QString, CachedImage> localImageCache_;
+    struct CachedMermaidDiagram;
     mutable QHash<QByteArray, std::shared_ptr<QSvgRenderer>> svgRenderers_;
+    mutable QHash<QString, std::shared_ptr<CachedMermaidDiagram>> mermaidRenderers_;
     QHash<QString, QByteArray> diagrams_;
     QString matchedFlowId_;
     QImage matchedFlow_;
+    int matchedFlowStart_ = 0;
+    int matchedFlowEnd_ = 0;
     QHash<QString, InteractivePlot> interactivePlots_;
     struct InteractiveMap {
         QString source;

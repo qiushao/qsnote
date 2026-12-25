@@ -59,6 +59,7 @@ QFont makeWaveFont(qreal px, bool bold = false, bool italic = false, bool mono =
     }
     if (!families.isEmpty()) font.setFamilies(families);
     font.setPixelSize(qMax(1, qRound(px)));
+    font.setHintingPreference(QFont::PreferNoHinting);
     if (bold) font.setWeight(QFont::Bold);
     if (italic) font.setItalic(true);
     return font;
@@ -385,17 +386,18 @@ QPair<QStringList, int> parseWaveLane(const QString &wave, int extra, int period
 
 QColor valueFillColor(int code) {
     switch (code) {
-    case 3: return {QStringLiteral("#ffffb4")};
-    case 4: return {QStringLiteral("#ffe0b9")};
-    case 5: return {QStringLiteral("#b9e0ff")};
-    default: return Qt::white;
+    case 3: return {QStringLiteral("#fef3c7")};
+    case 4: return {QStringLiteral("#ffedd5")};
+    case 5: return {QStringLiteral("#e0f2fe")};
+    default: return {QStringLiteral("#f8fafc")};
     }
 }
 
 void drawRightHatch(QPainter &painter, const QPainterPath &clipPoly) {
     painter.save();
     painter.setClipPath(clipPoly, Qt::IntersectClip);
-    painter.setPen(QPen(Qt::black, 0.5, Qt::SolidLine, Qt::RoundCap));
+    painter.fillPath(clipPoly, QColor(QStringLiteral("#f1f5f9")));
+    painter.setPen(QPen(QColor(QStringLiteral("#94a3b8")), 0.75, Qt::SolidLine, Qt::RoundCap));
     for (int k = 5; k <= 35; k += 5) {
         painter.drawLine(QPointF(static_cast<qreal>(k), 0.0), QPointF(static_cast<qreal>(k - 20), 20.0));
     }
@@ -403,20 +405,22 @@ void drawRightHatch(QPainter &painter, const QPainterPath &clipPoly) {
 }
 
 void drawBrick(QPainter &painter, const QString &name) {
-    const QPen s1(Qt::black, 1.0, Qt::SolidLine, Qt::RoundCap, Qt::MiterJoin);
-    QPen s3(Qt::black, 1.0, Qt::CustomDashLine, Qt::RoundCap, Qt::MiterJoin);
-    s3.setDashPattern({1.0, 3.0});
+    const QColor waveInk(QStringLiteral("#1e293b"));
+    const QColor hiZInk(QStringLiteral("#64748b"));
+    const QPen s1(waveInk, 1.35, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    QPen s3(hiZInk, 1.2, Qt::CustomDashLine, Qt::RoundCap, Qt::RoundJoin);
+    s3.setDashPattern({1.5, 3.0});
 
     if (name == QLatin1String("pclk") || name == QLatin1String("Pclk")) {
         if (name == QLatin1String("Pclk")) {
             QPainterPath arr;
-            arr.moveTo(-3.0, 12.0);
+            arr.moveTo(-3.2, 12.0);
             arr.lineTo(0.0, 3.0);
-            arr.lineTo(3.0, 12.0);
-            arr.cubicTo(1.0, 11.0, -1.0, 11.0, -3.0, 12.0);
+            arr.lineTo(3.2, 12.0);
+            arr.cubicTo(1.0, 10.6, -1.0, 10.6, -3.2, 12.0);
             arr.closeSubpath();
             painter.setPen(Qt::NoPen);
-            painter.setBrush(Qt::black);
+            painter.setBrush(QColor(QStringLiteral("#334155")));
             painter.drawPath(arr);
         }
         painter.setPen(s1);
@@ -431,13 +435,13 @@ void drawBrick(QPainter &painter, const QString &name) {
     if (name == QLatin1String("nclk") || name == QLatin1String("Nclk")) {
         if (name == QLatin1String("Nclk")) {
             QPainterPath arr;
-            arr.moveTo(-3.0, 8.0);
+            arr.moveTo(-3.2, 8.0);
             arr.lineTo(0.0, 17.0);
-            arr.lineTo(3.0, 8.0);
-            arr.cubicTo(1.0, 9.0, -1.0, 9.0, -3.0, 8.0);
+            arr.lineTo(3.2, 8.0);
+            arr.cubicTo(1.0, 9.4, -1.0, 9.4, -3.2, 8.0);
             arr.closeSubpath();
             painter.setPen(Qt::NoPen);
-            painter.setBrush(Qt::black);
+            painter.setBrush(QColor(QStringLiteral("#334155")));
             painter.drawPath(arr);
         }
         painter.setPen(s1);
@@ -495,7 +499,7 @@ void drawBrick(QPainter &painter, const QString &name) {
         return;
     }
     if (name == QLatin1String("zzz")) {
-        painter.setPen(s1);
+        painter.setPen(QPen(hiZInk, 1.35, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         painter.drawLine(QPointF(0.0, 10.0), QPointF(20.0, 10.0));
         return;
     }
@@ -681,31 +685,34 @@ void drawWaveArrow(QPainter &painter, const QPointF &tip, double angleRad, bool 
     painter.save();
     painter.translate(tip);
     painter.rotate(qRadiansToDegrees(angleRad));
-    // Matches theme-default arrowhead M0 -4 11 0 0 4z with refX=9 (tip slightly back along path).
     QPainterPath arr;
     if (isTail) {
         arr.moveTo(0.0, 0.0);
-        arr.lineTo(11.0, -4.0);
-        arr.lineTo(11.0, 4.0);
+        arr.lineTo(9.5, -3.8);
+        arr.lineTo(7.4, 0.0);
+        arr.lineTo(9.5, 3.8);
     } else {
         arr.moveTo(0.0, 0.0);
-        arr.lineTo(-11.0, -4.0);
-        arr.lineTo(-11.0, 4.0);
+        arr.lineTo(-9.5, -3.8);
+        arr.lineTo(-7.4, 0.0);
+        arr.lineTo(-9.5, 3.8);
     }
     arr.closeSubpath();
     painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(QStringLiteral("#0041c4")));
+    painter.setBrush(QColor(QStringLiteral("#4f46e5")));
     painter.drawPath(arr);
     painter.restore();
 }
 
 void drawArcLabel(QPainter &painter, qreal cx, qreal cy, const QString &label) {
-    const qreal rw = waveTextWidth(label, 8.0) + 2.0;
+    const qreal rw = waveTextWidth(label, 9.5) + 8.0;
+    const qreal rh = 13.5;
+    const QRectF pill(cx - rw / 2.0, cy - rh / 2.0, rw, rh);
     painter.save();
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(Qt::white);
-    painter.drawRect(QRectF(cx - std::floor(rw / 2.0), cy - 5.0, rw, 10.0));
-    drawTspanText(painter, cx, cy + 3.0, label, 8.0, Qt::black, TextAnchor::Middle);
+    painter.setPen(QPen(QColor(203, 213, 225, 210), 0.9));
+    painter.setBrush(QColor(255, 255, 255, 242));
+    painter.drawRoundedRect(pill, 4.0, 4.0);
+    drawTspanText(painter, cx, cy + 3.2, label, 9.5, QColor(QStringLiteral("#334155")), TextAnchor::Middle);
     painter.restore();
 }
 
@@ -833,14 +840,41 @@ WaveDromRenderer::Result renderRegister(const QJsonArray &regArr, const QJsonObj
     painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
     painter.scale(sx, sy);
 
-    static const QHash<int, int> typeHues = {{2, 0}, {3, 80}, {4, 170}, {5, 45}, {6, 126}, {7, 215}};
+    static const QHash<int, QColor> typeColors = {
+        {2, QColor(QStringLiteral("#fee2e2"))},
+        {3, QColor(QStringLiteral("#dcfce7"))},
+        {4, QColor(QStringLiteral("#e0f2fe"))},
+        {5, QColor(QStringLiteral("#fef3c7"))},
+        {6, QColor(QStringLiteral("#d1fae5"))},
+        {7, QColor(QStringLiteral("#ede9fe"))}
+    };
     const qreal step = static_cast<qreal>(hspace) / static_cast<qreal>(mod);
+    const QColor borderColor(QStringLiteral("#475569"));
+    const QColor tickColor(QStringLiteral("#94a3b8"));
+    const QColor bitNumColor(QStringLiteral("#64748b"));
+    const QColor fieldInk(QStringLiteral("#1e293b"));
 
     for (int lane = 0; lane < lanes; ++lane) {
         painter.save();
         painter.translate(4.5, static_cast<qreal>((lanes - lane - 1) * vspace) + 0.5);
 
-        // Background fills for fields.
+        const QRectF regBox(0.0, static_cast<qreal>(vspace) / 4.0,
+                            static_cast<qreal>(hspace), static_cast<qreal>(vspace) / 2.0);
+        QPainterPath framePath;
+        framePath.addRoundedRect(regBox, 6.0, 6.0);
+
+        // Soft layered vector shadow.
+        painter.save();
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(15, 23, 42, 10));
+        painter.drawPath(framePath.translated(0.0, 2.2));
+        painter.setBrush(QColor(15, 23, 42, 14));
+        painter.drawPath(framePath.translated(0.0, 1.0));
+
+        // Clipped white base + pastel field fills + internal dividers/ticks.
+        painter.setClipPath(framePath);
+        painter.fillRect(regBox, QColor(QStringLiteral("#ffffff")));
+
         for (const auto &f : fields) {
             int t = 0;
             int r = mod - 1;
@@ -853,41 +887,41 @@ WaveDromRenderer::Result renderRegister(const QJsonArray &regArr, const QJsonObj
                 continue;
             }
             if (!f.hasName || f.hasType) {
-                QColor fill(Qt::black);
-                if (f.hasType && typeHues.contains(f.type)) {
-                    fill = QColor::fromHsl(typeHues.value(f.type), 255, 128);
+                QColor fill(QStringLiteral("#f1f5f9"));
+                if (f.hasType && typeColors.contains(f.type)) {
+                    fill = typeColors.value(f.type);
                 }
-                fill.setAlphaF(0.1F);
                 painter.setPen(Qt::NoPen);
                 painter.setBrush(fill);
-                painter.drawRect(QRectF(step * static_cast<qreal>(mod - r - 1), static_cast<qreal>(vspace) / 4.0,
-                                        step * static_cast<qreal>(r - t + 1), static_cast<qreal>(vspace) / 2.0));
+                painter.drawRect(QRectF(step * static_cast<qreal>(mod - r - 1), regBox.top(),
+                                        step * static_cast<qreal>(r - t + 1), regBox.height()));
             }
         }
 
-        // Box & bit ticks.
-        painter.save();
-        painter.translate(0.0, static_cast<qreal>(vspace) / 4.0);
-        painter.setPen(QPen(Qt::black, 1.0, Qt::SolidLine, Qt::RoundCap));
-        painter.drawLine(QPointF(0.0, 0.0), QPointF(static_cast<qreal>(hspace), 0.0));
-        painter.drawLine(QPointF(0.0, 0.0), QPointF(0.0, static_cast<qreal>(vspace) / 2.0));
-        painter.drawLine(QPointF(0.0, static_cast<qreal>(vspace) / 2.0), QPointF(static_cast<qreal>(hspace), static_cast<qreal>(vspace) / 2.0));
         int bitIdx = lane * mod;
-        for (int i = mod; i > 0; --i, ++bitIdx) {
+        for (int i = mod - 1; i > 0; --i) {
+            ++bitIdx;
             const qreal x = static_cast<qreal>(i) * step;
-            bool isBoundary = (i == mod);
-            if (!isBoundary) {
-                for (const auto &f : fields) {
-                    if (f.lsb == bitIdx) { isBoundary = true; break; }
-                }
+            bool isBoundary = false;
+            for (const auto &f : fields) {
+                if (f.lsb == bitIdx) { isBoundary = true; break; }
             }
             if (isBoundary) {
-                painter.drawLine(QPointF(x, 0.0), QPointF(x, static_cast<qreal>(vspace) / 2.0));
+                painter.setPen(QPen(borderColor, 1.2, Qt::SolidLine, Qt::RoundCap));
+                painter.drawLine(QPointF(x, regBox.top()), QPointF(x, regBox.bottom()));
             } else {
-                painter.drawLine(QPointF(x, 0.0), QPointF(x, static_cast<qreal>(vspace) / 16.0));
-                painter.drawLine(QPointF(x, 7.0 * static_cast<qreal>(vspace) / 16.0), QPointF(x, static_cast<qreal>(vspace) / 2.0));
+                painter.setPen(QPen(tickColor, 1.0, Qt::SolidLine, Qt::RoundCap));
+                painter.drawLine(QPointF(x, regBox.top()), QPointF(x, regBox.top() + regBox.height() / 8.0));
+                painter.drawLine(QPointF(x, regBox.bottom() - regBox.height() / 8.0), QPointF(x, regBox.bottom()));
             }
         }
+        painter.restore();
+
+        // Crisp rounded outer border.
+        painter.save();
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(borderColor, 1.35, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.drawPath(framePath);
         painter.restore();
 
         // Bit numbers, field names, attributes.
@@ -908,20 +942,20 @@ WaveDromRenderer::Result renderRegister(const QJsonArray &regArr, const QJsonObj
             }
             const qreal topY = static_cast<qreal>(vspace) / 5.0;
             drawTspanText(painter, step / 2.0 + step * static_cast<qreal>(mod - t - 1), topY,
-                          QString::number(nLo), static_cast<qreal>(fontsize), Qt::black, TextAnchor::Middle);
+                          QString::number(nLo), static_cast<qreal>(fontsize) * 0.85, bitNumColor, TextAnchor::Middle);
             if (t != r) {
                 drawTspanText(painter, step / 2.0 + step * static_cast<qreal>(mod - r - 1), topY,
-                              QString::number(nHi), static_cast<qreal>(fontsize), Qt::black, TextAnchor::Middle);
+                              QString::number(nHi), static_cast<qreal>(fontsize) * 0.85, bitNumColor, TextAnchor::Middle);
             }
             if (f.hasName) {
                 const qreal midX = step / 2.0 + step * (static_cast<qreal>(mod) - static_cast<qreal>(r + t) / 2.0 - 1.0);
-                drawTspanText(painter, midX, static_cast<qreal>(vspace) / 2.0 + 4.0,
-                              f.name, static_cast<qreal>(fontsize), Qt::black, TextAnchor::Middle);
+                drawTspanText(painter, midX, static_cast<qreal>(vspace) / 2.0 + 4.5,
+                              f.name, static_cast<qreal>(fontsize), fieldInk, TextAnchor::Middle);
             }
             for (qsizetype ai = 0; ai < f.attrs.size(); ++ai) {
                 const qreal midX = step / 2.0 + step * (static_cast<qreal>(mod) - static_cast<qreal>(r + t) / 2.0 - 1.0);
                 drawTspanText(painter, midX, static_cast<qreal>(vspace) + static_cast<qreal>(ai) * 16.0,
-                              f.attrs.at(ai), static_cast<qreal>(fontsize), Qt::black, TextAnchor::Middle);
+                              f.attrs.at(ai), static_cast<qreal>(fontsize) * 0.9, borderColor, TextAnchor::Middle);
             }
         }
         painter.restore();
@@ -1123,8 +1157,9 @@ WaveDromRenderer::Result WaveDromRenderer::render(const QString &source, qreal s
 
     const int xmax = qMin(maxBricks, xMaxCfg - xMinCfg);
     const int xg = static_cast<int>(std::ceil((maxLabelLen - kTgo) / kXs) * kXs);
-    const qreal viewW = static_cast<qreal>(xg) + kXs * static_cast<qreal>(xmax + 1);
-    const qreal viewH = static_cast<qreal>(lanes.size()) * kYo + static_cast<qreal>(yh0 + yh1 + yf0 + yf1);
+    constexpr qreal outerPad = 6.0;
+    const qreal viewW = static_cast<qreal>(xg) + kXs * static_cast<qreal>(xmax + 1) + 2.0 * outerPad;
+    const qreal viewH = static_cast<qreal>(lanes.size()) * kYo + static_cast<qreal>(yh0 + yh1 + yf0 + yf1) + 2.0 * outerPad;
 
     const QSize logical(qMax(1, qCeil(viewW * zoom)), qMax(1, qCeil(viewH * zoom)));
     const QSize pixels(qMax(1, qCeil(static_cast<qreal>(logical.width()) * scale)),
@@ -1138,24 +1173,36 @@ WaveDromRenderer::Result WaveDromRenderer::render(const QString &source, qreal s
     QPainter painter(&image);
     painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
     painter.scale(sx, sy);
+    painter.translate(outerPad, outerPad);
 
     const qreal baseFontPx = 11.0 * 96.0 / 72.0; // CSS 11pt = 14.67 px
-    const QColor blueColor(QStringLiteral("#0041c4"));
-    const QColor mutedColor(QStringLiteral("#aaaaaa"));
+    const QColor signalColor(QStringLiteral("#4338ca"));
+    const QColor arcColor(QStringLiteral("#4f46e5"));
+    const QColor mutedColor(QStringLiteral("#64748b"));
+    const QColor dataInk(QStringLiteral("#1e293b"));
 
     // Translate into lanes frame: translate(xg + 0.5, yh0 + yh1 + 0.5).
     painter.save();
     painter.translate(static_cast<qreal>(xg) + 0.5, static_cast<qreal>(yh0 + yh1) + 0.5);
 
-    // 1. Grid marks, head/foot text & ticks/tocks (render-marks module 26).
+    // 1. Subtle alternating lane bands, grid marks, head/foot text & ticks/tocks.
     const int mstep = 2 * hscale;
     const qreal stepPx = static_cast<qreal>(mstep) * kXs;
     const int numMarks = xmax / mstep;
     const qreal lanesH = static_cast<qreal>(lanes.size()) * kYo;
+    const qreal waveAreaW = static_cast<qreal>(xmax) * kXs;
+
+    painter.save();
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(QStringLiteral("#f8fafc")));
+    for (qsizetype i = 0; i < lanes.size(); i += 2) {
+        painter.drawRoundedRect(QRectF(0.0, static_cast<qreal>(i) * kYo + 1.0, waveAreaW, kYo - 2.0), 4.0, 4.0);
+    }
+    painter.restore();
 
     if (drawMarks) {
-        QPen markPen(QColor(QStringLiteral("#888888")), 0.5, Qt::CustomDashLine);
-        markPen.setDashPattern({2.0, 6.0}); // 1, 3 scaled by 0.5 pen width
+        QPen markPen(QColor(QStringLiteral("#cbd5e1")), 0.85, Qt::CustomDashLine, Qt::RoundCap);
+        markPen.setDashPattern({3.0, 3.5});
         painter.setPen(markPen);
         for (int a = 0; a <= numMarks; ++a) {
             const qreal mx = static_cast<qreal>(a) * stepPx;
@@ -1164,18 +1211,18 @@ WaveDromRenderer::Result WaveDromRenderer::render(const QString &source, qreal s
     }
 
     if (yh1 > 0) {
-        drawTspanText(painter, static_cast<qreal>(xmax) * kXs / 2.0, yh0 ? -33.0 : -13.0,
-                      head.value(QLatin1String("text")).toString(), baseFontPx, Qt::black, TextAnchor::Middle);
+        drawTspanText(painter, waveAreaW / 2.0, yh0 ? -33.0 : -13.0,
+                      head.value(QLatin1String("text")).toString(), baseFontPx, dataInk, TextAnchor::Middle);
     }
     if (yf1 > 0) {
-        drawTspanText(painter, static_cast<qreal>(xmax) * kXs / 2.0, lanesH + (yf0 ? 45.0 : 25.0),
-                      foot.value(QLatin1String("text")).toString(), baseFontPx, Qt::black, TextAnchor::Middle);
+        drawTspanText(painter, waveAreaW / 2.0, lanesH + (yf0 ? 45.0 : 25.0),
+                      foot.value(QLatin1String("text")).toString(), baseFontPx, dataInk, TextAnchor::Middle);
     }
     const auto drawTicks = [&](const QJsonObject &sec, const QString &key, qreal offsetX, qreal ty, int count) {
         const auto labels = buildTickLabels(sec, key, count, xMinCfg / 2);
         for (int u = 0; u < count && u < labels.size(); ++u) {
             drawTspanText(painter, static_cast<qreal>(u) * stepPx + offsetX, ty,
-                          labels.at(u), baseFontPx, mutedColor, TextAnchor::Middle);
+                          labels.at(u), baseFontPx * 0.85, mutedColor, TextAnchor::Middle);
         }
     };
     drawTicks(head, QStringLiteral("tick"), 0.0, -5.0, numMarks + 1);
@@ -1190,7 +1237,7 @@ WaveDromRenderer::Result WaveDromRenderer::render(const QString &source, qreal s
         painter.translate(0.0, kY0 + static_cast<qreal>(i) * kYo);
 
         if (!lane.name.trimmed().isEmpty()) {
-            drawTspanText(painter, kTgo, kYm, lane.name, baseFontPx, blueColor, TextAnchor::End);
+            drawTspanText(painter, kTgo, kYm, lane.name, baseFontPx, signalColor, TextAnchor::End);
         }
 
         const double ph = lane.phaseProp;
@@ -1207,7 +1254,7 @@ WaveDromRenderer::Result WaveDromRenderer::render(const QString &source, qreal s
             const auto markers = findLaneMarkers(lane.bricks);
             for (qsizetype mi = 0; mi < markers.size() && mi < lane.data.size(); ++mi) {
                 drawTspanText(painter, markers.at(mi) * kXs + kXlabel, kYm,
-                              lane.data.at(mi), baseFontPx, Qt::black, TextAnchor::Middle);
+                              lane.data.at(mi), baseFontPx * 0.92, dataInk, TextAnchor::Middle);
             }
         }
         painter.restore();
@@ -1317,8 +1364,7 @@ WaveDromRenderer::Result WaveDromRenderer::render(const QString &source, qreal s
                 path.lineTo(to);
             }
 
-            const QColor strokeColor = (hasEndArrow || hasStartArrow) ? blueColor : QColor(QStringLiteral("#0000ff"));
-            painter.setPen(QPen(strokeColor, 1.0));
+            painter.setPen(QPen(arcColor, 1.35, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             painter.setBrush(Qt::NoBrush);
             painter.drawPath(path);
             if (hasEndArrow) drawWaveArrow(painter, to, endAng, false);
@@ -1345,7 +1391,7 @@ WaveDromRenderer::Result WaveDromRenderer::render(const QString &source, qreal s
         br.cubicTo(gx - 3.0, gy, gx - 5.0, gy + 2.0, gx - 5.0, gy + 5.0);
         br.lineTo(gx - 5.0, gy + 5.0 + gh);
         br.cubicTo(gx - 5.0, gy + 8.0 + gh, gx - 3.0, gy + 10.0 + gh, gx, gy + 10.0 + gh);
-        painter.setPen(QPen(blueColor, 1.0));
+        painter.setPen(QPen(QColor(QStringLiteral("#6366f1")), 1.35, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         painter.setBrush(Qt::NoBrush);
         painter.drawPath(br);
 
@@ -1355,7 +1401,7 @@ WaveDromRenderer::Result WaveDromRenderer::render(const QString &source, qreal s
             painter.save();
             painter.translate(tx, ty);
             painter.rotate(270.0);
-            drawTspanText(painter, 0.0, 0.0, g.name, baseFontPx, blueColor, TextAnchor::Middle);
+            drawTspanText(painter, 0.0, 0.0, g.name, baseFontPx, signalColor, TextAnchor::Middle);
             painter.restore();
         }
     }

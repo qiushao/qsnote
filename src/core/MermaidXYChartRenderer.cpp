@@ -2,6 +2,7 @@
 
 #include <QFontInfo>
 #include <QFontMetricsF>
+#include <QLinearGradient>
 #include <QPainter>
 #include <QPainterPath>
 #include <QRegularExpression>
@@ -32,26 +33,54 @@ constexpr qreal axisLineWidth = 2;
 
 const std::array<QColor, 10> &xyPalette() {
     static const std::array<QColor, 10> palette = {{
-        QColor("#ECECFF"),
-        QColor("#8493A6"),
-        QColor("#FFC3A0"),
-        QColor("#DCDDE1"),
-        QColor("#B8E994"),
-        QColor("#D1A36F"),
-        QColor("#C3CDE6"),
-        QColor("#FFB6C1"),
-        QColor("#496078"),
-        QColor("#F8F3E3"),
+        QColor("#6366f1"),
+        QColor("#f59e0b"),
+        QColor("#10b981"),
+        QColor("#ec4899"),
+        QColor("#38bdf8"),
+        QColor("#8b5cf6"),
+        QColor("#f97316"),
+        QColor("#14b8a6"),
+        QColor("#ef4444"),
+        QColor("#64748b"),
     }};
     return palette;
 }
 
-QFont xyFont(bool card, int pixelSize) {
+QFont xyFont(bool card, int pixelSize, bool bold = false) {
     QFont font("Arial");
     if (!card) font.setFamilies({QFontInfo(font).family(), "Noto Sans CJK SC"});
     font.setPixelSize(pixelSize);
-    font.setHintingPreference(QFont::PreferVerticalHinting);
+    font.setBold(bold);
+    font.setHintingPreference(QFont::PreferNoHinting);
     return font;
+}
+
+QPainterPath roundedBarPath(const QRectF &r, qreal radius, bool horizontal) {
+    QPainterPath path;
+    const qreal rad = qMin(radius, qMin(r.width(), r.height()) / 2.0);
+    if (rad <= 0.5) {
+        path.addRect(r);
+        return path;
+    }
+    if (horizontal) {
+        path.moveTo(r.left(), r.top());
+        path.lineTo(r.right() - rad, r.top());
+        path.quadTo(r.right(), r.top(), r.right(), r.top() + rad);
+        path.lineTo(r.right(), r.bottom() - rad);
+        path.quadTo(r.right(), r.bottom(), r.right() - rad, r.bottom());
+        path.lineTo(r.left(), r.bottom());
+        path.closeSubpath();
+    } else {
+        path.moveTo(r.left(), r.bottom());
+        path.lineTo(r.left(), r.top() + rad);
+        path.quadTo(r.left(), r.top(), r.left() + rad, r.top());
+        path.lineTo(r.right() - rad, r.top());
+        path.quadTo(r.right(), r.top(), r.right(), r.top() + rad);
+        path.lineTo(r.right(), r.bottom());
+        path.closeSubpath();
+    }
+    return path;
 }
 
 qreal chromiumTextHeight(int pixelSize) {
@@ -639,25 +668,25 @@ QString MermaidXYChartRenderer::visibleText() const {
     return text;
 }
 
-QImage MermaidXYChartRenderer::snapshot(QSize pixels, int start, int end) const {
+void MermaidXYChartRenderer::paint(QPainter &painter, const QRectF &box, int start, int end) const {
+    if (!isValid() || size_.width() <= 0 || size_.height() <= 0 || box.isEmpty()) return;
     const bool card = target_ == Target::Card;
-    if (pixels.isEmpty()) pixels = QSize(qCeil(size_.width()), qCeil(size_.height())) * 2;
-    QImage image(pixels, QImage::Format_ARGB32_Premultiplied);
-    image.fill(Qt::white);
 
-    const qreal sx = static_cast<qreal>(image.width()) / size_.width();
-    const qreal sy = static_cast<qreal>(image.height()) / size_.height();
-    QPainter painter(&image);
-    painter.scale(sx, sy);
-    painter.setRenderHint(QPainter::Antialiasing);
+    painter.save();
+    painter.translate(box.topLeft());
+    painter.scale(box.width() / size_.width(), box.height() / size_.height());
+    painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
 
-    const QColor ink("#131300");
+    const QColor ink("#334155");
+    const QColor axisColor("#64748b");
+    const QColor titleInk("#1e293b");
     const QColor highlightColor(51, 143, 255);
     int offset = 0;
 
     auto drawSvgText = [&](const QString &text, int pixelSize, qreal x, qreal y,
-                           const QString &hAlign, const QString &vAlign, qreal rotationDeg = 0.0) {
-        const QFont font = xyFont(card, pixelSize);
+                           const QString &hAlign, const QString &vAlign, qreal rotationDeg = 0.0,
+                           bool bold = false, const QColor &color = QColor("#334155")) {
+        const QFont font = xyFont(card, pixelSize, bold);
         const QFontMetricsF m(font);
         const qreal tw = m.horizontalAdvance(text);
         const qreal asc = m.ascent();
@@ -667,8 +696,7 @@ QImage MermaidXYChartRenderer::snapshot(QSize pixels, int start, int end) const 
         if (hAlign == "center") drawX = -tw / 2.0;
         else if (hAlign == "right") drawX = -tw;
 
-        // Align dominant-baseline="text-before-edge" vs "middle".
-        const qreal baseline = (vAlign == "top") ? asc : (asc - desc) / 2.0 - 1.5;
+        const qreal baseline = (vAlign == "top") ? asc : (asc - desc) / 2.0 - 1.0;
         const int length = static_cast<int>(text.size());
 
         painter.save();
@@ -680,30 +708,36 @@ QImage MermaidXYChartRenderer::snapshot(QSize pixels, int start, int end) const 
             painter.fillRect(QRectF(drawX + left, baseline - asc, right - left, asc + desc), highlightColor);
         }
         offset += length;
-
-        if (rotationDeg == 0.0) {
-            QFont scaledFont = font;
-            scaledFont.setPointSizeF(static_cast<qreal>(pixelSize) * sy * 72.0 / 96.0);
-            scaledFont.setHintingPreference(QFont::PreferDefaultHinting);
-            painter.resetTransform();
-            painter.setFont(scaledFont);
-            painter.setPen(ink);
-            painter.drawText(QPointF((x + drawX) * sx, (y + baseline) * sy), text);
-        } else {
-            painter.setFont(font);
-            painter.setPen(ink);
-            painter.drawText(QPointF(drawX, baseline), text);
-        }
+        painter.setFont(font);
+        painter.setPen(color);
+        painter.drawText(QPointF(drawX, baseline), text);
         painter.restore();
     };
 
-    // 1. Chart title (DOM order #1).
+    // 0. Subtle dashed grid lines across the plot area.
+    if (yAxis_.showTick && !yAxis_.linearTicks.isEmpty()) {
+        painter.save();
+        QPen gridPen(QColor("#e2e8f0"), 1.0, Qt::DashLine);
+        gridPen.setDashPattern({4.0, 4.0});
+        painter.setPen(gridPen);
+        for (const double tv : yAxis_.linearTicks) {
+            const qreal pos = yAxis_.scaleLinear(tv);
+            if (horizontal_) {
+                painter.drawLine(QPointF(pos, plotRect_.top()), QPointF(pos, plotRect_.bottom()));
+            } else {
+                painter.drawLine(QPointF(plotRect_.left(), pos), QPointF(plotRect_.right(), pos));
+            }
+        }
+        painter.restore();
+    }
+
+    // 1. Chart title.
     if (showChartTitle_) {
-        drawSvgText(title_, titleFontSize, titleRect_.center().x(), titleRect_.center().y(), "center", "middle");
+        drawSvgText(title_, titleFontSize, titleRect_.center().x(), titleRect_.center().y(), "center", "middle", 0.0, true, titleInk);
     }
 
     // 2. Plots (bars and lines).
-    const qreal barThickness = qMin(xAxis_.outerPadding * 2.0, xAxis_.tickDistance()) * 0.95;
+    const qreal barThickness = qMin(xAxis_.outerPadding * 2.0, xAxis_.tickDistance()) * 0.72;
     const qreal halfBar = barThickness / 2.0;
     auto xPosOf = [&](const Plot &plot, int idx) -> qreal {
         return xAxis_.type == AxisType::Band ? xAxis_.scaleBand(idx) : xAxis_.scaleLinear(plot.linearX[idx]);
@@ -712,32 +746,43 @@ QImage MermaidXYChartRenderer::snapshot(QSize pixels, int start, int end) const 
     for (const auto &plot : plots_) {
         if (plot.type == PlotType::Bar) {
             painter.setPen(Qt::NoPen);
-            painter.setBrush(plot.color);
             for (int i = 0; i < plot.values.size(); ++i) {
                 const qreal xp = xPosOf(plot, i);
                 const qreal yp = yAxis_.scaleLinear(plot.values[i]);
-                if (horizontal_) {
-                    painter.drawRect(QRectF(plotRect_.left(), xp - halfBar, yp - plotRect_.left(), barThickness));
-                } else {
-                    painter.drawRect(QRectF(xp - halfBar, yp, barThickness, plotRect_.bottom() - yp));
-                }
+                const QRectF barRect = horizontal_
+                    ? QRectF(plotRect_.left(), xp - halfBar, qMax(0.0, yp - plotRect_.left()), barThickness)
+                    : QRectF(xp - halfBar, yp, barThickness, qMax(0.0, plotRect_.bottom() - yp));
+                QLinearGradient grad(barRect.topLeft(), horizontal_ ? barRect.topRight() : barRect.bottomLeft());
+                grad.setColorAt(0.0, plot.color.lighter(110));
+                grad.setColorAt(1.0, plot.color);
+                painter.setBrush(grad);
+                painter.drawPath(roundedBarPath(barRect, 4.5, horizontal_));
             }
         } else if (!plot.values.isEmpty()) {
+            QList<QPointF> pts;
+            pts.reserve(plot.values.size());
             QPainterPath path;
             for (int i = 0; i < plot.values.size(); ++i) {
                 const qreal xp = xPosOf(plot, i);
                 const qreal yp = yAxis_.scaleLinear(plot.values[i]);
                 const QPointF pt = horizontal_ ? QPointF(yp, xp) : QPointF(xp, yp);
+                pts.append(pt);
                 if (i == 0) path.moveTo(pt);
                 else path.lineTo(pt);
             }
             painter.setBrush(Qt::NoBrush);
-            painter.setPen(QPen(plot.color, 2.0, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
+            painter.setPen(QPen(plot.color, 2.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             painter.drawPath(path);
+            // Clean white-ringed data points.
+            painter.setPen(QPen(Qt::white, 1.8));
+            painter.setBrush(plot.color);
+            for (const auto &pt : pts) {
+                painter.drawEllipse(pt, 4.0, 4.0);
+            }
         }
     }
 
-    // 3. Legend (DOM order #2).
+    // 3. Legend.
     if (!legendPlots_.isEmpty()) {
         const qreal itemStep = legendFontSize + legendItemSpacing;
         const qreal lx = legendRect_.x() + legendPadding;
@@ -748,10 +793,10 @@ QImage MermaidXYChartRenderer::snapshot(QSize pixels, int start, int end) const 
             if (plot.type == PlotType::Bar) {
                 painter.setPen(Qt::NoPen);
                 painter.setBrush(plot.color);
-                painter.drawRect(QRectF(lx, rowY, legendMarkerSize, legendMarkerSize));
+                painter.drawRoundedRect(QRectF(lx, rowY, legendMarkerSize, legendMarkerSize), 3.0, 3.0);
             } else {
                 const qreal cy = rowY + legendMarkerSize / 2.0;
-                painter.setPen(QPen(plot.color, 2.0, Qt::SolidLine, Qt::FlatCap));
+                painter.setPen(QPen(plot.color, 2.4, Qt::SolidLine, Qt::RoundCap));
                 painter.drawLine(QPointF(lx, cy), QPointF(lx + legendMarkerSize, cy));
             }
         }
@@ -759,15 +804,15 @@ QImage MermaidXYChartRenderer::snapshot(QSize pixels, int start, int end) const 
             const auto &plot = plots_[legendPlots_[i]];
             const qreal rowY = ly + static_cast<qreal>(i) * itemStep;
             drawSvgText(plot.title, legendFontSize, lx + legendMarkerSize + legendMarkerSpacing,
-                        rowY + legendMarkerSize / 2.0, "left", "middle");
+                        rowY + legendMarkerSize / 2.0, "left", "middle", 0.0, false, ink);
         }
     }
 
-    // 4. Axes (DOM order #3: xAxis then yAxis).
+    // 4. Axes.
     auto drawLeftAxis = [&](const Axis &axis) {
         if (axis.showAxisLine) {
             const qreal ax = axis.rect.right() - axisLineWidth / 2.0;
-            painter.setPen(QPen(ink, axisLineWidth, Qt::SolidLine, Qt::FlatCap));
+            painter.setPen(QPen(axisColor, 1.4, Qt::SolidLine, Qt::RoundCap));
             painter.drawLine(QPointF(ax, axis.rect.top()), QPointF(ax, axis.rect.bottom()));
         }
         auto tickPos = [&](int i) -> qreal {
@@ -778,12 +823,12 @@ QImage MermaidXYChartRenderer::snapshot(QSize pixels, int start, int end) const 
                 - (axis.showTick ? axisTickLength : 0.0)
                 - (axis.showAxisLine ? axisLineWidth : 0.0);
             for (int i = 0; i < axis.tickLabels.size(); ++i) {
-                drawSvgText(axis.tickLabels[i], axisLabelFontSize, lx, tickPos(i), "right", "middle");
+                drawSvgText(axis.tickLabels[i], axisLabelFontSize, lx, tickPos(i), "right", "middle", 0.0, false, ink);
             }
         }
         if (axis.showTick) {
             const qreal tx = axis.rect.right() - (axis.showAxisLine ? axisLineWidth : 0.0);
-            painter.setPen(QPen(ink, axisTickWidth, Qt::SolidLine, Qt::FlatCap));
+            painter.setPen(QPen(axisColor, 1.2, Qt::SolidLine, Qt::RoundCap));
             for (int i = 0; i < axis.tickLabels.size(); ++i) {
                 const qreal ty = tickPos(i);
                 painter.drawLine(QPointF(tx, ty), QPointF(tx - axisTickLength, ty));
@@ -792,14 +837,14 @@ QImage MermaidXYChartRenderer::snapshot(QSize pixels, int start, int end) const 
         if (axis.showTitle) {
             drawSvgText(axis.title, axisTitleFontSize,
                         axis.rect.left() + axisTitlePadding, axis.rect.center().y(),
-                        "center", "top", 270.0);
+                        "center", "top", 270.0, true, titleInk);
         }
     };
 
     auto drawBottomAxis = [&](const Axis &axis) {
         if (axis.showAxisLine) {
             const qreal ay = axis.rect.top() + axisLineWidth / 2.0;
-            painter.setPen(QPen(ink, axisLineWidth, Qt::SolidLine, Qt::FlatCap));
+            painter.setPen(QPen(axisColor, 1.4, Qt::SolidLine, Qt::RoundCap));
             painter.drawLine(QPointF(axis.rect.left(), ay), QPointF(axis.rect.right(), ay));
         }
         auto tickPos = [&](int i) -> qreal {
@@ -810,12 +855,12 @@ QImage MermaidXYChartRenderer::snapshot(QSize pixels, int start, int end) const 
                 + (axis.showTick ? axisTickLength : 0.0)
                 + (axis.showAxisLine ? axisLineWidth : 0.0);
             for (int i = 0; i < axis.tickLabels.size(); ++i) {
-                drawSvgText(axis.tickLabels[i], axisLabelFontSize, tickPos(i), ly, "center", "top");
+                drawSvgText(axis.tickLabels[i], axisLabelFontSize, tickPos(i), ly, "center", "top", 0.0, false, ink);
             }
         }
         if (axis.showTick) {
             const qreal ty = axis.rect.top() + (axis.showAxisLine ? axisLineWidth : 0.0);
-            painter.setPen(QPen(ink, axisTickWidth, Qt::SolidLine, Qt::FlatCap));
+            painter.setPen(QPen(axisColor, 1.2, Qt::SolidLine, Qt::RoundCap));
             for (int i = 0; i < axis.tickLabels.size(); ++i) {
                 const qreal tx = tickPos(i);
                 painter.drawLine(QPointF(tx, ty), QPointF(tx, ty + axisTickLength));
@@ -825,14 +870,14 @@ QImage MermaidXYChartRenderer::snapshot(QSize pixels, int start, int end) const 
             drawSvgText(axis.title, axisTitleFontSize,
                         axis.rangeStart + (axis.rangeEnd - axis.rangeStart) / 2.0,
                         axis.rect.bottom() - axisTitlePadding - axis.titleTextHeight,
-                        "center", "top");
+                        "center", "top", 0.0, true, titleInk);
         }
     };
 
     auto drawTopAxis = [&](const Axis &axis) {
         if (axis.showAxisLine) {
             const qreal ay = axis.rect.bottom() - axisLineWidth / 2.0;
-            painter.setPen(QPen(ink, axisLineWidth, Qt::SolidLine, Qt::FlatCap));
+            painter.setPen(QPen(axisColor, 1.4, Qt::SolidLine, Qt::RoundCap));
             painter.drawLine(QPointF(axis.rect.left(), ay), QPointF(axis.rect.right(), ay));
         }
         auto tickPos = [&](int i) -> qreal {
@@ -843,12 +888,12 @@ QImage MermaidXYChartRenderer::snapshot(QSize pixels, int start, int end) const 
                 + (axis.showTitle ? axis.titleTextHeight + axisTitlePadding * 2.0 : 0.0)
                 + axisLabelPadding;
             for (int i = 0; i < axis.tickLabels.size(); ++i) {
-                drawSvgText(axis.tickLabels[i], axisLabelFontSize, tickPos(i), ly, "center", "top");
+                drawSvgText(axis.tickLabels[i], axisLabelFontSize, tickPos(i), ly, "center", "top", 0.0, false, ink);
             }
         }
         if (axis.showTick) {
             const qreal ty = axis.rect.bottom() - (axis.showAxisLine ? axisLineWidth : 0.0);
-            painter.setPen(QPen(ink, axisTickWidth, Qt::SolidLine, Qt::FlatCap));
+            painter.setPen(QPen(axisColor, 1.2, Qt::SolidLine, Qt::RoundCap));
             for (int i = 0; i < axis.tickLabels.size(); ++i) {
                 const qreal tx = tickPos(i);
                 painter.drawLine(QPointF(tx, ty), QPointF(tx, ty - axisTickLength));
@@ -857,7 +902,7 @@ QImage MermaidXYChartRenderer::snapshot(QSize pixels, int start, int end) const 
         if (axis.showTitle) {
             drawSvgText(axis.title, axisTitleFontSize,
                         axis.rect.center().x(), axis.rect.top() + axisTitlePadding,
-                        "center", "top");
+                        "center", "top", 0.0, true, titleInk);
         }
     };
 
@@ -869,5 +914,15 @@ QImage MermaidXYChartRenderer::snapshot(QSize pixels, int start, int end) const 
         drawLeftAxis(yAxis_);
     }
 
+    painter.restore();
+}
+
+QImage MermaidXYChartRenderer::snapshot(QSize pixels, int start, int end) const {
+    if (!isValid()) return {};
+    if (pixels.isEmpty()) pixels = QSize(qCeil(size_.width()), qCeil(size_.height())) * 2;
+    QImage image(pixels, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    paint(painter, QRectF(QPointF(0, 0), QSizeF(image.size())), start, end);
     return image;
 }

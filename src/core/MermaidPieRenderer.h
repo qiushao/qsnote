@@ -4,6 +4,8 @@
 #include <QList>
 #include <QString>
 
+class QPainter;
+
 class MermaidPieRenderer {
 public:
     enum class Target { Export, Card, Reading };
@@ -11,6 +13,7 @@ public:
     [[nodiscard]] bool isValid() const { return !entries_.isEmpty(); }
     [[nodiscard]] QSizeF viewSize() const { return size_; }
     [[nodiscard]] QString visibleText() const;
+    void paint(QPainter &painter, const QRectF &box, int start = 0, int end = 0) const;
     [[nodiscard]] QImage snapshot(QSize pixels = {}, int start = 0, int end = 0) const;
 
 private:

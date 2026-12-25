@@ -3,6 +3,7 @@
 #include <QFontInfo>
 #include <QFontMetricsF>
 #include <QHash>
+#include <QLinearGradient>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPolygonF>
@@ -18,28 +19,49 @@ QFont classFont(bool card = false, bool bold = false, int pixelSize = 16) {
     if (!card) font.setFamilies({QFontInfo(font).family(), "Noto Sans CJK SC"});
     font.setPixelSize(pixelSize);
     font.setBold(bold);
-    font.setHintingPreference(QFont::PreferVerticalHinting);
+    font.setHintingPreference(QFont::PreferNoHinting);
     return font;
 }
 
 constexpr qreal boxPad = 12;
-constexpr qreal margin = 8;
+constexpr qreal margin = 12;
 constexpr qreal baseGap = 40;
 
-QImage boxShadow(int width, int height) {
-    const int m = static_cast<int>(margin);
-    QImage shadow((width + 2 * m) * 2, (height + 2 * m) * 2, QImage::Format_ARGB32);
-    auto coverage = [m](int pixel, int length, int offset) {
-        const qreal x = (pixel + .5) / 2 - m - offset;
-        const qreal sigma = 2 * std::sqrt(2.);
-        return (std::erf((x + .5) / sigma) - std::erf((x - length - .5) / sigma)) / 2;
-    };
-    for (int y = 0; y < shadow.height(); ++y) {
-        const qreal alpha = 255 * coverage(y, height, 2);
-        for (int x = 0; x < shadow.width(); ++x)
-            shadow.setPixel(x, y, qRgba(185, 185, 185, qRound(alpha * coverage(x, width, 1))));
-    }
-    return shadow;
+void paintClassCard(QPainter &painter, const QRectF &rect, qreal divider1, qreal divider2) {
+    constexpr qreal r = 7.0;
+    QPainterPath cardPath;
+    cardPath.addRoundedRect(rect, r, r);
+
+    // Soft layered vector shadow.
+    painter.save();
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(15, 23, 42, 10));
+    painter.drawPath(cardPath.translated(0.0, 2.5));
+    painter.setBrush(QColor(15, 23, 42, 16));
+    painter.drawPath(cardPath.translated(0.0, 1.2));
+
+    // White body + subtle lavender header band clipped to rounded card.
+    painter.setClipPath(cardPath);
+    painter.fillRect(rect, QColor("#ffffff"));
+    QLinearGradient headerGrad(rect.topLeft(), QPointF(rect.left(), rect.top() + divider1));
+    headerGrad.setColorAt(0.0, QColor("#f7f5ff"));
+    headerGrad.setColorAt(1.0, QColor("#ece8ff"));
+    painter.fillRect(QRectF(rect.left(), rect.top(), rect.width(), divider1), headerGrad);
+
+    // Subtle interior dividers.
+    painter.setPen(QPen(QColor("#d8d2f4"), 1.0));
+    painter.drawLine(QPointF(rect.left(), rect.top() + divider1),
+                     QPointF(rect.right(), rect.top() + divider1));
+    painter.drawLine(QPointF(rect.left(), rect.top() + divider2),
+                     QPointF(rect.right(), rect.top() + divider2));
+    painter.restore();
+
+    // Crisp outer border.
+    painter.save();
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(QColor("#8b7ad8"), 1.35, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.drawPath(cardPath);
+    painter.restore();
 }
 
 bool isPureAscii(const QString &s) {
@@ -297,8 +319,18 @@ QString MermaidClassRenderer::visibleText() const {
     return text;
 }
 
+void MermaidClassRenderer::paint(QPainter &painter, const QRectF &box, int start, int end) const {
+    if (!isValid() || size_.width() <= 0 || size_.height() <= 0 || box.isEmpty()) return;
+    painter.save();
+    painter.translate(box.topLeft());
+    painter.scale(box.width() / size_.width(), box.height() / size_.height());
+    if (extended_) paintExtended(painter, start, end);
+    else paintSimple(painter, start, end);
+    painter.restore();
+}
+
 QImage MermaidClassRenderer::snapshot(QSize pixels, int start, int end) const {
-    if (extended_) return snapshotExtended(pixels, start, end);
+    if (!isValid()) return {};
     const bool card = target_ == Target::Card;
     if (pixels.isEmpty()) pixels = QSize(qCeil(size_.width()), qCeil(size_.height())) * 2;
     QImage image(pixels, QImage::Format_ARGB32_Premultiplied);
@@ -306,17 +338,20 @@ QImage MermaidClassRenderer::snapshot(QSize pixels, int start, int end) const {
 
     QPainter painter(&image);
     if (card) {
-        painter.scale(qreal(image.width()) / size_.width(), qreal(image.height()) / size_.height());
+        paint(painter, QRectF(QPointF(0, 0), QSizeF(image.size())), start, end);
     } else {
-        painter.translate(0, image.height() / 2. - size_.height());
-        painter.scale(2, 2);
+        const QRectF targetRect(0.0, image.height() / 2.0 - size_.height(), size_.width() * 2.0, size_.height() * 2.0);
+        paint(painter, targetRect, start, end);
     }
-    painter.setRenderHint(QPainter::SmoothPixmapTransform);
-    painter.setRenderHint(QPainter::Antialiasing);
+    return image;
+}
 
-    const QColor border("#9370DB");
-    const QColor fill("#ECECFF");
-    const QColor ink("#333333");
+void MermaidClassRenderer::paintSimple(QPainter &painter, int start, int end) const {
+    const bool card = target_ == Target::Card;
+    painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
+
+    const QColor ink("#2c3340");
+    const QColor edgeColor("#475569");
     const QFont normalFont = classFont(card, false, 16);
     const QFont boldFont = classFont(card, true, 16);
     const QFont cardFont = classFont(card, false, 11);
@@ -337,37 +372,37 @@ QImage MermaidClassRenderer::snapshot(QSize pixels, int start, int end) const {
             if (atStart) painter.scale(-1, 1);
             if (marker == Marker::Dependency) {
                 painter.setPen(Qt::NoPen);
-                painter.setBrush(ink);
-                // Tip at x=-4 from target edge, wings at x=-13, notch at x=-8.
-                painter.drawPolygon(QPolygonF{{-4., 0.}, {-13., 6.}, {-8., 0.}, {-13., -6.}});
+                painter.setBrush(edgeColor);
+                painter.drawPolygon(QPolygonF{{-1., 0.}, {-11., 5.0}, {-8.5, 0.}, {-11., -5.0}});
             } else if (marker == Marker::Extension) {
-                painter.setPen(QPen(ink, 2.0));
-                painter.setBrush(Qt::NoBrush);
-                painter.drawPolygon(QPolygonF{{-8., 0.}, {-17.25, 6.5}, {-17.25, -6.5}});
+                painter.setPen(QPen(edgeColor, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                painter.setBrush(Qt::white);
+                painter.drawPolygon(QPolygonF{{-1.5, 0.}, {-13.5, 6.2}, {-13.5, -6.2}});
             } else if (marker == Marker::Composition || marker == Marker::Aggregation) {
-                painter.setPen(marker == Marker::Composition ? QPen(Qt::NoPen) : QPen(ink, 2.0));
-                painter.setBrush(marker == Marker::Composition ? QBrush(ink) : QBrush(Qt::NoBrush));
-                painter.drawPolygon(QPolygonF{{-2.25, 0.}, {-10.75, 6.}, {-19.25, 0.}, {-10.75, -6.}});
+                painter.setPen(QPen(edgeColor, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                painter.setBrush(marker == Marker::Composition ? QBrush(edgeColor) : QBrush(Qt::white));
+                painter.drawPolygon(QPolygonF{{-1.5, 0.}, {-9.0, 5.2}, {-16.5, 0.}, {-9.0, -5.2}});
             }
             painter.restore();
         };
 
         auto insetFor = [](Marker m) -> qreal {
-            if (m == Marker::Dependency) return 6.;
-            if (m == Marker::Extension || m == Marker::Composition || m == Marker::Aggregation) return 17.25;
+            if (m == Marker::Dependency) return 8.;
+            if (m == Marker::Extension) return 13.5;
+            if (m == Marker::Composition || m == Marker::Aggregation) return 16.5;
             return 0.;
         };
 
-        QPointF p1 = horizontal_ ? QPointF(fromRect.right(), fromRect.center().y()) : QPointF(fromRect.center().x(), fromRect.bottom());
-        QPointF p2 = horizontal_ ? QPointF(toRect.left(), toRect.center().y()) : QPointF(toRect.center().x(), toRect.top());
+        const QPointF p1 = horizontal_ ? QPointF(fromRect.right(), fromRect.center().y()) : QPointF(fromRect.center().x(), fromRect.bottom());
+        const QPointF p2 = horizontal_ ? QPointF(toRect.left(), toRect.center().y()) : QPointF(toRect.center().x(), toRect.top());
         const qreal angle = horizontal_ ? 0. : 90.;
         const qreal startInset = insetFor(rel.startMarker);
-        const qreal endInset = insetFor(rel.endMarker) + (rel.dashed && rel.endMarker == Marker::Extension ? 4. : 0.);
-        QPointF s1 = horizontal_ ? QPointF(p1.x() + startInset, p1.y()) : QPointF(p1.x(), p1.y() + startInset);
-        QPointF s2 = horizontal_ ? QPointF(p2.x() - endInset, p2.y()) : QPointF(p2.x(), p2.y() - endInset);
+        const qreal endInset = insetFor(rel.endMarker);
+        const QPointF s1 = horizontal_ ? QPointF(p1.x() + startInset, p1.y()) : QPointF(p1.x(), p1.y() + startInset);
+        const QPointF s2 = horizontal_ ? QPointF(p2.x() - endInset, p2.y()) : QPointF(p2.x(), p2.y() - endInset);
 
-        QPen pen(ink, 1.0, Qt::SolidLine, Qt::FlatCap);
-        if (rel.dashed) pen.setDashPattern({2.0, 2.0});
+        QPen pen(edgeColor, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        if (rel.dashed) pen.setDashPattern({4.5, 3.5});
         painter.setPen(pen);
         painter.drawLine(s1, s2);
 
@@ -394,12 +429,17 @@ QImage MermaidClassRenderer::snapshot(QSize pixels, int start, int end) const {
     // 1. Edge labels
     for (const auto &rel : relations_) {
         if (rel.label.isEmpty()) continue;
-        painter.fillRect(rel.labelBox, fill);
+        const QRectF pill = rel.labelBox.adjusted(-4.0, -2.0, 4.0, 2.0);
+        painter.save();
+        painter.setPen(QPen(QColor(203, 213, 225, 190), 1.0));
+        painter.setBrush(QColor(255, 255, 255, 238));
+        painter.drawRoundedRect(pill, 6.0, 6.0);
+        painter.restore();
         const qreal w = normalMetrics.horizontalAdvance(rel.label);
-        const qreal x = rel.labelBox.center().x() - w / 2.;
-        const qreal h = rel.labelBox.height() - 4.;
+        const qreal x = pill.center().x() - w / 2.;
+        const qreal ty = pill.center().y() + (normalMetrics.ascent() - normalMetrics.descent()) / 2.0;
         drawTextWithHighlight(rel.label, normalFont, normalMetrics, x,
-                              rel.labelBox.top() + 16., rel.labelBox.top() + 2., h,
+                              ty, pill.top() + 2., pill.height() - 4.,
                               QColor("#2f8bff"));
     }
 
@@ -410,8 +450,8 @@ QImage MermaidClassRenderer::snapshot(QSize pixels, int start, int end) const {
         const qreal cx = fromRect.center().x();
         if (!rel.startCard.isEmpty()) {
             const qreal w = cardMetrics.horizontalAdvance(rel.startCard);
-            const qreal tx = cx - 5. - w;
-            const qreal ty = fromRect.bottom() + 10.;
+            const qreal tx = cx - 6. - w;
+            const qreal ty = fromRect.bottom() + 12.;
             drawTextWithHighlight(rel.startCard, cardFont, cardMetrics, tx, ty + 4., ty - 6., 12.,
                                   QColor(0, 115, 255, 204));
         }
@@ -426,38 +466,28 @@ QImage MermaidClassRenderer::snapshot(QSize pixels, int start, int end) const {
     // 3. Class boxes and text
     for (const auto &cls : classes_) {
         const auto &rect = cls.rect;
-        painter.drawImage(rect.adjusted(-margin, -margin, margin, margin),
-                          boxShadow(qRound(rect.width()), qRound(rect.height())));
-        painter.setBrush(fill);
-        painter.setPen(QPen(border, 1.3));
-        painter.drawRect(rect);
-        painter.drawLine(QPointF(rect.left(), rect.top() + cls.divider1),
-                         QPointF(rect.right(), rect.top() + cls.divider1));
-        painter.drawLine(QPointF(rect.left(), rect.top() + cls.divider2),
-                         QPointF(rect.right(), rect.top() + cls.divider2));
+        paintClassCard(painter, rect, cls.divider1, cls.divider2);
 
         const qreal lh = cls.lineHeight;
-        const qreal baselineOffset = card ? 17. : 33. - lh;
         const qreal titleW = boldMetrics.horizontalAdvance(cls.name);
-        const qreal titleTop = rect.top() + boxPad;
-        const qreal hlTopOffset = 1.;
+        const qreal headerCenterY = rect.top() + cls.divider1 / 2.0;
+        const qreal titleBaseline = headerCenterY + (boldMetrics.ascent() - boldMetrics.descent()) / 2.0;
         drawTextWithHighlight(cls.name, boldFont, boldMetrics, rect.center().x() - titleW / 2.,
-                              titleTop + baselineOffset, titleTop + hlTopOffset, lh, QColor("#2f8bff"));
+                              titleBaseline, rect.top() + boxPad, lh, QColor("#2f8bff"));
 
         const qreal itemX = rect.left() + boxPad;
+        const qreal baselineOffset = (lh + normalMetrics.ascent() - normalMetrics.descent()) / 2.0;
         for (int j = 0; j < cls.members.size(); ++j) {
             const qreal rowTop = rect.top() + cls.membersTop + j * (lh + itemStep_);
             drawTextWithHighlight(cls.members[j], normalFont, normalMetrics, itemX,
-                                  rowTop + baselineOffset, rowTop + hlTopOffset, lh, QColor("#2f8bff"));
+                                  rowTop + baselineOffset, rowTop, lh, QColor("#2f8bff"));
         }
         for (int j = 0; j < cls.methods.size(); ++j) {
             const qreal rowTop = rect.top() + cls.methodsTop + j * (lh + itemStep_);
             drawTextWithHighlight(cls.methods[j], normalFont, normalMetrics, itemX,
-                                  rowTop + baselineOffset, rowTop + hlTopOffset, lh, QColor("#2f8bff"));
+                                  rowTop + baselineOffset, rowTop, lh, QColor("#2f8bff"));
         }
     }
-
-    return image;
 }
 
 namespace {
@@ -802,24 +832,12 @@ bool MermaidClassRenderer::parseExtended(const QString &source) {
     return true;
 }
 
-QImage MermaidClassRenderer::snapshotExtended(QSize pixels, int start, int end) const {
+void MermaidClassRenderer::paintExtended(QPainter &painter, int start, int end) const {
     const bool card = target_ == Target::Card;
-    if (pixels.isEmpty()) pixels = QSize(qCeil(size_.width()), qCeil(size_.height())) * 2;
-    QImage image(pixels, QImage::Format_ARGB32_Premultiplied);
-    image.fill(Qt::transparent);
+    painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
 
-    QPainter painter(&image);
-    if (card) {
-        painter.scale(qreal(image.width()) / size_.width(), qreal(image.height()) / size_.height());
-    } else {
-        painter.translate(0, image.height() / 2.0 - size_.height());
-        painter.scale(2.0, 2.0);
-    }
-    painter.setRenderHint(QPainter::Antialiasing);
-
-    const QColor border("#9370DB");
-    const QColor fill("#ECECFF");
-    const QColor ink("#333333");
+    const QColor ink("#2c3340");
+    const QColor edgeColor("#475569");
     const QFont normalFont = classFont(card, false, 15);
     const QFont boldFont = classFont(card, true, 16);
     const QFont annoFont = classFont(card, false, 13);
@@ -830,7 +848,7 @@ QImage MermaidClassRenderer::snapshotExtended(QSize pixels, int start, int end) 
     const QFontMetricsF cardMetrics(cardFont);
 
     int offset = 0;
-    auto drawText = [&](const QString &text, const QFont &font, const QFontMetricsF &fm, const QPointF &pos, qreal topY, qreal h) {
+    auto drawText = [&](const QString &text, const QFont &font, const QFontMetricsF &fm, const QPointF &pos, qreal topY, qreal h, const QColor &color = QColor("#2c3340")) {
         const int len = static_cast<int>(text.size());
         if (start < end && start < offset + len && end > offset) {
             const qreal left = fm.horizontalAdvance(text, qMax(0, start - offset));
@@ -839,7 +857,7 @@ QImage MermaidClassRenderer::snapshotExtended(QSize pixels, int start, int end) 
         }
         offset += len;
         painter.setFont(font);
-        painter.setPen(ink);
+        painter.setPen(color);
         painter.drawText(pos, text);
     };
 
@@ -853,18 +871,18 @@ QImage MermaidClassRenderer::snapshotExtended(QSize pixels, int start, int end) 
         const qreal uy = dy / len;
         const QPointF perp(-uy, ux);
         painter.save();
-        painter.setPen(QPen(ink, 1.3));
+        painter.setPen(QPen(edgeColor, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         if (marker == Marker::Dependency) {
-            painter.drawLine(tip, tip - QPointF(ux * 10, uy * 10) + perp * 5.0);
-            painter.drawLine(tip, tip - QPointF(ux * 10, uy * 10) - perp * 5.0);
+            painter.drawLine(tip, tip - QPointF(ux * 10, uy * 10) + perp * 4.8);
+            painter.drawLine(tip, tip - QPointF(ux * 10, uy * 10) - perp * 4.8);
         } else if (marker == Marker::Extension) {
             painter.setBrush(Qt::white);
-            painter.drawPolygon(QPolygonF{tip, tip - QPointF(ux * 12, uy * 12) + perp * 6.5, tip - QPointF(ux * 12, uy * 12) - perp * 6.5});
+            painter.drawPolygon(QPolygonF{tip, tip - QPointF(ux * 12, uy * 12) + perp * 6.2, tip - QPointF(ux * 12, uy * 12) - perp * 6.2});
         } else if (marker == Marker::Composition || marker == Marker::Aggregation) {
-            painter.setBrush(marker == Marker::Composition ? QBrush(ink) : QBrush(Qt::white));
+            painter.setBrush(marker == Marker::Composition ? QBrush(edgeColor) : QBrush(Qt::white));
             const QPointF mid = tip - QPointF(ux * 8, uy * 8);
             const QPointF back = tip - QPointF(ux * 16, uy * 16);
-            painter.drawPolygon(QPolygonF{tip, mid + perp * 5.5, back, mid - perp * 5.5});
+            painter.drawPolygon(QPolygonF{tip, mid + perp * 5.2, back, mid - perp * 5.2});
         }
         painter.restore();
     };
@@ -873,7 +891,8 @@ QImage MermaidClassRenderer::snapshotExtended(QSize pixels, int start, int end) 
     for (const auto &rel : relations_) {
         if (rel.points.size() != 4) continue;
         painter.save();
-        QPen pen(ink, 1.4, rel.dashed ? Qt::DashLine : Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        QPen pen(edgeColor, 1.5, rel.dashed ? Qt::DashLine : Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        if (rel.dashed) pen.setDashPattern({4.5, 3.5});
         painter.setPen(pen);
         painter.setBrush(Qt::NoBrush);
         QPainterPath path(rel.points[0]);
@@ -887,12 +906,14 @@ QImage MermaidClassRenderer::snapshotExtended(QSize pixels, int start, int end) 
     // 2. Relation labels.
     for (const auto &rel : relations_) {
         if (rel.label.isEmpty() || !rel.labelBox.isValid()) continue;
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor(244, 244, 248, 225));
-        painter.drawRoundedRect(rel.labelBox, 4, 4);
+        painter.save();
+        painter.setPen(QPen(QColor(203, 213, 225, 190), 1.0));
+        painter.setBrush(QColor(255, 255, 255, 238));
+        painter.drawRoundedRect(rel.labelBox, 6.0, 6.0);
+        painter.restore();
         const qreal tx = rel.labelBox.center().x() - normalMetrics.horizontalAdvance(rel.label) / 2.0;
         const qreal ty = rel.labelBox.center().y() + (normalMetrics.ascent() - normalMetrics.descent()) / 2.0;
-        drawText(rel.label, normalFont, normalMetrics, QPointF(tx, ty), rel.labelBox.top() + 2, rel.labelBox.height() - 4);
+        drawText(rel.label, normalFont, normalMetrics, QPointF(tx, ty), rel.labelBox.top() + 2, rel.labelBox.height() - 4, ink);
     }
 
     // 3. Cardinalities.
@@ -900,42 +921,36 @@ QImage MermaidClassRenderer::snapshotExtended(QSize pixels, int start, int end) 
         if (rel.points.size() != 4) continue;
         if (!rel.startCard.isEmpty()) {
             const QPointF pt = rel.points[0] + QPointF(6, -6);
-            drawText(rel.startCard, cardFont, cardMetrics, pt, pt.y() - 12, 14);
+            drawText(rel.startCard, cardFont, cardMetrics, pt, pt.y() - 12, 14, edgeColor);
         }
         if (!rel.endCard.isEmpty()) {
             const QPointF pt = rel.points[3] + QPointF(6, -6);
-            drawText(rel.endCard, cardFont, cardMetrics, pt, pt.y() - 12, 14);
+            drawText(rel.endCard, cardFont, cardMetrics, pt, pt.y() - 12, 14, edgeColor);
         }
     }
 
     // 4. Class boxes.
     for (const auto &cls : classes_) {
         const auto &r = cls.rect;
-        painter.setBrush(fill);
-        painter.setPen(QPen(border, 1.3));
-        painter.drawRoundedRect(r, 3, 3);
-        painter.drawLine(QPointF(r.left(), r.top() + cls.divider1), QPointF(r.right(), r.top() + cls.divider1));
-        painter.drawLine(QPointF(r.left(), r.top() + cls.divider2), QPointF(r.right(), r.top() + cls.divider2));
+        paintClassCard(painter, r, cls.divider1, cls.divider2);
 
         qreal y = r.top() + 10.0;
         if (!cls.annotation.isEmpty()) {
             const qreal aw = annoMetrics.horizontalAdvance(cls.annotation);
-            drawText(cls.annotation, annoFont, annoMetrics, QPointF(r.center().x() - aw / 2.0, y + annoMetrics.ascent()), y, 16);
+            drawText(cls.annotation, annoFont, annoMetrics, QPointF(r.center().x() - aw / 2.0, y + annoMetrics.ascent()), y, 16, QColor("#6b5ca5"));
             y += 18.0;
         }
         const qreal tw = boldMetrics.horizontalAdvance(cls.name);
-        drawText(cls.name, boldFont, boldMetrics, QPointF(r.center().x() - tw / 2.0, y + boldMetrics.ascent()), y, cls.lineHeight);
+        drawText(cls.name, boldFont, boldMetrics, QPointF(r.center().x() - tw / 2.0, y + boldMetrics.ascent()), y, cls.lineHeight, ink);
 
         const qreal itemX = r.left() + boxPad;
         for (int j = 0; j < cls.members.size(); ++j) {
             const qreal rowTop = r.top() + cls.membersTop + j * cls.lineHeight;
-            drawText(cls.members[j], normalFont, normalMetrics, QPointF(itemX, rowTop + normalMetrics.ascent()), rowTop, cls.lineHeight);
+            drawText(cls.members[j], normalFont, normalMetrics, QPointF(itemX, rowTop + normalMetrics.ascent()), rowTop, cls.lineHeight, ink);
         }
         for (int j = 0; j < cls.methods.size(); ++j) {
             const qreal rowTop = r.top() + cls.methodsTop + j * cls.lineHeight;
-            drawText(cls.methods[j], normalFont, normalMetrics, QPointF(itemX, rowTop + normalMetrics.ascent()), rowTop, cls.lineHeight);
+            drawText(cls.methods[j], normalFont, normalMetrics, QPointF(itemX, rowTop + normalMetrics.ascent()), rowTop, cls.lineHeight, ink);
         }
     }
-
-    return image;
 }

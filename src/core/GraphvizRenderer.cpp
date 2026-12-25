@@ -24,6 +24,13 @@ QString resolveFontFamily(const QString &value) {
     return fallback.isEmpty() ? value.section(',', 0, 0).trimmed() : fallback;
 }
 
+QString defaultGraphvizFont() {
+    for (const auto *name : {"Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "Liberation Sans", "Arial", "DejaVu Sans"}) {
+        if (QFontDatabase::hasFamily(QLatin1String(name))) return QLatin1String(name);
+    }
+    return QStringLiteral("Sans");
+}
+
 qreal parseSvgLength(const QString &value, qreal fallback) {
     static const QRegularExpression pattern(R"(^\s*([0-9]+(?:\.[0-9]+)?)\s*(pt|px)?\s*$)");
     const auto match = pattern.match(value);
@@ -70,6 +77,9 @@ QString GraphvizRenderer::engineForLanguage(const QString &language) {
 
 QByteArray GraphvizRenderer::normalizeSvg(const QByteArray &svg) {
     auto text = QString::fromUtf8(svg);
+    // Keep plaintext/plain/none nodes transparent even when default -Nstyle=filled,rounded is active.
+    text.replace(QStringLiteral(R"(fill="#f4f2ff" stroke="transparent")"), QStringLiteral(R"(fill="none" stroke="none")"));
+
     static const QRegularExpression familyRe(R"re(font-family="([^"]*,[^"]*)")re");
     QString out;
     out.reserve(text.size());
@@ -81,7 +91,7 @@ QByteArray GraphvizRenderer::normalizeSvg(const QByteArray &svg) {
         out += resolveFontFamily(match.captured(1));
         cursor = match.capturedEnd(1);
     }
-    if (!cursor) return svg;
+    if (!cursor) return text.toUtf8();
     out += QStringView(text).mid(cursor);
     return out.toUtf8();
 }
@@ -159,5 +169,29 @@ void GraphvizRenderer::startProcess(const QString &source, const QString &langua
     });
     timeout_.start(30000);
     process_.setProcessEnvironment(DiagramRuntime::environment());
-    process_.start(executable, {"-K" + engineForLanguage(language), "-Tsvg"});
+    const QString fontName = defaultGraphvizFont();
+    const QStringList args{
+        QStringLiteral("-K") + engineForLanguage(language),
+        QStringLiteral("-Tsvg"),
+        QStringLiteral("-Gbgcolor=transparent"),
+        QStringLiteral("-Gpad=0.2"),
+        QStringLiteral("-Gcolor=#cbd5e1"),
+        QStringLiteral("-Gstyle=rounded"),
+        QStringLiteral("-Gfontname=") + fontName,
+        QStringLiteral("-Gfontcolor=#1e293b"),
+        QStringLiteral("-Nfontname=") + fontName,
+        QStringLiteral("-Nfontsize=13"),
+        QStringLiteral("-Nfontcolor=#1e293b"),
+        QStringLiteral("-Ncolor=#8b7ad8"),
+        QStringLiteral("-Nfillcolor=#f4f2ff"),
+        QStringLiteral("-Nstyle=filled,rounded"),
+        QStringLiteral("-Npenwidth=1.35"),
+        QStringLiteral("-Efontname=") + fontName,
+        QStringLiteral("-Efontsize=11"),
+        QStringLiteral("-Efontcolor=#475569"),
+        QStringLiteral("-Ecolor=#64748b"),
+        QStringLiteral("-Epenwidth=1.35"),
+        QStringLiteral("-Earrowsize=0.75")
+    };
+    process_.start(executable, args);
 }

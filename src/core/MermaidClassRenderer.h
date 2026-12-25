@@ -7,6 +7,8 @@
 #include <QString>
 #include <QStringList>
 
+class QPainter;
+
 class MermaidClassRenderer {
 public:
     enum class Target { Export, Card, Reading };
@@ -14,6 +16,7 @@ public:
     [[nodiscard]] bool isValid() const { return !classes_.isEmpty(); }
     [[nodiscard]] QSizeF viewSize() const { return size_; }
     [[nodiscard]] QString visibleText() const;
+    void paint(QPainter &painter, const QRectF &box, int start = 0, int end = 0) const;
     [[nodiscard]] QImage snapshot(QSize pixels = {}, int start = 0, int end = 0) const;
 
 private:
@@ -50,7 +53,8 @@ private:
 
     bool parseSimple(const QString &source, qreal readingScale);
     bool parseExtended(const QString &source);
-    [[nodiscard]] QImage snapshotExtended(QSize pixels, int start, int end) const;
+    void paintSimple(QPainter &painter, int start, int end) const;
+    void paintExtended(QPainter &painter, int start, int end) const;
 
     Target target_;
     bool extended_ = false;

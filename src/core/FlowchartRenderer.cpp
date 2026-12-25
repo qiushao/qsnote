@@ -7,6 +7,7 @@
 #include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLinearGradient>
 #include <QList>
 #include <QPainter>
 #include <QPainterPath>
@@ -32,7 +33,41 @@ QFont makeFlowFont() {
     }
     if (!families.isEmpty()) font.setFamilies(families);
     font.setPixelSize(qRound(kFontSize));
+    font.setHintingPreference(QFont::PreferNoHinting);
     return font;
+}
+
+QPainterPath roundedFlowPolygon(const QList<QPointF> &pts, qreal radius) {
+    QPainterPath path;
+    const int n = static_cast<int>(pts.size());
+    if (n < 3) return path;
+    for (int i = 0; i < n; ++i) {
+        const QPointF &prev = pts[(i + n - 1) % n];
+        const QPointF &curr = pts[i];
+        const QPointF &next = pts[(i + 1) % n];
+        const QPointF v1 = prev - curr;
+        const QPointF v2 = next - curr;
+        const qreal len1 = std::hypot(v1.x(), v1.y());
+        const qreal len2 = std::hypot(v2.x(), v2.y());
+        const qreal r = qMin(radius, qMin(len1, len2) * 0.35);
+        const QPointF p1 = len1 > 1e-4 ? curr + v1 * (r / len1) : curr;
+        const QPointF p2 = len2 > 1e-4 ? curr + v2 * (r / len2) : curr;
+        if (i == 0) path.moveTo(p1);
+        else path.lineTo(p1);
+        path.quadTo(curr, p2);
+    }
+    path.closeSubpath();
+    return path;
+}
+
+void paintFlowShadow(QPainter &painter, const QPainterPath &shape) {
+    painter.save();
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(15, 23, 42, 10));
+    painter.drawPath(shape.translated(0.0, 2.5));
+    painter.setBrush(QColor(15, 23, 42, 16));
+    painter.drawPath(shape.translated(0.0, 1.2));
+    painter.restore();
 }
 
 QSizeF measureMultiline(const QFontMetricsF &fm, const QString &text, qreal &lineHeightOut) {
@@ -227,15 +262,15 @@ QString extractKey(const QString &token) {
 
 void drawArrowBlock(QPainter &painter, const QPointF &prev, const QPointF &tip, const QColor &color, qreal lw) {
     const double angle = std::atan2(tip.y() - prev.y(), tip.x() - prev.x());
-    // Matches Raphael 'block' marker at stroke-width 3 (~11 px long, 9 px wide).
-    const qreal len = lw * 3.8;
-    const qreal halfW = lw * 1.6;
+    const qreal len = qMax(9.0, lw * 4.8);
+    const qreal halfW = qMax(4.2, lw * 2.2);
     painter.save();
     painter.translate(tip);
     painter.rotate(qRadiansToDegrees(angle));
     QPainterPath arrow;
     arrow.moveTo(0.0, 0.0);
     arrow.lineTo(-len, -halfW);
+    arrow.lineTo(-len * 0.78, 0.0);
     arrow.lineTo(-len, halfW);
     arrow.closeSubpath();
     painter.setPen(Qt::NoPen);
@@ -1038,10 +1073,11 @@ FlowchartRenderer::Result FlowchartRenderer::render(const QString &source, qreal
         maxY = qMax(maxY, b.bottom());
     }
     if (hasMinXFromSymbols && minXFromSymbols < minX) minX = minXFromSymbols;
-    if (minX < 0.0) minX -= kLineWidth;
-    if (minY < 0.0) minY -= kLineWidth;
-    const qreal viewW = qMax<qreal>(1.0, maxX + kLineWidth - minX);
-    const qreal viewH = qMax<qreal>(1.0, maxY + kLineWidth - minY);
+    constexpr qreal pad = 6.0;
+    minX -= pad;
+    minY -= pad;
+    const qreal viewW = qMax<qreal>(1.0, maxX + pad - minX);
+    const qreal viewH = qMax<qreal>(1.0, maxY + pad - minY);
 
     const QSize logical(qMax(1, qCeil(viewW * zoom)), qMax(1, qCeil(viewH * zoom)));
     const QSize pixels(qMax(1, qCeil(static_cast<qreal>(logical.width()) * scale)),
@@ -1057,60 +1093,80 @@ FlowchartRenderer::Result FlowchartRenderer::render(const QString &source, qreal
     painter.scale(sx, sy);
     painter.translate(-minX, -minY);
 
-    // 1. Draw symbols (shapes + centered multiline text).
+    const QColor textInk("#1e293b");
+    const QColor defaultEdgeColor("#475569");
+
+    // 1. Draw symbols (soft shadows, rounded shapes, subtle gradients, centered multiline text).
     painter.setFont(font);
     for (const auto &sym : symbols) {
-        painter.setPen(QPen(Qt::black, kLineWidth, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
-        painter.setBrush(Qt::white);
-
         const QRectF box(sym.x, sym.y, sym.width, sym.height);
+        QColor borderColor("#64748b");
+        QColor topFill("#ffffff");
+        QColor bottomFill("#f1f5f9");
+        if (sym.symbolType == QLatin1String("start") || sym.symbolType == QLatin1String("end")) {
+            borderColor = QColor("#6366f1");
+            topFill = QColor("#f5f7ff");
+            bottomFill = QColor("#e6ebff");
+        } else if (sym.symbolType == QLatin1String("condition")) {
+            borderColor = QColor("#d97706");
+            topFill = QColor("#fffdf2");
+            bottomFill = QColor("#fef3c7");
+        }
+
+        QPainterPath shape;
         if (sym.symbolType == QLatin1String("start") || sym.symbolType == QLatin1String("end")) {
             const qreal r = qMin<qreal>(20.0, qMin(sym.width, sym.height) / 2.0);
-            painter.drawRoundedRect(box, r, r);
-        } else if (sym.symbolType == QLatin1String("operation") || sym.symbolType == QLatin1String("parallel")) {
-            painter.drawRect(box);
-        } else if (sym.symbolType == QLatin1String("subroutine")) {
-            painter.drawRect(box);
-            painter.drawRect(QRectF(sym.x + kTextMargin, sym.y, sym.width - 2.0 * kTextMargin, sym.height));
+            shape.addRoundedRect(box, r, r);
+        } else if (sym.symbolType == QLatin1String("operation") || sym.symbolType == QLatin1String("parallel")
+                   || sym.symbolType == QLatin1String("subroutine")) {
+            shape.addRoundedRect(box, 6.0, 6.0);
         } else if (sym.symbolType == QLatin1String("condition")) {
-            QPainterPath diamond;
-            diamond.moveTo(sym.x, sym.y + sym.height / 2.0);
-            diamond.lineTo(sym.x + sym.width / 2.0, sym.y + sym.height);
-            diamond.lineTo(sym.x + sym.width, sym.y + sym.height / 2.0);
-            diamond.lineTo(sym.x + sym.width / 2.0, sym.y);
-            diamond.closeSubpath();
-            painter.drawPath(diamond);
+            shape = roundedFlowPolygon({
+                {sym.x, sym.y + sym.height / 2.0},
+                {sym.x + sym.width / 2.0, sym.y + sym.height},
+                {sym.x + sym.width, sym.y + sym.height / 2.0},
+                {sym.x + sym.width / 2.0, sym.y}
+            }, 4.5);
         } else if (sym.symbolType == QLatin1String("inputoutput")) {
             const qreal e = sym.width - 2.0 * kTextMargin;
-            QPainterPath poly;
-            poly.moveTo(sym.x, sym.y + sym.height);
-            poly.lineTo(sym.x + e, sym.y + sym.height);
-            poly.lineTo(sym.x + sym.width, sym.y);
-            poly.lineTo(sym.x + 2.0 * kTextMargin, sym.y);
-            poly.closeSubpath();
-            painter.drawPath(poly);
+            shape = roundedFlowPolygon({
+                {sym.x, sym.y + sym.height},
+                {sym.x + e, sym.y + sym.height},
+                {sym.x + sym.width, sym.y},
+                {sym.x + 2.0 * kTextMargin, sym.y}
+            }, 4.0);
         } else if (sym.symbolType == QLatin1String("input")) {
             const qreal e = sym.width - 2.0 * kTextMargin;
-            QPainterPath poly;
-            poly.moveTo(sym.x + 2.0 * kTextMargin, sym.y + sym.height);
-            poly.lineTo(sym.x + e, sym.y + sym.height);
-            poly.lineTo(sym.x + sym.width, sym.y);
-            poly.lineTo(sym.x, sym.y);
-            poly.closeSubpath();
-            painter.drawPath(poly);
+            shape = roundedFlowPolygon({
+                {sym.x + 2.0 * kTextMargin, sym.y + sym.height},
+                {sym.x + e, sym.y + sym.height},
+                {sym.x + sym.width, sym.y},
+                {sym.x, sym.y}
+            }, 4.0);
         } else if (sym.symbolType == QLatin1String("output")) {
             const qreal e = sym.width - 2.0 * kTextMargin;
-            QPainterPath poly;
-            poly.moveTo(sym.x, sym.y + sym.height);
-            poly.lineTo(sym.x + sym.width, sym.y + sym.height);
-            poly.lineTo(sym.x + e, sym.y);
-            poly.lineTo(sym.x + 2.0 * kTextMargin, sym.y);
-            poly.closeSubpath();
-            painter.drawPath(poly);
+            shape = roundedFlowPolygon({
+                {sym.x, sym.y + sym.height},
+                {sym.x + sym.width, sym.y + sym.height},
+                {sym.x + e, sym.y},
+                {sym.x + 2.0 * kTextMargin, sym.y}
+            }, 4.0);
+        }
+
+        paintFlowShadow(painter, shape);
+        QLinearGradient grad(box.topLeft(), box.bottomLeft());
+        grad.setColorAt(0.0, topFill);
+        grad.setColorAt(1.0, bottomFill);
+        painter.setPen(QPen(borderColor, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.setBrush(grad);
+        painter.drawPath(shape);
+        if (sym.symbolType == QLatin1String("subroutine")) {
+            painter.drawLine(QPointF(sym.x + kTextMargin, sym.y), QPointF(sym.x + kTextMargin, sym.y + sym.height));
+            painter.drawLine(QPointF(sym.x + sym.width - kTextMargin, sym.y), QPointF(sym.x + sym.width - kTextMargin, sym.y + sym.height));
         }
 
         // Draw multiline text left-aligned at sym.x + sym.textX, vertically centered in box.
-        painter.setPen(Qt::black);
+        painter.setPen(textInk);
         const QStringList textLines = sym.text.split(QLatin1Char('\n'));
         const qreal firstBaseline = sym.y + (sym.height - sym.textH) / 2.0 + fm.ascent();
         for (qsizetype li = 0; li < textLines.size(); ++li) {
@@ -1118,10 +1174,11 @@ FlowchartRenderer::Result FlowchartRenderer::render(const QString &source, qreal
         }
     }
 
-    // 2. Draw routed lines, Bezier bridge hops, arrowheads, and edge labels.
+    // 2. Draw routed lines with smoothly rounded 90-degree bends, arrowheads, and pill edge labels.
     for (const auto &rl : linesOut) {
         if (rl.cmds.size() < 2) continue;
-        // Trim final segment by ~arrowhead length so butt line cap doesn't poke past sharp arrow tip.
+        const QColor lineColor = (rl.stroke == Qt::black) ? defaultEdgeColor : rl.stroke;
+        const qreal penWidth = qFuzzyCompare(rl.strokeWidth, kLineWidth) ? 1.6 : rl.strokeWidth;
         const auto &last = rl.cmds.last();
         const auto &prev = rl.cmds.at(rl.cmds.size() - 2);
         const QPointF tip(last.x, last.y);
@@ -1129,29 +1186,53 @@ FlowchartRenderer::Result FlowchartRenderer::render(const QString &source, qreal
         const qreal dx = tip.x() - prevPt.x();
         const qreal dy = tip.y() - prevPt.y();
         const qreal segLen = std::hypot(dx, dy);
-        const qreal trim = qMin(segLen, rl.strokeWidth * 3.0);
+        const qreal trim = qMin(segLen, 7.5);
         const QPointF trimmedEnd = segLen > 1e-6 ? QPointF(tip.x() - dx / segLen * trim, tip.y() - dy / segLen * trim) : tip;
 
         QPainterPath path;
         for (qsizetype k = 0; k < rl.cmds.size(); ++k) {
             const auto &c = rl.cmds.at(k);
             const bool isLast = (k + 1 == rl.cmds.size());
-            const qreal px = isLast ? trimmedEnd.x() : c.x;
-            const qreal py = isLast ? trimmedEnd.y() : c.y;
-            if (c.op == 'M') path.moveTo(px, py);
-            else if (c.op == 'L') path.lineTo(px, py);
-            else if (c.op == 'C') path.cubicTo(c.c1x, c.c1y, c.c2x, c.c2y, px, py);
+            const QPointF pt = isLast ? trimmedEnd : QPointF(c.x, c.y);
+            if (c.op == 'M') {
+                path.moveTo(pt);
+            } else if (c.op == 'L') {
+                if (!isLast && k > 0 && rl.cmds.at(k + 1).op == 'L') {
+                    const QPointF prevP(rl.cmds.at(k - 1).x, rl.cmds.at(k - 1).y);
+                    const QPointF nextP = (k + 2 == rl.cmds.size())
+                        ? trimmedEnd : QPointF(rl.cmds.at(k + 1).x, rl.cmds.at(k + 1).y);
+                    const QPointF v1 = prevP - pt;
+                    const QPointF v2 = nextP - pt;
+                    const qreal l1 = std::hypot(v1.x(), v1.y());
+                    const qreal l2 = std::hypot(v2.x(), v2.y());
+                    const qreal r = qMin<qreal>(6.0, qMin(l1, l2) * 0.4);
+                    if (r > 1.0) {
+                        path.lineTo(pt + v1 * (r / l1));
+                        path.quadTo(pt, pt + v2 * (r / l2));
+                        continue;
+                    }
+                }
+                path.lineTo(pt);
+            } else if (c.op == 'C') {
+                path.cubicTo(c.c1x, c.c1y, c.c2x, c.c2y, pt.x(), pt.y());
+            }
         }
-        painter.setPen(QPen(rl.stroke, rl.strokeWidth, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
+        painter.setPen(QPen(lineColor, penWidth, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         painter.setBrush(Qt::NoBrush);
         painter.drawPath(path);
-        drawArrowBlock(painter, prevPt, tip, rl.stroke, rl.strokeWidth);
+        drawArrowBlock(painter, prevPt, tip, lineColor, penWidth);
 
         if (!rl.label.isEmpty()) {
-            painter.setPen(Qt::black);
             const qreal lw = fm.horizontalAdvance(rl.label);
             const qreal lx = rl.labelRightAlign ? (rl.labelPos.x() - lw) : rl.labelPos.x();
             const qreal ly = rl.labelPos.y() + (fm.ascent() - fm.descent()) / 2.0;
+            const QRectF pill(lx - 5.0, rl.labelPos.y() - fm.height() / 2.0 - 1.5, lw + 10.0, fm.height() + 3.0);
+            painter.save();
+            painter.setPen(QPen(QColor(203, 213, 225, 190), 1.0));
+            painter.setBrush(QColor(255, 255, 255, 238));
+            painter.drawRoundedRect(pill, 5.0, 5.0);
+            painter.restore();
+            painter.setPen(QColor("#334155"));
             painter.drawText(QPointF(lx, ly), rl.label);
         }
     }

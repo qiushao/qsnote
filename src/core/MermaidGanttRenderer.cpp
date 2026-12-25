@@ -4,6 +4,7 @@
 #include <QFontInfo>
 #include <QFontMetricsF>
 #include <QHash>
+#include <QLinearGradient>
 #include <QLocale>
 #include <QPainter>
 #include <QRegularExpression>
@@ -26,14 +27,13 @@ constexpr int taskFontSize = 11;
 constexpr int sectionFontSize = 11;
 constexpr int tickFontSize = 10;
 constexpr int titleFontSize = 18;
-constexpr int numberSectionStyles = 4;
 
 QFont ganttFont(bool card, int pixelSize, bool italic = false) {
     QFont font("Arial");
     if (!card) font.setFamilies({QFontInfo(font).family(), "Noto Sans CJK SC"});
     font.setPixelSize(pixelSize);
     font.setItalic(italic);
-    font.setHintingPreference(QFont::PreferVerticalHinting);
+    font.setHintingPreference(QFont::PreferNoHinting);
     return font;
 }
 
@@ -601,23 +601,20 @@ QString MermaidGanttRenderer::visibleText() const {
     return text;
 }
 
-QImage MermaidGanttRenderer::snapshot(QSize pixels, int start, int end) const {
+void MermaidGanttRenderer::paint(QPainter &painter, const QRectF &box, int start, int end) const {
+    if (!isValid() || size_.width() <= 0 || size_.height() <= 0 || box.isEmpty()) return;
     const bool card = target_ == Target::Card;
-    if (pixels.isEmpty()) pixels = QSize(qCeil(size_.width()), qCeil(size_.height())) * 2;
-    QImage image(pixels, QImage::Format_ARGB32_Premultiplied);
-    image.fill(Qt::transparent);
 
-    const qreal sx = static_cast<qreal>(image.width()) / size_.width();
-    const qreal sy = static_cast<qreal>(image.height()) / size_.height();
-    QPainter painter(&image);
-    painter.scale(sx, sy);
-    painter.setRenderHint(QPainter::Antialiasing);
+    painter.save();
+    painter.translate(box.topLeft());
+    painter.scale(box.width() / size_.width(), box.height() / size_.height());
+    painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
 
     const QFont tickFont = ganttFont(card, tickFontSize);
     const QFont taskFont = ganttFont(card, taskFontSize, false);
     const QFont milestoneFont = ganttFont(card, taskFontSize, true);
-    const QFont secFont = ganttFont(card, sectionFontSize);
-    const QFont ttlFont = ganttFont(card, titleFontSize);
+    const QFont secFont = [&] { auto f = ganttFont(card, sectionFontSize); f.setBold(true); return f; }();
+    const QFont ttlFont = [&] { auto f = ganttFont(card, titleFontSize); f.setBold(true); return f; }();
     const QFontMetricsF tickMetrics(tickFont);
     const QFontMetricsF taskMetrics(taskFont);
     const QFontMetricsF milestoneMetrics(milestoneFont);
@@ -632,70 +629,60 @@ QImage MermaidGanttRenderer::snapshot(QSize pixels, int start, int end) const {
         if (start < end && start < offset + length && end > offset) {
             const qreal left = m.horizontalAdvance(text, qMax(0, start - offset));
             const qreal right = m.horizontalAdvance(text, qMin(length, end - offset));
-            // Align selection bounds with Chromium's scaled SVG glyph box rather than Qt's unscaled integer ascent.
             const qreal hlTop = baseline - m.ascent() + 0.6;
             const qreal hlHeight = m.ascent() + m.descent() - 0.3;
             painter.fillRect(QRectF(x + left, hlTop, right - left, hlHeight), highlightColor);
         }
         offset += length;
-        // Rasterize directly at target pixel size so small CJK text matches Chromium's 2x SVG raster.
-        QFont scaledFont = font;
-        scaledFont.setPointSizeF(static_cast<qreal>(font.pixelSize()) * sy * 72.0 / 96.0);
-        scaledFont.setHintingPreference(QFont::PreferDefaultHinting);
-        painter.save();
-        painter.resetTransform();
-        painter.setFont(scaledFont);
+        painter.setFont(font);
         painter.setPen(color);
-        painter.drawText(QPointF(x * sx, baseline * sy), text);
-        painter.restore();
+        painter.drawText(QPointF(x, baseline), text);
     };
 
-    // 1. Grid lines and bottom axis ticks.
+    // 1. Section background stripes (drawn beneath grid lines).
+    const qreal stripeWidth = size_.width() - rightPadding / 2.0;
+    for (const auto &task : tasks_) {
+        const int style = task.sectionIndex % 2;
+        const QColor fill = (style == 0) ? QColor("#f8fafc") : QColor("#f1f5f9");
+        const qreal rowY = static_cast<qreal>(task.order) * rowHeight + topPadding - 2.0;
+        painter.fillRect(QRectF(0, rowY, stripeWidth, rowHeight), fill);
+    }
+
+    // 2. Subtle grid lines and bottom axis ticks.
     const qreal gridY = size_.height() - topPadding;
-    const QColor gridLineColor(0, 0, 0, 204);
-    const QColor tickTextColor(51, 51, 51, 204);
+    const QColor gridLineColor("#e2e8f0");
+    const QColor tickTextColor("#64748b");
     for (const auto &tick : ticks_) {
-        painter.save();
-        painter.setRenderHint(QPainter::Antialiasing, false);
         painter.setPen(QPen(gridLineColor, 1.0));
         painter.drawLine(QPointF(tick.x, gridY), QPointF(tick.x, gridLineStartPadding));
-        painter.restore();
 
         const qreal tw = tickMetrics.horizontalAdvance(tick.label);
         drawTextWithHighlight(tick.label, tickFont, tickMetrics,
-                              tick.x - tw / 2.0, gridY + 3.0 + tickFontSize, tickTextColor);
+                              tick.x - tw / 2.0, gridY + 4.0 + tickFontSize, tickTextColor);
     }
+    painter.setPen(QPen(QColor("#cbd5e1"), 1.0));
+    painter.drawLine(QPointF(leftPadding, gridY), QPointF(stripeWidth, gridY));
 
-    // 2. Section background stripes.
-    const qreal stripeWidth = size_.width() - rightPadding / 2.0;
+    // 3. Task bars with soft gradient & subtle border.
     for (const auto &task : tasks_) {
-        const int style = task.sectionIndex % numberSectionStyles;
-        QColor fill;
-        if (style == 0) fill = QColor(102, 102, 255, 25);
-        else if (style == 2) fill = QColor(255, 244, 0, 51);
-        else fill = QColor(255, 255, 255, 51);
-        const qreal sy = static_cast<qreal>(task.order) * rowHeight + topPadding - 2.0;
-        painter.fillRect(QRectF(0, sy, stripeWidth, rowHeight), fill);
-    }
-
-    // 3. Task bars.
-    for (const auto &task : tasks_) {
-        QColor fill("#8a90dd");
-        QColor stroke("#534fbc");
+        QColor topColor("#818cf8");
+        QColor bottomColor("#6366f1");
+        QColor stroke("#4f46e5");
         if (task.active) {
-            fill = QColor("#bfc7ff");
-            stroke = task.crit ? QColor("#ff8888") : QColor("#534fbc");
+            topColor = QColor("#c7d2fe");
+            bottomColor = QColor("#a5b4fc");
+            stroke = task.crit ? QColor("#ef4444") : QColor("#6366f1");
         } else if (task.done) {
-            fill = QColor("#d3d3d3");
-            stroke = task.crit ? QColor("#ff8888") : QColor("#808080");
+            topColor = QColor("#e2e8f0");
+            bottomColor = QColor("#cbd5e1");
+            stroke = task.crit ? QColor("#ef4444") : QColor("#94a3b8");
         } else if (task.crit) {
-            fill = QColor("#ff0000");
-            stroke = QColor("#ff8888");
+            topColor = QColor("#f87171");
+            bottomColor = QColor("#ef4444");
+            stroke = QColor("#dc2626");
         }
 
         painter.save();
-        painter.setBrush(fill);
-        painter.setPen(QPen(stroke, 2.0));
         if (task.milestone) {
             const QPointF center = task.barRect.center();
             painter.translate(center);
@@ -703,11 +690,17 @@ QImage MermaidGanttRenderer::snapshot(QSize pixels, int start, int end) const {
             painter.scale(0.8, 0.8);
             painter.translate(-center);
         }
-        painter.drawRoundedRect(task.barRect, 3.0, 3.0);
+        QLinearGradient grad(task.barRect.topLeft(), task.barRect.bottomLeft());
+        grad.setColorAt(0.0, topColor);
+        grad.setColorAt(1.0, bottomColor);
+        painter.setBrush(grad);
+        painter.setPen(QPen(stroke, 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.drawRoundedRect(task.barRect, 5.0, 5.0);
         painter.restore();
     }
 
     // 4. Task labels.
+    const QColor darkInk("#1e293b");
     for (const auto &task : tasks_) {
         const QFont &font = task.milestone ? milestoneFont : taskFont;
         const QFontMetricsF &m = task.milestone ? milestoneMetrics : taskMetrics;
@@ -717,7 +710,7 @@ QImage MermaidGanttRenderer::snapshot(QSize pixels, int start, int end) const {
         else if (task.textPos == TextPos::OutsideLeft) drawX -= tw;
 
         QColor textColor = Qt::white;
-        if (task.textPos != TextPos::Inside || task.active || task.done) textColor = Qt::black;
+        if (task.textPos != TextPos::Inside || task.active || task.done) textColor = darkInk;
         const QColor hlColor = (task.textPos == TextPos::Inside && !task.active && !task.done && !task.crit)
             ? QColor(27, 121, 248) : QColor(0, 115, 255, 204);
         drawTextWithHighlight(task.name, font, m, drawX, task.textY, textColor, hlColor);
@@ -725,14 +718,13 @@ QImage MermaidGanttRenderer::snapshot(QSize pixels, int start, int end) const {
 
     // 5. Section labels.
     int cumRows = 0;
-    const QColor darkInk("#333333");
     for (const auto &sec : sections_) {
         const qreal cy = static_cast<qreal>(sec.count) * rowHeight / 2.0
             + static_cast<qreal>(cumRows) * rowHeight + topPadding;
         cumRows += sec.count;
         if (sec.name.isEmpty()) continue;
         const qreal baseline = cy + (secMetrics.ascent() - secMetrics.descent()) / 2.0;
-        drawTextWithHighlight(sec.name, secFont, secMetrics, 10.0, baseline, darkInk);
+        drawTextWithHighlight(sec.name, secFont, secMetrics, 10.0, baseline, QColor("#334155"));
     }
 
     // 6. Today marker line.
@@ -741,8 +733,10 @@ QImage MermaidGanttRenderer::snapshot(QSize pixels, int start, int end) const {
         const qreal rangeWidth = size_.width() - leftPadding - rightPadding;
         const qreal tx = roundHalfUp(rangeWidth * (nowMs - minMs_) / (maxMs_ - minMs_)) + leftPadding;
         if (tx >= -4.0 && tx <= size_.width() + 4.0) {
-            painter.setPen(QPen(QColor("#ff0000"), 2.0));
-            painter.drawLine(QPointF(tx, titleTopMargin), QPointF(tx, size_.height() - titleTopMargin));
+            QPen todayPen(QColor("#ef4444"), 1.6, Qt::DashLine, Qt::RoundCap);
+            todayPen.setDashPattern({5.0, 3.0});
+            painter.setPen(todayPen);
+            painter.drawLine(QPointF(tx, titleTopMargin + 6.0), QPointF(tx, gridY));
         }
     }
 
@@ -753,5 +747,15 @@ QImage MermaidGanttRenderer::snapshot(QSize pixels, int start, int end) const {
                               size_.width() / 2.0 - tw / 2.0, titleTopMargin, darkInk);
     }
 
+    painter.restore();
+}
+
+QImage MermaidGanttRenderer::snapshot(QSize pixels, int start, int end) const {
+    if (!isValid()) return {};
+    if (pixels.isEmpty()) pixels = QSize(qCeil(size_.width()), qCeil(size_.height())) * 2;
+    QImage image(pixels, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    paint(painter, QRectF(QPointF(0, 0), QSizeF(image.size())), start, end);
     return image;
 }

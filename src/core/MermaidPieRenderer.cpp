@@ -17,7 +17,6 @@ constexpr qreal legendRectSize = 18;
 constexpr qreal legendSpacing = 4;
 constexpr qreal pieHeight = 450;
 constexpr qreal pieWidth = 450;
-constexpr qreal outerStrokeWidth = 2;
 constexpr qreal textPosition = 0.75;
 constexpr qreal radius = pieWidth / 2.0 - pieMargin;
 constexpr int titleFontSize = 25;
@@ -26,27 +25,28 @@ constexpr int legendFontSize = 17;
 
 const std::array<QColor, 12> &piePalette() {
     static const std::array<QColor, 12> palette = {{
-        QColor(236, 236, 255),
-        QColor(255, 255, 222),
-        QColor(181, 255, 32),
-        QColor(185, 185, 255),
-        QColor(255, 255, 69),
-        QColor(215, 255, 134),
-        QColor(255, 134, 255),
-        QColor(32, 255, 255),
-        QColor(255, 32, 32),
-        QColor(255, 32, 255),
-        QColor(32, 255, 143),
-        QColor(255, 83, 83),
+        QColor("#6366f1"),
+        QColor("#38bdf8"),
+        QColor("#34d399"),
+        QColor("#fbbf24"),
+        QColor("#f472b6"),
+        QColor("#a78bfa"),
+        QColor("#fb923c"),
+        QColor("#2dd4bf"),
+        QColor("#f87171"),
+        QColor("#818cf8"),
+        QColor("#4ade80"),
+        QColor("#94a3b8"),
     }};
     return palette;
 }
 
-QFont pieFont(bool card, int pixelSize) {
+QFont pieFont(bool card, int pixelSize, bool bold = false) {
     QFont font("Arial");
     if (!card) font.setFamilies({QFontInfo(font).family(), "Noto Sans CJK SC"});
     font.setPixelSize(pixelSize);
-    font.setHintingPreference(QFont::PreferVerticalHinting);
+    font.setBold(bold);
+    font.setHintingPreference(QFont::PreferNoHinting);
     return font;
 }
 
@@ -210,31 +210,28 @@ QString MermaidPieRenderer::visibleText() const {
     return text;
 }
 
-QImage MermaidPieRenderer::snapshot(QSize pixels, int start, int end) const {
+void MermaidPieRenderer::paint(QPainter &painter, const QRectF &box, int start, int end) const {
+    if (!isValid() || size_.width() <= 0 || size_.height() <= 0 || box.isEmpty()) return;
     const bool card = target_ == Target::Card;
-    if (pixels.isEmpty()) pixels = QSize(qCeil(size_.width()), qCeil(size_.height())) * 2;
-    QImage image(pixels, QImage::Format_ARGB32_Premultiplied);
-    image.fill(Qt::transparent);
 
-    const qreal sx = static_cast<qreal>(image.width()) / size_.width();
-    const qreal sy = static_cast<qreal>(image.height()) / size_.height();
-    QPainter painter(&image);
-    painter.scale(sx, sy);
-    painter.setRenderHint(QPainter::Antialiasing);
+    painter.save();
+    painter.translate(box.topLeft());
+    painter.scale(box.width() / size_.width(), box.height() / size_.height());
+    painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
 
     const qreal originX = pieWidth / 2.0 - viewMinX_;
     const qreal originY = pieHeight / 2.0;
     const auto &palette = piePalette();
 
-    // 1. Outer circle.
+    // 1. Soft shadow beneath the pie disc + slices with crisp white separators.
     painter.save();
     painter.translate(originX, originY);
-    painter.setBrush(Qt::NoBrush);
-    painter.setPen(QPen(Qt::black, outerStrokeWidth));
-    const qreal outerR = radius + outerStrokeWidth / 2.0;
-    painter.drawEllipse(QPointF(0, 0), outerR, outerR);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(15, 23, 42, 12));
+    painter.drawEllipse(QPointF(0.0, 4.0), radius + 1.0, radius + 1.0);
+    painter.setBrush(QColor(15, 23, 42, 16));
+    painter.drawEllipse(QPointF(0.0, 2.0), radius, radius);
 
-    // 2. Pie slices (each rendered at 0.7 opacity as a single SVG path element).
     const qreal fullCircle = 2.0 * M_PI - 1e-6;
     for (const auto &slice : slices_) {
         const qreal span = slice.endAngle - slice.startAngle;
@@ -248,22 +245,16 @@ QImage MermaidPieRenderer::snapshot(QSize pixels, int start, int end) const {
             path.arcTo(QRectF(-radius, -radius, 2.0 * radius, 2.0 * radius), startDeg, spanDeg);
             path.closeSubpath();
         }
-        QColor fill = palette.at(entries_[slice.entryIndex].colorIndex);
-        fill.setAlpha(178);
-        QColor stroke = Qt::black;
-        stroke.setAlpha(178);
+        const QColor fill = palette.at(entries_[slice.entryIndex].colorIndex);
         painter.setBrush(fill);
-        painter.setPen(Qt::NoPen);
-        painter.drawPath(path);
-        painter.setBrush(Qt::NoBrush);
-        painter.setPen(QPen(stroke, 2.0, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
+        painter.setPen(span >= fullCircle ? Qt::NoPen : QPen(Qt::white, 2.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         painter.drawPath(path);
     }
     painter.restore();
 
-    const QFont sliceFont = pieFont(card, sliceFontSize);
-    const QFont titleFont = pieFont(card, titleFontSize);
-    const QFont legendFont = pieFont(card, legendFontSize);
+    const QFont sliceFont = pieFont(card, sliceFontSize, true);
+    const QFont titleFont = pieFont(card, titleFontSize, true);
+    const QFont legendFont = pieFont(card, legendFontSize, false);
     const QFontMetricsF sliceMetrics(sliceFont);
     const QFontMetricsF titleMetrics(titleFont);
     const QFontMetricsF legendMetrics(legendFont);
@@ -279,46 +270,55 @@ QImage MermaidPieRenderer::snapshot(QSize pixels, int start, int end) const {
                              QColor(0, 115, 255, 204));
         }
         offset += length;
-        QFont scaledFont = font;
-        scaledFont.setPointSizeF(static_cast<qreal>(font.pixelSize()) * sy * 72.0 / 96.0);
-        scaledFont.setHintingPreference(QFont::PreferDefaultHinting);
-        painter.save();
-        painter.resetTransform();
-        painter.setFont(scaledFont);
+        painter.setFont(font);
         painter.setPen(color);
-        painter.drawText(QPointF(x * sx, baseline * sy), text);
-        painter.restore();
+        painter.drawText(QPointF(x, baseline), text);
     };
 
-    // 3. Slice percentage labels (DOM order #1).
-    const QColor sliceInk("#333333");
+    // 2. Slice percentage labels with luminance-aware contrast.
     for (const auto &slice : slices_) {
+        const QColor fill = palette.at(entries_[slice.entryIndex].colorIndex);
+        const qreal luma = 0.299 * fill.redF() + 0.587 * fill.greenF() + 0.114 * fill.blueF();
+        const QColor labelColor = luma > 0.65 ? QColor("#1e293b") : QColor("#ffffff");
         const qreal tw = sliceMetrics.horizontalAdvance(slice.percentText);
+        const qreal baseline = originY + slice.labelY + (sliceMetrics.ascent() - sliceMetrics.descent()) / 2.0 - 4.0;
         drawTextWithHighlight(slice.percentText, sliceFont, sliceMetrics,
-                              originX + slice.labelX - tw / 2.0, originY + slice.labelY, sliceInk);
+                              originX + slice.labelX - tw / 2.0, baseline, labelColor);
     }
 
-    // 4. Title (DOM order #2).
+    // 3. Title.
+    const QColor ink("#1e293b");
     if (!title_.isEmpty()) {
         const qreal tw = titleMetrics.horizontalAdvance(title_);
         drawTextWithHighlight(title_, titleFont, titleMetrics,
-                              originX - tw / 2.0, originY - (pieHeight - 50.0) / 2.0, Qt::black);
+                              originX - tw / 2.0, originY - (pieHeight - 50.0) / 2.0, ink);
     }
 
-    // 5. Legend swatches and labels (DOM order #3).
-    const qreal legendRowH = legendRectSize + legendSpacing;
+    // 4. Legend swatches and labels.
+    const qreal legendRowH = legendRectSize + legendSpacing + 2.0;
     const qreal legendOffsetY = legendRowH * static_cast<qreal>(entries_.size()) / 2.0;
     const qreal legendX = originX + 12.0 * legendRectSize;
     for (int i = 0; i < entries_.size(); ++i) {
         const qreal ly = originY + static_cast<qreal>(i) * legendRowH - legendOffsetY;
         const QColor swatch = palette.at(entries_[i].colorIndex);
         painter.setBrush(swatch);
-        painter.setPen(QPen(swatch, 1.0));
-        painter.drawRect(QRectF(legendX, ly, legendRectSize, legendRectSize));
+        painter.setPen(Qt::NoPen);
+        painter.drawRoundedRect(QRectF(legendX, ly, legendRectSize, legendRectSize), 4.5, 4.5);
+        const qreal textBaseline = ly + legendRectSize / 2.0 + (legendMetrics.ascent() - legendMetrics.descent()) / 2.0;
         drawTextWithHighlight(entries_[i].legendText, legendFont, legendMetrics,
-                              legendX + legendRectSize + legendSpacing,
-                              ly + legendRectSize - legendSpacing, Qt::black);
+                              legendX + legendRectSize + legendSpacing + 4.0,
+                              textBaseline, QColor("#334155"));
     }
 
+    painter.restore();
+}
+
+QImage MermaidPieRenderer::snapshot(QSize pixels, int start, int end) const {
+    if (!isValid()) return {};
+    if (pixels.isEmpty()) pixels = QSize(qCeil(size_.width()), qCeil(size_.height())) * 2;
+    QImage image(pixels, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    paint(painter, QRectF(QPointF(0, 0), QSizeF(image.size())), start, end);
     return image;
 }

@@ -7,6 +7,8 @@
 #include <QRectF>
 #include <QStringList>
 
+class QPainter;
+
 class MermaidFlowRenderer {
 public:
     enum class Target { Export, Card, Reading };
@@ -14,6 +16,7 @@ public:
     [[nodiscard]] bool isValid() const { return !labels_.isEmpty() || !graphNodes_.isEmpty(); }
     [[nodiscard]] QSizeF viewSize() const { return size_; }
     [[nodiscard]] QString visibleText() const;
+    void paint(QPainter &painter, const QRectF &box, int start = 0, int end = 0) const;
     [[nodiscard]] QImage snapshot(QSize pixels = {}, int start = 0, int end = 0) const;
 
 private:
@@ -81,7 +84,8 @@ private:
     bool parseGeneral(const QString &source);
     bool parseStateDiagram(const QString &source);
     void layoutGeneralGraph();
-    [[nodiscard]] QImage snapshotGeneral(QSize pixels, int start, int end) const;
+    void paintSimple(QPainter &painter, int start, int end) const;
+    void paintGeneral(QPainter &painter, int start, int end) const;
 
     Target target_;
     bool fork_ = false;

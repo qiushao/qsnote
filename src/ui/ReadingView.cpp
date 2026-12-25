@@ -43,6 +43,8 @@
 #include <QtConcurrentRun>
 #include <QTextBlock>
 #include <QTextFrame>
+#include <type_traits>
+#include <variant>
 #include <QTextObjectInterface>
 #include <QUrl>
 #include <algorithm>
@@ -451,6 +453,20 @@ bool ReadingView::canRender(const QString &, const ParsedArticle &, const QStrin
     return true;
 }
 
+struct ReadingView::CachedMermaidDiagram {
+    std::variant<std::monostate, MermaidFlowRenderer, MermaidSequenceRenderer, MermaidClassRenderer,
+                 MermaidGanttRenderer, MermaidPieRenderer, MermaidXYChartRenderer> renderer;
+
+    [[nodiscard]] bool isValid() const { return !std::holds_alternative<std::monostate>(renderer); }
+    void paint(QPainter &painter, const QRectF &box, int start, int end) const {
+        std::visit([&](const auto &r) {
+            if constexpr (!std::is_same_v<std::decay_t<decltype(r)>, std::monostate>) {
+                r.paint(painter, box, start, end);
+            }
+        }, renderer);
+    }
+};
+
 void ReadingView::setSource(const QString &source, const QString &directory, bool reset, int revision, const QString &notebookRoot, const ParsedArticle *parsed) {
     cancelGraphics();
     anchoredLine_ = -1;
@@ -458,6 +474,8 @@ void ReadingView::setSource(const QString &source, const QString &directory, boo
     pressedLink_.clear();
     matchedFlowId_.clear();
     matchedFlow_ = {};
+    matchedFlowStart_ = 0;
+    matchedFlowEnd_ = 0;
     mapAnimation_.stop();
     previousMap_.reset();
     dragMapId_.clear();
@@ -473,6 +491,7 @@ void ReadingView::setSource(const QString &source, const QString &directory, boo
         inlineMathCache_.clear();
         localImageCache_.clear();
         svgRenderers_.clear();
+        mermaidRenderers_.clear();
         searchStarts_.clear();
         frontMatterExpanded_ = false;
     }
@@ -578,6 +597,7 @@ void ReadingView::renderNextGraphic() {
                     result.png = raster.png;
                     result.image = raster.image;
                     result.displaySize = raster.displaySize;
+                    result.svg = GraphvizRenderer::normalizeSvg(svg);
                 }
             }
             graphviz_.insert(key, result);
@@ -887,15 +907,57 @@ void ReadingView::paintEvent(QPaintEvent *event) {
         } else if (style.hasProperty(FigureImage)) {
             const auto box = style.property(FigureRect).toRectF().translated(rect.topLeft());
             const auto diagId = style.stringProperty(DiagramId);
-            const auto interactiveIt = interactivePlots_.constFind(diagId);
-            auto image = interactiveIt != interactivePlots_.cend()
-                ? interactiveIt->image : style.property(FigureImage).value<QImage>();
-            if (!matchedFlow_.isNull() && diagId == matchedFlowId_) image = matchedFlow_;
-            const bool scaled = !qFuzzyCompare(box.width() * scale, static_cast<qreal>(image.width()))
-                || !qFuzzyCompare(box.height() * scale, static_cast<qreal>(image.height()));
-            if (scaled) painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
-            painter.drawImage(box, image);
-            if (scaled) painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
+            bool paintedVector = false;
+            if (style.hasProperty(MermaidSource)) {
+                const auto mermaidSrc = style.stringProperty(MermaidSource);
+                const auto trimmedSrc = mermaidSrc.trimmed();
+                const bool isGantt = trimmedSrc.startsWith(QLatin1String("gantt"));
+                const bool isXY = trimmedSrc.startsWith(QLatin1String("xychart"));
+                const qreal diagramW = isGantt
+                    ? style.property(DiagramSize).toSizeF().width()
+                    : (isXY ? qRound((qCeil(width() * scale) - qFloor((width() - viewport()->width()) * scale)) / scale) : 0.0);
+                const auto key = QStringLiteral("%1\x1f%2\x1f%3")
+                    .arg(qRound(scale * 100))
+                    .arg(qRound(diagramW))
+                    .arg(mermaidSrc);
+                auto it = mermaidRenderers_.constFind(key);
+                if (it == mermaidRenderers_.cend()) {
+                    auto cached = std::make_shared<CachedMermaidDiagram>();
+                    if (MermaidFlowRenderer flow(mermaidSrc, MermaidFlowRenderer::Target::Reading, scale); flow.isValid()) {
+                        cached->renderer = std::move(flow);
+                    } else if (MermaidSequenceRenderer seq(mermaidSrc, MermaidSequenceRenderer::Target::Reading, scale); seq.isValid()) {
+                        cached->renderer = std::move(seq);
+                    } else if (MermaidClassRenderer cls(mermaidSrc, MermaidClassRenderer::Target::Reading, scale); cls.isValid()) {
+                        cached->renderer = std::move(cls);
+                    } else if (MermaidGanttRenderer gantt(mermaidSrc, MermaidGanttRenderer::Target::Reading,
+                                                          static_cast<int>(diagramW), scale); gantt.isValid()) {
+                        cached->renderer = std::move(gantt);
+                    } else if (MermaidPieRenderer pie(mermaidSrc, MermaidPieRenderer::Target::Reading, scale); pie.isValid()) {
+                        cached->renderer = std::move(pie);
+                    } else if (MermaidXYChartRenderer xy(mermaidSrc, MermaidXYChartRenderer::Target::Reading,
+                                                         diagramW, scale); xy.isValid()) {
+                        cached->renderer = std::move(xy);
+                    }
+                    it = mermaidRenderers_.insert(key, cached->isValid() ? std::move(cached) : std::shared_ptr<CachedMermaidDiagram>());
+                }
+                if (const auto &diagram = it.value()) {
+                    const int mStart = (diagId == matchedFlowId_) ? matchedFlowStart_ : 0;
+                    const int mEnd = (diagId == matchedFlowId_) ? matchedFlowEnd_ : 0;
+                    diagram->paint(painter, box, mStart, mEnd);
+                    paintedVector = true;
+                }
+            }
+            if (!paintedVector) {
+                const auto interactiveIt = interactivePlots_.constFind(diagId);
+                auto image = interactiveIt != interactivePlots_.cend()
+                    ? interactiveIt->image : style.property(FigureImage).value<QImage>();
+                if (!matchedFlow_.isNull() && diagId == matchedFlowId_) image = matchedFlow_;
+                const bool scaled = !qFuzzyCompare(box.width() * scale, static_cast<qreal>(image.width()))
+                    || !qFuzzyCompare(box.height() * scale, static_cast<qreal>(image.height()));
+                if (scaled) painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+                painter.drawImage(box, image);
+                if (scaled) painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
+            }
             if (style.hasProperty(FigureTag)) {
                 const QString tag = style.stringProperty(FigureTag);
                 if (!tag.isEmpty()) {
@@ -1790,6 +1852,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 block.setProperty(DiagramId, id);
                 block.setProperty(DiagramSize, natural);
                 block.setProperty(FigureImage, image);
+                if (!diagramEntry.svg.isEmpty()) block.setProperty(FigureSvgData, diagramEntry.svg);
                 if (displayMathBlock && !node.mathTag.isEmpty()) block.setProperty(FigureTag, node.mathTag);
                 block.setProperty(FigureRect, QRectF(qMax(0., (available - width) / 2.), offset, width, height));
                 block.setLineHeight(offset + height + lineHeight - baseline, QTextBlockFormat::FixedHeight);
@@ -3197,9 +3260,11 @@ QVariantMap ReadingView::findText() {
 }
 
 void ReadingView::selectMatch(int start, int end) {
-    const bool clearFlow = !matchedFlow_.isNull();
+    const bool clearFlow = !matchedFlow_.isNull() || matchedFlowStart_ < matchedFlowEnd_;
     matchedFlowId_.clear();
     matchedFlow_ = {};
+    matchedFlowStart_ = 0;
+    matchedFlowEnd_ = 0;
     for (auto &map : maps_) map.matchStart = map.matchEnd = 0;
     auto position = [this, start, end](int offset) {
         const auto it = std::upper_bound(searchStarts_.cbegin(), searchStarts_.cend(), offset) - 1;
@@ -3215,22 +3280,24 @@ void ReadingView::selectMatch(int start, int end) {
             if (matchedFlowId_ != id) {
                 const auto source = block.blockFormat().stringProperty(MermaidSource);
                 matchedFlowId_ = id;
+                matchedFlowStart_ = start - *it;
+                matchedFlowEnd_ = end - *it;
                 if (const MermaidFlowRenderer flow(source, MermaidFlowRenderer::Target::Reading, devicePixelRatioF()); flow.isValid())
-                    matchedFlow_ = flow.snapshot({}, start - *it, end - *it);
+                    matchedFlow_ = flow.snapshot({}, matchedFlowStart_, matchedFlowEnd_);
                 else if (const MermaidSequenceRenderer seq(source, MermaidSequenceRenderer::Target::Reading, devicePixelRatioF()); seq.isValid())
-                    matchedFlow_ = seq.snapshot({}, start - *it, end - *it);
+                    matchedFlow_ = seq.snapshot({}, matchedFlowStart_, matchedFlowEnd_);
                 else if (const MermaidClassRenderer cls(source, MermaidClassRenderer::Target::Reading, devicePixelRatioF()); cls.isValid())
-                    matchedFlow_ = cls.snapshot({}, start - *it, end - *it);
+                    matchedFlow_ = cls.snapshot({}, matchedFlowStart_, matchedFlowEnd_);
                 else if (const MermaidGanttRenderer gantt(source, MermaidGanttRenderer::Target::Reading,
                                                           block.blockFormat().property(DiagramSize).toSizeF().width(),
                                                           devicePixelRatioF()); gantt.isValid())
-                    matchedFlow_ = gantt.snapshot({}, start - *it, end - *it);
+                    matchedFlow_ = gantt.snapshot({}, matchedFlowStart_, matchedFlowEnd_);
                 else if (const MermaidPieRenderer pie(source, MermaidPieRenderer::Target::Reading, devicePixelRatioF()); pie.isValid())
-                    matchedFlow_ = pie.snapshot({}, start - *it, end - *it);
+                    matchedFlow_ = pie.snapshot({}, matchedFlowStart_, matchedFlowEnd_);
                 else
                     matchedFlow_ = MermaidXYChartRenderer(source, MermaidXYChartRenderer::Target::Reading,
                                                           qRound((qCeil(width() * devicePixelRatioF()) - qFloor((width() - viewport()->width()) * devicePixelRatioF())) / devicePixelRatioF()),
-                                                          devicePixelRatioF()).snapshot({}, start - *it, end - *it);
+                                                          devicePixelRatioF()).snapshot({}, matchedFlowStart_, matchedFlowEnd_);
             }
             return block.position();
         }
