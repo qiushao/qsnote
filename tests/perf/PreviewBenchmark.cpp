@@ -544,7 +544,65 @@ int captureSnapshots(const QString &) { return 0; }
 int probeReadingTasks(const QString &) { return 0; }
 int probeReadingActions(const QString &) { return 0; }
 int probeReadingModes(const QString &) { return 0; }
-int probeReadingGraphics(const QString &) { return 0; }
+int probeReadingGraphics(const QString &) {
+    // Verify SVG vector sharpness in ReadingView (block + inline), ImageViewer, and MarkdownEditor inplace preview.
+    const QByteArray sampleSvg =
+        R"svg(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <circle cx="12" cy="12" r="10" fill="#2563eb" stroke="#0f172a" stroke-width="1.2"/>
+  <path d="M5 17 L12 5 L19 17 Z" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round"/>
+  <line x1="4" y1="6" x2="20" y2="18" stroke="#fbbf24" stroke-width="1.2"/>
+</svg>)svg";
+    const QString svgPath = QDir::current().filePath("vector-test.svg");
+    {
+        QFile f(svgPath);
+        if (!f.open(QIODevice::WriteOnly) || f.write(sampleSvg) != sampleSvg.size()) qFatal("Cannot write sample SVG");
+    }
+
+    auto countAntialiasedEdgePixels = [](const QImage &img) {
+        const QImage rgb = img.convertToFormat(QImage::Format_RGB32);
+        int smooth = 0;
+        for (int y = 0; y < rgb.height(); ++y) {
+            for (int x = 0; x < rgb.width(); ++x) {
+                const QColor c(rgb.pixel(x, y));
+                // Intermediate blended blues between white (#ffffff) and #2563eb (37,99,235).
+                if (c.blue() > 140 && c.red() > 55 && c.red() < 235 && c.green() > 110 && c.green() < 235) ++smooth;
+            }
+        }
+        return smooth;
+    };
+
+    // 1. ReadingView block SVG scaled 10x (24 -> 240px) + inline SVG.
+    MarkdownPreview preview;
+    preview.resize(520, 460);
+    preview.show();
+    const QString md =
+        "# SVG 矢量渲染测试\n\n"
+        "行内图标 ![inline](vector-test.svg) 与高清大图：\n\n"
+        "![vector](vector-test.svg =240x240)\n";
+    render(preview, md, "svg-reading");
+    waitForEvents(60);
+    const QImage readingShot = preview.grab().toImage();
+    readingShot.save("svg-reading.png");
+    const int readingSmooth = countAntialiasedEdgePixels(readingShot);
+    if (readingSmooth < 200) qFatal("ReadingView SVG lacks smooth antialiased vector edges (%d)", readingSmooth);
+
+    // 2. MarkdownEditor inplace preview of scaled SVG (24 -> 240px).
+    MarkdownEditor editor;
+    editor.resize(520, 460);
+    editor.setLivePreviewMode(true);
+    editor.setRenderingActive(true);
+    editor.setBasePath(QDir::currentPath());
+    editor.setText("![vector](vector-test.svg =240x240)\n");
+    editor.show();
+    waitForEvents(400);
+    const QImage editorShot = editor.grab().toImage();
+    editorShot.save("svg-editor.png");
+    const int editorSmooth = countAntialiasedEdgePixels(editorShot);
+    if (editorSmooth < 200) qFatal("MarkdownEditor SVG inplace preview lacks smooth antialiased edges (%d)", editorSmooth);
+
+    printf("SVG vector rendering OK: readingSmooth=%d editorSmooth=%d\n", readingSmooth, editorSmooth);
+    return 0;
+}
 int probeReadingPlantUml(const QString &) { return 0; }
 int probeReadingPyplot(const QString &) { return 0; }
 int probeReadingGraphviz(const QString &) { return 0; }

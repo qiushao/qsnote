@@ -20,7 +20,9 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QStandardPaths>
+#include <QSvgRenderer>
 #include <QTemporaryDir>
+#include <QtMath>
 #include <QTextBlock>
 #include <QTextDocument>
 #include <QTextLayout>
@@ -617,9 +619,33 @@ bool printPdfQt(const QString &title, const QString &body, const QMap<QString, Q
     const qreal contentW = pageW - 2.0 * marginPx;
     const qreal contentH = pageH - 2.0 * marginPx;
 
+    auto decodeAssetImage = [](const QByteArray &bytes) -> QImage {
+        const auto prefix = bytes.left(256).trimmed();
+        if (prefix.startsWith("<svg") || (prefix.startsWith("<?xml") && prefix.contains("<svg"))) {
+            QSvgRenderer renderer(bytes);
+            if (renderer.isValid()) {
+                const QSize def = renderer.defaultSize();
+                const QSizeF vb = renderer.viewBoxF().size();
+                const QSizeF nat = (def.width() > 0 && def.height() > 0) ? QSizeF(def) : vb;
+                if (nat.width() > 0 && nat.height() > 0) {
+                    const QSize px(qMax(1, qCeil(nat.width() * 2.0)), qMax(1, qCeil(nat.height() * 2.0)));
+                    QImage img(px, QImage::Format_ARGB32_Premultiplied);
+                    img.fill(Qt::transparent);
+                    QPainter p(&img);
+                    p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
+                    renderer.render(&p, QRectF(QPointF(0, 0), QSizeF(px)));
+                    p.end();
+                    img.setDevicePixelRatio(2.0);
+                    return img;
+                }
+            }
+        }
+        return QImage::fromData(bytes);
+    };
+
     QMap<QString, QImage> decodedImages;
     for (auto it = assets.cbegin(); it != assets.cend(); ++it) {
-        const auto img = QImage::fromData(it.value());
+        const auto img = decodeAssetImage(it.value());
         if (!img.isNull()) decodedImages.insert(it.key(), img);
     }
 
@@ -787,7 +813,26 @@ QString EbookExporter::exportBook(const Notebook &book, const QString &noteId, F
                 if (!imagePaths.contains(key)) {
                     QString imageError;
                     const auto bytes = imageData(resolved, &imageError);
-                    const auto image = QImage::fromData(bytes);
+                    QImage image;
+                    const auto prefix = bytes.left(256).trimmed();
+                    if (prefix.startsWith("<svg") || (prefix.startsWith("<?xml") && prefix.contains("<svg"))) {
+                        QSvgRenderer renderer(bytes);
+                        if (renderer.isValid()) {
+                            const QSize def = renderer.defaultSize();
+                            const QSizeF vb = renderer.viewBoxF().size();
+                            const QSizeF nat = (def.width() > 0 && def.height() > 0) ? QSizeF(def) : vb;
+                            if (nat.width() > 0 && nat.height() > 0) {
+                                const QSize px(qMax(1, qCeil(nat.width() * 2.0)), qMax(1, qCeil(nat.height() * 2.0)));
+                                image = QImage(px, QImage::Format_ARGB32_Premultiplied);
+                                image.fill(Qt::transparent);
+                                QPainter p(&image);
+                                p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
+                                renderer.render(&p, QRectF(QPointF(0, 0), QSizeF(px)));
+                                p.end();
+                            }
+                        }
+                    }
+                    if (image.isNull()) image = QImage::fromData(bytes);
                     if (image.isNull()) {
                         qWarning().noquote() << QCoreApplication::translate("EbookExporter", "无法读取图片 %1（%2）：%3").arg(original.toString(), note.title, imageError);
                         imagePaths[key] = QString();

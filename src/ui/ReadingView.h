@@ -11,8 +11,10 @@
 #include <QTextEdit>
 #include <QTimer>
 #include <QTimeLine>
+#include <memory>
 #include <optional>
 
+class QSvgRenderer;
 class GraphvizRenderer;
 class PlantUmlRenderer;
 class PyplotRenderer;
@@ -21,6 +23,7 @@ enum BlockProperty {
     ListNumber = QTextFormat::UserProperty,
     QuoteBorder,
     FigureImage,
+    FigureSvgData,
     FigureRect,
     DiagramId,
     DiagramSize,
@@ -159,6 +162,7 @@ private:
     QList<GraphicResult> pyplotResults_;
     QHash<QString, GraphicResult> diagramCache_;
     QHash<QString, CachedImage> localImageCache_;
+    mutable QHash<QByteArray, std::shared_ptr<QSvgRenderer>> svgRenderers_;
     QHash<QString, QByteArray> diagrams_;
     QString matchedFlowId_;
     QImage matchedFlow_;

@@ -1076,7 +1076,10 @@ void TextDocumentLayout::drawConcealMarker(QPainter *p_painter, const ConcealPai
     if (p_marker.m_backgroundColor.isValid()) {
       p_painter->fillRect(target, p_marker.m_backgroundColor);
     }
+    p_painter->save();
+    p_painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
     p_painter->drawPixmap(target, *image, QRectF(image->rect()));
+    p_painter->restore();
     return;
   }
 
@@ -2844,7 +2847,10 @@ void TextDocumentLayout::drawPreview(QPainter *p_painter, const QTextBlock &p_bl
       p_painter->fillRect(targetRect, img.m_backgroundColor);
     }
 
+    p_painter->save();
+    p_painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
     p_painter->drawPixmap(targetRect, *image);
+    p_painter->restore();
   }
 }
 

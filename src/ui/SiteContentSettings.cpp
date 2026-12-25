@@ -14,16 +14,31 @@
 #include <QJsonArray>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPainter>
+#include <QSvgRenderer>
 #include <QTreeWidget>
 
 namespace {
 QIcon navigationIcon(const QJsonObject &item) {
     const auto path = SiteNavigationIcons::resource(item["icon"].toString());
     if (!path.isEmpty()) return QIcon(path);
-    QPixmap image;
     const auto svg = SiteNavigationIcons::markup(item, "tree-").replace("currentColor", "#6e6e7b");
-    if (!svg.isEmpty()) image.loadFromData(svg.toUtf8(), "SVG");
-    return {image};
+    if (svg.isEmpty()) return {};
+    QSvgRenderer renderer(svg.toUtf8());
+    if (!renderer.isValid()) return {};
+    QIcon icon;
+    for (const int logical : {16, 24, 32}) {
+        const int px = logical * 2;
+        QPixmap pm(px, px);
+        pm.fill(Qt::transparent);
+        QPainter painter(&pm);
+        painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
+        renderer.render(&painter, QRectF(0, 0, px, px));
+        painter.end();
+        pm.setDevicePixelRatio(2.0);
+        icon.addPixmap(pm);
+    }
+    return icon;
 }
 QString navigationTarget(const QJsonObject &item, const Notebook &book) {
     const auto type = item["type"].toString(), target = item["target"].toString();

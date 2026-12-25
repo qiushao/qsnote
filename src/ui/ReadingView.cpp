@@ -26,7 +26,9 @@
 #include <QDesktopServices>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QCryptographicHash>
 #include <QShortcut>
+#include <QSvgRenderer>
 #include <QCoreApplication>
 #include <QDir>
 #include <QContextMenuEvent>
@@ -48,6 +50,7 @@
 
 enum InlineMathProperty {
     InlineMathImage = QTextFormat::UserProperty + 100,
+    InlineMathSvgData,
     InlineMathSize,
     InlineMathDescent,
     InlineMathTex
@@ -65,11 +68,21 @@ public:
     }
 
     void drawObject(QPainter *painter, const QRectF &rect, QTextDocument *, int, const QTextFormat &format) override {
-        const auto image = format.property(InlineMathImage).value<QImage>();
-        if (image.isNull()) return;
         const qreal descent = format.doubleProperty(InlineMathDescent);
         const QSizeF size = format.property(InlineMathSize).toSizeF();
         const QRectF target(rect.left(), rect.bottom() - size.height() + descent, size.width(), size.height());
+        const auto svgData = format.property(InlineMathSvgData).toByteArray();
+        if (!svgData.isEmpty()) {
+            QSvgRenderer renderer(svgData);
+            if (!renderer.isValid()) return;
+            painter->save();
+            painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
+            renderer.render(painter, target);
+            painter->restore();
+            return;
+        }
+        const auto image = format.property(InlineMathImage).value<QImage>();
+        if (image.isNull()) return;
         painter->save();
         painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
         painter->drawImage(target, image);
@@ -78,6 +91,20 @@ public:
 };
 
 namespace {
+bool isSvgFilePath(const QString &path) {
+    return path.endsWith(QLatin1String(".svg"), Qt::CaseInsensitive)
+        || path.endsWith(QLatin1String(".svgz"), Qt::CaseInsensitive);
+}
+
+QSizeF svgNaturalSize(const QByteArray &bytes) {
+    QSvgRenderer renderer(bytes);
+    if (!renderer.isValid()) return {};
+    const QSize def = renderer.defaultSize();
+    if (def.width() > 0 && def.height() > 0) return {static_cast<qreal>(def.width()), static_cast<qreal>(def.height())};
+    const QSizeF vb = renderer.viewBoxF().size();
+    if (vb.width() > 0 && vb.height() > 0) return vb;
+    return {};
+}
 qreal headingScale(int level) {
     switch (level) {
     case 1:
@@ -164,7 +191,8 @@ static void padAfter(QTextCursor cursor) {
 
 class ImageViewer : public QAbstractButton {
 public:
-    ImageViewer(QWidget *parent, QImage image, const QSizeF &size) : QAbstractButton(parent), image_(std::move(image)), size_(size) {
+    ImageViewer(QWidget *parent, QImage image, const QSizeF &size, QByteArray svgData = {})
+        : QAbstractButton(parent), image_(std::move(image)), svgData_(std::move(svgData)), size_(size) {
         setGeometry(parent->rect());
         setAttribute(Qt::WA_DeleteOnClose);
         setCursor(Qt::PointingHandCursor);
@@ -180,15 +208,26 @@ protected:
     void paintEvent(QPaintEvent *) override {
         QPainter painter(this);
         painter.fillRect(rect(), QColor(0, 0, 0, 187));
-        const auto scale = qMin(1., qMin(width() * .95 / size_.width(), height() * .9 / size_.height()));
+        const qreal fitScale = qMin(width() * .95 / qMax(1.0, size_.width()), height() * .9 / qMax(1.0, size_.height()));
+        const auto scale = svgData_.isEmpty() ? qMin(1., fitScale) : qMin(fitScale, qMax(1., qMin(4., fitScale)));
         QRectF box(QPointF(), size_ * scale);
         box.moveCenter(QPointF(width() / 2., height() / 2. - 3.5));
         painter.fillRect(box.adjusted(-10, -10, 10, 17), Theme::isDark() ? Qt::black : Qt::white);
+        if (!svgData_.isEmpty()) {
+            QSvgRenderer renderer(svgData_);
+            if (renderer.isValid()) {
+                painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
+                renderer.render(&painter, box);
+                return;
+            }
+        }
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
         painter.drawImage(box, image_);
     }
 
 private:
     QImage image_;
+    QByteArray svgData_;
     QSizeF size_;
 };
 
@@ -341,6 +380,7 @@ void ReadingView::setSource(const QString &source, const QString &directory, boo
         topBlocks_.clear();
         diagramCache_.clear();
         localImageCache_.clear();
+        svgRenderers_.clear();
     }
     source_ = source;
     directory_ = directory;
@@ -657,6 +697,24 @@ void ReadingView::paintEvent(QPaintEvent *event) {
             } else {
                 map->map.paintView(painter, box, map->matchStart, map->matchEnd);
             }
+        } else if (style.hasProperty(FigureSvgData)) {
+            const auto box = style.property(FigureRect).toRectF().translated(rect.topLeft());
+            const auto svgData = style.property(FigureSvgData).toByteArray();
+            if (!svgData.isEmpty()) {
+                const QByteArray key = QCryptographicHash::hash(svgData, QCryptographicHash::Sha1);
+                auto renderer = svgRenderers_.value(key);
+                if (!renderer) {
+                    renderer = std::make_shared<QSvgRenderer>(svgData);
+                    if (renderer->isValid()) svgRenderers_.insert(key, renderer);
+                    else renderer.reset();
+                }
+                if (renderer) {
+                    painter.save();
+                    painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
+                    renderer->render(&painter, box);
+                    painter.restore();
+                }
+            }
         } else if (style.hasProperty(FigureImage)) {
             const auto box = style.property(FigureRect).toRectF().translated(rect.topLeft());
             const auto diagId = style.stringProperty(DiagramId);
@@ -664,7 +722,8 @@ void ReadingView::paintEvent(QPaintEvent *event) {
             auto image = interactiveIt != interactivePlots_.cend()
                 ? interactiveIt->image : style.property(FigureImage).value<QImage>();
             if (!matchedFlow_.isNull() && diagId == matchedFlowId_) image = matchedFlow_;
-            const bool scaled = box.size() != QSizeF(image.size());
+            const bool scaled = !qFuzzyCompare(box.width() * scale, static_cast<qreal>(image.width()))
+                || !qFuzzyCompare(box.height() * scale, static_cast<qreal>(image.height()));
             if (scaled) painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
             painter.drawImage(box, image);
             if (scaled) painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
@@ -1416,39 +1475,55 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
             const auto &imageInfo = article.images.value(i);
             const auto path = state.directory.filePath(QUrl::fromPercentEncoding(node.url.toUtf8()));
             const auto version = localImageVersion(path);
+            QByteArray svgBytes;
             QImage image;
-            const auto cached = state.imageCache.constFind(path);
-            if (cached != state.imageCache.cend() && cached->first == version) {
-                image = cached->second;
-            } else {
-                image = QImage(path);
-                if (!image.isNull()) state.imageCache.insert(path, {version, image});
+            QSizeF natural;
+            if (isSvgFilePath(path)) {
+                QFile file(path);
+                if (file.open(QIODevice::ReadOnly)) {
+                    svgBytes = file.readAll();
+                    natural = svgNaturalSize(svgBytes);
+                    if (!natural.isValid()) svgBytes.clear();
+                }
             }
-            if (image.isNull()) break;
+            if (svgBytes.isEmpty()) {
+                const auto cached = state.imageCache.constFind(path);
+                if (cached != state.imageCache.cend() && cached->first == version) {
+                    image = cached->second;
+                } else {
+                    image = QImage(path);
+                    if (!image.isNull()) state.imageCache.insert(path, {version, image});
+                }
+                if (image.isNull()) break;
+                natural = QSizeF(image.size());
+            }
             if (!imageInfo.figure) {
                 const qreal maxH = state.font.pixelSize() * 1.4;
-                const qreal ratio = image.height() > 0 ? static_cast<qreal>(image.width()) / image.height() : 1.0;
-                const qreal h = qMin(static_cast<qreal>(image.height()), maxH);
+                const qreal ratio = natural.height() > 0 ? natural.width() / natural.height() : 1.0;
+                const qreal h = qMin(natural.height(), maxH);
                 const qreal w = h * ratio;
                 QTextCharFormat objFmt = format;
                 objFmt.setObjectType(inlineMathObjectType);
-                objFmt.setProperty(InlineMathImage, image);
+                if (!svgBytes.isEmpty()) objFmt.setProperty(InlineMathSvgData, svgBytes);
+                else objFmt.setProperty(InlineMathImage, image);
                 objFmt.setProperty(InlineMathSize, QSizeF(w, h));
                 objFmt.setProperty(InlineMathDescent, 2.0);
                 objFmt.setProperty(InlineMathTex, imageInfo.label);
                 cursor.insertText(QString(QChar::ObjectReplacementCharacter), objFmt);
+                while (!article.nodes.at(i).children.isEmpty()) i = article.nodes.at(i).children.last();
                 break;
             }
             const qreal available = state.viewportWidth - 2 * state.padding;
-            const qreal ratio = qreal(image.width()) / image.height();
+            const qreal ratio = natural.width() / qMax(1.0, natural.height());
             qreal width = imageInfo.width.toDouble();
             if (imageInfo.width.endsWith('%')) width = imageInfo.width.chopped(1).toDouble() * available / 100;
-            if (imageInfo.width.isEmpty()) width = imageInfo.height.isEmpty() ? image.width() : imageInfo.height.toDouble() * ratio;
+            if (imageInfo.width.isEmpty()) width = imageInfo.height.isEmpty() ? natural.width() : imageInfo.height.toDouble() * ratio;
             width = qMin(width, available);
             const auto height = imageInfo.height.isEmpty() ? width / ratio : imageInfo.height.toDouble();
             // The Web selection includes the caption and a line break, without an object replacement character.
             auto block = cursor.blockFormat();
-            block.setProperty(FigureImage, image);
+            if (!svgBytes.isEmpty()) block.setProperty(FigureSvgData, svgBytes);
+            else block.setProperty(FigureImage, image);
             const auto lineHeight = state.font.pixelSize() * state.spacing;
             const QFontMetricsF metrics(state.font);
             // Inline images sit on the baseline. Reserve the descent in device pixels.
@@ -2251,10 +2326,16 @@ void ReadingView::mousePressEvent(QMouseEvent *event) {
         pressedLink_ = anchorAt(event->pos());
         const auto block = cursorForPosition(event->pos()).block();
         const auto style = block.blockFormat();
-        if (style.hasProperty(FigureImage) || style.hasProperty(CodeText)) {
+        if (style.hasProperty(FigureSvgData) || style.hasProperty(FigureImage) || style.hasProperty(CodeText)) {
             const auto rect = document()->documentLayout()->blockBoundingRect(block);
             const auto box = style.property(FigureRect).toRectF().translated(rect.topLeft());
             if (box.contains(point)) {
+                if (style.hasProperty(FigureSvgData)) {
+                    const auto svgData = style.property(FigureSvgData).toByteArray();
+                    const auto natural = svgNaturalSize(svgData);
+                    new ImageViewer(viewport(), {}, natural.isValid() ? natural : box.size(), svgData);
+                    return;
+                }
                 const auto image = style.property(FigureImage).value<QImage>();
                 const auto targetSize = style.hasProperty(DiagramSize) ? style.property(DiagramSize).toSizeF()
                     : (style.hasProperty(DiagramId) ? QSizeF(image.size()) : box.size());

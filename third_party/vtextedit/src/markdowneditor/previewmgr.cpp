@@ -2,10 +2,14 @@
 
 #include <QDebug>
 #include <QDir>
+#include <QGuiApplication>
+#include <QPainter>
+#include <QSvgRenderer>
 #include <QTextDocument>
 #include <QTextLayout>
 #include <QUrl>
 #include <QVector>
+#include <QtMath>
 
 #include <vtextedit/markdownutils.h>
 #include <vtextedit/texteditutils.h>
@@ -254,7 +258,8 @@ QSize PreviewMgr::imageResourceSize(const QString &p_name) {
     // scale the source image and draw it into a 1/2 rect. For a 100*50 image,
     // if we draw it in 100*50 rect, it will be zoom in like 200*100. We scale
     // the image first to 200*100, then draw it in 100*50 rect.
-    return img->size() / m_interface->scaleFactor();
+    const qreal denom = qMax(1.0, img->devicePixelRatio()) * qMax(1.0, m_interface->scaleFactor());
+    return QSize(qMax(1, qRound(img->width() / denom)), qMax(1, qRound(img->height() / denom)));
   }
 
   return QSize();
@@ -292,6 +297,64 @@ void PreviewMgr::updateBlockPreview(TimeStamp p_timeStamp, const QVector<ImageLi
   }
 }
 
+static bool isSvgData(const QByteArray &p_bytes, const QString &p_path = QString()) {
+  if (p_path.endsWith(QLatin1String(".svg"), Qt::CaseInsensitive) ||
+      p_path.endsWith(QLatin1String(".svgz"), Qt::CaseInsensitive)) {
+    return true;
+  }
+  const QByteArray prefix = p_bytes.left(256).trimmed();
+  return prefix.startsWith("<svg") || (prefix.startsWith("<?xml") && prefix.contains("<svg"));
+}
+
+static QPixmap renderSvgPreview(const QByteArray &p_bytes, int p_reqWidth, int p_reqHeight,
+                                qreal p_scaleFactor) {
+  QSvgRenderer renderer(p_bytes);
+  if (!renderer.isValid()) {
+    return QPixmap();
+  }
+  const QSize def = renderer.defaultSize();
+  const QSizeF vb = renderer.viewBoxF().size();
+  const QSizeF natural = (def.width() > 0 && def.height() > 0) ? QSizeF(def) : vb;
+  if (!(natural.width() > 0.0 && natural.height() > 0.0)) {
+    return QPixmap();
+  }
+
+  int w = clampPreviewDimension(p_reqWidth);
+  int h = clampPreviewDimension(p_reqHeight);
+  const qreal ratio = natural.height() / natural.width();
+  if (w > 0 && h == 0) {
+    h = qMax(1, qRound(w * ratio));
+    if (h > c_maxPreviewImageDimension) {
+      h = c_maxPreviewImageDimension;
+      w = qMax(1, qRound(h / ratio));
+    }
+  } else if (h > 0 && w == 0) {
+    w = qMax(1, qRound(h / ratio));
+    if (w > c_maxPreviewImageDimension) {
+      w = c_maxPreviewImageDimension;
+      h = qMax(1, qRound(w * ratio));
+    }
+  } else if (w == 0 && h == 0) {
+    w = qBound(1, qCeil(natural.width()), c_maxPreviewImageDimension);
+    h = qBound(1, qCeil(natural.height()), c_maxPreviewImageDimension);
+  }
+
+  const qreal appDpr = qGuiApp ? qGuiApp->devicePixelRatio() : 1.0;
+  const qreal supersample = qMax(2.0, appDpr);
+  const qreal scale = qMax(1.0, p_scaleFactor) * supersample;
+  const QSize pxSize(qMax(1, qCeil(w * scale)), qMax(1, qCeil(h * scale)));
+  QImage img(pxSize, QImage::Format_ARGB32_Premultiplied);
+  img.fill(Qt::transparent);
+  QPainter painter(&img);
+  painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing |
+                         QPainter::SmoothPixmapTransform);
+  renderer.render(&painter, QRectF(QPointF(0, 0), QSizeF(pxSize)));
+  painter.end();
+  QPixmap pm = QPixmap::fromImage(img);
+  pm.setDevicePixelRatio(supersample);
+  return pm;
+}
+
 QString PreviewMgr::imageResourceName(const ImageLink &p_link) {
   // The declared size is part of the resource identity: the same file at
   // `=500x` and at `=250x` are two different pixmaps, and keying on the URL
@@ -304,6 +367,7 @@ QString PreviewMgr::imageResourceName(const ImageLink &p_link) {
 
   // Add it to the resource.
   QPixmap image;
+  bool preScaledSvg = false;
   if (m_resourceReader || m_exclusiveResourceReader) {
     const auto generation = m_resourceGeneration;
     // The callback may change the policy; keep its callable alive until return.
@@ -311,7 +375,13 @@ QString PreviewMgr::imageResourceName(const ImageLink &p_link) {
     QByteArray bytes;
     const bool read = reader && reader(p_link.m_linkShortUrl, bytes);
     if (generation == m_resourceGeneration && read) {
-      image.loadFromData(bytes);
+      if (isSvgData(bytes, p_link.m_linkShortUrl)) {
+        image = renderSvgPreview(bytes, p_link.m_width, p_link.m_height, m_interface->scaleFactor());
+        preScaledSvg = !image.isNull();
+      }
+      if (image.isNull()) {
+        image.loadFromData(bytes);
+      }
     }
     bytes.fill('\0');
     if (generation != m_resourceGeneration || (m_exclusiveResourceReader && image.isNull())) {
@@ -327,7 +397,15 @@ QString PreviewMgr::imageResourceName(const ImageLink &p_link) {
     // from the data and then load from file path.
     QFile file(imgPath);
     if (file.open(QIODevice::ReadOnly)) {
-      image.loadFromData(file.readAll());
+      const QByteArray fileBytes = file.readAll();
+      if (isSvgData(fileBytes, imgPath)) {
+        image = renderSvgPreview(fileBytes, p_link.m_width, p_link.m_height,
+                                 m_interface->scaleFactor());
+        preScaledSvg = !image.isNull();
+      }
+      if (image.isNull()) {
+        image.loadFromData(fileBytes);
+      }
     }
     if (image.isNull()) {
       image = QPixmap(imgPath);
@@ -369,6 +447,11 @@ QString PreviewMgr::imageResourceName(const ImageLink &p_link) {
       }
       return QString();
     }
+  }
+
+  if (preScaledSvg) {
+    resourceMgr->addImage(name, image);
+    return name;
   }
 
   int width = p_link.m_width;

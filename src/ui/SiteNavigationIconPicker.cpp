@@ -231,7 +231,7 @@ QImage renderSvgNode(const QDomElement &rootTemplate, const QDomElement &defsTem
     QSvgRenderer renderer(doc.toByteArray(-1));
     if (renderer.isValid()) {
         QPainter painter(&image);
-        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
         renderer.render(&painter, targetRect);
     }
     return image;
@@ -357,7 +357,7 @@ protected:
         if (!hasMaskOrClip) {
             QSvgRenderer renderer(doc.toByteArray(-1));
             if (renderer.isValid()) {
-                painter.setRenderHint(QPainter::Antialiasing);
+                painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
                 renderer.render(&painter, dst);
             }
             return;

@@ -12,6 +12,7 @@
 #include <QPainterPath>
 #include <QRadialGradient>
 #include <QScrollBar>
+#include <QSvgRenderer>
 #include <QTimer>
 #include <QtMath>
 #include <cmath>
@@ -113,22 +114,49 @@ QUrl LiteHtmlWidget::resolveResourceUrl(const char *src, const char *baseurl) co
     return base.resolved(QUrl(raw.replace('\\', '/')));
 }
 
-QImage LiteHtmlWidget::loadArchiveImage(const QUrl &url) const {
-    if (!url.isValid()) return {};
+void LiteHtmlWidget::ensureResourceLoaded(const QUrl &url) {
+    if (!url.isValid()) return;
+    const QString key = url.toString();
+    if (imageCache_.contains(key) || svgCache_.contains(key)) return;
+
+    QByteArray bytes;
+    bool maybeSvg = false;
     if (url.scheme() == QLatin1String("data")) {
         const QString path = url.path();
         const int comma = static_cast<int>(path.indexOf(','));
-        if (comma > 0 && path.left(comma).contains(QLatin1String(";base64"), Qt::CaseInsensitive)) {
-            return QImage::fromData(QByteArray::fromBase64(path.mid(comma + 1).toLatin1()));
+        if (comma > 0) {
+            const QString meta = path.left(comma);
+            maybeSvg = meta.contains(QLatin1String("image/svg+xml"), Qt::CaseInsensitive);
+            if (meta.contains(QLatin1String(";base64"), Qt::CaseInsensitive)) {
+                bytes = QByteArray::fromBase64(path.mid(comma + 1).toLatin1());
+            } else if (maybeSvg) {
+                bytes = QUrl::fromPercentEncoding(path.mid(comma + 1).toUtf8()).toUtf8();
+            }
         }
-        return {};
+    } else if (archive_ && url.scheme() == QLatin1String("qsbook") && url.authority() == QLatin1String("archive")) {
+        const auto res = archive_->resource(url);
+        bytes = res.bytes;
+        maybeSvg = res.mime.toLower().contains("svg")
+            || url.path().endsWith(QLatin1String(".svg"), Qt::CaseInsensitive)
+            || url.path().endsWith(QLatin1String(".svgz"), Qt::CaseInsensitive);
     }
-    if (!archive_ || url.scheme() != QLatin1String("qsbook") || url.authority() != QLatin1String("archive")) {
-        return {};
+
+    if (bytes.isEmpty()) {
+        imageCache_.insert(key, {});
+        return;
     }
-    const auto res = archive_->resource(url);
-    if (res.bytes.isEmpty()) return {};
-    return QImage::fromData(res.bytes);
+    if (!maybeSvg) {
+        const auto prefix = bytes.left(256).trimmed();
+        maybeSvg = prefix.startsWith("<svg") || (prefix.startsWith("<?xml") && prefix.contains("<svg"));
+    }
+    if (maybeSvg) {
+        auto renderer = std::make_shared<QSvgRenderer>(bytes);
+        if (renderer->isValid()) {
+            svgCache_.insert(key, renderer);
+            return;
+        }
+    }
+    imageCache_.insert(key, QImage::fromData(bytes));
 }
 
 void LiteHtmlWidget::loadUrl(const QUrl &url) {
@@ -160,6 +188,7 @@ void LiteHtmlWidget::loadUrl(const QUrl &url) {
     baseUrl_ = url.adjusted(QUrl::RemoveFragment | QUrl::RemoveQuery);
     title_.clear();
     imageCache_.clear();
+    svgCache_.clear();
     highlightQuery_.clear();
     highlightOccurrence_ = -1;
     highlightRects_.clear();
@@ -516,9 +545,7 @@ void LiteHtmlWidget::draw_list_marker(litehtml::uint_ptr hdc, const litehtml::li
 void LiteHtmlWidget::load_image(const char *src, const char *baseurl, bool) {
     const QUrl resolved = resolveResourceUrl(src, baseurl);
     if (!resolved.isValid()) return;
-    const QString key = resolved.toString();
-    if (imageCache_.contains(key)) return;
-    imageCache_.insert(key, loadArchiveImage(resolved));
+    ensureResourceLoaded(resolved);
 }
 
 void LiteHtmlWidget::get_image_size(const char *src, const char *baseurl, litehtml::size &sz) {
@@ -526,12 +553,18 @@ void LiteHtmlWidget::get_image_size(const char *src, const char *baseurl, liteht
     sz.height = 0;
     const QUrl resolved = resolveResourceUrl(src, baseurl);
     if (!resolved.isValid()) return;
+    ensureResourceLoaded(resolved);
     const QString key = resolved.toString();
-    auto it = imageCache_.constFind(key);
-    if (it == imageCache_.cend()) {
-        it = imageCache_.insert(key, loadArchiveImage(resolved));
+    if (const auto svgIt = svgCache_.constFind(key); svgIt != svgCache_.cend() && *svgIt) {
+        const QSize def = (*svgIt)->defaultSize();
+        const QSizeF vb = (*svgIt)->viewBoxF().size();
+        const QSizeF s = (def.width() > 0 && def.height() > 0) ? QSizeF(def) : vb;
+        sz.width = static_cast<litehtml::pixel_t>(s.width());
+        sz.height = static_cast<litehtml::pixel_t>(s.height());
+        return;
     }
-    if (!it->isNull()) {
+    const auto it = imageCache_.constFind(key);
+    if (it != imageCache_.cend() && !it->isNull()) {
         sz.width = static_cast<litehtml::pixel_t>(it->width());
         sz.height = static_cast<litehtml::pixel_t>(it->height());
     }
@@ -541,19 +574,28 @@ void LiteHtmlWidget::draw_image(litehtml::uint_ptr hdc, const litehtml::backgrou
     auto *painter = reinterpret_cast<QPainter *>(hdc);
     if (!painter) return;
     const QUrl resolved = resolveResourceUrl(url.c_str(), base_url.c_str());
+    ensureResourceLoaded(resolved);
     const QString key = resolved.toString();
-    auto it = imageCache_.constFind(key);
-    if (it == imageCache_.cend()) {
-        it = imageCache_.insert(key, loadArchiveImage(resolved));
-    }
-    if (it->isNull()) return;
+    const auto svg = svgCache_.value(key);
+    const QImage img = svg ? QImage() : imageCache_.value(key);
+    if (!svg && img.isNull()) return;
+
+    auto paintTile = [&](const QRectF &target) {
+        if (svg) {
+            painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
+            svg->render(painter, target);
+        } else {
+            painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
+            painter->drawImage(target, img);
+        }
+    };
 
     painter->save();
     painter->setClipPath(roundedRectPath(toQRectF(layer.clip_box), layer.border_radius), Qt::IntersectClip);
     const QRectF origin = toQRectF(layer.origin_box);
     const QRectF border = toQRectF(layer.border_box);
     if (layer.repeat == litehtml::background_repeat_no_repeat) {
-        painter->drawImage(origin, *it);
+        paintTile(origin);
     } else if (origin.width() > 0 && origin.height() > 0) {
         const bool repX = (layer.repeat == litehtml::background_repeat_repeat || layer.repeat == litehtml::background_repeat_repeat_x);
         const bool repY = (layer.repeat == litehtml::background_repeat_repeat || layer.repeat == litehtml::background_repeat_repeat_y);
@@ -567,7 +609,7 @@ void LiteHtmlWidget::draw_image(litehtml::uint_ptr hdc, const litehtml::backgrou
             const qreal y = startY + iy * origin.height();
             for (int ix = 0; ix < nx; ++ix) {
                 const qreal x = startX + ix * origin.width();
-                painter->drawImage(QRectF(x, y, origin.width(), origin.height()), *it);
+                paintTile(QRectF(x, y, origin.width(), origin.height()));
             }
         }
     }
@@ -797,8 +839,14 @@ QList<QSize> LiteHtmlWidget::imageNaturalSizes() const {
     if (!document_ || !document_->root()) return out;
     for (const auto &el : document_->root()->select_all("img")) {
         const QUrl resolved = resolveResourceUrl(el->get_attr("src"), nullptr);
-        const QImage img = imageCache_.value(resolved.toString());
-        out.append(img.isNull() ? QSize(0, 0) : img.size());
+        const QString key = resolved.toString();
+        if (const auto svg = svgCache_.value(key)) {
+            const QSize def = svg->defaultSize();
+            out.append(def.isValid() ? def : svg->viewBoxF().size().toSize());
+        } else {
+            const QImage img = imageCache_.value(key);
+            out.append(img.isNull() ? QSize(0, 0) : img.size());
+        }
     }
     return out;
 }

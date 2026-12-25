@@ -13,6 +13,7 @@
 #include <memory>
 
 class BookArchive;
+class QSvgRenderer;
 
 class LiteHtmlWidget : public QAbstractScrollArea, private litehtml::document_container {
     Q_OBJECT
@@ -95,7 +96,7 @@ private:
                     const std::function<void(const char *)> &on_space) override;
 
     [[nodiscard]] QUrl resolveResourceUrl(const char *src, const char *baseurl) const;
-    [[nodiscard]] QImage loadArchiveImage(const QUrl &url) const;
+    void ensureResourceLoaded(const QUrl &url);
     void relayout();
     void scrollToFragment(const QString &fragment);
     void recomputeSearchHighlights();
@@ -108,6 +109,7 @@ private:
     QByteArray defaultFontName_;
     qreal zoomFactor_ = 1.0;
     QHash<QString, QImage> imageCache_;
+    QHash<QString, std::shared_ptr<QSvgRenderer>> svgCache_;
     QList<QPainter *> painterStack_;
     QString highlightQuery_;
     int highlightOccurrence_ = -1;
