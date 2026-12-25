@@ -177,7 +177,6 @@ int main(int argc, char *argv[]) {
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
     QCoreApplication::setApplicationName("qsnote");
     QCoreApplication::setOrganizationName("qiushao");
-    EbookReader::registerBookScheme();
 
     for (int i = 1; i + 1 < argc; ++i) {
         if (std::strcmp(argv[i], "--render-docs") == 0) {

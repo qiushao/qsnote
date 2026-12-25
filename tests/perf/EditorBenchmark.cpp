@@ -2392,7 +2392,6 @@ int main(int argc, char **argv) {
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
     QCoreApplication::setApplicationName("qsnote-perf");
     QCoreApplication::setOrganizationName("qsnote-test");
-    EbookReader::registerBookScheme();
     if (argc > 1 && (QString::fromLocal8Bit(argv[1]) == "reading-graphics"
                      || QString::fromLocal8Bit(argv[1]) == "reading-plantuml"
                      || QString::fromLocal8Bit(argv[1]) == "reading-pyplot"

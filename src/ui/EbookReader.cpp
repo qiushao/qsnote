@@ -1,69 +1,76 @@
 #include "EbookReader.h"
+#include "LiteHtmlWidget.h"
 #include "core/BookArchive.h"
-#include <QBuffer>
-#include <QPdfBookmarkModel>
-#include <QTreeWidget>
+
 #include <QCryptographicHash>
-#include <QFile>
 #include <QHideEvent>
-#include <QJsonArray>
-#include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
-#include <QPointer>
+#include <QPdfBookmarkModel>
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickWidget>
+#include <QSet>
 #include <QSettings>
+#include <QTimer>
+#include <QTreeWidget>
 #include <QVBoxLayout>
-#include <QWebEnginePage>
-#include <QWebEngineProfile>
-#include <QWebEngineScript>
-#include <QWebEngineSettings>
-#include <QWebEngineUrlRequestInterceptor>
-#include <QWebEngineUrlRequestJob>
-#include <QWebEngineUrlScheme>
-#include <QWebEngineUrlSchemeHandler>
-#include <QWebEngineView>
 #include <functional>
+#include <gumbo.h>
 
 namespace {
-class BookSchemeHandler : public QWebEngineUrlSchemeHandler {
-public:
-    explicit BookSchemeHandler(BookArchive *archive) : QWebEngineUrlSchemeHandler(archive), archive_(archive) {}
+QString extractHtmlPlainText(const QByteArray &bytes) {
+    if (bytes.isEmpty()) return {};
+    QByteArray utf8 = bytes;
+    if (utf8.startsWith("\xEF\xBB\xBF")) utf8.remove(0, 3);
+    GumboOutput *output = gumbo_parse_with_options(&kGumboDefaultOptions, utf8.constData(), static_cast<size_t>(utf8.size()));
+    if (!output) return {};
 
-    void requestStarted(QWebEngineUrlRequestJob *job) override {
-        const auto resource = archive_->resource(job->requestUrl());
-        if (resource.bytes.isEmpty()) {
-            job->fail(QWebEngineUrlRequestJob::UrlNotFound);
-            return;
+    QString out;
+    out.reserve(utf8.size() / 2);
+    QList<const GumboNode *> stack{output->root};
+    while (!stack.isEmpty()) {
+        const GumboNode *node = stack.takeLast();
+        if (!node) continue;
+        if (node->type == GUMBO_NODE_TEXT || node->type == GUMBO_NODE_WHITESPACE || node->type == GUMBO_NODE_CDATA) {
+            if (node->v.text.text) out += QString::fromUtf8(node->v.text.text);
+            continue;
         }
-        auto *buffer = new QBuffer(job);
-        buffer->setData(resource.bytes);
-        buffer->open(QIODevice::ReadOnly);
-        job->reply(resource.mime, buffer);
+        if (node->type != GUMBO_NODE_ELEMENT && node->type != GUMBO_NODE_DOCUMENT) continue;
+        if (node->type == GUMBO_NODE_ELEMENT) {
+            const GumboTag tag = node->v.element.tag;
+            if (tag == GUMBO_TAG_SCRIPT || tag == GUMBO_TAG_STYLE || tag == GUMBO_TAG_NOSCRIPT || tag == GUMBO_TAG_TEMPLATE) {
+                continue;
+            }
+        }
+        const GumboVector &children = (node->type == GUMBO_NODE_DOCUMENT) ? node->v.document.children : node->v.element.children;
+        for (unsigned int i = children.length; i > 0; --i) {
+            stack.append(static_cast<const GumboNode *>(children.data[i - 1]));
+        }
     }
-
-private:
-    const BookArchive *archive_;
-};
-
-class BookRequests : public QWebEngineUrlRequestInterceptor {
-public:
-    using QWebEngineUrlRequestInterceptor::QWebEngineUrlRequestInterceptor;
-    void interceptRequest(QWebEngineUrlRequestInfo &info) override {
-        const auto scheme = info.requestUrl().scheme();
-        info.block(scheme != "qsbook" && scheme != "data");
-    }
-};
+    gumbo_destroy_output(&kGumboDefaultOptions, output);
+    return out;
 }
 
-void EbookReader::registerBookScheme() {
-    QWebEngineUrlScheme scheme("qsbook");
-    scheme.setSyntax(QWebEngineUrlScheme::Syntax::Host);
-    QWebEngineUrlScheme::registerScheme(scheme);
+QStringList findSnippets(const QString &plainText, const QString &needle) {
+    QStringList hits;
+    if (plainText.isEmpty() || needle.isEmpty()) return hits;
+    int pos = 0;
+    const int nLen = static_cast<int>(needle.size());
+    const int total = static_cast<int>(plainText.size());
+    while ((pos = static_cast<int>(plainText.indexOf(needle, pos, Qt::CaseInsensitive))) >= 0) {
+        const int start = qMax(0, pos - 24);
+        const int end = qMin(total, pos + nLen + 36);
+        QString snippet = plainText.mid(start, end - start).simplified();
+        if (start > 0) snippet.prepend(QStringLiteral("…"));
+        if (end < total) snippet.append(QStringLiteral("…"));
+        hits.append(snippet);
+        pos += qMax(1, nLen);
+    }
+    return hits;
 }
+} // namespace
 
 EbookReader::EbookReader(const QString &path, QWidget *parent)
     : QWidget(parent), path_(path), settingsKey_("reader/" + QCryptographicHash::hash(path.toUtf8(), QCryptographicHash::Sha256).toHex()) {
@@ -103,17 +110,7 @@ void EbookReader::buildArchiveView(const QVariantMap &state) {
         outlineTargets_.insert(target, index);
         chapterTargets_.insert(target.adjusted(QUrl::RemoveFragment | QUrl::RemoveQuery), index);
     }
-    auto *profile = new QWebEngineProfile(this);
-    profile->installUrlSchemeHandler("qsbook", new BookSchemeHandler(archive_));
-    profile->setUrlRequestInterceptor(new BookRequests(profile));
-    auto *settings = profile->settings();
-    settings->setAttribute(QWebEngineSettings::JavascriptEnabled, false);
-    settings->setAttribute(QWebEngineSettings::LocalContentCanAccessFileUrls, false);
-    settings->setAttribute(QWebEngineSettings::PluginsEnabled, false);
-    settings->setDefaultTextEncoding("UTF-8");
-    web_ = new QWebEngineView(this);
-    web_->setPage(new QWebEnginePage(profile, web_));
-    web_->setZoomFactor(state.value("zoom", 1.0).toDouble());
+
     auto *column = qobject_cast<QVBoxLayout *>(layout());
     query_ = new QLineEdit(this);
     query_->setPlaceholderText(tr("输入关键词，按回车搜索整本书"));
@@ -124,41 +121,42 @@ void EbookReader::buildArchiveView(const QVariantMap &state) {
     column->addWidget(results_);
     query_->hide();
     results_->hide();
-    column->addWidget(web_, 1);
-    QFile script(":/reader/find.js");
-    if (script.open(QIODevice::ReadOnly)) script_ = QString::fromUtf8(script.readAll());
+
+    view_ = new LiteHtmlWidget(archive_, this);
+    view_->setZoomFactor(state.value("zoom", 1.0).toDouble());
+    column->addWidget(view_, 1);
+
     connect(query_, &QLineEdit::returnPressed, this, &EbookReader::startSearch);
     connect(query_, &QLineEdit::textChanged, this, [this] {
         ++generation_;
         pendingHit_ = -1;
         results_->clear();
         results_->hide();
-        delete scanner_;
-        scanner_ = nullptr;
+        if (view_) view_->clearSearchHighlight();
     });
     connect(results_, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
         hitUrl_ = item->data(Qt::UserRole).toUrl();
         pendingHit_ = item->data(Qt::UserRole + 1).toInt();
-        if (ready_ && web_->url().adjusted(QUrl::RemoveFragment) == hitUrl_) revealHit();
-        else web_->load(hitUrl_);
+        if (ready_ && view_->url().adjusted(QUrl::RemoveFragment) == hitUrl_) revealHit();
+        else view_->loadUrl(hitUrl_);
     });
-    connect(web_, &QWebEngineView::urlChanged, this, &EbookReader::viewChanged);
-    connect(web_, &QWebEngineView::loadStarted, this, [this] { ready_ = false; });
+    connect(view_, &LiteHtmlWidget::urlChanged, this, &EbookReader::viewChanged);
+    connect(view_, &LiteHtmlWidget::loadFinished, this, [this](bool ok) {
+        ready_ = ok;
+        if (ok) revealHit();
+    });
+
     auto start = state.value("chapter").toUrl();
     if (start.scheme() != "qsbook") start = archive_->home;
-    connect(web_, &QWebEngineView::loadFinished, this, [this, start, state, first = true](bool ok) mutable {
-        ready_ = ok;
-        if (!ok) return;
-        if (first && web_->url() == start && state.contains("y")) {
-            // Aim at the stored pixel center to avoid rounding down at fractional scales.
-            // The page ratio includes both screen scaling and zoom.
-            const auto y = state.value("y").toDouble();
-            web_->page()->runJavaScript(QStringLiteral("scrollTo(0,(%1+0.5)/devicePixelRatio)").arg(y), QWebEngineScript::ApplicationWorld);
-        }
-        first = false;
-        revealHit();
-    });
-    web_->load(start);
+    view_->loadUrl(start);
+    if (ready_ && state.contains("y")) {
+        const qreal savedY = state.value("y").toDouble();
+        view_->setScrollY(savedY);
+        // Re-apply after initial widget show/resize so the scroll range reflects final viewport size.
+        QTimer::singleShot(0, this, [this, start, savedY] {
+            if (view_ && view_->url() == start) view_->setScrollY(savedY);
+        });
+    }
 }
 
 EbookReader::~EbookReader() {
@@ -166,8 +164,6 @@ EbookReader::~EbookReader() {
     savePosition();
     delete pdf_;
     ++generation_;
-    delete scanner_;
-    delete web_; // Pages must release the profile before QObject destroys it.
 }
 
 void EbookReader::hideEvent(QHideEvent *event) {
@@ -181,8 +177,8 @@ void EbookReader::savePdf(int page, double x, double y, double zoom, bool fitWid
 
 void EbookReader::savePosition() {
     if (pdf_ && pdf_->rootObject()) QMetaObject::invokeMethod(pdf_->rootObject(), "savePosition");
-    if (web_ && ready_) {
-        QSettings().setValue(settingsKey_, QVariantMap{{"chapter", web_->url()}, {"y", web_->page()->scrollPosition().y()}, {"zoom", web_->zoomFactor()}});
+    if (view_ && ready_) {
+        QSettings().setValue(settingsKey_, QVariantMap{{"chapter", view_->url()}, {"y", view_->scrollY()}, {"zoom", view_->zoomFactor()}});
     }
 }
 
@@ -205,9 +201,9 @@ void EbookReader::populateOutline(QTreeWidget *tree) const {
             }
         };
         append(tree->invisibleRootItem(), {});
-    } else if (web_) {
+    } else if (view_) {
         QList<QTreeWidgetItem *> parents{tree->invisibleRootItem()};
-        for (const auto &entry: std::as_const(archive_->contents)) {
+        for (const auto &entry : std::as_const(archive_->contents)) {
             while (parents.size() > entry.depth + 1) parents.removeLast();
             parents.append(add(parents.last(), entry.title, ordinal, entry.url));
         }
@@ -215,8 +211,8 @@ void EbookReader::populateOutline(QTreeWidget *tree) const {
 }
 
 void EbookReader::openOutlineTarget(const QVariant &target) {
-    if (web_) {
-        web_->load(target.toUrl());
+    if (view_) {
+        view_->loadUrl(target.toUrl());
     } else if (pdf_ && pdf_->rootObject()) {
         const auto index = target.value<QPersistentModelIndex>();
         if (!index.isValid()) return;
@@ -229,8 +225,8 @@ void EbookReader::openOutlineTarget(const QVariant &target) {
 
 int EbookReader::outlinePosition() const {
     if (pdf_ && pdf_->rootObject()) return pdf_->rootObject()->property("currentPage").toInt();
-    if (!web_) return -1;
-    const auto url = web_->url();
+    if (!view_) return -1;
+    const auto url = view_->url();
     const auto it = outlineTargets_.constFind(url);
     if (it != outlineTargets_.cend()) return it.value();
     return chapterTargets_.value(url.adjusted(QUrl::RemoveFragment | QUrl::RemoveQuery), -1);
@@ -245,7 +241,7 @@ void EbookReader::goToPage(int page) {
 }
 
 qreal EbookReader::zoomFactor() const {
-    if (web_) return web_->zoomFactor();
+    if (view_) return view_->zoomFactor();
     if (pageCount() > 0) return pdf_->rootObject()->property("zoomFactor").toReal();
     return 0;
 }
@@ -253,9 +249,9 @@ qreal EbookReader::zoomFactor() const {
 void EbookReader::changeZoom(bool increase) {
     const auto scale = zoomFactor();
     if (scale <= 0) return;
-    const auto next = qBound(0.25, increase ? scale * 1.2 : scale / 1.2, web_ ? 5.0 : 8.0);
-    if (web_) {
-        web_->setZoomFactor(next);
+    const auto next = qBound(0.25, increase ? scale * 1.2 : scale / 1.2, view_ ? 5.0 : 8.0);
+    if (view_) {
+        view_->setZoomFactor(next);
         emit viewChanged();
     } else {
         QMetaObject::invokeMethod(pdf_->rootObject(), "setZoom", Q_ARG(QVariant, next));
@@ -273,56 +269,79 @@ void EbookReader::showFind() {
     }
 }
 
-QString EbookReader::findScript(int hit) const {
-    const auto args = QJsonDocument(QJsonArray{search_, hit}).toJson(QJsonDocument::Compact);
-    return script_ + ".apply(null," + QString::fromUtf8(args) + ')';
-}
-
 void EbookReader::revealHit() {
-    if (pendingHit_ < 0 || web_->url().adjusted(QUrl::RemoveFragment) != hitUrl_) return;
-    web_->page()->runJavaScript(findScript(pendingHit_), QWebEngineScript::ApplicationWorld);
+    if (!view_ || pendingHit_ < 0 || view_->url().adjusted(QUrl::RemoveFragment) != hitUrl_) return;
+    view_->highlightSearchHit(search_, pendingHit_);
     pendingHit_ = -1;
 }
 
 void EbookReader::startSearch() {
     ++generation_;
-    delete scanner_;
-    scanner_ = nullptr;
     results_->clear();
     search_ = query_->text();
     results_->setVisible(!search_.isEmpty());
-    if (search_.isEmpty()) return;
+    if (view_) view_->clearSearchHighlight();
+    if (search_.isEmpty() || !archive_) return;
+
     auto *progress = new QListWidgetItem(tr("正在搜索…"), results_);
     progress->setFlags(Qt::NoItemFlags);
+
+    // Combine outline entries and enumerated chapters (deduplicated) so CHM entries
+    // omitted by chm_enumerate() are still searched (G04/G06).
+    searchChapters_.clear();
+    QSet<QUrl> seen;
+    for (const auto &entry : std::as_const(archive_->contents)) {
+        const QUrl base = entry.url.adjusted(QUrl::RemoveFragment);
+        if (base.isValid() && !seen.contains(base)) {
+            seen.insert(base);
+            searchChapters_.append(base);
+        }
+    }
+    for (const auto &chapter : std::as_const(archive_->chapters)) {
+        const QUrl base = chapter.adjusted(QUrl::RemoveFragment);
+        if (base.isValid() && !seen.contains(base)) {
+            seen.insert(base);
+            searchChapters_.append(base);
+        }
+    }
     chapterIndex_ = 0;
-    scanner_ = new QWebEnginePage(web_->page()->profile(), web_);
-    connect(scanner_, &QWebEnginePage::loadFinished, this, [this](bool ok) {
-        if (!ok) { scanNext(); return; }
-        const auto chapter = scanner_->url();
-        scanner_->runJavaScript(findScript(-1), QWebEngineScript::ApplicationWorld,
-            [self = QPointer<EbookReader>(this), generation = generation_, chapter](const QVariant &value) {
-                if (!self || self->generation_ != generation) return;
-                QString title = chapter.fileName();
-                for (const auto &entry: std::as_const(self->archive_->contents)) {
-                    if (entry.url.adjusted(QUrl::RemoveFragment) == chapter) { title = entry.title; break; }
-                }
-                const auto hits = value.toList();
-                for (int i = 0; i < hits.size(); ++i) {
-                    auto *item = new QListWidgetItem(title + "  ·  " + hits.at(i).toString().simplified(), self->results_);
-                    item->setData(Qt::UserRole, chapter);
-                    item->setData(Qt::UserRole + 1, i);
-                }
-                self->scanNext();
-            });
+    const int gen = generation_;
+    QTimer::singleShot(0, this, [this, gen] {
+        if (gen == generation_) scanBatch();
     });
-    scanNext();
 }
 
-void EbookReader::scanNext() {
-    if (chapterIndex_ < archive_->chapters.size()) scanner_->load(archive_->chapters.at(chapterIndex_++));
-    else {
-        scanner_->deleteLater();
-        scanner_ = nullptr;
+void EbookReader::scanBatch() {
+    if (!archive_) return;
+    constexpr int batchSize = 24;
+    const int end = qMin(static_cast<int>(searchChapters_.size()), chapterIndex_ + batchSize);
+    while (chapterIndex_ < end) {
+        const QUrl chapter = searchChapters_.at(chapterIndex_++);
+        const auto res = archive_->resource(chapter);
+        if (res.bytes.isEmpty()) continue;
+        const QString plain = extractHtmlPlainText(res.bytes);
+        const QStringList hits = findSnippets(plain, search_);
+        if (hits.isEmpty()) continue;
+
+        QString title = chapter.fileName();
+        for (const auto &entry : std::as_const(archive_->contents)) {
+            if (entry.url.adjusted(QUrl::RemoveFragment) == chapter) {
+                title = entry.title;
+                break;
+            }
+        }
+        for (int i = 0; i < hits.size(); ++i) {
+            auto *item = new QListWidgetItem(title + "  ·  " + hits.at(i), results_);
+            item->setData(Qt::UserRole, chapter);
+            item->setData(Qt::UserRole + 1, i);
+        }
+    }
+    if (chapterIndex_ < searchChapters_.size()) {
+        const int gen = generation_;
+        QTimer::singleShot(0, this, [this, gen] {
+            if (gen == generation_) scanBatch();
+        });
+    } else {
         delete results_->takeItem(0);
         if (results_->count() == 0) {
             auto *item = new QListWidgetItem(tr("没有找到匹配项"), results_);

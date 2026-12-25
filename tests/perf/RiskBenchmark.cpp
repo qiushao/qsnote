@@ -3,6 +3,7 @@
 #include "core/SiteNavigationIcons.h"
 #include "core/StaticSite.h"
 #include "ui/EbookReader.h"
+#include "ui/LiteHtmlWidget.h"
 #include "ui/MarkdownPreview.h"
 #include "ui/SiteNavigationIconPicker.h"
 #include "ui/SitePreviewDialog.h"
@@ -16,6 +17,7 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QPainter>
 #include <QPointer>
 #include <QPushButton>
@@ -311,8 +313,11 @@ int probeBookArchive() {
         EbookReader reader(path, nullptr);
         reader.resize(900, 640);
         reader.show();
-        auto *view = reader.findChild<QWebEngineView *>();
-        captureBrowser(view, format);
+        waitForEvents(50);
+        if (reader.findChild<QWebEngineView *>()) qFatal("EbookReader unexpectedly created QWebEngineView");
+        auto *view = reader.findChild<LiteHtmlWidget *>();
+        if (!view) qFatal("Missing LiteHtmlWidget");
+        if (!view->grab().save(format + ".png")) qFatal("Cannot save %s screenshot", qPrintable(format));
         QTreeWidget tree;
         reader.populateOutline(&tree);
         auto *first = tree.topLevelItem(0);
@@ -321,13 +326,28 @@ int probeBookArchive() {
             || view->url() != QUrl("qsbook://archive/text/start.html")
             || second->data(0, Qt::UserRole + 2).toUrl() != QUrl("qsbook://archive/end.html#part"))
             qFatal("Bad %s outline or home", qPrintable(format));
-        const auto state = evaluateWorld(*view->page(), R"JS([
-            document.querySelector("h1").textContent, document.title === "ran", document.links[0].href,
-            ...Array.from(document.images, image => image.naturalWidth > 0)
-        ])JS").toList();
+        const auto links = view->linkUrls();
+        const auto imgs = view->imageNaturalSizes();
+        QVariantList state{view->firstElementText("h1"), view->pageTitle() == "ran",
+                           links.isEmpty() ? QString() : links.first().toString()};
+        for (const auto &sz : imgs) state.append(sz.width() > 0);
         qInfo() << format << first->text(0) << second->text(0) << state;
         if (state != QVariantList{"中文首页", false, "qsbook://archive/end.html#part", true, false, false, false})
             qFatal("Bad %s encoding, link, script or image access", qPrintable(format));
+
+        // Verify G06 full-book search (pure C++ Gumbo + highlight jump)
+        reader.showFind();
+        auto *query = reader.findChild<QLineEdit *>();
+        auto *results = reader.findChild<QListWidget *>();
+        if (!query || !results) qFatal("Missing search widgets");
+        query->setText("第二章");
+        QMetaObject::invokeMethod(query, "returnPressed");
+        for (int i = 0; i < 100 && (results->count() == 0 || results->item(0)->text().contains("正在搜索")); ++i) waitForEvents(10);
+        if (results->count() != 1 || !results->item(0)->text().contains("第二章"))
+            qFatal("Bad %s full-book search results: %d", qPrintable(format), results->count());
+        QMetaObject::invokeMethod(results, "itemClicked", Q_ARG(QListWidgetItem *, results->item(0)));
+        waitForEvents(50);
+        if (view->url() != QUrl("qsbook://archive/end.html")) qFatal("Search hit did not navigate to chapter");
     }
     return 0;
 }
@@ -377,38 +397,46 @@ int probeBookDisplay() {
             EbookReader reader(path, nullptr);
             reader.resize(900, 640);
             reader.show();
-            auto *view = reader.findChild<QWebEngineView *>();
-            captureBrowser(view, format + (restore ? "-restored" : "-home"));
+            waitForEvents(50);
+            if (reader.findChild<QWebEngineView *>()) qFatal("EbookReader unexpectedly created QWebEngineView");
+            auto *view = reader.findChild<LiteHtmlWidget *>();
+            if (!view) qFatal("Missing LiteHtmlWidget");
+            if (!view->grab().save(format + (restore ? "-restored.png" : "-home.png"))) qFatal("Cannot save screenshot");
             if (restore) {
-                const auto actual = view->page()->scrollPosition().y();
-                qInfo() << format << "WebEngine restored" << view->url() << zoom << reader.zoomFactor() << offset << actual;
+                const auto actual = view->scrollY();
+                qInfo() << format << "litehtml restored" << view->url() << zoom << reader.zoomFactor() << offset << actual;
                 if (reader.outlinePosition() != 1 || view->url().fragment() != "part"
                     || qAbs(zoom - reader.zoomFactor()) > 0.02 || qAbs(actual - offset) > 3)
                     qFatal("Chapter, zoom or offset lost");
                 continue;
             }
-            const auto state = evaluateWorld(*view->page(), R"JS((() => {
-                const [a,b] = Array.from(document.querySelectorAll("p"), p => p.getBoundingClientRect());
-                const table = document.querySelector("table");
-                return [getComputedStyle(document.querySelector("p")).backgroundColor, a.y, b.y, b.left-a.right,
-                    table.rows.length, table.rows[1].cells.length, document.images[0].naturalWidth,
-                    document.images[0].getBoundingClientRect().width];
-            })())JS").toList();
-            qInfo() << format << "WebEngine CSS, y, gap, table, image" << state;
-            if (state.size() != 8 || state[0] != "rgb(34, 82, 133)" || state[1] != state[2]
-                || qAbs(state[3].toDouble() - 24) > 1 || state[4] != 2 || state[5] != 2
-                || state[6].toInt() <= 0 || qAbs(state[7].toDouble() - 48) > 1) qFatal("Bad book layout");
-            view->page()->runJavaScript("document.links[0].click()", QWebEngineScript::ApplicationWorld);
-            captureBrowser(view, format + "-link");
+            const auto bg = view->elementBackground("p");
+            const auto pRects = view->elementRects("p");
+            const auto tableShape = view->firstTableShape();
+            const auto imgSizes = view->imageNaturalSizes();
+            const auto imgRects = view->imageDisplayRects();
+            if (pRects.size() < 2 || imgSizes.isEmpty() || imgRects.isEmpty()) qFatal("Missing book elements");
+            const auto &a = pRects.at(0);
+            const auto &b = pRects.at(1);
+            qInfo() << format << "litehtml CSS, y, gap, table, image"
+                    << bg.name() << a.y() << b.y() << (b.left() - a.right())
+                    << tableShape.first << tableShape.second << imgSizes.first().width() << imgRects.first().width();
+            if (bg != QColor(34, 82, 133) || qAbs(a.y() - b.y()) > 1.0
+                || qAbs((b.left() - a.right()) - 24.0) > 1.0 || tableShape.first != 2 || tableShape.second != 2
+                || imgSizes.first().width() <= 0 || qAbs(imgRects.first().width() - 48.0) > 1.0)
+                qFatal("Bad book layout");
+            if (!view->activateLink(0)) qFatal("Cannot click first link");
+            waitForEvents(50);
+            if (!view->grab().save(format + "-link.png")) qFatal("Cannot save link screenshot");
             if (reader.outlinePosition() != 1 || view->url() != QUrl("qsbook://archive/end.html#part")
-                || evaluateWorld(*view->page(), "document.querySelector('h1').innerText") != "第二章")
+                || view->firstElementText("h1") != "第二章")
                 qFatal("Broken chapter link");
             reader.changeZoom(true);
             zoom = reader.zoomFactor();
-            evaluateWorld(*view->page(), "scrollTo(0,400)");
-            waitForEvents(250);
-            offset = view->page()->scrollPosition().y();
-            qInfo() << "DPR" << view->devicePixelRatioF() << evaluateWorld(*view->page(), "[devicePixelRatio, scrollY]") << offset;
+            view->setScrollY(400);
+            waitForEvents(50);
+            offset = view->scrollY();
+            qInfo() << "DPR" << view->devicePixelRatioF() << "scrollY" << offset << "zoom" << zoom;
             if (offset < 300 || qAbs(zoom - 1.2) > 0.02) qFatal("Failed to zoom and scroll");
         }
     }

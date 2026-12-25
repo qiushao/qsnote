@@ -141,16 +141,12 @@
 - [x] **G03 PDF 书签**：实现多级书签与精确分页坐标，正式把 PDF 导出切到纯 `QPdfWriter`，**`EbookExporter` 已完全清除 WebEngine 依赖**。
 - [x] **G04 电子书归档解耦**：把 `BookArchive` 的 EPUB/CHM 读取从 WebEngine 协议层剥离，保留安全路径边界、128 MiB 限制与禁脚本策略。
   - *说明*：实测千章 CHM 时 `chmlib` 枚举不全（只枚举到 784 章），必须保留按名查找，做 G06 全书扫描时需避开仅靠枚举遍历的坑。
-- [ ] **G05 电子书显示（EPUB / CHM）**
+- [x] **G05 电子书显示（EPUB / CHM）** — **已完成，彻底清除 WebEngine**
   - [x] **G05a 基线与缩放修复**：补齐跨章跳转、缩放与重开恢复测试，修复了 X11 分数缩放下重开偏移漂移的 Bug。
-  - [ ] **G05b 原生视图替换** — **受阻**
-    - **阻塞点**：EPUB/CHM 包含任意现代 HTML + CSS（flex、浮动、嵌套边距、复杂表格等），实测 Qt `QTextBrowser` 连最基本的 flex 两栏都会塌成上下两行，布局不符。
-    - **解决方案**：
-      - **方案 A（要彻底去 WebEngine，推荐）**：静态引入纯 C++ 轻量排版引擎 **litehtml**（BSD-3 许可，仅数百 KB，支持 Flexbox/外链 CSS/盒模型/表格，基于 `QPainter` 实现绘制适配层），离线跨平台且天生不执行 JS，非常契合电子书安全策略。
-      - **方案 B（走系统 WebView）**：与 G07b 一起统一改用各平台系统自带 WebView（见 G07b 方案 A），但需为三个平台分别适配自定义 `qsbook://` 离线资源拦截。
-- [ ] **G06 电子书全书搜索** — **受阻（依赖 G05b）**
-  - **阻塞点**：目前依赖隐藏 WebEngine 扫描页和 `find.js`，必须在 G05b 敲定显示引擎后，才能把后台检索与当前章高亮/选区对齐到同一后端。
-  - **解决方案**：分两步解耦——后台全书检索先改用 C++ HTML 解析器（如 litehtml 自带的 Gumbo）直接从 `BookArchive` 抽纯文本做跨标签匹配和摘要（按目录树遍历章节，避开 G04 的 CHM 枚举缺章问题）；等 G05b 换上 litehtml 后，再把命中位置接入渲染层高亮与跳转。
+  - [x] **G05b 原生视图替换（litehtml v0.10）**：静态引入纯 C++ `litehtml v0.10`（BSD-3-Clause，含 Gumbo Apache-2.0，位于 `third_party/litehtml/`，许可证随应用分发），实现 Qt `QPainter` 容器控件 [LiteHtmlWidget.h](src/ui/LiteHtmlWidget.h) / [LiteHtmlWidget.cpp](src/ui/LiteHtmlWidget.cpp)，支持 Flexbox、外链 CSS、表格、圆角/渐变/边框、CJK 自动断行、内嵌/归档图片（严格限定 `qsbook://archive` 与 `data:`，天生禁脚本）、锚点与跨章链接跳转、缩放与精确滚动恢复。移除 [EbookReader.cpp](src/ui/EbookReader.cpp) 中的全部 WebEngine / `registerBookScheme` 依赖。
+- [x] **G06 电子书全书搜索（Gumbo 纯 C++）** — **已完成**
+  - 在 [EbookReader.cpp](src/ui/EbookReader.cpp) 移除隐藏 `QWebEnginePage` 扫描页与 `find.js`，改用 Gumbo 直接解析 `BookArchive` 合并去重后的目录+章节集合（绕开 G04 的 CHM 枚举缺章），分批异步提取纯文本跨标签匹配摘要，并在 `LiteHtmlWidget` 高亮定位命中区间。
+  - 验收：`book_archive.py`（归档安全、编码、脚本/越界拦截 + G06 全书搜索跳转）、`book_archive.py --display`（EPUB/CHM Flex 两栏同行、背景色、2×2 表格、48 px 配图、跳转与 400→400 px 重开恢复）、`ebook_readers`（千章 EPUB/CHM/PDF 3.88s 全通过）及 Release clang-tidy `qsnote` 全通过。归档见 `tests/perf/results/G05b-G06-931f151-linux/`。
 - [x] **G07 内置站点预览（[SitePreviewDialog.cpp](src/ui/SitePreviewDialog.cpp)）** — **已完成**
   - [x] **G07a 基线验证**：补齐 6 种内置/自定义主题、中文 URL、站内搜索和关闭释放端口的自动化验证。
   - [x] **G07b 切换至系统默认浏览器（方案 B）**：移除 [SitePreviewDialog.h](src/ui/SitePreviewDialog.h) / [SitePreviewDialog.cpp](src/ui/SitePreviewDialog.cpp) 中的 `QWebEngineView` 依赖；保留本地 `SitePreviewServer`，启动后直接调用 `QDesktopServices::openUrl` 在系统默认浏览器打开 `http://127.0.0.1:<port><root>`，弹窗内提供地址展示、「在浏览器中打开」、「复制地址」与「停止并关闭」按钮（补齐英文翻译）。`tests/perf/site_preview.py` 6 种主题全部通过（0 `QWebEngineView`、实测 HTTP 首页与中文文章 URL、自定义脚本保留、关闭释放端口），归档见 `tests/perf/results/G07b-74670d3-linux/`。

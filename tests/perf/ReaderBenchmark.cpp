@@ -1,4 +1,5 @@
 #include "ui/EbookReader.h"
+#include "ui/LiteHtmlWidget.h"
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -11,8 +12,6 @@
 #include <QQuickWidget>
 #include <QTimer>
 #include <QTreeWidget>
-#include <QWebEngineScript>
-#include <QWebEngineView>
 #include <sys/resource.h>
 
 static void waitEvents(int ms) {
@@ -37,11 +36,11 @@ int benchmarkReader(const QString &format) {
     for (bool restore : {false, true}) {
         timer.start();
         EbookReader reader(path, nullptr);
-        auto *view = reader.findChild<QWebEngineView *>();
+        auto *view = reader.findChild<LiteHtmlWidget *>();
         auto *quick = reader.findChild<QQuickWidget *>();
         if (pdf ? (!quick || !quick->rootObject()) : !view) qFatal("Cannot load %s reader", qPrintable(format));
-        bool loaded = false;
-        if (view) QObject::connect(view, &QWebEngineView::loadFinished, &reader, [&](bool ok) { loaded = ok; });
+        bool loaded = view != nullptr;
+        if (view) QObject::connect(view, &LiteHtmlWidget::loadFinished, &reader, [&](bool ok) { loaded = ok; });
         reader.resize(900, 640);
         reader.show();
         auto wait = [&] {
@@ -57,7 +56,7 @@ int benchmarkReader(const QString &format) {
             waitEvents(150);
             if (reader.outlinePosition() != position || qAbs(zoom - reader.zoomFactor()) > 0.02)
                 qFatal("Reading position or zoom lost");
-            if (view && qAbs(view->page()->scrollPosition().y() - offset) > 3) qFatal("Lost chapter offset");
+            if (view && qAbs(view->scrollY() - offset) > 3) qFatal("Lost chapter offset");
             break;
         }
         QTreeWidget tree;
@@ -84,19 +83,15 @@ int benchmarkReader(const QString &format) {
         waitEvents(500);
         sample("settle");
         if (view) {
-            QEventLoop loop;
-            view->page()->runJavaScript("document.images[0].naturalWidth", QWebEngineScript::ApplicationWorld, [&](const QVariant &width) {
-                if (width.toInt() <= 0) qFatal("Missing chapter image");
-                loop.quit();
-            });
-            loop.exec();
+            const auto imgs = view->imageNaturalSizes();
+            if (imgs.isEmpty() || imgs.first().width() <= 0) qFatal("Missing chapter image");
         }
         reader.changeZoom(true);
         zoom = reader.zoomFactor();
-        if (view) view->page()->runJavaScript("scrollTo(0,400)", QWebEngineScript::ApplicationWorld);
-        waitEvents(250);
+        if (view) view->setScrollY(400);
+        waitEvents(100);
         if (view) {
-            offset = view->page()->scrollPosition().y();
+            offset = view->scrollY();
             if (offset < 300) qFatal("Failed to scroll chapter");
         }
     }
