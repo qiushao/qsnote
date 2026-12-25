@@ -79,7 +79,7 @@ if __name__ == "__main__":
     if mode == "markmap-cards" and not args.web:
         assert sizes.pop("mindmap") == sizes["project"]
     assert len(sizes) == records
-    if args.mermaid:
+    if args.mermaid and args.web:
         assert "Parse error" in (root / "stderr.log").read_text()
     if args.compare:
         compare = (compare_images if mode.startswith("markmap-")

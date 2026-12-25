@@ -2,6 +2,7 @@
 
 #include <QImage>
 #include <QList>
+#include <QPointF>
 #include <QRectF>
 #include <QString>
 #include <QStringList>
@@ -19,7 +20,9 @@ private:
     enum class Marker { None, Dependency, Extension, Composition, Aggregation };
 
     struct ClassNode {
+        QString id;
         QString name;
+        QString annotation;
         QStringList members;
         QStringList methods;
         QRectF rect;
@@ -28,6 +31,8 @@ private:
         qreal divider2 = 0;
         qreal membersTop = 0;
         qreal methodsTop = 0;
+        int rank = 0;
+        int order = 0;
     };
 
     struct Relation {
@@ -40,10 +45,17 @@ private:
         QString endCard;
         QString label;
         QRectF labelBox;
+        QList<QPointF> points;
     };
 
+    bool parseSimple(const QString &source, qreal readingScale);
+    bool parseExtended(const QString &source);
+    [[nodiscard]] QImage snapshotExtended(QSize pixels, int start, int end) const;
+
     Target target_;
+    bool extended_ = false;
     bool horizontal_ = false;
+    bool reverse_ = false;
     qreal itemStep_ = 3;
     QList<ClassNode> classes_;
     QList<Relation> relations_;

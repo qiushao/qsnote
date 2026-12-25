@@ -1055,49 +1055,49 @@ static int checkDiagramCards(bool expectWeb, const QString &mode) {
     if (mode == "mermaid-class-cards") {
         checkZoom("```mermaid\nclassDiagram\n    Notebook \"1\" --> \"many\" Note\n    class Note {\n        +String title\n        +save()\n    }\n```\n");
         editor.setText("```mermaid\nclassDiagram\n    class Animal {\n        +int age\n        +isMammal()\n    }\n    class Duck {\n        +swim()\n    }\n    Animal <|-- Duck\n```\n\n```mermaid\nclassDiagram\n    class Shape {\n        <<interface>>\n        +draw()\n    }\n```\n");
-        capture("mixed", 2, false, 1);
+        capture("mixed", 2);
         return 0;
     }
 
     if (mode == "mermaid-sequence-cards") {
         checkZoom("```mermaid\nsequenceDiagram\n    participant U as 用户\n    participant N as QSNote\n    U->>N: 修改正文\n    N-->>U: 实时更新预览\n```\n");
         editor.setText("```mermaid\nsequenceDiagram\n    Alice->>Bob: Request\n    Bob->>Charlie: Query\n    Charlie-->>Bob: Rows\n    Bob-->>Alice: Response\n```\n\n```mermaid\nsequenceDiagram\n    loop Every minute\n        A->>B: Ping\n    end\n```\n");
-        capture("mixed", 2, false, 1);
+        capture("mixed", 2);
         return 0;
     }
 
     if (mode == "mermaid-labels-cards") {
         checkZoom("```mermaid\nflowchart LR\n    A[\"<b> Bold </b> and <i> Italic </i>\"] --> B[\"<strong> Strong </strong> <em> Em </em>\"]\n```\n");
         editor.setText("```mermaid\nflowchart TD\nA[\"<b>加粗</b>\"] --> B[\"<i>斜体</i>\"]\n```\n\n```mermaid\nflowchart LR\nA[\"<u>Under</u>\"] --> B[End]\n```\n");
-        capture("mixed", 2, false, 1);
+        capture("mixed", 2);
         return 0;
     }
 
     if (mode == "mermaid-wrapped-cards") {
         checkZoom("```mermaid\nflowchart LR\nA[Long sample label for node] --> B[End]\n```\n");
         editor.setText("```mermaid\nflowchart TD\nA[这是一个用于测试自动换行的中文长节点标签] --> B[结束]\n```\n\n```mermaid\nflowchart TD\nA{Long sample decision label?} -->|yes| B[Go]\nA -->|no| C[Stop]\n```\n");
-        capture("mixed", 2, false, 1);
+        capture("mixed", 2);
         return 0;
     }
 
     if (mode == "mermaid-retry-cards") {
         checkZoom("```mermaid\nflowchart TD\nA[编写文档] --> B{示例通过？}\nB -->|是| C[发布]\nB -->|否| A\n```\n");
         editor.setText("```mermaid\ngraph BT\nX[Write]-->Y{OK?}\nY-->|yes|Z[Post]\nY-->|no|X\n```\n\n```mermaid\ngraph TD\nA-->B{OK}\nB-->|yes|C\nB-->A\n```\n");
-        capture("mixed", 2, false, 1);
+        capture("mixed", 2);
         return 0;
     }
 
     if (mode == "mermaid-decision-cards") {
         checkZoom("```mermaid\nflowchart TD\nA{Ready} -->|yes| B[Go]\nA -->|no| C[Stop]\n```\n");
         editor.setText("```mermaid\nflowchart TD\nA{继续？} -->|是| B[发布]\nA -->|否| C[修改]\n```\n\n```mermaid\ngraph TD\nA{OK} -->|yes| B\nA --> C\n```\n");
-        capture("mixed", 2, false, 1);
+        capture("mixed", 2);
         return 0;
     }
 
     if (mode == "mermaid-cycle-cards") {
         checkZoom("```mermaid\ngraph LR\nA-->B-->A\n```\n");
         editor.setText("```mermaid\nflowchart TD\nA[开始]-->B[结束]\nB-->A\n```\n\n```mermaid\ngraph TD\nA-->B-->C-->A\n```\n");
-        capture("mixed", 2, false, 1);
+        capture("mixed", 2);
         return 0;
     }
 
@@ -1110,7 +1110,7 @@ static int checkDiagramCards(bool expectWeb, const QString &mode) {
         capture("mixed", 2);
         webRequests = 0;
         editor.setText("```mermaid\ngraph LR\nA-->B\nA-->C\nB-->D\nC-->D\n```\n\n```mermaid\ngraph LR\nA-->B\nA-->C\nB-->D\nC-->E\n```\n");
-        capture("different", 2, false, 1);
+        capture("different", 2);
         return 0;
     }
 
@@ -1118,10 +1118,10 @@ static int checkDiagramCards(bool expectWeb, const QString &mode) {
         const QString project = "```mermaid\nflowchart TD\n A[开始] --> B[编写文档] --> C[发布]\n```\n";
         checkZoom(project);
         editor.setText("```mermaid\ngraph LR\nA-->B\n```\n\n```mermaid\nflowchart TD\nA-->B{Ready}\n```\n");
-        capture("mixed", 2, false, 1);
+        capture("mixed", 2);
         webRequests = 0;
         editor.setText("```mermaid\nflowchart LR\nA -->\n```\n");
-        capture("error", 0, false, 1);
+        capture("error", 0);
         webRequests = 0;
         editor.setText("```mermaid\nflowchart LR\nA[Start] --> B[End]\n```\n");
         capture("recovered", 1);

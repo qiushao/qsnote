@@ -14,9 +14,12 @@
   - 8 类图表全部完成导出 / 卡片 / 阅读三端原生（PlantUML、Pyplot、Graphviz、LayerArch、plot、function-plot、Flowchart、WaveDrom）；Markmap 与 Mermaid 7 大常用图类也已完成常用语法（**F01–F08、F10a–e、F11a–h**）。
   - 原生阅读视图 `ReadingView` 已补齐增量更新、动态双向切换（Native ↔ WebEngine）和常见 Markdown 节点支持并切入正式版，**M2 阶段验收通过**（**E01–E05、M2**）：1,500 标题改段 P95 从 151.18 ms 降至 **13.82 ms（降 90.9%）**，8 篇普通笔记（**60.9 MiB**）与 8 篇 C++ 代码笔记（**64.7 MiB**）读写全程 **0 WebEngine 进程**。
   - SVG 图标预览（含 `<mask>`/`<clipPath>`/SMIL 动画）已完全原生化，电子书归档读取已与 Web 协议解耦，PDF 阅读器 3 个已知 Bug 已修复，站点预览已改为系统默认浏览器打开并彻底清除 WebEngine（**G01、G04、G07、G08**）。
-- **剩余重点**
-  - **Qt WebEngine / WebChannel 依赖已彻底清零（H01–H03 已完成）**：二进制 `readelf`/`ldd`、Linux DEB 依赖、资源包、构建脚本与离线文档生成均 0 WebEngine/WebChannel；三平台完整 CI 打包验收见 **H04–H06 / M3**。
-  - 下一步推进 **F10 Markmap**（节点内混合富文本与阅读点击链接）与 **F11 Mermaid**（流程图通用 Sugiyama 分层布局、时序图/类图/状态图增强）。
+- **已完成的大头（全部原生化、零 WebEngine）**
+  - **彻底移除 Qt WebEngine / WebChannel 依赖（H01–H03 已完成）**：二进制 `readelf`/`ldd`、Linux DEB 依赖、资源包、构建脚本与离线文档生成均 **0 WebEngine / WebChannel**；删除 `third_party/vnote-web/`（~8.76 MiB）及全部废弃 JS 资源。
+  - **全图表与公式原生化（F01–F11 全部完成）**：含纯 C++ KaTeX TTF 公式引擎（F09）、Markmap 行内混合富文本与阅读链接交互（F10）、Mermaid 通用 Sugiyama 分层流程图/状态图/增强时序图与类图（F11）。
+  - **全电子书、图标、PDF 与站点预览原生化（G01–G08 全部完成）**：SVG 蒙版/SMIL 合成器（G01b）、纯 `QPdfWriter` 导出（G02–G03）、`litehtml v0.10` + Gumbo 电子书排版与全书检索（G05b/G06）、系统默认浏览器站点预览（G07b）、PDF 阅读器缺陷修复（G08b）。
+- **剩余收尾**
+  - 三平台 CI / 实机打包验收与最终发布对比（**H04–H06、M3**）。
 - **基本底线**
   - 不砍功能、不改现有笔记格式、不强制联网；原生未覆盖的语法必须自动回退到 WebEngine，且不重复执行 PlantUML / Pyplot 等外部命令。
   - 保护用户数据、选区、滚动位置和撤销栈；保留发布站点的主题/作者脚本、离线帮助 `docs.js` 和 JS 文件编辑支持。
@@ -95,7 +98,7 @@
 
 ---
 
-## F · 图表与公式原生化（8 类已完成，3 类待解）
+## F · 图表与公式原生化（11 类全部已完成）
 
 以下 8 类图表均已打通**静态导出、就地卡片、交互阅读**三端原生：
 
@@ -119,15 +122,13 @@
   - [x] **F10a–F10e**：已完成三端原生支持 `classic` / `cards` 主题、普通标题和列表树、整节点粗/斜体、静态 HTTP(S) 链接快照，以及阅读下的折叠动画、拖拽、滚轮透传与复制另存。
   - [x] **F10f 混合富文本与阅读链接交互**：在 [MarkmapRenderer.h](src/core/MarkmapRenderer.h) / [MarkmapRenderer.cpp](src/core/MarkmapRenderer.cpp) 实现行内混合富文本解析与绘制（同一节点内混排 `**粗体**`、`*斜体*`、`***粗斜体***`、`` `行内代码` ``（圆角浅底胶囊）、`~~删除线~~`、`[链接](url)`、反斜杠转义、标识符下划线保护与通用标点/符号），支持通用 frontmatter 选项（含 `theme`、`initialExpandLevel` 并安全忽略其他配置）、灵活缩进（2/4 空格与 Tab）和有序列表；新增 `MarkmapRenderer::linkAt()` 并在 [ReadingView.cpp](src/ui/ReadingView.cpp) 接入悬停手型光标、拖拽/点击区分、外部链接打开、本地链接激活与页内锚点跳转。
   - 验收：`markmap_cards.py`（默认 / `--rich` / `--cards-theme` 全 0 WebEngine）、`qsnote_perf reading-markmap native`（混合富文本双主题截图、`initialExpandLevel`、悬停光标、拖拽防误触、本地链接激活与锚点滚动 `0->1820`）、`web_preview`/`inplace_preview`/`card_cache`/`preview_cycles`/`article_export`/`render_docs` 及 Release clang-tidy `qsnote` + `qsnote_user_docs` 全通过。归档见 `tests/perf/results/F10-529c6c3-linux/`。
-- [ ] **F11 Mermaid** — **部分完成**
-  - [x] **F11a–F11h**：已完成帮助文档 7 大主流图类的三端原生——流程图基础形态（四向直链、单根 2/3 分叉、分叉汇合、双节点互指、竖向菱形判断与成对标注、带出口回边、矩形换行与粗斜体标签）、时序图、类图、甘特图、饼图、脑图（按用户要求复用 Markmap 布局与交互）、坐标轴图。
-  - **未完成与阻塞点**：
-    1. 流程图目前是针对特定拓扑手写坐标，遇到任意多分支、链式再分叉、`subgraph` 子图、圆形/圆角/圆柱等节点形状、自定义样式 `style`/`classDef` 会直接回退。
-    2. 时序图缺 `Note`/`loop`/`alt`/自发消息/激活条，类图缺分叉/泛型/注解，状态图 `stateDiagram-v2`、ER 图 `erDiagram` 等其他图类未实现；导致 5.28 MiB 的 `mermaid.min.js` 还删不掉。
-  - **解决方案**：
-    1. **升级流程图为通用分层布局**：把 `MermaidFlowRenderer` 从手写模板改成通用 Sugiyama 分层有向图算法（去环 → 分层 → 减少交叉 → 排坐标 → 路由折线），一套布局即可通吃任意拓扑、多分支回边、常见节点形状和基础 `subgraph`，不用再按图形写特判。
-    2. **按需补齐高频图类**：优先补时序图控制块/备注、类图多分支，以及可复用上述分层布局的状态图 `stateDiagram-v2`。
-    3. **划清原生边界**：如果要彻底移除 5.28 MiB 的 `mermaid.min.js`，需明确文档声明的原生支持图类清单，不支持的小众图类或 `%%{init:...}%%` 指令给出明确提示；移除前继续安全回退。
+- [x] **F11 Mermaid** — **已完成**
+  - [x] **F11a–F11h**：已完成帮助文档 7 大主流图类的三端原生——流程图基础形态、时序图、类图、甘特图、饼图、脑图（复用 Markmap 布局与交互）、坐标轴图。
+  - [x] **F11i 通用流程图、状态图与时序图/类图增强**：
+    - [MermaidFlowRenderer.h](src/core/MermaidFlowRenderer.h) / [MermaidFlowRenderer.cpp](src/core/MermaidFlowRenderer.cpp)：在保留既有简单拓扑像素级快路径的同时，新增通用 **Sugiyama 分层有向图引擎**（迭代 DFS 环检测/回边、最长路径分层、4 轮 barycenter 降交叉、跨多层边左廊绕行、回边右廊绕行、自环、子图入口层间距与嵌套 `subgraph` 容器），支持多字符节点 ID、链式箭头与 `&` 扇入扇出、全部 9 种节点形状（`[]`/`()`/`([])`/`[[]]`/`[()]`/`(())`/`{}`/`{{}}`/`[//]`）、实/虚/粗/双向边与标签、`style`/`classDef`/`:::` 自定义样式；并复用同一布局引擎支持 **`stateDiagram` / `stateDiagram-v2`**（含 `[*]` 起止圆点与复合状态）。
+    - [MermaidSequenceRenderer.h](src/core/MermaidSequenceRenderer.h) / [MermaidSequenceRenderer.cpp](src/core/MermaidSequenceRenderer.cpp)：新增扩展解析与渲染器，支持 `actor` 火柴人、`title`、`autonumber`、自发消息环、激活条（`activate`/`deactivate` 及 `+`/`-` 简写）、`Note left of / right of / over` 便签、控制块（`loop`/`alt`/`else`/`opt`/`par`/`and`/`critical`/`option`/`break`/`rect`/`end`）、扩展箭头（`-x`/`--x`/`-)`/`--)`/`<<->>`/`<<-->>`）与自动列宽计算。
+    - [MermaidClassRenderer.h](src/core/MermaidClassRenderer.h) / [MermaidClassRenderer.cpp](src/core/MermaidClassRenderer.cpp)：新增多分支继承与任意类图 Sugiyama 分层布局，支持泛型 `~T~`→`<T>`、`<<interface>>`/`<<abstract>>` 等注解、行内成员语法（`Class : +member`）、全部 5 类 UML 关系端标与多向布局。
+  - 验收：`qsnote_perf reading-mermaid-flow native`（`flow=744x1844`、`state=448x1112`、`seq=1096x1344`、`class=1068x902`，4 张截图均经人工视觉检查确认无重叠/错位，并验证非法语法仍严格报错）、9 组 `markmap_cards.py`（`--mermaid`/`--forks`/`--cycles`/`--decisions`/`--retry`/`--wrapped`/`--labels`/`--sequence`/`--class-diagram` 全部 `webReq 0 pages 0`）、7 项核心 CTest（`web_preview`/`card_cache`/`inplace_preview`/`preview_cycles`/`article_export`/`chm_export`/`render_docs`）及 Release clang-tidy `qsnote` + `qsnote_user_docs` 全通过。归档见 `tests/perf/results/F11-1f26a01-linux/`。
 
 ---
 

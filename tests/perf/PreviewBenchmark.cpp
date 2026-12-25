@@ -1,6 +1,9 @@
 #include "core/DiagramRuntime.h"
 #include "core/EbookExporter.h"
 #include "core/GraphvizRenderer.h"
+#include "core/MermaidClassRenderer.h"
+#include "core/MermaidFlowRenderer.h"
+#include "core/MermaidSequenceRenderer.h"
 #include "core/PyplotRenderer.h"
 #include "ui/EditorWorkspace.h"
 #include "ui/FindReplaceDialog.h"
@@ -550,7 +553,116 @@ int probeReadingPlot(const QString &) { return 0; }
 int probeReadingFunctionPlot(const QString &) { return 0; }
 int probeReadingFlowchart(const QString &) { return 0; }
 int probeReadingWaveDrom(const QString &) { return 0; }
-int probeReadingMermaidFlow(const QString &) { return 0; }
+int probeReadingMermaidFlow(const QString &) {
+    // 1. Complex Sugiyama flowchart: multi-branch, merge, back-edge, subgraph, shapes, styles.
+    const QString complexFlow =
+        "flowchart TD\n"
+        "    Start([开始]) --> Auth{已登录?}\n"
+        "    Auth -->|是| Router(路由分发)\n"
+        "    Auth -->|否| Login[登录页面]\n"
+        "    Login --> Verify{{验证码}}\n"
+        "    Verify -.->|失败| Login\n"
+        "    Verify ==>|通过| Router\n"
+        "    subgraph Backend [后端服务]\n"
+        "        Router --> API[API 网关]\n"
+        "        API --> Cache[(Redis 缓存)]\n"
+        "        API --> DB[(PostgreSQL)]\n"
+        "        Cache --> Resp((返回结果))\n"
+        "        DB --> Resp\n"
+        "    end\n"
+        "    style Start fill:#d4edda,stroke:#28a745\n"
+        "    classDef db fill:#fff3cd,stroke:#d39e00\n"
+        "    class Cache,DB db\n";
+    MermaidFlowRenderer flow(complexFlow);
+    if (!flow.isValid()) qFatal("Complex Sugiyama flowchart failed");
+    const auto flowImg = flow.snapshot();
+    if (flowImg.isNull()) qFatal("Complex flowchart snapshot failed");
+    flowImg.save("f11-flowchart-sugiyama.png");
+
+    // 2. stateDiagram-v2 reusing Sugiyama layout.
+    const QString stateSrc =
+        "stateDiagram-v2\n"
+        "    [*] --> Idle\n"
+        "    Idle --> Editing : 打开文档\n"
+        "    state Editing {\n"
+        "        Draft --> Highlighting : 输入文本\n"
+        "        Highlighting --> Draft : 完成\n"
+        "    }\n"
+        "    Editing --> Saved : Ctrl+S\n"
+        "    Saved --> [*]\n";
+    MermaidFlowRenderer stateDiag(stateSrc);
+    if (!stateDiag.isValid()) qFatal("stateDiagram-v2 failed");
+    const auto stateImg = stateDiag.snapshot();
+    if (stateImg.isNull()) qFatal("stateDiagram-v2 snapshot failed");
+    stateImg.save("f11-state-diagram.png");
+
+    // 3. Enhanced sequenceDiagram: actor, autonumber, loop, alt/else, Note, activate/deactivate, self-message.
+    const QString seqSrc =
+        "sequenceDiagram\n"
+        "    title 登录与同步流程\n"
+        "    autonumber\n"
+        "    actor U as 用户\n"
+        "    participant App as QSNote\n"
+        "    participant Srv as 同步服务\n"
+        "    U->>+App: 点击同步\n"
+        "    App->>App: 校验本地变更\n"
+        "    Note right of App: 仅上传增量差异\n"
+        "    loop 每次重试\n"
+        "        App->>+Srv: 推送变更\n"
+        "        alt 成功\n"
+        "            Srv-->>App: 200 OK\n"
+        "        else 冲突\n"
+        "            Srv--x-App: 409 Conflict\n"
+        "        end\n"
+        "    end\n"
+        "    App-->>-U: 同步完成\n";
+    MermaidSequenceRenderer seq(seqSrc);
+    if (!seq.isValid()) qFatal("Enhanced sequenceDiagram failed");
+    const auto seqImg = seq.snapshot();
+    if (seqImg.isNull()) qFatal("Enhanced sequenceDiagram snapshot failed");
+    seqImg.save("f11-sequence-enhanced.png");
+
+    // 4. Enhanced classDiagram: multi-branch inheritance, <<interface>>, generics ~T~, inline members.
+    const QString clsSrc =
+        "classDiagram\n"
+        "    class Renderer {\n"
+        "        <<interface>>\n"
+        "        +render(List~Node~ nodes) QImage\n"
+        "    }\n"
+        "    class FlowRenderer {\n"
+        "        -int rankCount\n"
+        "        +layout()\n"
+        "    }\n"
+        "    class SeqRenderer {\n"
+        "        +parseBlocks()\n"
+        "    }\n"
+        "    class ClassRenderer {\n"
+        "        +formatGenerics()\n"
+        "    }\n"
+        "    class Canvas {\n"
+        "        +paint()\n"
+        "    }\n"
+        "    Renderer <|.. FlowRenderer : implements\n"
+        "    Renderer <|.. SeqRenderer : implements\n"
+        "    Renderer <|.. ClassRenderer : implements\n"
+        "    FlowRenderer --> Canvas : uses\n"
+        "    SeqRenderer --> Canvas : uses\n";
+    MermaidClassRenderer cls(clsSrc);
+    if (!cls.isValid()) qFatal("Enhanced classDiagram failed");
+    const auto clsImg = cls.snapshot();
+    if (clsImg.isNull()) qFatal("Enhanced classDiagram snapshot failed");
+    clsImg.save("f11-class-enhanced.png");
+
+    // 5. Verify genuinely invalid Mermaid is still rejected.
+    if (MermaidFlowRenderer("flowchart LR\nA -->").isValid()) qFatal("Dangling arrow should be invalid");
+    if (MermaidFlowRenderer("graph TD\nA --> B[").isValid()) qFatal("Unclosed bracket should be invalid");
+    if (MermaidSequenceRenderer("sequenceDiagram\nloop x\nA->>B: hi").isValid()) qFatal("Unclosed loop should be invalid");
+
+    printf("F11 Mermaid OK: flow=%dx%d state=%dx%d seq=%dx%d class=%dx%d\n",
+           flowImg.width(), flowImg.height(), stateImg.width(), stateImg.height(),
+           seqImg.width(), seqImg.height(), clsImg.width(), clsImg.height());
+    return 0;
+}
 int probeReadingMarkmap(const QString &, const QString &) {
     // 1. Snapshot verification for rich inline spans, cards/classic, initialExpandLevel, 4-space & ordered lists.
     const QString richClassic =
