@@ -540,7 +540,76 @@ int previewCycles() {
 }
 
 // Legacy migration probe entry points (all native now, zero WebEngine).
-int captureSnapshots(const QString &) { return 0; }
+int captureSnapshots(const QString &outDir) {
+    QDir().mkpath(outDir);
+    auto renderToPng = [&](const QString &name, const QString &md, const QString &dir, int w, int h) {
+        MarkdownPreview preview;
+        preview.resize(w, h);
+        preview.show();
+        QEventLoop loop;
+        int completed = -1;
+        QObject::connect(&preview, &MarkdownPreview::rendered, &loop, [&](int rev) { completed = rev; loop.quit(); });
+        QTimer::singleShot(15000, &loop, &QEventLoop::quit);
+        preview.setMarkdown(md, name, dir);
+        if (completed != preview.revision()) loop.exec();
+        waitForEvents(80);
+        preview.grab().save(QDir(outDir).filePath(name + ".png"));
+    };
+
+    const QString a04Base = QStringLiteral("/home/qiushao/sources/clion-projects/qsnote/tests/perf/results/A04-8dd84b5-linux");
+    for (const auto &fixture : {"cards", "outline", "diagrams", "error"}) {
+        const QString fDir = a04Base + "/" + fixture;
+        renderToPng(QStringLiteral("a04-") + fixture, readFixture(fDir + "/source.md"), fDir, 720, 560);
+    }
+
+    const QString docsDir = QStringLiteral("/home/qiushao/sources/clion-projects/qsnote/docs/user/reference");
+    renderToPng("syntax-gfm-html",
+        "# GFM 与内嵌 HTML\n\n"
+        "| 左对齐 | 居中 | 右对齐 |\n"
+        "| :--- | :---: | ---: |\n"
+        "| **名称** | 状态 | 12 |\n"
+        "| 转义竖线 \\| | `code` | 100 |\n\n"
+        "~~旧方案~~ 已替换为 **新方案**，这里是 ==重点内容==。\n\n"
+        "按 <kbd>Enter</kbd> 继续。<br>这是换行后的内容。\n\n"
+        "<font color=\"red\">红色文字</font>，<font color=\"#008000\">绿色文字</font>。\n\n"
+        "水：H~2~O；平方：x^2^；表情：:smile: :heart: :warning:。\n\n"
+        "<!-- 隐藏备注不应显示 -->\n\n"
+        "[![可点击图标](../../assets/search.svg)](https://example.com)\n",
+        docsDir, 720, 620);
+
+    renderToPng("syntax-math-footnotes",
+        "# 公式与脚注\n\n"
+        "行内公式 $S=\\pi r^2$ 与行内大公式：$$\\sum_{i=1}^{n}i$$。\n\n"
+        "$$\nE=mc^2\n$$ (1)\n\n"
+        "\\begin{aligned}\nx &= 1+2 \\\\\ny &= 3+4\n\\end{aligned}\n\n"
+        "```mathjax\n\\frac{a}{b}\n```\n\n"
+        "这个结论有补充说明。[^syntax-note] 也可以写行内脚注。^[这里是行内说明。]\n\n"
+        "[^syntax-note]: 这是脚注正文，可含 **强调** 和[链接](https://example.com)。\n",
+        docsDir, 720, 680);
+
+    renderToPng("syntax-alerts-steps",
+        "---\n{\"title\":\"语法示例文章\",\"date\":\"2026-11-17\",\"tags\":[\"Markdown\"]}\n---\n"
+        "# 容器、Alerts 与步骤\n\n"
+        "::: alert-info\n先保存文档。\n:::\n\n"
+        "::: alert-warning\n导出前检查资源路径。\n:::\n\n"
+        "> [!NOTE]\n> 补充信息。\n\n"
+        "> [!TIP]\n> 实用技巧。\n\n"
+        "> [!IMPORTANT]\n> 重要条件。\n\n"
+        "> [!WARNING]\n> 注意事项。\n\n"
+        "> [!CAUTION]\n> 谨慎操作。\n\n"
+        "::: steps\n"
+        "1. **★准备环境**\n\n"
+        "   检查依赖。\n\n"
+        "2. **编写正文**\n\n"
+        "   加入示例。\n\n"
+        "3. **验证效果**\n\n"
+        "   打开预览。\n"
+        ":::\n",
+        docsDir, 720, 1180);
+
+    printf("Captured audit snapshots into %s\n", qPrintable(outDir));
+    return 0;
+}
 int probeReadingTasks(const QString &) { return 0; }
 int probeReadingActions(const QString &) { return 0; }
 int probeReadingModes(const QString &) { return 0; }

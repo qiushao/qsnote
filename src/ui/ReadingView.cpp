@@ -381,6 +381,7 @@ void ReadingView::setSource(const QString &source, const QString &directory, boo
         diagramCache_.clear();
         localImageCache_.clear();
         svgRenderers_.clear();
+        frontMatterExpanded_ = false;
     }
     source_ = source;
     directory_ = directory;
@@ -610,21 +611,25 @@ void ReadingView::paintEvent(QPaintEvent *event) {
     painter.setFont(document()->defaultFont());
     painter.setRenderHint(QPainter::Antialiasing);
     const QColor code(Theme::isDark() ? "#282c34" : "#fcfaf2");
+    const QColor kbdBg(Theme::isDark() ? "#2d333b" : "#f6f8fa");
+    const QColor kbdBorder(Theme::isDark() ? "#545d68" : "#d0d7de");
     const qreal scale = devicePixelRatioF();
     auto snap = [scale](qreal value) { return qRound(value * scale) / scale; };
-    for (auto [start, end, underline] : decorations) {
+    for (auto [start, end, underline, isKbd] : decorations) {
         const auto block = document()->findBlock(start);
         if (!block.isVisible()) continue;
         const auto origin = document()->documentLayout()->blockBoundingRect(block).topLeft();
         start -= block.position();
         end -= block.position();
         auto *layout = block.layout();
+        if (end <= start || !layout || layout->lineCount() == 0) continue;
         const int last = layout->lineForTextPosition(end - 1).lineNumber();
         for (int i = layout->lineForTextPosition(start).lineNumber(); i <= last; ++i) {
             const auto line = layout->lineAt(i);
             const int from = qMax(start, line.textStart());
             int to = qMin(end, line.textStart() + line.textLength());
             while (to > from && block.text().at(to - 1).isSpace()) --to;
+            if (to <= from) continue;
             if (underline.isValid()) {
                 const auto left = line.cursorToX(from);
                 const auto baseline = line.y() + line.ascent();
@@ -634,11 +639,22 @@ void ReadingView::paintEvent(QPaintEvent *event) {
             const auto runs = line.glyphRuns(from, to - from);
             if (runs.isEmpty()) continue;
             const auto face = runs.first().rawFont();
-            const auto left = line.cursorToX(from) - (start == from ? 4 : 0);
-            const auto right = line.cursorToX(to);
+            const qreal hPad = isKbd ? 5.0 : 4.0;
+            const auto left = line.cursorToX(from) - (start == from ? hPad : 0);
+            const auto right = line.cursorToX(to) + (isKbd && end == to ? 1.0 : 0.0);
             const auto top = line.y() + line.ascent() - face.ascent() - 2;
             const QRectF rect(QPointF(snap(origin.x() + left), snap(origin.y() + top)),
                               QPointF(snap(origin.x() + right), snap(origin.y() + top + face.ascent() + face.descent() + 4)));
+            if (isKbd) {
+                painter.save();
+                painter.setBrush(kbdBg);
+                painter.setPen(QPen(kbdBorder, 1.0));
+                painter.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
+                painter.setPen(QPen(kbdBorder.darker(Theme::isDark() ? 130 : 115), 1.0));
+                painter.drawLine(QPointF(rect.left() + 3, rect.bottom() - 0.5), QPointF(rect.right() - 3, rect.bottom() - 0.5));
+                painter.restore();
+                continue;
+            }
             // Round only the outer ends of a wrapped inline box.
             QPainterPath path;
             path.addRoundedRect(rect.adjusted(from == start ? 0 : -3, 0, to == end ? 0 : 3, 0), 3, 3);
@@ -727,12 +743,93 @@ void ReadingView::paintEvent(QPaintEvent *event) {
             if (scaled) painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
             painter.drawImage(box, image);
             if (scaled) painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
+            if (style.hasProperty(FigureTag)) {
+                const QString tag = style.stringProperty(FigureTag);
+                if (!tag.isEmpty()) {
+                    painter.save();
+                    painter.setFont(document()->defaultFont());
+                    painter.setPen(palette().color(QPalette::Text));
+                    const QFontMetricsF tfm(painter.font());
+                    const qreal tx = rect.right() - tfm.horizontalAdvance(tag);
+                    const qreal ty = box.center().y() + (tfm.ascent() - tfm.descent()) / 2.0;
+                    painter.drawText(QPointF(tx, ty), tag);
+                    painter.restore();
+                }
+            }
+        }
+        if (style.hasProperty(FrontMatterBody)) {
+            painter.save();
+            painter.setRenderHint(QPainter::Antialiasing);
+            const QRectF fmRect(rect.x(), rect.y() - 6, rect.width(), height + 12);
+            painter.setPen(QPen(border, 1.0));
+            painter.setBrush(QColor(Theme::isDark() ? "#242c36" : "#f6f8fa"));
+            painter.drawRoundedRect(fmRect, 6, 6);
+            painter.restore();
         }
         if (style.hasProperty(AlertBgColor)) {
-            const QRectF alertRect(rect.x(), rect.y() - 4, rect.width(), height + 8);
-            painter.fillRect(alertRect, style.property(AlertBgColor).value<QColor>());
-            painter.fillRect(QRectF(alertRect.left(), alertRect.top(), 4, alertRect.height()),
-                             style.property(AlertBorderColor).value<QColor>());
+            const auto bgColor = style.property(AlertBgColor).value<QColor>();
+            const auto bdColor = style.property(AlertBorderColor).value<QColor>();
+            const bool prevSame = block.previous().isValid() && block.previous().blockFormat().hasProperty(AlertBgColor)
+                && block.previous().blockFormat().property(AlertBgColor).value<QColor>() == bgColor
+                && block.previous().blockFormat().property(AlertBorderColor).value<QColor>() == bdColor
+                && qAbs(rect.top() - document()->documentLayout()->blockBoundingRect(block.previous()).bottom()) < 16.0;
+            if (!prevSame) {
+                qreal groupBottom = rect.top() + height;
+                for (auto nextBlk = block.next(); nextBlk.isValid(); nextBlk = nextBlk.next()) {
+                    const auto nf = nextBlk.blockFormat();
+                    if (!nf.hasProperty(AlertBgColor) || nf.property(AlertBgColor).value<QColor>() != bgColor
+                        || nf.property(AlertBorderColor).value<QColor>() != bdColor) break;
+                    const auto nRect = document()->documentLayout()->blockBoundingRect(nextBlk);
+                    if (nRect.top() - groupBottom >= 16.0) break;
+                    groupBottom = nRect.top() + nextBlk.layout()->lineCount() * nf.lineHeight();
+                }
+                const QRectF alertRect(rect.x(), rect.top() - 10, rect.width(), (groupBottom - rect.top()) + 20);
+                painter.save();
+                painter.setRenderHint(QPainter::Antialiasing);
+                QPainterPath cardPath;
+                cardPath.addRoundedRect(alertRect, 6, 6);
+                painter.fillPath(cardPath, bgColor);
+                painter.setClipPath(cardPath);
+                painter.fillRect(QRectF(alertRect.left(), alertRect.top(), 4, alertRect.height()), bdColor);
+                painter.restore();
+            }
+        }
+        if (style.hasProperty(StepNumber) || style.hasProperty(StepContinuation)) {
+            const qreal cx = rect.x() + 14.0;
+            const bool isStepStart = style.hasProperty(StepNumber);
+            const bool isKey = style.boolProperty(StepKey);
+            const auto nextBlk = block.next();
+            const bool hasNextStep = nextBlk.isValid()
+                && (nextBlk.blockFormat().hasProperty(StepNumber) || nextBlk.blockFormat().hasProperty(StepContinuation));
+            const auto prevBlk = block.previous();
+            const bool hasPrevStep = prevBlk.isValid()
+                && (prevBlk.blockFormat().hasProperty(StepNumber) || prevBlk.blockFormat().hasProperty(StepContinuation));
+            const QColor lineColor(Theme::isDark() ? "#485463" : "#d0d7de");
+            const QColor accent(Theme::isDark() ? "#58a6ff" : "#2563eb");
+            const qreal lineTopY = isStepStart ? rect.top() + 14.0 : rect.top() - style.topMargin();
+            const qreal lineBotY = hasNextStep ? document()->documentLayout()->blockBoundingRect(nextBlk).top() + 14.0 : rect.top() + height;
+            painter.save();
+            painter.setRenderHint(QPainter::Antialiasing);
+            if (hasPrevStep && isStepStart) {
+                painter.fillRect(QRectF(cx - 1.0, rect.top() - style.topMargin(), 2.0, style.topMargin() + 14.0), lineColor);
+            }
+            if (hasNextStep || !isStepStart) {
+                painter.fillRect(QRectF(cx - 1.0, lineTopY, 2.0, qMax(0.0, lineBotY - lineTopY)), lineColor);
+            }
+            if (isStepStart) {
+                const QRectF badge(cx - 13.0, rect.top() + 1.0, 26.0, 26.0);
+                painter.setBrush(isKey ? accent : QColor(Theme::isDark() ? "#1f2a38" : "#eff6ff"));
+                painter.setPen(QPen(accent, 1.5));
+                painter.drawEllipse(badge);
+                QFont badgeFont = document()->defaultFont();
+                badgeFont.setPixelSize(12);
+                badgeFont.setBold(true);
+                painter.setFont(badgeFont);
+                painter.setPen(isKey ? QColor(Qt::white) : accent);
+                const QString num = QString::number(style.intProperty(StepNumber)).rightJustified(2, QLatin1Char('0'));
+                painter.drawText(badge, Qt::AlignCenter, num);
+            }
+            painter.restore();
         }
         if (style.hasProperty(QuoteBorder)) {
             painter.fillRect(QRectF(rect.x() + style.leftMargin() - 20, rect.y(), 4, height), QColor(Theme::isDark() ? "#485463" : "#d8dce2"));
@@ -919,6 +1016,7 @@ struct ArticleRenderState {
     QFont font;
     qreal spacing = 1.75;
     bool folding = false;
+    bool frontMatterExpanded = false;
     const QHash<QString, ReadingView::GraphicResult> &plantUml;
     const QHash<QString, ReadingView::GraphicResult> &graphviz;
     const QList<ReadingView::GraphicResult> &pyplot;
@@ -1000,14 +1098,35 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
         if (baseCharPos < 0) baseCharPos = cursor.block().position();
     };
 
+    struct HtmlTagEntry {
+        QString tag;
+        QTextCharFormat saved;
+        int kbdStart = -1;
+    };
+    QList<HtmlTagEntry> htmlStack;
+    QTextCharFormat activeHtmlFormat;
+    bool hasActiveHtml = false;
+    auto rebuildActiveHtml = [&] {
+        hasActiveHtml = !htmlStack.isEmpty();
+        activeHtmlFormat = QTextCharFormat();
+        for (const auto &entry : htmlStack) {
+            activeHtmlFormat.merge(entry.saved);
+        }
+    };
+    bool stripNextAlertMarker = false;
+    bool stripNextStepStar = false;
+    bool accentNextStepTitle = false;
+
     for (int i = nodeStart; i < nodeEnd; ++i) {
         const auto &node = article.nodes.at(i);
         auto format = formats.at(i - nodeStart);
+        if (hasActiveHtml && node.type >= CMARK_NODE_FIRST_INLINE) format.merge(activeHtmlFormat);
         switch (node.type) {
         case CMARK_NODE_DOCUMENT:
         case CMARK_NODE_BLOCK_QUOTE:
         case CMARK_NODE_LIST:
         case CMARK_NODE_ITEM:
+            break;
         case CMARK_NODE_HTML_BLOCK:
             if (node.text.trimmed() != "<!-- more -->") {
                 const QString plain = stripHtmlToPlainText(node.text).trimmed();
@@ -1033,8 +1152,47 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 }
             }
             break;
-        case CMARK_NODE_FRONTMATTER:
+        case CMARK_NODE_FRONTMATTER: {
+            if (article.metadata.trimmed().isEmpty()) break;
+            const int line = lineOfOffset(state.lineStarts, node.start);
+            QTextBlockFormat toggleBlock;
+            toggleBlock.setProperty(SourceLine, line);
+            toggleBlock.setProperty(SourceLineOffset, line - topStartLine);
+            toggleBlock.setProperty(FrontMatterToggle, true);
+            toggleBlock.setLineHeight(state.font.pixelSize() * state.spacing, QTextBlockFormat::FixedHeight);
+            QTextCharFormat toggleFmt;
+            toggleFmt.setForeground(QColor(Theme::isDark() ? "#aab6c4" : "#333333"));
+            if (state.firstBlock) {
+                state.firstBlock = false;
+                state.frame.setTopMargin(16);
+                state.view.document()->rootFrame()->setFrameFormat(state.frame);
+                cursor.setBlockFormat(toggleBlock);
+            } else {
+                cursor.insertBlock(toggleBlock, toggleFmt);
+            }
+            recordFirstPos();
+            const QString prefix = state.frontMatterExpanded ? QStringLiteral("▾ ") : QStringLiteral("▸ ");
+            cursor.insertText(prefix + QCoreApplication::translate("Web", "文档元数据"), toggleFmt);
+            if (state.frontMatterExpanded) {
+                QTextBlockFormat bodyFmt;
+                bodyFmt.setProperty(FrontMatterBody, true);
+                bodyFmt.setLeftMargin(14);
+                bodyFmt.setRightMargin(14);
+                bodyFmt.setTopMargin(10);
+                bodyFmt.setLineHeight(state.font.pixelSize() * 1.5, QTextBlockFormat::FixedHeight);
+                QTextCharFormat mono;
+                mono.setFontFamilies({"Liberation Mono", "Noto Sans CJK SC", "monospace"});
+                mono.setProperty(QTextFormat::FontPixelSize, qMax(12, state.font.pixelSize() - 2));
+                mono.setForeground(QColor(Theme::isDark() ? "#c9d1d9" : "#24292f"));
+                cursor.insertBlock(bodyFmt, mono);
+                cursor.insertText(article.metadata.trimmed(), mono);
+            }
+            state.previousMargin = state.font.pixelSize();
+            state.singleBreak = true;
+            break;
+        }
         case CMARK_NODE_FOOTNOTE_DEFINITION:
+            while (!article.nodes.at(i).children.isEmpty()) i = article.nodes.at(i).children.last();
             break;
         case CMARK_NODE_LINK:
             format.setAnchor(true);
@@ -1097,6 +1255,11 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
         case CMARK_NODE_TABLE:
         case CMARK_NODE_HEADING:
         case CMARK_NODE_PARAGRAPH: {
+            htmlStack.clear();
+            rebuildActiveHtml();
+            stripNextAlertMarker = false;
+            stripNextStepStar = false;
+            accentNextStepTitle = false;
             const bool heading = node.type == CMARK_NODE_HEADING;
             const qreal size = state.font.pixelSize() * (heading ? headingScale(node.level) : 1.);
             const int blockLine = lineOfOffset(state.lineStarts, node.start);
@@ -1104,7 +1267,9 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
             block.setProperty(SourceLine, blockLine);
             block.setProperty(SourceLineOffset, blockLine - topStartLine);
             int list = -1;
+            int listItemIdx = -1;
             int depth = 0;
+            bool inStepsContainer = false;
             for (int j = parents[i - nodeStart]; j >= 0; j = parents[j - nodeStart]) {
                 const auto &ancestor = article.nodes.at(j);
                 if (ancestor.type == CMARK_NODE_BLOCK_QUOTE) {
@@ -1115,8 +1280,30 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 }
                 if (ancestor.type == CMARK_NODE_ITEM) {
                     list = parents[j - nodeStart];
+                    listItemIdx = j;
                     const auto &items = article.nodes.at(list);
-                    if (!depth && ancestor.children.first() == i) {
+                    if (!depth) {
+                        for (const auto &cont : article.containers) {
+                            if (cont.kind == "steps" && cont.blocks.contains(list)) {
+                                inStepsContainer = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!depth && inStepsContainer) {
+                        const int index = static_cast<int>(items.children.indexOf(j));
+                        if (ancestor.children.first() == i) {
+                            const bool isKey = article.keySteps.contains(j);
+                            block.setProperty(StepNumber, index + 1);
+                            block.setProperty(StepKey, isKey);
+                            if (isKey) {
+                                stripNextStepStar = true;
+                                accentNextStepTitle = true;
+                            }
+                        } else {
+                            block.setProperty(StepContinuation, true);
+                        }
+                    } else if (!depth && ancestor.children.first() == i) {
                         if (ancestor.checked.has_value()) {
                             block.setProperty(TaskChecked, *ancestor.checked);
                             // Chromium uses a 13 px input with a 4 px left and .6em right margin.
@@ -1129,8 +1316,29 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                     ++depth;
                 }
             }
-            if (depth && block.intProperty(ListNumber) < 0) block.setProperty(ListNumber, -depth);
-            block.setLeftMargin(block.leftMargin() + depth * 40);
+            if (inStepsContainer) {
+                block.setLeftMargin(42.0 + qMax(0, depth - 1) * 28.0);
+            } else {
+                if (depth && block.intProperty(ListNumber) < 0) block.setProperty(ListNumber, -depth);
+                block.setLeftMargin(block.leftMargin() + depth * 40);
+            }
+            Q_UNUSED(listItemIdx);
+            const ArticleContainer *alertCont = nullptr;
+            if (node.type == CMARK_NODE_PARAGRAPH) {
+                for (const auto &cont : article.containers) {
+                    if (cont.kind.startsWith("alert-") && cont.blocks.contains(i)) {
+                        alertCont = &cont;
+                        const auto [bg, bd] = readingAlertColors(cont.kind, Theme::isDark());
+                        block.setProperty(AlertBgColor, bg);
+                        block.setProperty(AlertBorderColor, bd);
+                        block.clearProperty(QuoteBorder);
+                        block.setLeftMargin(18.0);
+                        block.setRightMargin(16.0);
+                        format.clearForeground();
+                        break;
+                    }
+                }
+            }
             const bool plantUmlBlock = node.isPlantUml();
             const bool graphvizBlock = node.isGraphviz();
             const bool layerArchBlock = node.isLayerArch();
@@ -1376,6 +1584,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 block.setProperty(DiagramId, id);
                 block.setProperty(DiagramSize, natural);
                 block.setProperty(FigureImage, image);
+                if (displayMathBlock && !node.mathTag.isEmpty()) block.setProperty(FigureTag, node.mathTag);
                 block.setProperty(FigureRect, QRectF(qMax(0., (available - width) / 2.), offset, width, height));
                 block.setLineHeight(offset + height + lineHeight - baseline, QTextBlockFormat::FixedHeight);
                 cursor.setBlockFormat(block);
@@ -1437,36 +1646,59 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 state.singleBreak = true;
                 if (codeNode.language.isEmpty()) state.previousMargin += 16;
             } else if (node.type == CMARK_NODE_PARAGRAPH && article.contents.contains(i)) {
-                // Render [[toc]] as clickable heading links.
+                // Render [[toc]] as numbered, underlined clickable heading links.
                 int minLevel = 6;
                 for (int hIdx : article.headings) minLevel = qMin(minLevel, article.nodes.at(hIdx).level);
+                QList<int> levelCounts(7, 0);
+                int prevLvl = minLevel;
                 for (int h = 0; h < article.headings.size(); ++h) {
                     const auto &hd = article.nodes.at(article.headings.at(h));
+                    const int rel = qBound(0, hd.level - minLevel, 5);
+                    if (hd.level < prevLvl) {
+                        for (int lv = rel + 1; lv < levelCounts.size(); ++lv) levelCounts[lv] = 0;
+                    }
+                    prevLvl = hd.level;
+                    const int ord = ++levelCounts[rel];
                     QTextBlockFormat tocFmt = block;
                     tocFmt.setTopMargin(h == 0 ? block.topMargin() : 2.0);
-                    tocFmt.setLeftMargin(baseLeft + qMax(0, hd.level - minLevel) * 18.0 + 12.0);
+                    tocFmt.setLeftMargin(baseLeft + rel * 24.0 + 36.0);
+                    tocFmt.setProperty(ListNumber, ord);
                     QTextCharFormat linkFmt = format;
                     linkFmt.setAnchor(true);
                     linkFmt.setAnchorHref("#" + hd.id);
                     linkFmt.setForeground(QColor(Theme::isDark() ? "#8cb4ff" : "#3567c7"));
                     if (h > 0) cursor.insertBlock(tocFmt, linkFmt);
                     else cursor.setBlockFormat(tocFmt);
+                    recordFirstPos();
+                    const int linkStart = cursor.position() - baseCharPos;
                     cursor.insertText(hd.text, linkFmt);
+                    info.localDecorations.append({linkStart, cursor.position() - baseCharPos, linkFmt.foreground().color(), false});
                 }
-                i = node.children.isEmpty() ? i : node.children.last();
-            } else if (node.type == CMARK_NODE_PARAGRAPH) {
-                for (const auto &cont : article.containers) {
-                    if (cont.kind.startsWith("alert-") && cont.blocks.contains(i)) {
-                        const auto [bg, bd] = readingAlertColors(cont.kind, Theme::isDark());
-                        block.setProperty(AlertBgColor, bg);
-                        block.setProperty(AlertBorderColor, bd);
-                        block.clearProperty(QuoteBorder);
-                        block.setLeftMargin(baseLeft + 14.0);
-                        block.setRightMargin(baseRight + 12.0);
-                        cursor.setBlockFormat(block);
-                        break;
+                while (!article.nodes.at(i).children.isEmpty()) i = article.nodes.at(i).children.last();
+            } else if (alertCont) {
+                if (alertCont->blocks.first() == i) {
+                    block.setTopMargin(qMax(block.topMargin(), 30.0));
+                    cursor.setBlockFormat(block);
+                    if (!alertCont->title.isEmpty()) {
+                        QTextCharFormat titleFmt = format;
+                        titleFmt.setFontWeight(QFont::Bold);
+                        titleFmt.setForeground(block.property(AlertBorderColor).value<QColor>());
+                        cursor.insertText(alertCont->title, titleFmt);
+                        cursor.insertText(QString(QChar::LineSeparator), format);
+                        stripNextAlertMarker = true;
                     }
+                } else {
+                    block.setTopMargin(6.0);
+                    cursor.setBlockFormat(block);
                 }
+                state.previousMargin = 22.0;
+                state.singleBreak = true;
+            } else if (inStepsContainer) {
+                if (block.hasProperty(StepNumber) && block.intProperty(StepNumber) > 1) {
+                    block.setTopMargin(qMax(block.topMargin(), 14.0));
+                    cursor.setBlockFormat(block);
+                }
+                state.singleBreak = true;
             }
             state.previousList = list;
             break;
@@ -1524,6 +1756,9 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
             auto block = cursor.blockFormat();
             if (!svgBytes.isEmpty()) block.setProperty(FigureSvgData, svgBytes);
             else block.setProperty(FigureImage, image);
+            if (format.isAnchor() && !format.anchorHref().isEmpty()) {
+                block.setProperty(FigureLink, format.anchorHref());
+            }
             const auto lineHeight = state.font.pixelSize() * state.spacing;
             const QFontMetricsF metrics(state.font);
             // Inline images sit on the baseline. Reserve the descent in device pixels.
@@ -1534,35 +1769,121 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
             block.setProperty(FigureRect, QRectF(0, offset, width, height));
             block.setLineHeight(offset + height + lineHeight - baseline, QTextBlockFormat::FixedHeight);
             cursor.setBlockFormat(block);
-            if (!imageInfo.label.isEmpty()) {
+            if (!imageInfo.label.isEmpty() && !format.isAnchor()) {
                 QTextBlockFormat caption;
                 caption.setLineHeight(state.font.pixelSize() * state.spacing, QTextBlockFormat::FixedHeight);
                 caption.setAlignment(Qt::AlignHCenter);
                 format.setForeground(QColor(Theme::isDark() ? "#aab6c4" : "#656d76"));
                 cursor.insertBlock(caption, format);
                 if (node.children.isEmpty()) cursor.insertText(imageInfo.label, format);
+            } else if (format.isAnchor()) {
+                while (!article.nodes.at(i).children.isEmpty()) i = article.nodes.at(i).children.last();
             }
             state.singleBreak = true;
             break;
         }
-        case CMARK_NODE_HTML_INLINE:
-            if (node.text.trimmed() != "<!-- more -->") {
-                const QString plain = stripHtmlToPlainText(node.text);
-                if (!plain.isEmpty()) cursor.insertText(plain, format);
+        case CMARK_NODE_HTML_INLINE: {
+            const QString rawTag = node.text.trimmed();
+            if (rawTag.startsWith("<!--")) break;
+            static const QRegularExpression brRe(R"(^<br\s*/?>$)", QRegularExpression::CaseInsensitiveOption);
+            if (brRe.match(rawTag).hasMatch()) {
+                cursor.insertText(QString(QChar::LineSeparator), format);
+                break;
             }
+            static const QRegularExpression closeTagRe(R"(^</([a-zA-Z]+)\s*>$)");
+            if (const auto cm = closeTagRe.match(rawTag); cm.hasMatch()) {
+                const QString name = cm.captured(1).toLower();
+                for (int k = static_cast<int>(htmlStack.size()) - 1; k >= 0; --k) {
+                    if (htmlStack[k].tag == name) {
+                        if (name == "kbd" && htmlStack[k].kbdStart >= 0 && baseCharPos >= 0) {
+                            const int endPos = cursor.position() - baseCharPos;
+                            if (endPos > htmlStack[k].kbdStart) {
+                                info.localDecorations.append({htmlStack[k].kbdStart, endPos, {}, true});
+                            }
+                            padAfter(cursor);
+                        }
+                        htmlStack.removeAt(k);
+                        rebuildActiveHtml();
+                        break;
+                    }
+                }
+                break;
+            }
+            static const QRegularExpression openTagRe(R"(^<([a-zA-Z]+)(\s[^>]*)?>$)");
+            if (const auto om = openTagRe.match(rawTag); om.hasMatch()) {
+                const QString name = om.captured(1).toLower();
+                const QString attrs = om.captured(2);
+                QTextCharFormat fmt;
+                int kbdStart = -1;
+                bool recognized = true;
+                if (name == "kbd") {
+                    padAfter(cursor);
+                    fmt.setFontFamilies({"Liberation Mono", "monospace"});
+                    fmt.setProperty(QTextFormat::FontPixelSize, qMax(11, qRound(state.font.pixelSize() * 0.85)));
+                    fmt.setForeground(QColor(Theme::isDark() ? "#e6edf3" : "#24292f"));
+                    if (baseCharPos >= 0) kbdStart = cursor.position() - baseCharPos;
+                } else if (name == "font") {
+                    static const QRegularExpression colorRe(R"re(\bcolor\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+)))re", QRegularExpression::CaseInsensitiveOption);
+                    if (const auto colM = colorRe.match(attrs); colM.hasMatch()) {
+                        const QString val = !colM.captured(1).isEmpty() ? colM.captured(1)
+                            : (!colM.captured(2).isEmpty() ? colM.captured(2) : colM.captured(3));
+                        const QColor c(val.trimmed());
+                        if (c.isValid()) fmt.setForeground(c);
+                    }
+                } else if (name == "b" || name == "strong") {
+                    fmt.setFontWeight(QFont::Bold);
+                } else if (name == "i" || name == "em") {
+                    fmt.setFontItalic(true);
+                } else if (name == "u") {
+                    fmt.setFontUnderline(true);
+                } else if (name == "s" || name == "del") {
+                    fmt.setFontStrikeOut(true);
+                } else if (name == "sup") {
+                    fmt.setVerticalAlignment(QTextCharFormat::AlignSuperScript);
+                } else if (name == "sub") {
+                    fmt.setVerticalAlignment(QTextCharFormat::AlignSubScript);
+                } else if (name == "mark") {
+                    fmt.setBackground(QColor(Theme::isDark() ? "#665c00" : "#fff3a3"));
+                } else {
+                    recognized = false;
+                }
+                if (recognized) {
+                    htmlStack.append({name, fmt, kbdStart});
+                    rebuildActiveHtml();
+                    break;
+                }
+            }
+            const QString plain = stripHtmlToPlainText(rawTag);
+            if (!plain.isEmpty()) cursor.insertText(plain, format);
             break;
+        }
         case CMARK_NODE_FOOTNOTE_REFERENCE:
         case CMARK_NODE_INLINE_FOOTNOTE:
             if (!node.url.isEmpty()) {
+                const QString num = node.url.mid(3);
+                auto blkFmt = cursor.blockFormat();
+                if (!blkFmt.hasProperty(AnchorTarget)) {
+                    blkFmt.setProperty(AnchorTarget, QStringLiteral("fnref-") + num);
+                    cursor.setBlockFormat(blkFmt);
+                }
                 auto fnFmt = format;
                 fnFmt.setVerticalAlignment(QTextCharFormat::AlignSuperScript);
                 fnFmt.setAnchor(true);
                 fnFmt.setAnchorHref(node.url);
                 fnFmt.setForeground(QColor(Theme::isDark() ? "#8cb4ff" : "#3567c7"));
-                cursor.insertText("[" + node.url.mid(3) + "]", fnFmt);
+                cursor.insertText("[" + num + "]", fnFmt);
+            }
+            if (node.type == CMARK_NODE_INLINE_FOOTNOTE) {
+                while (!article.nodes.at(i).children.isEmpty()) i = article.nodes.at(i).children.last();
             }
             break;
-        case CMARK_NODE_STRONG: format.setFontWeight(QFont::Bold); break;
+        case CMARK_NODE_STRONG:
+            format.setFontWeight(QFont::Bold);
+            if (accentNextStepTitle) {
+                format.setForeground(QColor(Theme::isDark() ? "#58a6ff" : "#2563eb"));
+                accentNextStepTitle = false;
+            }
+            break;
         case CMARK_NODE_EMPH: format.setFontItalic(true); break;
         case CMARK_NODE_STRIKETHROUGH: format.setFontStrikeOut(true); break;
         case CMARK_NODE_MARK:
@@ -1597,6 +1918,10 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
             }
             break;
         case CMARK_NODE_SOFTBREAK:
+            if (stripNextAlertMarker) {
+                stripNextAlertMarker = false;
+                break;
+            }
             cursor.insertText(QStringLiteral(" "), format);
             break;
         case CMARK_NODE_LINEBREAK:
@@ -1608,22 +1933,36 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
             format.setForeground(QColor(Theme::isDark() ? "#d05a6e" : "#cb1b45"));
             if (baseCharPos >= 0) {
                 info.localDecorations.append({cursor.position() - baseCharPos,
-                                              cursor.position() - baseCharPos + static_cast<int>(node.text.size()), {}});
+                                              cursor.position() - baseCharPos + static_cast<int>(node.text.size()), {}, false});
             }
             cursor.insertText(node.text, format);
             padAfter(cursor);
             break;
         case CMARK_NODE_TEXT: {
+            QString textChunk = node.text;
+            if (stripNextAlertMarker) {
+                static const QRegularExpression alertTagRe(R"(^\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*)", QRegularExpression::CaseInsensitiveOption);
+                if (const auto m = alertTagRe.match(textChunk); m.hasMatch()) {
+                    textChunk.remove(0, m.capturedLength());
+                    if (textChunk.isEmpty()) break;
+                    stripNextAlertMarker = false;
+                }
+            }
+            if (stripNextStepStar && textChunk.startsWith(u'★')) {
+                textChunk.remove(0, 1);
+                stripNextStepStar = false;
+                if (textChunk.isEmpty()) break;
+            }
             if (format.isAnchor() && baseCharPos >= 0) {
                 info.localDecorations.append({cursor.position() - baseCharPos,
-                                              cursor.position() - baseCharPos + static_cast<int>(node.text.size()),
-                                              format.foreground().color()});
+                                              cursor.position() - baseCharPos + static_cast<int>(textChunk.size()),
+                                              format.foreground().color(), false});
             }
-            auto matches = pictograph.globalMatch(node.text);
+            auto matches = pictograph.globalMatch(textChunk);
             qsizetype start = 0;
             while (matches.hasNext()) {
                 const auto match = matches.next();
-                cursor.insertText(node.text.mid(start, match.capturedStart() - start), format);
+                cursor.insertText(textChunk.mid(start, match.capturedStart() - start), format);
                 auto emoji = format;
                 auto bitmap = state.font;
                 const auto size = format.hasProperty(QTextFormat::FontPixelSize)
@@ -1635,7 +1974,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 cursor.insertText(match.captured(), emoji);
                 start = match.capturedEnd();
             }
-            cursor.insertText(node.text.mid(start), format);
+            cursor.insertText(textChunk.mid(start), format);
             break;
         }
         default:
@@ -1715,7 +2054,7 @@ void ReadingView::rebuildDecorations() {
         if (!firstBlock.isValid()) continue;
         const int base = firstBlock.position();
         for (const auto &dec : tb.localDecorations) {
-            decorations.append({base + dec.start, base + dec.end, dec.underline});
+            decorations.append({base + dec.start, base + dec.end, dec.underline, dec.kbd});
         }
     }
 }
@@ -1738,6 +2077,7 @@ bool ReadingView::tryIncrementalPatch(const ParsedArticle &article, const Render
     if (topBlocks_.isEmpty() || !collapsed_.isEmpty() || !(style == lastStyleKey_)) return false;
     if (article.nodes.isEmpty() || article.nodes.constFirst().children.isEmpty()) return false;
 
+    if (!article.footnotes.isEmpty()) return false;
     const auto &roots = article.nodes.constFirst().children;
     const int oldN = static_cast<int>(topBlocks_.size());
     const int newN = static_cast<int>(roots.size());
@@ -1811,7 +2151,7 @@ bool ReadingView::tryIncrementalPatch(const ParsedArticle &article, const Render
     const auto prevInteractive = interactivePlots_;
 
     ArticleRenderState state{*this, source_, article, lineStarts, dir, style.viewportWidth, padding, style.contentWidth,
-                             font, style.lineHeight, folding_, plantUml_, graphviz_, pyplotResults_,
+                             font, style.lineHeight, folding_, frontMatterExpanded_, plantUml_, graphviz_, pyplotResults_,
                              diagramCache_, imageCache, diagrams_, prevInteractive, interactivePlots_, diagramDrawCount_,
                              {}, prevTop.endMargin, prevTop.endHeading, prevTop.endSingleBreak, false, prevTop.endList};
 
@@ -1988,7 +2328,7 @@ void ReadingView::reflow() {
         frame.setBottomMargin(font.pixelSize() + (width() <= 500 ? 16 : 60));
 
         ArticleRenderState state{*this, source_, article, lineStarts, dir, layoutWidth_, padding, maxWidth,
-                                 font, spacing, folding_, plantUml_, graphviz_, pyplotResults_,
+                                 font, spacing, folding_, frontMatterExpanded_, plantUml_, graphviz_, pyplotResults_,
                                  diagramCache_, imageCache, diagrams_, prevInteractive, interactivePlots_, diagramDrawCount_,
                                  frame, 0, false, false, true, -1};
 
@@ -2007,6 +2347,80 @@ void ReadingView::reflow() {
                 for (int i = nodeStart; i < nodeEnd; ++i) {
                     if (article.nodes.at(i).type == CMARK_NODE_CODE_BLOCK) ++diagRunning;
                     if (article.nodes.at(i).isPyplot()) ++pyRunning;
+                }
+            }
+            if (!article.footnotes.isEmpty()) {
+                // Render horizontal separator + numbered footnotes section with clickable backlinks.
+                QTextBlockFormat sepBlock;
+                sepBlock.setProperty(RuleLine, true);
+                sepBlock.setTopMargin(24.0);
+                sepBlock.setLineHeight(font.pixelSize() * spacing, QTextBlockFormat::FixedHeight);
+                cursor.insertBlock(sepBlock, QTextCharFormat());
+
+                for (int f = 0; f < article.footnotes.size(); ++f) {
+                    const int targetIdx = article.footnotes.at(f);
+                    const int num = f + 1;
+                    QTextBlockFormat fnBlock;
+                    fnBlock.setProperty(ListNumber, num);
+                    fnBlock.setProperty(AnchorTarget, QStringLiteral("fn-%1").arg(num));
+                    fnBlock.setLeftMargin(32.0);
+                    fnBlock.setTopMargin(f == 0 ? 8.0 : 4.0);
+                    fnBlock.setLineHeight(font.pixelSize() * spacing, QTextBlockFormat::FixedHeight);
+                    QTextCharFormat baseFmt;
+                    cursor.insertBlock(fnBlock, baseFmt);
+
+                    // Collect subtree range for footnote definition or inline footnote.
+                    int subEnd = targetIdx + 1;
+                    while (subEnd < article.nodes.size()) {
+                        int cur = targetIdx;
+                        while (!article.nodes.at(cur).children.isEmpty()) cur = article.nodes.at(cur).children.last();
+                        subEnd = cur + 1;
+                        break;
+                    }
+                    QList<QTextCharFormat> fnFormats(subEnd - targetIdx, baseFmt);
+                    for (int idx = targetIdx; idx < subEnd; ++idx) {
+                        const auto &fnNode = article.nodes.at(idx);
+                        auto fmt = fnFormats.at(idx - targetIdx);
+                        switch (fnNode.type) {
+                        case CMARK_NODE_STRONG: fmt.setFontWeight(QFont::Bold); break;
+                        case CMARK_NODE_EMPH: fmt.setFontItalic(true); break;
+                        case CMARK_NODE_STRIKETHROUGH: fmt.setFontStrikeOut(true); break;
+                        case CMARK_NODE_LINK:
+                            fmt.setAnchor(true);
+                            fmt.setAnchorHref(fnNode.url);
+                            fmt.setForeground(QColor(Theme::isDark() ? "#8cb4ff" : "#3567c7"));
+                            break;
+                        case CMARK_NODE_CODE:
+                            fmt.setFontFamilies({"Liberation Mono", "monospace"});
+                            fmt.setForeground(QColor(Theme::isDark() ? "#d05a6e" : "#cb1b45"));
+                            cursor.insertText(fnNode.text, fmt);
+                            break;
+                        case CMARK_NODE_SOFTBREAK:
+                            cursor.insertText(QStringLiteral(" "), fmt);
+                            break;
+                        case CMARK_NODE_LINEBREAK:
+                            cursor.insertText(QString(QChar::LineSeparator), fmt);
+                            break;
+                        case CMARK_NODE_TEXT: {
+                            const int blkStart = cursor.position();
+                            cursor.insertText(fnNode.text, fmt);
+                            if (fmt.isAnchor()) {
+                                decorations.append({blkStart, cursor.position(), fmt.foreground().color(), false});
+                            }
+                            break;
+                        }
+                        default: break;
+                        }
+                        for (int ch : fnNode.children) {
+                            if (ch >= targetIdx && ch < subEnd) fnFormats[ch - targetIdx] = fmt;
+                        }
+                    }
+                    QTextCharFormat backFmt;
+                    backFmt.setAnchor(true);
+                    backFmt.setAnchorHref(QStringLiteral("#fnref-%1").arg(num));
+                    backFmt.setForeground(QColor(Theme::isDark() ? "#8cb4ff" : "#3567c7"));
+                    cursor.insertText(QStringLiteral(" "), baseFmt);
+                    cursor.insertText(QStringLiteral("\u21A9\uFE0E"), backFmt);
                 }
             }
         }
@@ -2048,6 +2462,18 @@ void ReadingView::reflow() {
             }
         }
         rebuildDecorations();
+        if (!article.footnotes.isEmpty()) {
+            for (auto block = document()->begin(); block.isValid(); block = block.next()) {
+                if (!block.blockFormat().stringProperty(AnchorTarget).startsWith(QLatin1String("fn-"))) continue;
+                for (auto it = block.begin(); !it.atEnd(); ++it) {
+                    const auto frag = it.fragment();
+                    if (frag.charFormat().isAnchor() && !frag.text().startsWith(QChar(0x21A9))) {
+                        decorations.append({frag.position(), frag.position() + frag.length(),
+                                            frag.charFormat().foreground().color(), false});
+                    }
+                }
+            }
+        }
         if (viewport()->width() == layoutWidth_) break;
     }
     for (auto it = imageCache.cbegin(); it != imageCache.cend(); ++it) {
@@ -2147,6 +2573,14 @@ void ReadingView::jumpToAnchor(const QString &id) {
     for (int i = 0; i < headings_.size(); ++i) {
         if (headings_.at(i).blockFormat().stringProperty(HeadingId) == id) {
             jumpToHeading(i);
+            return;
+        }
+    }
+    for (auto block = document()->begin(); block.isValid(); block = block.next()) {
+        if (block.blockFormat().stringProperty(AnchorTarget) == id) {
+            anchoredLine_ = -1;
+            const auto rect = document()->documentLayout()->blockBoundingRect(block);
+            verticalScrollBar()->setValue(qRound(rect.top()));
             return;
         }
     }
@@ -2326,10 +2760,27 @@ void ReadingView::mousePressEvent(QMouseEvent *event) {
         pressedLink_ = anchorAt(event->pos());
         const auto block = cursorForPosition(event->pos()).block();
         const auto style = block.blockFormat();
+        if (style.boolProperty(FrontMatterToggle)) {
+            frontMatterExpanded_ = !frontMatterExpanded_;
+            anchoredLine_ = -1;
+            reflow();
+            return;
+        }
         if (style.hasProperty(FigureSvgData) || style.hasProperty(FigureImage) || style.hasProperty(CodeText)) {
             const auto rect = document()->documentLayout()->blockBoundingRect(block);
             const auto box = style.property(FigureRect).toRectF().translated(rect.topLeft());
             if (box.contains(point)) {
+                if (style.hasProperty(FigureLink)) {
+                    const QString href = style.stringProperty(FigureLink);
+                    if (href.startsWith('#')) {
+                        jumpToAnchor(QUrl(href).fragment(QUrl::FullyDecoded));
+                    } else {
+                        const auto url = QUrl::fromLocalFile(directory_ + '/').resolved(QUrl(href));
+                        if (url.isLocalFile()) emit localLinkActivated(url);
+                        else if (url.scheme() == "http" || url.scheme() == "https" || url.scheme() == "mailto") QDesktopServices::openUrl(url);
+                    }
+                    return;
+                }
                 if (style.hasProperty(FigureSvgData)) {
                     const auto svgData = style.property(FigureSvgData).toByteArray();
                     const auto natural = svgNaturalSize(svgData);

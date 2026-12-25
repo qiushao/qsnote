@@ -25,6 +25,8 @@ enum BlockProperty {
     FigureImage,
     FigureSvgData,
     FigureRect,
+    FigureLink,
+    FigureTag,
     DiagramId,
     DiagramSize,
     RawCodeHeight,
@@ -38,12 +40,18 @@ enum BlockProperty {
     SourceLine,
     SourceLineOffset,
     HeadingId,
+    AnchorTarget,
     TaskChecked,
     MermaidSource,
     MathSource,
     RuleLine,
     AlertBgColor,
-    AlertBorderColor
+    AlertBorderColor,
+    StepNumber,
+    StepKey,
+    StepContinuation,
+    FrontMatterToggle,
+    FrontMatterBody
 };
 
 class ReadingView : public QTextEdit {
@@ -53,6 +61,7 @@ public:
         int start = 0;
         int end = 0;
         QColor underline;
+        bool kbd = false;
     };
     struct GraphicResult {
         QByteArray png;
@@ -203,6 +212,7 @@ private:
     std::optional<ParsedArticle> parsedArticle_;
     RenderStyleKey lastStyleKey_;
     bool folding_ = false;
+    bool frontMatterExpanded_ = false;
     void reveal(int line);
     void renderNextGraphic();
     void finishRender();

@@ -434,6 +434,7 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
         case CMARK_NODE_FORMULA_BLOCK: {
             auto wrap = add(parent, "div");
             renderMathImg(wrap, node.text, true, true);
+            if (!node.mathTag.isEmpty()) text(add(wrap, "span", "math-tag"), node.mathTag);
             break;
         }
         case CMARK_NODE_CODE_BLOCK: {

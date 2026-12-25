@@ -20,6 +20,7 @@ struct ArticleNode {
     QString title;
     QString id;
     QString language;
+    QString mathTag;
     int level = 0;
     int listStart = -1;
     bool tight = false;

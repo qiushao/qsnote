@@ -624,6 +624,15 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
         case CMARK_NODE_FORMULA_BLOCK: {
             item.math = ArticleNode::MathKind::Display;
             const auto raw = source.mid(item.start, item.end - item.start).trimmed();
+            static const QRegularExpression trailingTagRe(R"(\$\$[ \t]*\(([^()\n]+)\)[ \t]*$)");
+            if (const auto m = trailingTagRe.match(raw); m.hasMatch()) {
+                item.mathTag = '(' + m.captured(1).trimmed() + ')';
+            } else if (item.end >= 0 && item.end < source.size()) {
+                const int nl = static_cast<int>(source.indexOf('\n', item.end));
+                const QString tail = (nl >= 0 ? source.mid(item.end, nl - item.end) : source.mid(item.end)).trimmed();
+                static const QRegularExpression tailTagRe(R"(^\(([^()\n]+)\)$)");
+                if (const auto m = tailTagRe.match(tail); m.hasMatch()) item.mathTag = '(' + m.captured(1).trimmed() + ')';
+            }
             if (raw.startsWith("\\begin{")) {
                 const auto opening = raw.section('\n', 0, 0);
                 const auto closing = raw.section('\n', -1);
