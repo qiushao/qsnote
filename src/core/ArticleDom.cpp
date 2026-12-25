@@ -2,6 +2,7 @@
 #include "ArticleParser.h"
 #include "CodeSyntaxHighlighter.h"
 #include "GraphvizRenderer.h"
+#include "MathRenderer.h"
 
 #include <QCoreApplication>
 
@@ -111,7 +112,7 @@ void tableCells(const ParsedArticle &article, const ArticleNode &table, const QD
 }
 }
 
-QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const QJsonObject &plantUml, const QJsonObject &pyplot, const QJsonObject &graphviz) {
+QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const QJsonObject &plantUml, const QJsonObject &pyplot, const QJsonObject &graphviz, const QJsonObject &math) {
     QDomDocument document;
     auto root = document.createElement("article");
     root.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
@@ -162,7 +163,9 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
                 newline = false;
             } else {
                 const bool figure = node.children.size() == 1 && article.images.value(node.children.first()).figure;
-                element = add(parent, figure ? "figure" : "p");
+                const bool standaloneMath = node.children.size() == 1
+                    && nodes.at(node.children.first()).math == ArticleNode::MathKind::Display;
+                element = add(parent, figure ? "figure" : (standaloneMath ? "div" : "p"));
             }
             if (owner.checked && owner.children.first() == i) {
                 auto box = add(element, "input", "task-list-item-checkbox");
@@ -173,6 +176,19 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
             break;
         case CMARK_NODE_TABLE: tableCells(article, node, add(parent, "table"), parents); break;
         case CMARK_NODE_THEMATIC_BREAK: add(parent, "hr"); break;
+        case CMARK_NODE_FORMULA_BLOCK: {
+            const auto result = math.value(QStringLiteral("d\n") + node.text).toObject();
+            auto wrap = add(parent, "div");
+            auto image = add(wrap, "img", "math-display");
+            const int width = result.value("width").toInt();
+            const int height = result.value("height").toInt();
+            image.setAttribute("width", width);
+            image.setAttribute("height", height);
+            image.setAttribute("style", QStringLiteral("width: %1px;").arg(width));
+            image.setAttribute("alt", node.text);
+            image.setAttribute("src", "data:image/png;base64," + result.value("png").toString());
+            break;
+        }
         case CMARK_NODE_CODE_BLOCK: {
             // article.js allocates an ID for every fence, including plain code.
             ++diagramId_;
@@ -210,6 +226,20 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
                 }
                 break;
             }
+            if (node.isMathJax()) {
+                const auto tex = MathRenderer::stripDelimiters(node.text);
+                const auto result = math.value(QStringLiteral("d\n") + tex).toObject();
+                auto wrap = add(parent, "div");
+                auto image = add(wrap, "img", "math-display");
+                const int width = result.value("width").toInt();
+                const int height = result.value("height").toInt();
+                image.setAttribute("width", width);
+                image.setAttribute("height", height);
+                image.setAttribute("style", QStringLiteral("width: %1px;").arg(width));
+                image.setAttribute("alt", tex);
+                image.setAttribute("src", "data:image/png;base64," + result.value("png").toString());
+                break;
+            }
             if (!node.isPlantUml()) {
                 codeBlock(parent, node);
                 break;
@@ -242,9 +272,30 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
         case CMARK_NODE_EMPH: element = add(parent, "em"); break;
         case CMARK_NODE_STRIKETHROUGH: element = add(parent, "s"); break;
         case CMARK_NODE_MARK: element = add(parent, "mark"); break;
+        case CMARK_NODE_FORMULA_INLINE:
         case CMARK_NODE_CUSTOM_INLINE:
-            if (node.script == ArticleNode::Script::Normal) text(parent, node.text);
-            else text(add(parent, node.script == ArticleNode::Script::Superscript ? "sup" : "sub"), node.text);
+            if (node.math != ArticleNode::MathKind::None) {
+                const bool display = node.math == ArticleNode::MathKind::Display;
+                const auto result = math.value((display ? QStringLiteral("d\n") : QStringLiteral("i\n")) + node.text).toObject();
+                const bool standalone = display && owner.type == CMARK_NODE_PARAGRAPH && owner.children.size() == 1;
+                auto image = add(parent, "img", standalone ? "math-display" : "math-inline");
+                const int width = result.value("width").toInt();
+                const int height = result.value("height").toInt();
+                image.setAttribute("width", width);
+                image.setAttribute("height", height);
+                if (standalone) {
+                    image.setAttribute("style", QStringLiteral("width: %1px;").arg(width));
+                } else {
+                    const int descent = result.value("descent").toInt();
+                    image.setAttribute("style", QStringLiteral("width: %1px; vertical-align: -%2px;").arg(width).arg(descent));
+                }
+                image.setAttribute("alt", node.text);
+                image.setAttribute("src", "data:image/png;base64," + result.value("png").toString());
+            } else if (node.script == ArticleNode::Script::Normal) {
+                text(parent, node.text);
+            } else {
+                text(add(parent, node.script == ArticleNode::Script::Superscript ? "sup" : "sub"), node.text);
+            }
             break;
         case CMARK_NODE_LINK:
             element = add(parent, "a");

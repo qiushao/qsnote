@@ -40,7 +40,8 @@ private:
     bool renderFunctionPlot(const QVariantList &blocks, QJsonObject &diagrams, QString *error);
     bool renderFlowchart(const QVariantList &blocks, QJsonObject &diagrams, QString *error);
     bool renderWaveDrom(const QVariantList &blocks, QJsonObject &diagrams, QString *error);
-    QDomDocument renderNative(const ParsedArticle &article, const QJsonObject &plantUml, const QJsonObject &pyplot = {}, const QJsonObject &graphviz = {});
+    bool renderMath(const QList<QPair<bool, QString>> &formulas, QJsonObject &math, QString *error);
+    QDomDocument renderNative(const ParsedArticle &article, const QJsonObject &plantUml, const QJsonObject &pyplot = {}, const QJsonObject &graphviz = {}, const QJsonObject &math = {});
     int diagramId_ = 0;
     bool renderUncached(const QString &markdown, const QString &directory, QDomDocument &document, QString *error, bool &cacheable,
                         const QJsonObject *precomputedPlantUml = nullptr, const QJsonObject *precomputedPyplot = nullptr);

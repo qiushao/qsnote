@@ -8,7 +8,9 @@
 
 struct ArticleNode {
     enum class Script { Normal, Subscript, Superscript };
+    enum class MathKind { None, Inline, Display };
     Script script = Script::Normal;
+    MathKind math = MathKind::None;
     cmark_node_type type = CMARK_NODE_NONE;
     int start = -1;
     int end = -1;
@@ -55,6 +57,9 @@ struct ArticleNode {
     [[nodiscard]] bool isWaveDrom() const {
         return type == CMARK_NODE_CODE_BLOCK && (language == "wave" || language == "wavedrom");
     }
+    [[nodiscard]] bool isMathJax() const {
+        return type == CMARK_NODE_CODE_BLOCK && language == "mathjax";
+    }
 };
 
 struct ArticleImage {
@@ -88,4 +93,4 @@ struct ParsedArticle {
 };
 
 ParsedArticle parseArticleMarkdown(const QString &source);
-bool canRenderArticle(const QString &source, const ParsedArticle &article, bool allowPlantUml = false, bool allowPyplot = false, bool allowGraphviz = false, bool allowLayerArch = false, bool allowSimplePlot = false, bool allowFunctionPlot = false, bool allowFlowchart = false, bool allowWaveDrom = false, bool allowMarkmap = false, bool allowMermaid = false);
+bool canRenderArticle(const QString &source, const ParsedArticle &article, bool allowPlantUml = false, bool allowPyplot = false, bool allowGraphviz = false, bool allowLayerArch = false, bool allowSimplePlot = false, bool allowFunctionPlot = false, bool allowFlowchart = false, bool allowWaveDrom = false, bool allowMarkmap = false, bool allowMermaid = false, bool allowMath = false);

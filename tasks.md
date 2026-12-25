@@ -110,13 +110,10 @@
 
 未完成 / 受阻的 3 项：
 
-- [ ] **F09 数学公式（KaTeX）** — **受阻**
-  - **阻塞点**：
-    1. 仓库和系统里没有现成的跨平台离线 C++ TeX 排版库，Qt 自带富文本无法排版分式、矩阵、对齐环境。
-    2. 除排版引擎外，还需在 `ArticleParser` 补齐与 `article.js` 一致的 `$...$` 防误判消歧（避免把 `$5`、`${VAR}` 误认成公式），并在 `ReadingView` 实现行内公式基线对齐与查找去重。
-  - **解决方案**：
-    - **方案 A（彻底原生，推荐用于“完全去 WebEngine”路线）**：把 **MicroTeX**（MIT 许可、纯 C++、支持 Qt `QPainter` 绘制、可三平台静态编译）加一套开源 OpenType MATH 字体（如 Latin Modern Math，约 0.5–1 MiB）静态编入 `third_party/`；在 `ArticleParser` 补齐 `$...$` 消歧，按 `tests/perf/math_feasibility.py` 的 9 类基线样本逐类验收。
-    - **方案 B（务实降级）**：如果短期目标只是“普通笔记省内存”而不是立刻删掉 WebEngine，保持 KaTeX 按需懒加载回退（无公式笔记零开销），把精力先投给 E05/M2。
+- [x] **F09 数学公式（纯 C++ + KaTeX TTF 字体）** — **已完成**
+  - 新增纯 C++17 + Qt `QPainter` 盒模型公式排版引擎 [MathRenderer.h](src/core/MathRenderer.h) / [MathRenderer.cpp](src/core/MathRenderer.cpp)，内嵌 20 个 MIT 许可 KaTeX TTF 字体（[math-fonts.qrc](src/resources/math-fonts.qrc)，约 480 KB，并安装上游 LICENSE），支持行内/块级公式、分式、根式、上下标/限号、大型算子、伸缩定界符、矩阵/`cases`/`aligned`/`array` 环境、`\mathbb`/`\mathcal`/`\mathfrak`/`\mathsf`/`\mathtt`/`\mathbf`/`\text{中文}`、重音/上下括号与 `\color`/`\textcolor`/`\colorbox`/`\boxed`。
+  - 全链路接入：[ArticleParser.cpp](src/core/ArticleParser.cpp) 支持 `CMARK_NODE_FORMULA_BLOCK` / `CMARK_NODE_FORMULA_INLINE` / `\(...\)` / `\[...\]` / `mathjax` 代码块与 `$5`、`${VAR}` 单美元消歧；[ArticleDom.cpp](src/core/ArticleDom.cpp) / [ArticleRenderer.cpp](src/core/ArticleRenderer.cpp) 原生离线导出（缓存升至 `article-v7`）；[InplacePreview.cpp](src/ui/InplacePreview.cpp) 原生就地公式卡片（0 WebEngine 页）；[ReadingView.cpp](src/ui/ReadingView.cpp) 块级居中公式与 `QTextObjectInterface` 行内基线对齐及查找单次匹配。
+  - 验收：`tests/perf/math_feasibility.py` 9 类样本全部 `page=False`（错误用例保留 `KaTeX parse error` 提示）；`tabs-math-8` 8 标签总内存降至 **38.4 MiB**、**0 WebEngine 进程**（`readyMs 192`、`firstEditMs 10.3 ms`）；`editor_replay`、`web_preview`、`inplace_preview`、`preview_cycles`、`article_export`、`chm_export`、`render_docs`（7/7）及 Release clang-tidy `qsnote` + `qsnote_user_docs` 全通过。归档见 `tests/perf/results/F09-3c4f91e-linux/`。
 - [ ] **F10 Markmap** — **部分完成**
   - [x] **F10a–F10e**：已完成三端原生支持 `classic` / `cards` 主题、普通标题和列表树、整节点粗/斜体、静态 HTTP(S) 链接快照，以及阅读下的折叠动画、拖拽、滚轮透传与复制另存。
   - **未完成与阻塞点**：节点内局部混合富文本（如一句话里只加粗某几个字）、阅读模式点击链接跳转、其他主题与 frontmatter 选项、节点内嵌复杂 Markdown/HTML 尚未支持，目前回退 `markmap.min.js`。
@@ -165,11 +162,11 @@
 
 ## H · 解除依赖和发布验收（全部受阻于前置清零）
 
-- [ ] **H01 核实旧入口清零** — **受阻**
-  - **阻塞点**：当前生产代码仅剩 2 处 WebEngine 依赖未清零——① 数学公式（待 **F09**）；② 电子书显示与搜索（待 **G05b/G06**）。
+- [ ] **H01 核实旧入口清零** — **进行中**
+  - **剩余阻塞点**：当前生产代码仅剩 1 处核心 WebEngine 依赖未清零——电子书显示与搜索（待 **G05b/G06**），其余零散回退（容器/TOC/脚注/安全 HTML）将在 H01 一并收口为原生实现。
   - **推进路线**：
-    - **第一步（已完成）**：**G08b + E05 + B05 + M2 + G07b + G01b** 全部落地验收。
-    - **第二步（当前推进，彻底去 WebEngine）**：依次落地 **F09 → G05b/G06 → H01–H06**，彻底删除 WebEngine 依赖后再继续 **F10/F11** 语法增强。
+    - **第一步（已完成）**：**G08b + E05 + B05 + M2 + G07b + G01b + F09** 全部落地验收。
+    - **第二步（当前推进，彻底去 WebEngine）**：依次落地 **G05b/G06 → H01–H03**，彻底删除 WebEngine 依赖后再继续 **F10/F11** 语法增强。
 - [ ] **H02 验证无 WebEngine 构建**：*依赖 H01*。剥离两级 CMake、源码、qrc、翻译和基准测试中的 WebEngine/WebChannel 引用。
 - [ ] **H03 干净环境构建与离线帮助**：*依赖 H02*。在未装 WebEngine 开发包的环境跑通 clang-tidy 构建、`--render-docs` 离线帮助生成，并更新 `scripts/check-package.py`。
 - [ ] **H04 Linux 打包验收**：*依赖 H03*。更新 Linux CI 和 CPack，核验 DEB、`readelf`/`ldd`、干净安装依赖和真机窗口。

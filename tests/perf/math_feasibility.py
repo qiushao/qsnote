@@ -81,11 +81,12 @@ if __name__ == "__main__":
                     png = base64.b64decode(img.get("src").split(",")[1])
                     im = Image.open(BytesIO(png))
                     imgs.append({"class": cls, "logical": [lw, lh], "pixel": list(im.size)})
-                    if backend == "web":
-                        (folder / f"{name}-{idx}.png").write_bytes(png)
+                    (folder / f"{name}-{idx}.png").write_bytes(png)
             print(f"{backend}\t{name}\tstrict(ok={s['ok']},page={s['page']})\tloose(ok={l['ok']},page={l['page']})\timgs={imgs}", flush=True)
-            # Every math sample currently falls back to WebEngine even in native mode.
-            assert s["page"] is True and l["page"] is True, (backend, name, s["page"], l["page"])
+            if backend == "web":
+                assert s["page"] is True and l["page"] is True, (backend, name, s["page"], l["page"])
+            else:
+                assert s["page"] is False and l["page"] is False, (backend, name, s["page"], l["page"])
             if name == "err-unknown":
                 assert not s["ok"] and not l["ok"] and "KaTeX" in s["output"], (backend, name, s["output"], l["output"])
             else:

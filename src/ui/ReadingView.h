@@ -37,6 +37,7 @@ enum BlockProperty {
     HeadingId,
     TaskChecked,
     MermaidSource,
+    MathSource,
     RuleLine
 };
 

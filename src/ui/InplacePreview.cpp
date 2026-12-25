@@ -14,6 +14,7 @@
 #include "core/MermaidGanttRenderer.h"
 #include "core/MermaidPieRenderer.h"
 #include "core/MermaidXYChartRenderer.h"
+#include "core/MathRenderer.h"
 #include "core/MathStylesheet.h"
 #include "core/PlantUmlRenderer.h"
 #include "core/PlotRenderer.h"
@@ -323,6 +324,34 @@ InplacePreview::Image InplacePreview::diagramCard(const Request &request) const 
     return paint(MarkmapRenderer(request.text));
 }
 
+InplacePreview::Image InplacePreview::mathCard(const Request &request) const {
+    const QString tex = request.language == "mathjax" ? MathRenderer::stripDelimiters(request.text) : request.text;
+    const qreal fontSize = renderStyle_.value("fontSize").toDouble(16.0) * (request.display ? 1.15 : 1.0);
+    const QColor fg(renderStyle_.value("color").toString());
+    const qreal scale = renderStyle_.value("scale").toDouble(1.0) * 2.0;
+    const auto result = MathRenderer::render(tex, request.display, fontSize, fg, scale);
+    if (result.isValid()) {
+        return {QPixmap::fromImage(result.image),
+                QSize(qCeil(result.logicalSize.width()), qCeil(result.logicalSize.height()))};
+    }
+    // Render parse error natively in red so incomplete typing never wakes WebEngine.
+    const QString msg = result.error.isEmpty() ? QStringLiteral("Math error") : result.error;
+    QFont errFont(renderStyle_.value("fontFamily").toString());
+    errFont.setPixelSize(qMax(11, qRound(renderStyle_.value("fontSize").toDouble(14.0) * 0.85)));
+    const QFontMetricsF fm(errFont);
+    const int w = qBound(40, qCeil(fm.horizontalAdvance(msg)) + 12, qMax(120, graphWidth()));
+    const int h = qMax(20, qCeil(fm.height()) + 8);
+    QImage img(QSize(qCeil(w * scale), qCeil(h * scale)), QImage::Format_ARGB32_Premultiplied);
+    img.setDevicePixelRatio(scale);
+    img.fill(Qt::transparent);
+    QPainter p(&img);
+    p.setFont(errFont);
+    p.setPen(QColor("#b42318"));
+    p.drawText(QRectF(6, 4, w - 12, h - 8), Qt::AlignVCenter | Qt::AlignLeft, msg);
+    p.end();
+    return {QPixmap::fromImage(std::move(img)), QSize(w, h)};
+}
+
 InplacePreview::Image InplacePreview::metadataCard() const {
     const qreal scale = editor_->devicePixelRatioF() * 2;
     const qreal pixels = editor_->editorFontPointSize() * editor_->logicalDpiY() / 72.0 * 0.88;
@@ -420,13 +449,15 @@ void InplacePreview::update(const QVector<QSharedPointer<const vte::Preview>> &p
         };
         const bool article = request.language == "toc" || request.language == "alert" || request.language == "steps";
         const bool diagram = request.language == "markmap" || request.language == "mermaid";
-        const bool card = article || diagram || request.language == "frontmatter" || request.language == "indentedcode" || request.language == "codeblock";
+        const bool math = request.language == "math" || request.language == "mathjax";
+        const bool card = article || diagram || math || request.language == "frontmatter" || request.language == "indentedcode" || request.language == "codeblock";
         request.key = (card ? "qt-v1-" : "renderer-v1-") + digest;
         const auto *image = cached(request.key);
         Image painted;
         if (card && !image) {
             if (article) painted = articleCard(request);
             else if (diagram) painted = diagramCard(request);
+            else if (math) painted = mathCard(request);
             else painted = request.language == "frontmatter" ? metadataCard() : codeCard(request);
             if (painted.pixmap.isNull()) {
                 request.key = "web-v1-" + digest;

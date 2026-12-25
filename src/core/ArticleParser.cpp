@@ -1,6 +1,7 @@
 #include "ArticleParser.h"
 #include "CodeSyntaxHighlighter.h"
 #include "MarkmapRenderer.h"
+#include "MathRenderer.h"
 #include "../../third_party/vtextedit/src/markdowneditor/cmarkadapter.h"
 
 #include <QFile>
@@ -197,6 +198,334 @@ void expandInlineText(ParsedArticle &article, cmark_node *node, int parent, cons
     if (cursor < raw.size()) append(parent, cursor, int(raw.size()), CMARK_NODE_TEXT);
 }
 
+struct MathSpan {
+    int start = 0;
+    int end = 0;
+    ArticleNode::MathKind kind = ArticleNode::MathKind::Inline;
+    QString tex;
+};
+
+bool isEscapedAt(const QString &src, int pos) {
+    int slashes = 0;
+    for (int i = pos - 1; i >= 0 && src.at(i) == '\\'; --i) ++slashes;
+    return (slashes % 2) == 1;
+}
+
+QList<MathSpan> scanMathSpans(const QString &source, int rangeStart, int rangeEnd,
+                              const QList<QPair<int, int>> &forbidden) {
+    QList<MathSpan> spans;
+    auto inForbidden = [&](int pos) -> int {
+        for (const auto &[fs, fe] : forbidden) {
+            if (pos >= fs && pos < fe) return fe;
+        }
+        return -1;
+    };
+    auto overlapsForbidden = [&](int s, int e) -> bool {
+        for (const auto &[fs, fe] : forbidden) {
+            if (s < fe && fs < e) return true;
+        }
+        return false;
+    };
+
+    static const QRegularExpression shellVarRe(R"(^\{[A-Za-z_][A-Za-z0-9_]*\})");
+    int i = rangeStart;
+    while (i < rangeEnd) {
+        if (const int skipTo = inForbidden(i); skipTo > i) {
+            i = skipTo;
+            continue;
+        }
+        const QChar ch = source.at(i);
+        // 1. Display $$...$$
+        if (ch == '$' && i + 1 < rangeEnd && source.at(i + 1) == '$' && !isEscapedAt(source, i)) {
+            int j = i + 2;
+            int close = -1;
+            while (j + 1 < rangeEnd) {
+                if (source.at(j) == '$' && source.at(j + 1) == '$' && !isEscapedAt(source, j)) {
+                    close = j;
+                    break;
+                }
+                ++j;
+            }
+            if (close > i + 2 && !overlapsForbidden(i, close + 2)) {
+                const auto inner = source.mid(i + 2, close - (i + 2)).trimmed();
+                if (!inner.isEmpty()) {
+                    spans.append({i, close + 2, ArticleNode::MathKind::Display, inner});
+                    i = close + 2;
+                    continue;
+                }
+            }
+            i += 2;
+            continue;
+        }
+        // 2. Display \[...\]
+        if (ch == '\\' && i + 1 < rangeEnd && source.at(i + 1) == '[' && !isEscapedAt(source, i)) {
+            int j = i + 2;
+            int close = -1;
+            while (j + 1 < rangeEnd) {
+                if (source.at(j) == '\\' && source.at(j + 1) == ']' && !isEscapedAt(source, j)) {
+                    close = j;
+                    break;
+                }
+                ++j;
+            }
+            if (close > i + 2 && !overlapsForbidden(i, close + 2)) {
+                const auto inner = source.mid(i + 2, close - (i + 2)).trimmed();
+                if (!inner.isEmpty()) {
+                    spans.append({i, close + 2, ArticleNode::MathKind::Display, inner});
+                    i = close + 2;
+                    continue;
+                }
+            }
+            i += 2;
+            continue;
+        }
+        // 3. Inline \(...\)
+        if (ch == '\\' && i + 1 < rangeEnd && source.at(i + 1) == '(' && !isEscapedAt(source, i)) {
+            int j = i + 2;
+            int close = -1;
+            while (j + 1 < rangeEnd) {
+                if (source.at(j) == '\\' && source.at(j + 1) == ')' && !isEscapedAt(source, j)) {
+                    close = j;
+                    break;
+                }
+                ++j;
+            }
+            if (close > i + 2 && !overlapsForbidden(i, close + 2)) {
+                const auto inner = source.mid(i + 2, close - (i + 2)).trimmed();
+                if (!inner.isEmpty()) {
+                    spans.append({i, close + 2, ArticleNode::MathKind::Inline, inner});
+                    i = close + 2;
+                    continue;
+                }
+            }
+            i += 2;
+            continue;
+        }
+        // 4. Inline $...$ with strict disambiguation (matches article.js + texmath)
+        if (ch == '$' && !isEscapedAt(source, i) && i + 1 < rangeEnd && source.at(i + 1) != '$'
+            && !source.at(i + 1).isSpace()) {
+            int j = i + 1;
+            int close = -1;
+            while (j < rangeEnd) {
+                if (source.at(j) == '$' && !isEscapedAt(source, j)) {
+                    close = j;
+                    break;
+                }
+                ++j;
+            }
+            if (close > i + 1 && !source.at(close - 1).isSpace() && !overlapsForbidden(i, close + 1)) {
+                const bool followedByDigit = (close + 1 < rangeEnd && source.at(close + 1).isDigit());
+                const bool followedByShellVar = shellVarRe.match(source.mid(close + 1, qMin(64, rangeEnd - (close + 1)))).hasMatch();
+                if (!followedByDigit && !followedByShellVar) {
+                    const auto inner = source.mid(i + 1, close - (i + 1));
+                    if (MathRenderer::validate(inner)) {
+                        spans.append({i, close + 1, ArticleNode::MathKind::Inline, inner});
+                        i = close + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+        ++i;
+    }
+    return spans;
+}
+
+void resolveMathInContainer(ParsedArticle &article, int containerIdx, const QString &source,
+                            QList<int> &references) {
+    const auto &container = article.nodes.at(containerIdx);
+    if (container.start < 0 || container.end <= container.start || container.end > source.size()) return;
+    const auto raw = source.mid(container.start, container.end - container.start);
+    if (!raw.contains('$') && !raw.contains("\\(") && !raw.contains("\\[") && !raw.contains("\\begin{")) return;
+
+    // Check standalone raw \begin{env}...\end{env} display paragraph
+    if (container.type == CMARK_NODE_PARAGRAPH) {
+        const auto trimmed = raw.trimmed();
+        static const QRegularExpression rawEnvRe(R"(^\\begin\{([A-Za-z*]+)\}[\s\S]*\\end\{\1\}$)");
+        if (rawEnvRe.match(trimmed).hasMatch()) {
+            const int base = containerIdx + 1;
+            article.nodes.resize(base);
+            article.nodes[containerIdx].children = {base};
+            auto &mathNode = article.nodes.emplaceBack();
+            mathNode.type = CMARK_NODE_CUSTOM_INLINE;
+            mathNode.math = ArticleNode::MathKind::Display;
+            mathNode.start = container.start;
+            mathNode.end = container.end;
+            mathNode.text = trimmed;
+            return;
+        }
+    }
+
+    // Collect atomic non-math ranges (inline code, images, explicit markdown links, raw HTML)
+    QList<QPair<int, int>> forbidden;
+    for (int i = containerIdx + 1; i < article.nodes.size(); ++i) {
+        const auto &n = article.nodes.at(i);
+        if (n.start < 0 || n.end <= n.start) continue;
+        if (n.type == CMARK_NODE_CODE || n.type == CMARK_NODE_IMAGE || n.type == CMARK_NODE_HTML_INLINE
+            || (n.type == CMARK_NODE_LINK && (source.at(n.start) == '[' || source.at(n.start) == '<'))) {
+            forbidden.append({n.start, n.end});
+        }
+    }
+
+    const auto spans = scanMathSpans(source, container.start, container.end, forbidden);
+    if (spans.isEmpty()) return;
+
+    // Standalone display math paragraph (e.g. \[ ... \] spanning multiple lines).
+    if (container.type == CMARK_NODE_PARAGRAPH && spans.size() == 1
+        && spans.constFirst().kind == ArticleNode::MathKind::Display
+        && source.mid(container.start, spans.constFirst().start - container.start).trimmed().isEmpty()
+        && source.mid(spans.constFirst().end, container.end - spans.constFirst().end).trimmed().isEmpty()) {
+        const int base = containerIdx + 1;
+        article.nodes.resize(base);
+        article.nodes[containerIdx].children = {base};
+        auto &mathNode = article.nodes.emplaceBack();
+        mathNode.type = CMARK_NODE_CUSTOM_INLINE;
+        mathNode.math = ArticleNode::MathKind::Display;
+        mathNode.start = spans.constFirst().start;
+        mathNode.end = spans.constFirst().end;
+        mathNode.text = spans.constFirst().tex;
+        return;
+    }
+
+    // Snapshot original descendants [containerIdx + 1 .. end) and rebuild in strict DFS order.
+    const int base = containerIdx + 1;
+    const QList<ArticleNode> oldNodes = article.nodes.mid(base);
+    const auto oldRootChildren = article.nodes.at(containerIdx).children;
+
+    QList<ArticleNode> rebuilt;
+    QHash<int, int> oldToNew;
+    auto copySubtree = [&](int oldIdx) -> int {
+        // Iterative DFS copy of an untouched subtree from oldNodes into rebuilt.
+        struct Frame {
+            int oldIdx;
+            int newIdx;
+            int nextChild;
+        };
+        const int rootNew = base + static_cast<int>(rebuilt.size());
+        rebuilt.append(oldNodes.at(oldIdx - base));
+        rebuilt.last().children.clear();
+        oldToNew.insert(oldIdx, rootNew);
+        QList<Frame> stack{{oldIdx, rootNew, 0}};
+        while (!stack.isEmpty()) {
+            auto &top = stack.last();
+            const auto &origChildren = oldNodes.at(top.oldIdx - base).children;
+            if (top.nextChild >= origChildren.size()) {
+                stack.removeLast();
+                continue;
+            }
+            const int childOld = origChildren.at(top.nextChild++);
+            const int childNew = base + static_cast<int>(rebuilt.size());
+            rebuilt.append(oldNodes.at(childOld - base));
+            rebuilt.last().children.clear();
+            oldToNew.insert(childOld, childNew);
+            rebuilt[top.newIdx - base].children.append(childNew);
+            stack.append({childOld, childNew, 0});
+        }
+        return rootNew;
+    };
+
+    auto appendTextNode = [&](int s, int e) -> int {
+        if (e <= s) return -1;
+        const int idx = base + static_cast<int>(rebuilt.size());
+        auto &n = rebuilt.emplaceBack();
+        n.type = CMARK_NODE_TEXT;
+        n.start = s;
+        n.end = e;
+        n.text = source.mid(s, e - s);
+        return idx;
+    };
+
+    auto appendMathNode = [&](const MathSpan &span) -> int {
+        const int idx = base + static_cast<int>(rebuilt.size());
+        auto &n = rebuilt.emplaceBack();
+        n.type = CMARK_NODE_CUSTOM_INLINE;
+        n.math = span.kind;
+        n.start = span.start;
+        n.end = span.end;
+        n.text = span.tex;
+        return idx;
+    };
+
+    QList<int> newRootChildren;
+    int spanIdx = 0;
+    int emittedUpTo = container.start;
+    for (int childOld : oldRootChildren) {
+        const auto &child = oldNodes.at(childOld - base);
+        if (child.start < 0 || child.end <= child.start) {
+            // Preserve softbreaks/linebreaks only if outside active math span.
+            if (spanIdx < spans.size() && emittedUpTo > spans.at(spanIdx).start && emittedUpTo < spans.at(spanIdx).end) {
+                continue;
+            }
+            newRootChildren.append(copySubtree(childOld));
+            continue;
+        }
+        int curPos = qMax(child.start, emittedUpTo);
+        if (curPos >= child.end) continue;
+
+        // Advance past spans that already ended before this child.
+        while (spanIdx < spans.size() && spans.at(spanIdx).end <= curPos) ++spanIdx;
+
+        if (spanIdx >= spans.size() || spans.at(spanIdx).start >= child.end) {
+            if (curPos == child.start) {
+                newRootChildren.append(copySubtree(childOld));
+            } else {
+                if (const int t = appendTextNode(curPos, child.end); t >= 0) newRootChildren.append(t);
+            }
+            emittedUpTo = child.end;
+            continue;
+        }
+
+        // One or more math spans intersect [curPos, child.end).
+        while (curPos < child.end && spanIdx < spans.size() && spans.at(spanIdx).start < child.end) {
+            const auto &sp = spans.at(spanIdx);
+            if (sp.start > curPos) {
+                if (const int t = appendTextNode(curPos, sp.start); t >= 0) newRootChildren.append(t);
+            }
+            if (emittedUpTo <= sp.start) {
+                newRootChildren.append(appendMathNode(sp));
+            }
+            emittedUpTo = qMax(emittedUpTo, sp.end);
+            curPos = emittedUpTo;
+            if (sp.end <= child.end) ++spanIdx;
+            else break;
+        }
+        if (curPos < child.end) {
+            if (const int t = appendTextNode(curPos, child.end); t >= 0) newRootChildren.append(t);
+            emittedUpTo = child.end;
+        }
+    }
+    while (spanIdx < spans.size()) {
+        if (emittedUpTo <= spans.at(spanIdx).start) {
+            newRootChildren.append(appendMathNode(spans.at(spanIdx)));
+            emittedUpTo = spans.at(spanIdx).end;
+        }
+        ++spanIdx;
+    }
+
+    article.nodes.resize(base);
+    article.nodes.append(rebuilt);
+    article.nodes[containerIdx].children = newRootChildren;
+
+    auto remapList = [&](QList<int> &list) {
+        QList<int> out;
+        out.reserve(list.size());
+        for (int idx : list) {
+            if (idx < base) out.append(idx);
+            else if (oldToNew.contains(idx)) out.append(oldToNew.value(idx));
+        }
+        list = std::move(out);
+    };
+    remapList(article.resources);
+    remapList(article.markers);
+    remapList(references);
+    QHash<int, ArticleImage> newImages;
+    for (auto it = article.images.cbegin(); it != article.images.cend(); ++it) {
+        if (it.key() < base) newImages.insert(it.key(), it.value());
+        else if (oldToNew.contains(it.key())) newImages.insert(oldToNew.value(it.key()), it.value());
+    }
+    article.images = std::move(newImages);
+}
+
 void resolveFootnotes(ParsedArticle &article, const QHash<QString, int> &definitions, const QList<int> &references) {
     QHash<int, int> numbers;
     QHash<int, int> counts;
@@ -234,8 +563,16 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
     QHash<QString, int> definitions;
     QList<int> references;
     for (auto event = cmark_iter_next(it); event != CMARK_EVENT_DONE; event = cmark_iter_next(it)) {
-        if (event != CMARK_EVENT_ENTER) continue;
         auto *node = cmark_iter_get_node(it);
+        if (event == CMARK_EVENT_EXIT) {
+            const auto type = cmark_node_get_type(node);
+            if ((type == CMARK_NODE_PARAGRAPH || type == CMARK_NODE_HEADING || type == CMARK_NODE_TABLE_CELL)
+                && indices.contains(node)) {
+                resolveMathInContainer(article, indices.value(node), source, references);
+            }
+            continue;
+        }
+        if (event != CMARK_EVENT_ENTER) continue;
         const int index = int(article.nodes.size());
         if (auto *parent = cmark_node_parent(node)) article.nodes[indices.value(parent)].children.append(index);
         if (cmark_node_first_child(node)) indices.insert(node, index);
@@ -284,6 +621,36 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
             if (cmark_node_get_list_type(node) == CMARK_ORDERED_LIST) item.listStart = cmark_node_get_list_start(node);
             item.tight = cmark_node_get_list_tight(node);
             break;
+        case CMARK_NODE_FORMULA_BLOCK: {
+            item.math = ArticleNode::MathKind::Display;
+            const auto raw = source.mid(item.start, item.end - item.start).trimmed();
+            if (raw.startsWith("\\begin{")) {
+                const auto opening = raw.section('\n', 0, 0);
+                const auto closing = raw.section('\n', -1);
+                const int endPos = static_cast<int>(closing.indexOf("\\end{"));
+                item.text = opening + '\n' + item.text;
+                if (endPos >= 0) item.text += closing.mid(endPos);
+            }
+            item.text = item.text.trimmed();
+            break;
+        }
+        case CMARK_NODE_FORMULA_INLINE: {
+            const auto raw = source.mid(item.start, item.end - item.start);
+            const bool isDouble = raw.startsWith("$$") && raw.endsWith("$$") && raw.size() >= 4;
+            if (!isDouble) {
+                static const QRegularExpression shellVarRe(R"(^\{[A-Za-z_][A-Za-z0-9_]*\})");
+                const bool followedByDigit = (item.end < source.size() && source.at(item.end).isDigit());
+                const bool followedByShellVar = shellVarRe.match(source.mid(item.end, qMin(64, static_cast<int>(source.size()) - item.end))).hasMatch();
+                if (followedByDigit || followedByShellVar || !MathRenderer::validate(item.text)) {
+                    item.type = CMARK_NODE_TEXT;
+                    item.text = raw;
+                    break;
+                }
+            }
+            item.math = isDouble ? ArticleNode::MathKind::Display : ArticleNode::MathKind::Inline;
+            item.text = item.text.trimmed();
+            break;
+        }
         case CMARK_NODE_CODE_BLOCK:
             item.language = QString::fromUtf8(cmark_node_get_fence_info(node));
             if (item.isMermaid()) {
@@ -348,10 +715,10 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
     return article;
 }
 
-bool canRenderArticle(const QString &source, const ParsedArticle &article, bool allowPlantUml, bool allowPyplot, bool allowGraphviz, bool allowLayerArch, bool allowSimplePlot, bool allowFunctionPlot, bool allowFlowchart, bool allowWaveDrom, bool allowMarkmap, bool allowMermaid) {
+bool canRenderArticle(const QString &source, const ParsedArticle &article, bool allowPlantUml, bool allowPyplot, bool allowGraphviz, bool allowLayerArch, bool allowSimplePlot, bool allowFunctionPlot, bool allowFlowchart, bool allowWaveDrom, bool allowMarkmap, bool allowMermaid, bool allowMath) {
     // Decide for the whole document before running any graphics or external tools.
-    // KaTeX distinguishes ambiguous dollars, and markdown-it also recognizes raw TeX.
-    if (source.contains('$') || source.contains("\\(") || source.contains("\\[") || source.contains(":::")
+    if ((!allowMath && (source.contains('$') || source.contains("\\(") || source.contains("\\[")))
+        || source.contains(":::")
         || source.contains(QChar::Null) || !article.containers.isEmpty() || !article.contents.isEmpty()) return false;
     for (const auto &node : article.nodes) {
         switch (node.type) {
@@ -410,6 +777,10 @@ bool canRenderArticle(const QString &source, const ParsedArticle &article, bool 
                 if (!allowMermaid) return false;
                 break;
             }
+            if (node.isMathJax()) {
+                if (!allowMath) return false;
+                break;
+            }
             if (!CodeSyntaxHighlighter::supportsLanguage(node.language)) return false;
             break;
         case CMARK_NODE_TEXT:
@@ -440,7 +811,12 @@ bool canRenderArticle(const QString &source, const ParsedArticle &article, bool 
         case CMARK_NODE_STRONG:
         case CMARK_NODE_STRIKETHROUGH:
         case CMARK_NODE_MARK:
+        case CMARK_NODE_FORMULA_BLOCK:
+        case CMARK_NODE_FORMULA_INLINE:
+            if (!allowMath) return false;
+            break;
         case CMARK_NODE_CUSTOM_INLINE:
+            if (node.math != ArticleNode::MathKind::None && !allowMath) return false;
             break;
         default:
             return false;

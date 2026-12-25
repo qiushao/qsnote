@@ -14,6 +14,7 @@
 #include "MermaidGanttRenderer.h"
 #include "MermaidPieRenderer.h"
 #include "MermaidXYChartRenderer.h"
+#include "MathRenderer.h"
 #include "MathStylesheet.h"
 #include "PlantUmlRenderer.h"
 #include "PyplotRenderer.h"
@@ -195,7 +196,7 @@ QByteArray ArticleRenderer::cacheKey(const QString &markdown, bool native) const
     QByteArray style;
     QDataStream stream(&style, QIODevice::WriteOnly);
     stream.setVersion(QDataStream::Qt_6_0);
-    stream << QByteArrayLiteral("article-v6") << QByteArray(APP_VERSION) << native << rendererFingerprint()
+    stream << QByteArrayLiteral("article-v7") << QByteArray(APP_VERSION) << native << rendererFingerprint()
            << QGuiApplication::font() << foreground_ << strict_;
     QCryptographicHash hash(QCryptographicHash::Sha256);
     hash.addData(style);
@@ -210,7 +211,7 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
     bool cacheable = !markdown.contains("plantuml", Qt::CaseInsensitive) && !markdown.contains("puml", Qt::CaseInsensitive) && !markdown.contains("pyplot", Qt::CaseInsensitive);
     const auto path = cachePath(documentId);
     const auto article = parseArticleMarkdown(markdown);
-    bool native = canRenderArticle(markdown, article, true, true, !DiagramRuntime::graphviz().isEmpty(), true, true, true, true, true, true, true);
+    bool native = canRenderArticle(markdown, article, true, true, !DiagramRuntime::graphviz().isEmpty(), true, true, true, true, true, true, true, true);
 #ifdef QSNOTE_BUILD_PERF
     if (forceWeb_) native = false;
 #endif
@@ -222,6 +223,7 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
     QVariantList functionPlotBlocks;
     QVariantList flowchartBlocks;
     QVariantList waveDromBlocks;
+    QList<QPair<bool, QString>> mathFormulas;
     using Snapshot = std::variant<MarkmapRenderer, MermaidFlowRenderer, MermaidSequenceRenderer, MermaidClassRenderer, MermaidGanttRenderer, MermaidPieRenderer, MermaidXYChartRenderer>;
     QHash<QString, Snapshot> snapshots;
     if (native) {
@@ -261,6 +263,10 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
                 snapshots.insert(id, diagram);
             } else if (node.isWaveDrom()) {
                 waveDromBlocks.append(QVariantMap{{"language", node.language}, {"source", node.text}});
+            } else if (node.isMathJax()) {
+                mathFormulas.append({true, MathRenderer::stripDelimiters(node.text)});
+            } else if (node.math != ArticleNode::MathKind::None) {
+                mathFormulas.append({node.math == ArticleNode::MathKind::Display, node.text});
             }
         }
         if (!sources.isEmpty() || !pyplotBlocks.isEmpty()) cacheable = false;
@@ -285,6 +291,7 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
         QJsonObject plantUml;
         QJsonObject pyplot;
         QJsonObject graphviz;
+        QJsonObject math;
         for (auto it = snapshots.cbegin(); it != snapshots.cend(); ++it) {
             const auto image = std::visit([](const auto &renderer) { return renderer.snapshot(); }, it.value());
             QBuffer buffer;
@@ -303,13 +310,14 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
             && renderSimplePlot(simplePlotBlocks, graphviz, error)
             && renderFunctionPlot(functionPlotBlocks, graphviz, error)
             && renderFlowchart(flowchartBlocks, graphviz, error)
-            && renderWaveDrom(waveDromBlocks, graphviz, error);
+            && renderWaveDrom(waveDromBlocks, graphviz, error)
+            && renderMath(mathFormulas, math, error);
         if (rendered) {
             if (pyplotError) {
                 // Reuse already-computed graphics so fallback does not re-execute Python or PlantUML.
                 rendered = renderUncached(markdown, directory, document, error, cacheable, &plantUml, &pyplot);
             } else {
-                document = renderNative(article, plantUml, pyplot, graphviz);
+                document = renderNative(article, plantUml, pyplot, graphviz, math);
             }
         }
     } else {
@@ -549,6 +557,26 @@ bool ArticleRenderer::renderWaveDrom(const QVariantList &blocks, QJsonObject &di
         diagrams[key] = QJsonObject{{"png", QString::fromLatin1(result.png.toBase64())},
                                     {"width", result.logicalSize.width()},
                                     {"height", result.logicalSize.height()}};
+    }
+    return true;
+}
+
+bool ArticleRenderer::renderMath(const QList<QPair<bool, QString>> &formulas, QJsonObject &math, QString *error) {
+    const QColor fg(foreground_.isEmpty() ? QStringLiteral("#24292f") : foreground_);
+    for (const auto &[display, tex] : formulas) {
+        const auto key = (display ? QStringLiteral("d\n") : QStringLiteral("i\n")) + tex;
+        if (math.contains(key)) continue;
+        const auto result = MathRenderer::render(tex, display, 16.0, fg, 2.0);
+        if (!result.isValid()) {
+            *error = QCoreApplication::translate("Web", "公式渲染失败：") + result.error;
+            return false;
+        }
+        math[key] = QJsonObject{
+            {"png", QString::fromLatin1(result.png.toBase64())},
+            {"width", qRound(result.logicalSize.width())},
+            {"height", qRound(result.logicalSize.height())},
+            {"descent", qRound(result.descent)},
+        };
     }
     return true;
 }

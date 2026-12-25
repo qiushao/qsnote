@@ -66,6 +66,7 @@ private:
     Image codeCard(const Request &request) const;
     Image metadataCard() const;
     Image diagramCard(const Request &request) const;
+    Image mathCard(const Request &request) const;
     Image articleCard(const Request &request) const;
     void invalidate();
     void update(const QVector<QSharedPointer<const vte::Preview>> &previews);

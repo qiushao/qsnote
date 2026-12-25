@@ -404,24 +404,32 @@ int benchmarkNativePreview() {
     printf("e04e-native headings %d mermaidPng %dx%d webViews 0\n",
            int(reader->headings().size()), diagImg.width(), diagImg.height());
 
-    // Verify dynamic bidirectional switching: Native -> WebEngine (add math) -> Native (remove math).
+    // Verify native math rendering in ReadingView (F09) and dynamic switching for fallback-only blocks.
     const QString longPlain = section.repeated(40);
     render(view, longPlain, "switch");
     reader = view.findChild<ReadingView *>();
     if (!reader || view.findChild<QWebEngineView *>()) qFatal("Expected native before adding math");
     view.scrollToLine(80);
     waitForEvents(50);
-    const QString withMath = longPlain + "\n$$\nx^2 + y^2 = z^2\n$$\n";
+    const QString withMath = longPlain + "\nInline $a^2 + b^2 = c^2$ and:\n\n$$\n\\int_0^\\infty e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}\n$$\n";
     render(view, withMath, "switch");
+    reader = view.findChild<ReadingView *>();
+    if (!reader || view.findChild<QWebEngineView *>())
+        qFatal("Math unexpectedly fell back to WebEngine");
+    const auto mathFound = reader->findText().value("text").toString();
+    if (!mathFound.contains("a^2 + b^2 = c^2") || !mathFound.contains("\\sqrt{\\pi}"))
+        qFatal("Missing native math text in findText");
+    const QString withFallback = longPlain + "\n::: alert-note\nFallback container\n:::\n";
+    render(view, withFallback, "switch");
     if (view.findChild<ReadingView *>() || !view.findChild<QWebEngineView *>())
-        qFatal("Did not dynamically switch to WebEngine on math");
+        qFatal("Did not dynamically switch to WebEngine on fallback container");
     waitForEvents(100);
     render(view, longPlain, "switch");
     reader = view.findChild<ReadingView *>();
     if (!reader || view.findChild<QWebEngineView *>())
-        qFatal("Did not dynamically switch back to native after removing math");
+        qFatal("Did not dynamically switch back to native after removing fallback container");
     if (reader->syncLine(false) < 20) qFatal("Lost scroll position across dynamic backend switch: %d", reader->syncLine(false));
-    printf("dynamic-switch Native->Web->Native OK line %d\n", reader->syncLine(false));
+    printf("dynamic-switch Native(Math)->Web->Native OK line %d\n", reader->syncLine(false));
     return 0;
 }
 
@@ -561,7 +569,7 @@ int benchmarkInplace() {
     fflush(stdout);
     auto card = [&](const QString &lang, const QString &body, bool valid = true) {
         const int previous = requests;
-        const bool local = lang == "layer-arch" || lang == "plot" || lang == "function-plot"
+        const bool local = lang == "math" || lang == "layer-arch" || lang == "plot" || lang == "function-plot"
             || lang == "flow" || lang == "flowchart"
             || lang == "wave" || lang == "wavedrom" || lang == "markmap"
             || (lang == "mermaid" && body == "flowchart LR\nA --> B")
@@ -589,14 +597,11 @@ int benchmarkInplace() {
         if (requests != previous + expectedRequests || inplace->isBusy() || valid == size.isEmpty()) qFatal("Bad %s card", qPrintable(lang));
     };
     card("math", "x^2");
-    auto *page = inplace->findChild<QWebEnginePage *>();
-    if (!page) qFatal("Missing WebEngine page for math card");
-    const auto libraries = evaluate(*page, R"JS([typeof Viz, typeof mermaid, typeof katex])JS").toList();
-    if (libraries.size() != 3 || libraries[0] != "undefined" || libraries[1] != "undefined" || libraries[2] == "undefined")
-        qFatal("Unexpected library state after math card");
-    const int initialCss = cssBytes;
+    if (inplace->findChild<QWebEnginePage *>() || cssBytes != 0)
+        qFatal("Native math card unexpectedly created WebEngine page");
     card("math", "x^3");
-    if (!initialCss || initialCss != cssBytes) qFatal("Math stylesheet missing or sent twice");
+    if (inplace->findChild<QWebEnginePage *>() || cssBytes != 0)
+        qFatal("Second native math card unexpectedly created WebEngine page");
     card("mermaid", "flowchart LR\nA -->", false);
     card("mermaid", "flowchart LR\nA --> B");
     card("dot", "digraph {", false);

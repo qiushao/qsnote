@@ -1,0 +1,24 @@
+<RCC>
+    <qresource prefix="/fonts/katex">
+        <file alias="KaTeX_AMS-Regular.ttf">fonts/katex/KaTeX_AMS-Regular.ttf</file>
+        <file alias="KaTeX_Caligraphic-Bold.ttf">fonts/katex/KaTeX_Caligraphic-Bold.ttf</file>
+        <file alias="KaTeX_Caligraphic-Regular.ttf">fonts/katex/KaTeX_Caligraphic-Regular.ttf</file>
+        <file alias="KaTeX_Fraktur-Bold.ttf">fonts/katex/KaTeX_Fraktur-Bold.ttf</file>
+        <file alias="KaTeX_Fraktur-Regular.ttf">fonts/katex/KaTeX_Fraktur-Regular.ttf</file>
+        <file alias="KaTeX_Main-Bold.ttf">fonts/katex/KaTeX_Main-Bold.ttf</file>
+        <file alias="KaTeX_Main-BoldItalic.ttf">fonts/katex/KaTeX_Main-BoldItalic.ttf</file>
+        <file alias="KaTeX_Main-Italic.ttf">fonts/katex/KaTeX_Main-Italic.ttf</file>
+        <file alias="KaTeX_Main-Regular.ttf">fonts/katex/KaTeX_Main-Regular.ttf</file>
+        <file alias="KaTeX_Math-BoldItalic.ttf">fonts/katex/KaTeX_Math-BoldItalic.ttf</file>
+        <file alias="KaTeX_Math-Italic.ttf">fonts/katex/KaTeX_Math-Italic.ttf</file>
+        <file alias="KaTeX_SansSerif-Bold.ttf">fonts/katex/KaTeX_SansSerif-Bold.ttf</file>
+        <file alias="KaTeX_SansSerif-Italic.ttf">fonts/katex/KaTeX_SansSerif-Italic.ttf</file>
+        <file alias="KaTeX_SansSerif-Regular.ttf">fonts/katex/KaTeX_SansSerif-Regular.ttf</file>
+        <file alias="KaTeX_Script-Regular.ttf">fonts/katex/KaTeX_Script-Regular.ttf</file>
+        <file alias="KaTeX_Size1-Regular.ttf">fonts/katex/KaTeX_Size1-Regular.ttf</file>
+        <file alias="KaTeX_Size2-Regular.ttf">fonts/katex/KaTeX_Size2-Regular.ttf</file>
+        <file alias="KaTeX_Size3-Regular.ttf">fonts/katex/KaTeX_Size3-Regular.ttf</file>
+        <file alias="KaTeX_Size4-Regular.ttf">fonts/katex/KaTeX_Size4-Regular.ttf</file>
+        <file alias="KaTeX_Typewriter-Regular.ttf">fonts/katex/KaTeX_Typewriter-Regular.ttf</file>
+    </qresource>
+</RCC>

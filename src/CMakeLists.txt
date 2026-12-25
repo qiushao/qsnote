@@ -88,6 +88,8 @@ add_executable(qsnote WIN32 MACOSX_BUNDLE
         core/ArticleRenderer.cpp
         core/CodeSyntaxHighlighter.cpp
         core/CodeSyntaxHighlighter.h
+        core/MathRenderer.cpp
+        core/MathRenderer.h
         core/MathStylesheet.cpp
         core/MathStylesheet.h
         core/EbookExporter.cpp
@@ -149,6 +151,7 @@ add_executable(qsnote WIN32 MACOSX_BUNDLE
         core/StaticSite.h
         core/NotebookStore.h
         resources/ui.qrc
+        resources/math-fonts.qrc
         resources/source-syntax.qrc
         resources/site.qrc
         ../third_party/vtextedit/demo/data/syntax/syntax.qrc

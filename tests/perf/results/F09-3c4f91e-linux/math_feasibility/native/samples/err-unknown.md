@@ -1,0 +1,3 @@
+$$
+\unknowncommand{x}
+$$

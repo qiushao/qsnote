@@ -11,6 +11,7 @@
 #include "core/MermaidGanttRenderer.h"
 #include "core/MermaidPieRenderer.h"
 #include "core/MermaidXYChartRenderer.h"
+#include "core/MathRenderer.h"
 #include "core/PlantUmlRenderer.h"
 #include "core/PlotRenderer.h"
 #include "core/PyplotRenderer.h"
@@ -39,9 +40,41 @@
 #include <QSettings>
 #include <QTextBlock>
 #include <QTextFrame>
+#include <QTextObjectInterface>
 #include <QUrl>
 #include <algorithm>
 #include <cmath>
+
+enum InlineMathProperty {
+    InlineMathImage = QTextFormat::UserProperty + 100,
+    InlineMathSize,
+    InlineMathDescent,
+    InlineMathTex
+};
+constexpr int inlineMathObjectType = QTextFormat::UserObject + 1;
+
+class InlineMathObject : public QObject, public QTextObjectInterface {
+    Q_OBJECT
+    Q_INTERFACES(QTextObjectInterface)
+public:
+    explicit InlineMathObject(QObject *parent = nullptr) : QObject(parent) {}
+
+    QSizeF intrinsicSize(QTextDocument *, int, const QTextFormat &format) override {
+        return format.property(InlineMathSize).toSizeF();
+    }
+
+    void drawObject(QPainter *painter, const QRectF &rect, QTextDocument *, int, const QTextFormat &format) override {
+        const auto image = format.property(InlineMathImage).value<QImage>();
+        if (image.isNull()) return;
+        const qreal descent = format.doubleProperty(InlineMathDescent);
+        const QSizeF size = format.property(InlineMathSize).toSizeF();
+        const QRectF target(rect.left(), rect.bottom() - size.height() + descent, size.width(), size.height());
+        painter->save();
+        painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
+        painter->drawImage(target, image);
+        painter->restore();
+    }
+};
 
 namespace {
 qreal headingScale(int level) {
@@ -177,6 +210,7 @@ static void paintCodePanel(QPainter &painter, const QRectF &rect, qreal header, 
 ReadingView::ReadingView(QWidget *parent) : QTextEdit(parent) {
     setFrameShape(QFrame::NoFrame);
     setReadOnly(true);
+    document()->documentLayout()->registerHandler(inlineMathObjectType, new InlineMathObject(this));
     folding_ = QSettings().value("reader/headingFolding", false).toBool();
     mapAnimation_.setEasingCurve(QEasingCurve::InOutCubic);
     mapAnimation_.setUpdateInterval(16);
@@ -243,7 +277,7 @@ void ReadingView::cancelGraphics() {
 
 bool ReadingView::canRender(const QString &source, const ParsedArticle &article, const QString &directory, const QString &notebookRoot) {
     const bool allowGraphviz = !DiagramRuntime::graphviz().isEmpty();
-    if (!canRenderArticle(source, article, true, true, allowGraphviz, true, true, true, true, true, true, true)) return false;
+    if (!canRenderArticle(source, article, true, true, allowGraphviz, true, true, true, true, true, true, true, true)) return false;
     if (!article.footnotes.isEmpty() || !article.metadata.isEmpty()) return false;
     const QDir dir(directory);
     for (int i = 0; i < article.nodes.size(); ++i) {
@@ -261,6 +295,8 @@ bool ReadingView::canRender(const QString &source, const ParsedArticle &article,
         case CMARK_NODE_EMPH:
         case CMARK_NODE_STRIKETHROUGH:
         case CMARK_NODE_MARK:
+        case CMARK_NODE_FORMULA_BLOCK:
+        case CMARK_NODE_FORMULA_INLINE:
         case CMARK_NODE_CUSTOM_INLINE:
         case CMARK_NODE_CODE:
         case CMARK_NODE_TEXT:
@@ -311,7 +347,7 @@ bool ReadingView::canRender(const QString &source, const ParsedArticle &article,
             } else if (node.isMarkmap()) {
                 if (!MarkmapRenderer(node.text).supportsInteraction()) return false;
             } else if (!node.isPlantUml() && !node.isGraphviz() && !node.isLayerArch() && !node.isSimplePlot()
-                       && !node.isFunctionPlot() && !node.isFlowchart() && !node.isWaveDrom()
+                       && !node.isFunctionPlot() && !node.isFlowchart() && !node.isWaveDrom() && !node.isMathJax()
                        && !CodeSyntaxHighlighter::supportsLanguage(node.language)) {
                 return false;
             }
@@ -1007,6 +1043,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
             state.previousList = -1;
             break;
         }
+        case CMARK_NODE_FORMULA_BLOCK:
         case CMARK_NODE_CODE_BLOCK:
         case CMARK_NODE_TABLE:
         case CMARK_NODE_HEADING:
@@ -1054,6 +1091,11 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
             const bool waveDromBlock = node.isWaveDrom();
             const bool mermaidBlock = node.isMermaid();
             const bool pyplotBlock = node.isPyplot();
+            const bool mathJaxBlock = node.isMathJax();
+            const bool formulaBlock = node.type == CMARK_NODE_FORMULA_BLOCK;
+            const bool displayMathPara = (node.type == CMARK_NODE_PARAGRAPH && node.children.size() == 1
+                                          && article.nodes.at(node.children.first()).math == ArticleNode::MathKind::Display);
+            const bool displayMathBlock = mathJaxBlock || formulaBlock || displayMathPara;
             if (node.type == CMARK_NODE_CODE_BLOCK) ++diagramIndex;
             const qreal baseLeft = block.leftMargin();
             const qreal baseRight = block.rightMargin();
@@ -1190,10 +1232,29 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 diagramEntry = state.pyplot.value(pyplotIndex++);
                 if (!diagramEntry.displaySize.isValid() && !diagramEntry.image.isNull())
                     diagramEntry.displaySize = QSizeF(diagramEntry.image.size());
+            } else if (displayMathBlock) {
+                const QString tex = mathJaxBlock ? MathRenderer::stripDelimiters(node.text)
+                                                 : (formulaBlock ? node.text : article.nodes.at(node.children.first()).text);
+                const qreal mathPx = state.font.pixelSize() * 1.15;
+                const auto key = QStringLiteral("math-d\x1f%1\x1f%2\x1f%3\x1f%4")
+                    .arg(Theme::isDark() ? QStringLiteral("d") : QStringLiteral("l"),
+                         QString::number(qRound(mathPx)),
+                         QString::number(state.view.devicePixelRatioF(), 'f', 2), tex);
+                const auto cached = state.diagramCache.constFind(key);
+                if (cached != state.diagramCache.cend()) {
+                    diagramEntry = cached.value();
+                } else {
+                    const auto res = MathRenderer::render(tex, true, mathPx, Theme::color("text"),
+                                                          state.view.devicePixelRatioF() * 2.0);
+                    diagramEntry = {res.png, res.image, res.error, res.logicalSize};
+                    state.diagramCache.insert(key, diagramEntry);
+                }
+                block.setProperty(MathSource, tex);
             }
-            const bool diagramSuccess = (plantUmlBlock || graphvizBlock || layerArchBlock || simplePlotBlock || functionPlotBlock || flowchartBlock || waveDromBlock || mermaidBlock || pyplotBlock)
+            const bool diagramSuccess = (plantUmlBlock || graphvizBlock || layerArchBlock || simplePlotBlock || functionPlotBlock || flowchartBlock || waveDromBlock || mermaidBlock || pyplotBlock || displayMathBlock)
                 && diagramEntry.error.isEmpty() && !diagramEntry.image.isNull();
             const bool rawError = (plantUmlBlock || graphvizBlock || layerArchBlock || simplePlotBlock || functionPlotBlock || flowchartBlock || waveDromBlock) && !diagramSuccess;
+            const bool mathError = displayMathBlock && !diagramSuccess;
             const bool graphic = diagramSuccess || node.isMarkmap();
             const auto gap = list >= 0 && list == state.previousList ? 0 : qMax(state.previousMargin, graphic ? 16. : size * (heading ? 1.2 : 1.));
             block.setLineHeight(size * (heading ? 1.35 : state.spacing), QTextBlockFormat::FixedHeight);
@@ -1307,6 +1368,11 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 }
                 state.previousMargin = state.font.pixelSize();
                 state.singleBreak = false;
+            } else if (mathError) {
+                QTextCharFormat errorFormat = format;
+                errorFormat.setForeground(QColor("#b42318"));
+                cursor.insertText(block.stringProperty(MathSource), errorFormat);
+                state.singleBreak = false;
             } else if (node.type == CMARK_NODE_CODE_BLOCK) {
                 insertCode(cursor, node, state.font.pixelSize(), state.view.devicePixelRatioF(), topStartLine);
                 state.singleBreak = true;
@@ -1365,10 +1431,33 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
         case CMARK_NODE_MARK:
             format.setBackground(QColor(Theme::isDark() ? "#665c00" : "#fff3a3"));
             break;
+        case CMARK_NODE_FORMULA_INLINE:
         case CMARK_NODE_CUSTOM_INLINE:
-            if (node.script == ArticleNode::Script::Subscript) format.setVerticalAlignment(QTextCharFormat::AlignSubScript);
-            else if (node.script == ArticleNode::Script::Superscript) format.setVerticalAlignment(QTextCharFormat::AlignSuperScript);
-            if (node.children.isEmpty() && !node.text.isEmpty()) cursor.insertText(node.text, format);
+            if (node.math != ArticleNode::MathKind::None) {
+                if (cursor.blockFormat().hasProperty(MathSource)) break;
+                const bool display = node.math == ArticleNode::MathKind::Display;
+                const qreal fontPx = format.hasProperty(QTextFormat::FontPixelSize)
+                    ? format.doubleProperty(QTextFormat::FontPixelSize) : static_cast<qreal>(state.font.pixelSize());
+                const QColor fg = format.foreground().style() != Qt::NoBrush ? format.foreground().color() : Theme::color("text");
+                const auto res = MathRenderer::render(node.text, display, fontPx, fg, state.view.devicePixelRatioF() * 2.0);
+                if (res.isValid()) {
+                    QTextCharFormat objFmt = format;
+                    objFmt.setObjectType(inlineMathObjectType);
+                    objFmt.setProperty(InlineMathImage, res.image);
+                    objFmt.setProperty(InlineMathSize, res.logicalSize);
+                    objFmt.setProperty(InlineMathDescent, res.descent);
+                    objFmt.setProperty(InlineMathTex, node.text);
+                    cursor.insertText(QString(QChar::ObjectReplacementCharacter), objFmt);
+                } else {
+                    auto errFmt = format;
+                    errFmt.setForeground(QColor("#b42318"));
+                    cursor.insertText(node.text, errFmt);
+                }
+            } else {
+                if (node.script == ArticleNode::Script::Subscript) format.setVerticalAlignment(QTextCharFormat::AlignSubScript);
+                else if (node.script == ArticleNode::Script::Superscript) format.setVerticalAlignment(QTextCharFormat::AlignSuperScript);
+                if (node.children.isEmpty() && !node.text.isEmpty()) cursor.insertText(node.text, format);
+            }
             break;
         case CMARK_NODE_SOFTBREAK:
             cursor.insertText(QStringLiteral(" "), format);
@@ -1444,6 +1533,7 @@ static qreal positionLines(const QTextBlock &block, bool folding) {
     }
     // Collapsed table borders are centered on the cell edges.
     const qreal offset = block.blockFormat().hasProperty(TableGrid) ? .5 : 0;
+    const bool hasInlineMath = block.text().contains(QChar::ObjectReplacementCharacter);
     qreal y = offset;
     for (int i = 0; i < layout->lineCount(); ++i) {
         auto line = layout->lineAt(i);
@@ -1457,6 +1547,20 @@ static qreal positionLines(const QTextBlock &block, bool folding) {
             const auto leading = (height - font.ascent() - font.descent()) / 2;
             above = qMax(above, font.ascent() + leading);
             below = qMax(below, font.descent() + leading);
+        }
+        if (hasInlineMath) {
+            const int lineStart = line.textStart();
+            const int lineEnd = lineStart + line.textLength();
+            for (auto it = block.begin(); !it.atEnd(); ++it) {
+                const auto frag = it.fragment();
+                if (!frag.isValid() || frag.charFormat().objectType() != inlineMathObjectType) continue;
+                const int localPos = frag.position() - block.position();
+                if (localPos < lineStart || localPos >= lineEnd) continue;
+                const auto sz = frag.charFormat().property(InlineMathSize).toSizeF();
+                const qreal desc = frag.charFormat().doubleProperty(InlineMathDescent);
+                above = qMax(above, sz.height() - desc + 2.0);
+                below = qMax(below, desc + 2.0);
+            }
         }
         // The fold button extends the heading below its text baseline.
         const auto extra = folding && block.blockFormat().headingLevel() ? height * .05 / 1.4 : 0.;
@@ -2148,12 +2252,41 @@ QVariantMap ReadingView::findText() {
             else if (const MermaidPieRenderer pie(source, MermaidPieRenderer::Target::Reading, devicePixelRatioF()); pie.isValid()) text += pie.visibleText();
             else text += MermaidXYChartRenderer(source, MermaidXYChartRenderer::Target::Reading,
                                                 viewport()->width(), devicePixelRatioF()).visibleText();
+        } else if (block.blockFormat().hasProperty(MathSource)) {
+            text += block.blockFormat().stringProperty(MathSource);
+        } else if (!block.blockFormat().boolProperty(CodeControl)) {
+            const auto bText = block.text();
+            if (!bText.contains(QChar::ObjectReplacementCharacter)) {
+                text += bText;
+            } else {
+                for (auto it = block.begin(); !it.atEnd(); ++it) {
+                    const auto frag = it.fragment();
+                    if (frag.charFormat().objectType() == inlineMathObjectType) {
+                        text += frag.charFormat().stringProperty(InlineMathTex);
+                    } else {
+                        text += frag.text();
+                    }
+                }
+            }
         }
-        else if (!block.blockFormat().boolProperty(CodeControl)) text += block.text();
     }
     auto offset = [this](int position) {
         const auto block = document()->findBlock(position);
-        return searchStarts_.at(block.blockNumber()) + (block.blockFormat().boolProperty(CodeControl) ? 0 : position - block.position());
+        if (block.blockFormat().boolProperty(CodeControl)) return searchStarts_.at(block.blockNumber());
+        const int local = position - block.position();
+        if (!block.text().contains(QChar::ObjectReplacementCharacter)) return searchStarts_.at(block.blockNumber()) + local;
+        int acc = searchStarts_.at(block.blockNumber());
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const auto frag = it.fragment();
+            const int fStart = frag.position() - block.position();
+            if (fStart >= local) break;
+            if (frag.charFormat().objectType() == inlineMathObjectType) {
+                acc += static_cast<int>(frag.charFormat().stringProperty(InlineMathTex).size());
+            } else {
+                acc += qMin(local - fStart, frag.length());
+            }
+        }
+        return acc;
     };
     return {{"text", text}, {"start", offset(cursor.selectionStart())}, {"end", offset(cursor.selectionEnd())}};
 }
@@ -2196,7 +2329,22 @@ void ReadingView::selectMatch(int start, int end) {
             }
             return block.position();
         }
-        return block.position() + offset - *it;
+        if (block.blockFormat().hasProperty(MathSource)) return block.position();
+        const int rel = offset - *it;
+        if (!block.text().contains(QChar::ObjectReplacementCharacter)) return block.position() + rel;
+        int acc = 0;
+        for (auto fit = block.begin(); !fit.atEnd(); ++fit) {
+            const auto frag = fit.fragment();
+            const int len = frag.charFormat().objectType() == inlineMathObjectType
+                ? static_cast<int>(frag.charFormat().stringProperty(InlineMathTex).size())
+                : frag.length();
+            if (rel <= acc + len) {
+                if (frag.charFormat().objectType() == inlineMathObjectType) return frag.position() + (rel > acc ? 1 : 0);
+                return frag.position() + (rel - acc);
+            }
+            acc += len;
+        }
+        return block.position() + block.length() - 1;
     };
     const int first = position(start);
     const int last = position(end);
@@ -2345,3 +2493,5 @@ void ReadingView::mouseReleaseEvent(QMouseEvent *event) {
     if (url.isLocalFile()) emit localLinkActivated(url);
     else if (url.scheme() == "http" || url.scheme() == "https" || url.scheme() == "mailto") QDesktopServices::openUrl(url);
 }
+
+#include "ReadingView.moc"
