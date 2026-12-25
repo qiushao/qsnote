@@ -8,6 +8,7 @@
 #include <QList>
 #include <QRectF>
 #include <QString>
+#include <QTimer>
 #include <QUrl>
 #include <litehtml.h>
 #include <memory>
@@ -48,6 +49,7 @@ signals:
 protected:
     void paintEvent(QPaintEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
+    void showEvent(QShowEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
@@ -113,5 +115,8 @@ private:
     QList<QPainter *> painterStack_;
     QString highlightQuery_;
     int highlightOccurrence_ = -1;
+    QTimer resizeTimer_;
+    int lastLayoutWidth_ = -1;
+    bool pendingRelayout_ = false;
     QList<QRectF> highlightRects_;
 };

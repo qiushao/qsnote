@@ -95,6 +95,18 @@ LiteHtmlWidget::LiteHtmlWidget(const BookArchive *archive, QWidget *parent)
     viewport()->setAutoFillBackground(false);
     verticalScrollBar()->setSingleStep(28);
     horizontalScrollBar()->setSingleStep(28);
+    resizeTimer_.setSingleShot(true);
+    resizeTimer_.setInterval(32);
+    connect(&resizeTimer_, &QTimer::timeout, this, [this] {
+        if (!document_) return;
+        if (!isVisible()) {
+            pendingRelayout_ = true;
+            return;
+        }
+        pendingRelayout_ = false;
+        relayout();
+        viewport()->update();
+    });
 }
 
 LiteHtmlWidget::~LiteHtmlWidget() {
@@ -229,8 +241,11 @@ void LiteHtmlWidget::setScrollY(qreal y) {
 }
 
 void LiteHtmlWidget::relayout() {
+    resizeTimer_.stop();
+    pendingRelayout_ = false;
     if (!document_) return;
-    const qreal vw = qMax(1.0, static_cast<qreal>(viewport()->width()));
+    lastLayoutWidth_ = viewport()->width();
+    const qreal vw = qMax(1.0, static_cast<qreal>(lastLayoutWidth_));
     const qreal vh = qMax(1.0, static_cast<qreal>(viewport()->height()));
     const auto cssWidth = static_cast<litehtml::pixel_t>(vw / zoomFactor_);
     document_->render(cssWidth);
@@ -371,7 +386,28 @@ void LiteHtmlWidget::paintEvent(QPaintEvent *event) {
 
 void LiteHtmlWidget::resizeEvent(QResizeEvent *event) {
     QAbstractScrollArea::resizeEvent(event);
-    relayout();
+    if (!document_) return;
+    if (!isVisible()) {
+        pendingRelayout_ = true;
+        return;
+    }
+    const int vw = viewport()->width();
+    if (vw == lastLayoutWidth_) {
+        const qreal vh = qMax(1.0, static_cast<qreal>(viewport()->height()));
+        const qreal docH = static_cast<qreal>(document_->height()) * zoomFactor_;
+        verticalScrollBar()->setPageStep(qRound(vh));
+        verticalScrollBar()->setRange(0, qMax(0, qCeil(docH - vh)));
+        return;
+    }
+    resizeTimer_.start();
+}
+
+void LiteHtmlWidget::showEvent(QShowEvent *event) {
+    QAbstractScrollArea::showEvent(event);
+    if (pendingRelayout_ && document_) {
+        relayout();
+        viewport()->update();
+    }
 }
 
 void LiteHtmlWidget::mouseMoveEvent(QMouseEvent *event) {

@@ -28,7 +28,7 @@ public:
     }
 #endif
     [[nodiscard]] bool isBusy() const {
-        return runningGeneration_ >= 0 || renderTimer_.isActive() || publishTimer_.isActive() || next_ < requests_.size();
+        return runningGeneration_ >= 0 || renderTimer_.isActive() || publishTimer_.isActive() || resizeTimer_.isActive() || next_ < requests_.size();
     }
 
 public slots:
@@ -72,6 +72,7 @@ private:
     MarkdownEditor *editor_;
     QTimer renderTimer_;
     QTimer publishTimer_;
+    QTimer resizeTimer_;
     QCache<QString, Image> cache_{16384};// Raster bytes in KiB, bounded to 16 MiB.
     QHash<QString, Image> activeImages_;// Current previews must survive history cache eviction.
     QJsonObject renderStyle_;

@@ -304,6 +304,19 @@ ReadingView::ReadingView(QWidget *parent) : QTextEdit(parent) {
         copiedLine_ = -1;
         viewport()->update();
     });
+    resizeTimer_.setSingleShot(true);
+    resizeTimer_.setInterval(32);
+    connect(&resizeTimer_, &QTimer::timeout, this, [this] {
+        if (layingOut_ || rendering_ || source_.isEmpty()) return;
+        if (!isVisible()) {
+            pendingReflow_ = true;
+            return;
+        }
+        pendingReflow_ = false;
+        QScopedValueRollback guard(layingOut_, true);
+        if (viewport()->width() != layoutWidth_) reflow();
+        if (anchoredLine_ >= 0) scrollToLine(anchoredLine_, centered_);
+    });
     scrollTimer_.setSingleShot(true);
     connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
         if (layingOut_) return;
@@ -394,6 +407,8 @@ void ReadingView::setSource(const QString &source, const QString &directory, boo
     pyplotResults_.clear();
     pyplotHadError_ = false;
     scrollTimer_.stop();
+    resizeTimer_.stop();
+    pendingReflow_ = false;
     parsedArticle_ = parsed ? *parsed : parseArticleMarkdown(source_);
     const auto &article = *parsedArticle_;
     QSet<QString> queuedGraphviz;
@@ -571,7 +586,20 @@ QString ReadingView::diagramIdAt(const QPoint &pos, QPointF *relative) const {
 
 QByteArray ReadingView::diagramPng(const QString &id) const {
     const auto it = maps_.constFind(id);
-    if (it == maps_.cend()) return diagrams_.value(id);
+    if (it == maps_.cend()) {
+        auto existing = diagrams_.value(id);
+        if (!existing.isEmpty()) return existing;
+        for (auto block = document()->begin(); block.isValid(); block = block.next()) {
+            const auto style = block.blockFormat();
+            if (style.stringProperty(DiagramId) != id || !style.hasProperty(FigureImage)) continue;
+            const auto image = style.property(FigureImage).value<QImage>();
+            if (image.isNull()) break;
+            QBuffer buffer;
+            image.save(&buffer, "PNG");
+            return buffer.data();
+        }
+        return {};
+    }
     QImage image(qCeil(it->size.width()) * 2, qCeil(it->size.height()) * 2, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
     QPainter painter(&image);
@@ -601,8 +629,26 @@ void ReadingView::resizeEvent(QResizeEvent *event) {
     QTextEdit::resizeEvent(event);
     if (auto *viewer = viewport()->findChild<QAbstractButton *>()) viewer->setGeometry(viewport()->rect());
     if (!resize) return;
-    if (viewport()->width() != layoutWidth_) reflow();
-    if (anchoredLine_ >= 0) scrollToLine(anchoredLine_, centered_);
+    if (viewport()->width() != layoutWidth_) {
+        if (!isVisible()) {
+            pendingReflow_ = true;
+        } else {
+            resizeTimer_.start();
+        }
+        return;
+    }
+    if (anchoredLine_ >= 0 && !resizeTimer_.isActive()) scrollToLine(anchoredLine_, centered_);
+}
+
+void ReadingView::showEvent(QShowEvent *event) {
+    QTextEdit::showEvent(event);
+    if (pendingReflow_ && !layingOut_ && !rendering_ && !source_.isEmpty() && viewport()->width() != layoutWidth_) {
+        pendingReflow_ = false;
+        resizeTimer_.stop();
+        QScopedValueRollback guard(layingOut_, true);
+        reflow();
+        if (anchoredLine_ >= 0) scrollToLine(anchoredLine_, centered_);
+    }
 }
 
 void ReadingView::paintEvent(QPaintEvent *event) {
@@ -1408,21 +1454,21 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 const auto key = syncCacheKey(available);
                 const auto cached = !prevState ? state.diagramCache.constFind(key) : state.diagramCache.cend();
                 if (cached != state.diagramCache.cend() && !prevState) {
-                    const auto plot = FunctionPlotRenderer::render(node.text, available, true, 2.0, 1.0, nullptr);
                     diagramEntry = cached.value();
-                    if (plot.error.isEmpty() && !plot.image.isNull() && plot.interactive) {
-                        state.interactivePlots.insert(diagId, {node.text, available, plot.plotArea, plot.naturalSize,
-                                                               plot.xLog, plot.yLog, plot.xInvert, plot.yInvert, plot.state, diagramEntry.image});
+                    if (diagramEntry.interactivePlot) {
+                        state.interactivePlots.insert(diagId, *diagramEntry.interactivePlot);
                     }
                 } else {
                     ++state.diagramDrawCount;
                     const auto plot = FunctionPlotRenderer::render(node.text, available, true, 2.0, 1.0, prevState);
-                    diagramEntry = {plot.png, plot.image, plot.error, plot.naturalSize};
-                    if (!prevState) state.diagramCache.insert(key, diagramEntry);
+                    diagramEntry = {plot.png, plot.image, plot.error, plot.naturalSize, {}};
                     if (plot.error.isEmpty() && !plot.image.isNull() && plot.interactive) {
-                        state.interactivePlots.insert(diagId, {node.text, available, plot.plotArea, plot.naturalSize,
-                                                               plot.xLog, plot.yLog, plot.xInvert, plot.yInvert, plot.state, plot.image});
+                        ReadingView::InteractivePlot ip{node.text, available, plot.plotArea, plot.naturalSize,
+                                                        plot.xLog, plot.yLog, plot.xInvert, plot.yInvert, plot.state, plot.image};
+                        state.interactivePlots.insert(diagId, ip);
+                        diagramEntry.interactivePlot = std::move(ip);
                     }
+                    if (!prevState) state.diagramCache.insert(key, diagramEntry);
                 }
             } else if (flowchartBlock) {
                 const auto key = syncCacheKey(0);
@@ -1451,7 +1497,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 const qreal bodyWidth = qRound((qCeil(state.view.width() * dpr) - qFloor((state.view.width() - state.viewportWidth) * dpr)) / dpr);
                 const bool widthDependent = node.text.trimmed().startsWith("gantt")
                     || node.text.trimmed().startsWith("xychart");
-                const auto key = syncCacheKey(widthDependent ? bodyWidth : state.view.width());
+                const auto key = syncCacheKey(widthDependent ? bodyWidth : 0);
                 const auto cached = state.diagramCache.constFind(key);
                 if (cached != state.diagramCache.cend()) {
                     diagramEntry = cached.value();
@@ -1480,9 +1526,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                         natural = xy.viewSize();
                     }
                     if (!image.isNull()) {
-                        QBuffer buffer;
-                        image.save(&buffer, "PNG");
-                        diagramEntry = {buffer.data(), image, {}, natural};
+                        diagramEntry = {{}, image, {}, natural};
                         state.diagramCache.insert(key, diagramEntry);
                     } else {
                         diagramEntry = {{}, {}, QCoreApplication::translate("ReadingView", "暂不支持此 Mermaid 语法或图表存在语法错误。"), {}};
@@ -2283,6 +2327,8 @@ bool ReadingView::tryIncrementalPatch(const ParsedArticle &article, const Render
 }
 
 void ReadingView::reflow() {
+    resizeTimer_.stop();
+    pendingReflow_ = false;
     QScopedValueRollback guard(layingOut_, true);
     const int scroll = verticalScrollBar()->value();
     const int anchor = textCursor().anchor();

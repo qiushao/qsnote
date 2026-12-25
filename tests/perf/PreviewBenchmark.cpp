@@ -798,8 +798,27 @@ end
         waitForEvents(100);
         preview.grab().save("/tmp/layer-arch-above.png");
     }
-    printf("PASS reading-layer-arch: figH=%.1f scrollMax=%d paintedPixels=%d clickOpen=ok\n",
-           tallestFigDocRect.height(), scrollMax, paintedPixels);
+
+    // Continuous rapid resize (simulating dragging the sidebar splitter across 40 widths).
+    const int drawsBeforeDrag = reader->diagramDrawCount();
+    QElapsedTimer dragTimer;
+    dragTimer.start();
+    for (int step = 0; step < 40; ++step) {
+        preview.resize(1100 - step * 4, 760);
+        QCoreApplication::processEvents();
+    }
+    const qint64 dragMs = dragTimer.elapsed();
+    const int drawsDuringDrag = reader->diagramDrawCount() - drawsBeforeDrag;
+    waitForEvents(100);
+    const int drawsAfterSettle = reader->diagramDrawCount() - drawsBeforeDrag;
+    if (drawsDuringDrag > 2) {
+        qFatal("Continuous resize triggered too many diagram redraws mid-drag: %d (dragMs=%lld)", drawsDuringDrag, dragMs);
+    }
+    if (dragMs > 500) {
+        qFatal("Continuous resize took too long: %lld ms for 40 steps", dragMs);
+    }
+    printf("PASS reading-layer-arch: figH=%.1f scrollMax=%d paintedPixels=%d clickOpen=ok drag40=%lldms drawsMid=%d drawsFinal=%d\n",
+           tallestFigDocRect.height(), scrollMax, paintedPixels, dragMs, drawsDuringDrag, drawsAfterSettle);
     return 0;
 }
 int probeReadingPlot(const QString &) { return 0; }

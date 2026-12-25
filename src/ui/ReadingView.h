@@ -63,12 +63,6 @@ public:
         QColor underline;
         bool kbd = false;
     };
-    struct GraphicResult {
-        QByteArray png;
-        QImage image;
-        QString error;
-        QSizeF displaySize;
-    };
     struct InteractivePlot {
         QString source;
         qreal availableWidth = 660.0;
@@ -80,6 +74,13 @@ public:
         bool yInvert = false;
         FunctionPlotRenderer::InteractiveState state;
         QImage image;
+    };
+    struct GraphicResult {
+        QByteArray png;
+        QImage image;
+        QString error;
+        QSizeF displaySize;
+        std::optional<InteractivePlot> interactivePlot;
     };
     struct TopBlock {
         QString fingerprint;
@@ -127,6 +128,7 @@ signals:
 protected:
     void contextMenuEvent(QContextMenuEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
+    void showEvent(QShowEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
@@ -220,6 +222,7 @@ private:
     [[nodiscard]] QRectF toggleRect(const QTextBlock &block) const;
     QTimer scrollTimer_;
     QTimer copyTimer_;
+    QTimer resizeTimer_;
     int copiedLine_ = -1;
     QString pressedLink_;
     void reflow();
@@ -231,6 +234,7 @@ private:
     bool centered_ = false;
     int layoutWidth_ = 0;
     bool layingOut_ = false;
+    bool pendingReflow_ = false;
     int renderGeneration_ = 0;
     int renderRevision_ = 0;
     int diagramDrawCount_ = 0;

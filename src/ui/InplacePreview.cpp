@@ -62,8 +62,11 @@ InplacePreview::InplacePreview(MarkdownEditor *editor, bool)
     renderTimer_.setInterval(150);
     publishTimer_.setSingleShot(true);
     publishTimer_.setInterval(40);
+    resizeTimer_.setSingleShot(true);
+    resizeTimer_.setInterval(80);
     connect(&renderTimer_, &QTimer::timeout, this, &InplacePreview::renderNext);
     connect(&publishTimer_, &QTimer::timeout, this, &InplacePreview::publish);
+    connect(&resizeTimer_, &QTimer::timeout, this, &InplacePreview::refresh);
     connect(editor_->document(), &QTextDocument::contentsChange, this, [this](int, int removed, int added) {
         if (removed || added) invalidate();
     });
@@ -88,12 +91,21 @@ int InplacePreview::graphWidth() const {
 }
 
 bool InplacePreview::eventFilter(QObject *watched, QEvent *event) {
-    if (watched == editor_->getTextEdit()->viewport()
-        && ((event->type() == QEvent::Resize && graphWidth() != graphWidth_)
-            || event->type() == QEvent::ScreenChangeInternal || event->type() == QEvent::FontChange)) {
-        graphWidth_ = graphWidth();
-        invalidate();
-        QTimer::singleShot(0, this, &InplacePreview::refresh);
+    if (watched == editor_->getTextEdit()->viewport()) {
+        if (event->type() == QEvent::Resize) {
+            const int width = graphWidth();
+            if (width != graphWidth_) {
+                graphWidth_ = width;
+                if (highlightActive_) {
+                    invalidate();
+                    resizeTimer_.start();
+                }
+            }
+        } else if (event->type() == QEvent::ScreenChangeInternal || event->type() == QEvent::FontChange) {
+            graphWidth_ = graphWidth();
+            invalidate();
+            QTimer::singleShot(0, this, &InplacePreview::refresh);
+        }
     }
     return QObject::eventFilter(watched, event);
 }
@@ -120,6 +132,7 @@ void InplacePreview::invalidate() {
     next_ = 0;
     renderTimer_.stop();
     publishTimer_.stop();
+    resizeTimer_.stop();
 }
 
 void InplacePreview::setRenderingActive(bool active, bool split) {
