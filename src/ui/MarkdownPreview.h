@@ -4,6 +4,7 @@
 #include <QPointer>
 #include <QTextCursor>
 #include <QUrl>
+#include <QVariantList>
 #include <QWidget>
 #include <functional>
 
@@ -31,6 +32,7 @@ public:
     }
     [[nodiscard]] int revision() const { return revision_; }
     [[nodiscard]] int renderedRevision() const { return renderedRevision_; }
+    [[nodiscard]] QVariantList headings() const;
 
 signals:
     void rendered(int revision);

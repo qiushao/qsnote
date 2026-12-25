@@ -17,6 +17,10 @@ class QTextDocument;
 class QMenu;
 class QTimer;
 
+namespace KSyntaxHighlighting {
+class Repository;
+}
+
 namespace vte {
 class TextEditorConfig;
 struct TextEditorParameters;
@@ -208,6 +212,8 @@ public:
   // Custom search paths for KSyntaxHighlighting Definition files.
   // Will search ./syntax and ./themes folder.
   static void addSyntaxCustomSearchPaths(const QStringList &p_paths);
+
+  static KSyntaxHighlighting::Repository *syntaxRepository();
 
 signals:
   void syntaxChanged();

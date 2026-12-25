@@ -91,6 +91,9 @@ private:
     void createPreview();
     void markEdited(const QString &id);
     void trackEdits(const QString &id, QTextDocument *document);
+    MarkdownEditor *ensureEditor(const QString &id);
+    bool syncPreviewHeadings(const QString &id);
+    void scheduleHeapTrim();
     void activateEditor(const QString &id);
     void deactivateEditor();
     void activatePlainText(const QString &id);
@@ -143,6 +146,9 @@ private:
     QSplitter *editorSplitter_ = nullptr;
     QTimer *previewTimer_ = nullptr;
     QTimer *outlineTimer_ = nullptr;
+#if defined(__GLIBC__)
+    QTimer *heapTrimTimer_ = nullptr;
+#endif
     QFutureWatcher<SourceOutline::Result> *sourceOutlineWatcher_ = nullptr;
     QString sourceOutlineId_;
     QString sourceOutlinePath_;

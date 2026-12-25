@@ -5,8 +5,9 @@
 
 #include <QAtomicInt>
 #include <QHash>
+#include <QPointer>
+#include <QRunnable>
 #include <QSharedPointer>
-#include <QThread>
 #include <QVector>
 
 #include <vtextedit/global.h>
@@ -116,50 +117,24 @@ struct MarkdownParseResult {
   QVector<HeadingInfo> m_headingElements;
 };
 
-class MarkdownParserWorker : public QThread {
+class MarkdownParseTask : public QObject, public QRunnable {
   Q_OBJECT
 public:
-  enum WorkerState { Idle, Busy, Cancelled, Finished };
+  MarkdownParseTask(int p_slot, quint64 p_generation,
+                    const QSharedPointer<MarkdownParseConfig> &p_config,
+                    const QSharedPointer<QAtomicInt> &p_stop);
 
-  explicit MarkdownParserWorker(QObject *p_parent = nullptr);
-
-  void prepareParse(const QSharedPointer<MarkdownParseConfig> &p_config);
-
-  void reset();
-
-  int state() const { return m_state; }
-
-  TimeStamp workTimeStamp() const {
-    if (m_parseConfig.isNull()) {
-      return 0;
-    }
-
-    return m_parseConfig->m_timeStamp;
-  }
-
-  const QSharedPointer<MarkdownParseConfig> &parseConfig() const { return m_parseConfig; }
-
-  const QSharedPointer<MarkdownParseResult> &parseResult() const { return m_parseResult; }
-
-public slots:
-  void stop();
-
-protected:
   void run() Q_DECL_OVERRIDE;
 
+signals:
+  void finished(int p_slot, quint64 p_generation,
+                const QSharedPointer<vte::md::MarkdownParseResult> &p_result);
+
 private:
-  QSharedPointer<MarkdownParseResult>
-  parseMarkdown(const QSharedPointer<MarkdownParseConfig> &p_config, QAtomicInt &p_stop);
-
-  bool isAskedToStop() const { return m_stop.loadAcquire() == 1; }
-
-  QAtomicInt m_stop = 0;
-
-  int m_state = WorkerState::Idle;
-
-  QSharedPointer<MarkdownParseConfig> m_parseConfig;
-
-  QSharedPointer<MarkdownParseResult> m_parseResult;
+  int m_slot = 0;
+  quint64 m_generation = 0;
+  QSharedPointer<MarkdownParseConfig> m_config;
+  QSharedPointer<QAtomicInt> m_stop;
 };
 
 class MarkdownParser : public QObject {
@@ -184,25 +159,34 @@ signals:
   void parseResultReady(const QSharedPointer<MarkdownParseResult> &p_result);
 
 private slots:
-  void handleWorkerFinished(MarkdownParserWorker *p_worker);
+  void handleTaskFinished(int p_slot, quint64 p_generation,
+                          const QSharedPointer<vte::md::MarkdownParseResult> &p_result);
 
 private:
+  struct Slot {
+    bool busy = false;
+    quint64 generation = 0;
+    QSharedPointer<MarkdownParseConfig> config;
+    QSharedPointer<QAtomicInt> stopFlag;
+    QPointer<MarkdownParseTask> task;
+  };
+
   void init();
 
   void clear();
 
   void pickWorker();
 
-  void scheduleWork(MarkdownParserWorker *p_worker,
-                    const QSharedPointer<MarkdownParseConfig> &p_config);
+  void scheduleWork(int p_slot, const QSharedPointer<MarkdownParseConfig> &p_config);
 
-  // Maintain a fixed number of workers to pick work.
-  QVector<MarkdownParserWorker *> m_workers;
+  QVector<Slot> m_slots;
 
   QSharedPointer<MarkdownParseConfig> m_pendingWork;
 };
 
 } // namespace md
 } // namespace vte
+
+Q_DECLARE_METATYPE(QSharedPointer<vte::md::MarkdownParseResult>)
 
 #endif // MARKDOWNPARSER_H

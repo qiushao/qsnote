@@ -8,14 +8,9 @@
 #include <Repository>
 #include <State>
 #include <Theme>
+#include <vtextedit/vtexteditor.h>
 
 namespace {
-KSyntaxHighlighting::Repository &syntaxRepository() {
-    static KSyntaxHighlighting::Repository repository;
-    if (repository.customSearchPaths().isEmpty()) repository.addCustomSearchPath(":/demo/data");
-    return repository;
-}
-
 QString normalizedLanguage(const QString &language) {
     return language.section(QRegularExpression("\\s+"), 0, 0).trimmed().toLower();
 }
@@ -130,7 +125,7 @@ KSyntaxHighlighting::Definition definitionForLanguage(const QString &language) {
         {QStringLiteral("nginx"), QStringLiteral("Nginx Configuration")},
         {QStringLiteral("apache"), QStringLiteral("Apache Configuration")},
     };
-    auto &repo = syntaxRepository();
+    auto &repo = CodeSyntaxHighlighter::repository();
     const auto mapped = aliases.value(normalized);
     if (!mapped.isEmpty()) {
         auto def = repo.definitionForName(mapped);
@@ -230,6 +225,11 @@ private:
 };
 } // namespace
 
+KSyntaxHighlighting::Repository &CodeSyntaxHighlighter::repository() {
+    vte::VTextEditor::addSyntaxCustomSearchPaths({QStringLiteral(":/demo/data")});
+    return *vte::VTextEditor::syntaxRepository();
+}
+
 bool CodeSyntaxHighlighter::isPlainLanguage(const QString &language) {
     const auto normalized = normalizedLanguage(language);
     return normalized.isEmpty() || normalized == "text" || normalized == "plain"
@@ -250,7 +250,7 @@ QList<QList<CodeSyntaxHighlighter::Token>> CodeSyntaxHighlighter::highlightLines
         return result;
     }
     LineCollector collector(dark);
-    auto &repo = syntaxRepository();
+    auto &repo = CodeSyntaxHighlighter::repository();
     collector.setTheme(repo.defaultTheme(dark ? KSyntaxHighlighting::Repository::DarkTheme
                                               : KSyntaxHighlighting::Repository::LightTheme));
     collector.setDefinition(def);

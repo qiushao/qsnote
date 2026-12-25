@@ -486,8 +486,12 @@ QSharedPointer<AbstractInputMode> VTextEditor::getInputMode() const {
 }
 
 void VTextEditor::addSyntaxCustomSearchPaths(const QStringList &p_paths) {
-  // Custom search path will be added only once.
   KSyntaxHighlighterWrapper::Initialize(p_paths);
+}
+
+KSyntaxHighlighting::Repository *VTextEditor::syntaxRepository() {
+  KSyntaxHighlighterWrapper::Initialize({});
+  return KSyntaxHighlighterWrapper::repository();
 }
 
 void VTextEditor::setSyntax(const QString &p_syntax) {

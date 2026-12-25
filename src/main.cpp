@@ -22,6 +22,9 @@
 #include <QTemporaryDir>
 #include <cstdio>
 #include <cstring>
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
 #include <singleapplication.h>
 
 #ifdef Q_OS_WIN
@@ -172,6 +175,11 @@ int renderDocsFromManifest(int argc, char *argv[], const QString &manifestPath) 
 }// namespace
 
 int main(int argc, char *argv[]) {
+#if defined(__GLIBC__)
+    // Cap per-thread arenas and keep large image/diagram buffers on mmap so they return to the OS when freed.
+    mallopt(M_ARENA_MAX, 2);
+    mallopt(M_MMAP_THRESHOLD, 128 * 1024);
+#endif
     // Normalize before Qt initializes D-Bus or starts external applications.
     DesktopSession::normalizeBusAddress();
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);

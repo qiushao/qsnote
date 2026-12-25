@@ -178,7 +178,10 @@ KSyntaxHighlighterWrapper::KSyntaxHighlighterWrapper(ApplyFormatFunc p_applyForm
 void KSyntaxHighlighterWrapper::Initialize(const QStringList &p_customDefinitionPaths) {
   if (!s_repository) {
     s_repository = new KSyntaxHighlighting::Repository();
-    for (const auto &defPath : p_customDefinitionPaths) {
+  }
+  const auto existing = s_repository->customSearchPaths();
+  for (const auto &defPath : p_customDefinitionPaths) {
+    if (!existing.contains(defPath)) {
       s_repository->addCustomSearchPath(defPath);
     }
   }

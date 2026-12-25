@@ -69,6 +69,10 @@ void MarkdownPreview::applyReaderSettings() {
     if (reader_) reader_->applyReaderSettings();
 }
 
+QVariantList MarkdownPreview::headings() const {
+    return reader_ ? reader_->headings() : QVariantList{};
+}
+
 void MarkdownPreview::showSettings() {
     QDialog dialog(this);
     dialog.setObjectName("readerSettings");

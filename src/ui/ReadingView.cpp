@@ -325,8 +325,10 @@ ReadingView::ReadingView(QWidget *parent) : QTextEdit(parent) {
         if (anchoredLine_ >= 0) scrollToLine(anchoredLine_, centered_);
     });
     connect(&asyncDiagramWatcher_, &QFutureWatcher<AsyncDiagramBatch>::finished, this, [this] {
-        if (rendering_ || source_.isEmpty()) return;
-        const auto batch = asyncDiagramWatcher_.result();
+        auto future = asyncDiagramWatcher_.future();
+        asyncDiagramWatcher_.setFuture({});
+        if (!future.isValid() || future.resultCount() == 0 || rendering_ || source_.isEmpty()) return;
+        const auto batch = future.takeResult();
         if (batch.generation != asyncDiagramGen_ || batch.items.isEmpty()) return;
         QHash<QString, AsyncDiagramOutput> byId;
         byId.reserve(batch.items.size());
@@ -397,14 +399,16 @@ ReadingView::ReadingView(QWidget *parent) : QTextEdit(parent) {
 
 ReadingView::~ReadingView() {
     asyncDiagramWatcher_.disconnect(this);
-    cancelGraphics();
+    if (asyncCancel_) asyncCancel_->store(true, std::memory_order_relaxed);
     if (asyncDiagramWatcher_.isRunning()) asyncDiagramWatcher_.waitForFinished();
+    cancelGraphics();
 }
 
 void ReadingView::cancelGraphics() {
     ++renderGeneration_;
     ++asyncDiagramGen_;
     if (asyncCancel_) asyncCancel_->store(true, std::memory_order_relaxed);
+    asyncDiagramWatcher_.setFuture({});
     rendering_ = false;
     plantUmlPending_.clear();
     graphvizPending_.clear();
@@ -469,6 +473,7 @@ void ReadingView::setSource(const QString &source, const QString &directory, boo
         inlineMathCache_.clear();
         localImageCache_.clear();
         svgRenderers_.clear();
+        searchStarts_.clear();
         frontMatterExpanded_ = false;
     }
     source_ = source;
@@ -2845,7 +2850,9 @@ int ReadingView::syncLine(bool onlyIfUserScrolled) {
 QVariantList ReadingView::headings() const {
     QVariantList result;
     for (const auto &block : headings_) {
-        result.append(QVariantMap{{"title", block.text()}, {"level", block.blockFormat().headingLevel()}});
+        result.append(QVariantMap{{"title", block.text()},
+                                  {"level", block.blockFormat().headingLevel()},
+                                  {"line", sourceLineOf(block)}});
     }
     return result;
 }

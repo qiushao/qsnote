@@ -1,4 +1,5 @@
 #include "SourceHighlighter.h"
+#include "core/CodeSyntaxHighlighter.h"
 #include "core/SourceLanguage.h"
 #include "core/SourceTree.h"
 #include <Definition>
@@ -12,12 +13,6 @@
 #include <QtConcurrentRun>
 
 namespace {
-KSyntaxHighlighting::Repository &syntaxRepository() {
-    static KSyntaxHighlighting::Repository repository;
-    if (repository.customSearchPaths().isEmpty()) repository.addCustomSearchPath(":/demo/data");
-    return repository;
-}
-
 QByteArray querySource(const QString &name) {
     QFile file(":/syntax/" + name + ".scm");
     if (!file.open(QIODevice::ReadOnly)) return {};
@@ -27,7 +22,7 @@ QByteArray querySource(const QString &name) {
 
 SourceHighlighter::SourceHighlighter(QTextDocument *document, const QString &fileName, bool dark)
     : KSyntaxHighlighting::SyntaxHighlighter(document), dark_(dark) {
-    auto &repository = syntaxRepository();
+    auto &repository = CodeSyntaxHighlighter::repository();
     setTheme(repository.defaultTheme(dark ? KSyntaxHighlighting::Repository::DarkTheme : KSyntaxHighlighting::Repository::LightTheme));
     const auto language = SourceLanguage::forFile(fileName);
     auto definition = repository.definitionForFileName(fileName);
@@ -95,7 +90,7 @@ SourceHighlighter::SourceHighlighter(QTextDocument *document, const QString &fil
 void SourceHighlighter::setDark(bool dark) {
     if (dark_ == dark || !document()) return;
     dark_ = dark;
-    setTheme(syntaxRepository().defaultTheme(dark ? KSyntaxHighlighting::Repository::DarkTheme : KSyntaxHighlighting::Repository::LightTheme));
+    setTheme(CodeSyntaxHighlighter::repository().defaultTheme(dark ? KSyntaxHighlighting::Repository::DarkTheme : KSyntaxHighlighting::Repository::LightTheme));
     spans_.clear();
     if (tree_) {
         blockCount_ = 0;
