@@ -93,6 +93,7 @@ static void table() {
 }
 
 int riskProbe() {
+    qApp->setProperty("nativeReading", false);
     MarkdownPreview view;
     view.resize(460, 260);
     view.show();
@@ -152,6 +153,7 @@ int riskProbe() {
 }
 
 int probeMermaid() {
+    qApp->setProperty("nativeReading", false);
     MarkdownPreview view;
     view.resize(900, 760);
     view.show();

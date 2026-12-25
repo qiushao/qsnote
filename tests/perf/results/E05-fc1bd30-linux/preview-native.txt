@@ -1,0 +1,36 @@
+QStandardPaths: XDG_RUNTIME_DIR not set, defaulting to '/tmp/runtime-qiushao'
+This plugin does not support propagateSizeHints()
+Sandboxing disabled by user.
+qt.webenginecontext: 
+
+GL Type: disabled
+Surface Type: DefaultRenderableType
+Surface Profile: NoProfile
+Surface Version: 2.0
+QSG RHI Backend: OpenGL
+Using Supported QSG Backend: yes
+Using Software Dynamic GL: no
+Using Multithreaded OpenGL: yes
+
+Init Parameters:
+  *  application-name qsnote-perf 
+  *  browser-subprocess-path /usr/lib/qt6/libexec/QtWebEngineProcess 
+  *  disable-features ConsolidatedMovementXY,InstalledApp,BackgroundFetch,WebOTP,WebPayments,WebUSB,PictureInPicture 
+  *  disable-gpu  
+  *  disable-speech-api  
+  *  enable-features NetworkServiceInProcess,TracingServiceInProcess 
+  *  enable-threaded-compositing  
+  *  in-process-gpu  
+  *  no-sandbox  
+  *  use-gl disabled 
+
+No suitable graphics backend found
+
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+# fc1bd30-dirty Linux-6.14.0-29-generic-x86_64-with-glibc2.39 x86_64 offscreen GPU=off OS-cache=uncontrolled
+native startup 6.31 ms
+native-first 641.41 ms draws 1
+native-edit n 30 median 11.60 ms p95 14.66 ms max 15.16 ms draws 0 webProcs 0 mainKiB 102928
+e04e-native headings 6 mermaidPng 720x114 webViews 0
+dynamic-switch Native->Web->Native OK line 80

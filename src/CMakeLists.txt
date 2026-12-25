@@ -65,6 +65,8 @@ add_executable(qsnote WIN32 MACOSX_BUNDLE
         ui/InplacePreview.h
         ui/MarkdownPreview.cpp
         ui/MarkdownPreview.h
+        ui/ReadingView.cpp
+        ui/ReadingView.h
         ui/FlowLayout.cpp
         ui/FlowLayout.h
         core/UpdateChecker.cpp

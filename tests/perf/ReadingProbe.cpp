@@ -80,6 +80,7 @@ static QJsonObject nativeParagraph(const QString &source, int width, bool reflow
 }
 
 static QJsonObject webParagraph(const QString &source, int width, bool reflow) {
+    qApp->setProperty("nativeReading", false);
     MarkdownPreview view;
     view.resize(width, 500);
     view.show();

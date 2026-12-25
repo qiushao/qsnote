@@ -78,6 +78,10 @@ QWebEngineView &webView(MarkdownPreview &preview) {
 }
 
 static void checkEmptyWebPreview(MarkdownPreview &view) {
+    if (auto *reader = view.findChild<ReadingView *>()) {
+        if (!reader->document()->isEmpty()) qFatal("Stale native content after closing");
+        return;
+    }
     if (evaluate(webView(view), "document.querySelectorAll('#content h1').length").toInt())
         qFatal("Stale WebEngine content after closing");
 }
@@ -178,6 +182,7 @@ static void checkArticle(MarkdownPreview &view, const QString &section) {
 }
 
 int benchmarkPreview() {
+    qApp->setProperty("nativeReading", false);
     MarkdownPreview view;
     view.resize(1200, 760);
     view.show();
@@ -277,6 +282,134 @@ int benchmarkPreview() {
     if (evaluate(web, "stats.draws").toInt() != 3 || evaluate(web, "document.querySelector('#content img').hasAttribute('src')").toBool())
         qFatal("Reused resources across documents");
     checkArticle(view, section);
+    return 0;
+}
+
+static void descendants(qint64 pid, QSet<qint64> &pids);
+void waitForEvents(int ms);
+
+int benchmarkNativePreview() {
+    qApp->setProperty("nativeReading", QVariant());
+    QSettings().setValue("Appearance/mode", "light");
+    MarkdownPreview view;
+    view.resize(1200, 760);
+    view.show();
+    printf("native startup %.2f ms\n", render(view, "", "blank"));
+    auto *reader = view.findChild<ReadingView *>();
+    if (!reader || view.findChild<QWebEngineView *>()) qFatal("Expected native ReadingView by default");
+
+    QImage image(512, 512, QImage::Format_RGB32);
+    image.fill(Qt::blue);
+    if (!image.save("sample.png")) qFatal("Cannot create native preview fixture");
+    const QString section = "## Heading\n\nParagraph with bold **text** for test.\n\n";
+    auto text = section.repeated(1500) + "![local](sample.png)\n\n```mermaid\ngraph LR\nA-->B\n```\n";
+
+    const int beforeFirst = reader->diagramDrawCount();
+    const double firstMs = render(view, text, "note");
+    const int firstDraws = reader->diagramDrawCount() - beforeFirst;
+    if (firstDraws != 1 || reader->headings().size() != 1500 || view.findChild<QWebEngineView *>())
+        qFatal("Unexpected native first render: draws=%d headings=%d", firstDraws, int(reader->headings().size()));
+
+    QList<double> editSamples;
+    const int beforeEdits = reader->diagramDrawCount();
+    for (int i = 0; i < 30; ++i) {
+        if (i % 2 == 0) text.insert(section.size() * 750 + 14, 'x');
+        else text.remove(section.size() * 750 + 14, 1);
+        editSamples.append(render(view, text, "note"));
+    }
+    const int editDraws = reader->diagramDrawCount() - beforeEdits;
+    if (editDraws != 0) qFatal("Unchanged Mermaid redrawn %d times during edits", editDraws);
+    std::sort(editSamples.begin(), editSamples.end());
+    const double medianEdit = editSamples.at(editSamples.size() / 2);
+    const double p95Edit = editSamples.at(qMin(int(editSamples.size()) - 1, int(std::ceil(0.95 * editSamples.size())) - 1));
+    QSet<qint64> children;
+    descendants(QCoreApplication::applicationPid(), children);
+    int webProcs = 0;
+    for (auto pid : children) {
+        if (QFileInfo(QString("/proc/%1/exe").arg(pid)).symLinkTarget().endsWith("/QtWebEngineProcess")) ++webProcs;
+    }
+    if (webProcs != 0) qFatal("Native preview spawned %d WebEngine processes", webProcs);
+    printf("native-first %.2f ms draws %d\n", firstMs, firstDraws);
+    printf("native-edit n %d median %.2f ms p95 %.2f ms max %.2f ms draws %d webProcs %d mainKiB %d\n",
+           int(editSamples.size()), medianEdit, p95Edit, editSamples.constLast(), editDraws, webProcs,
+           rssKiB(QCoreApplication::applicationPid()));
+
+    // Verify local image change invalidates image without redrawing Mermaid.
+    auto findFirstFigureImage = [&] {
+        for (auto block = reader->document()->begin(); block.isValid(); block = block.next()) {
+            const auto style = block.blockFormat();
+            if (style.hasProperty(FigureImage) && !style.hasProperty(DiagramId))
+                return style.property(FigureImage).value<QImage>();
+        }
+        return QImage{};
+    };
+    const auto blueImg = findFirstFigureImage();
+    if (blueImg.size() != QSize(512, 512)) qFatal("Missing initial local figure");
+    waitForEvents(20);
+    image = image.scaled(128, 128);
+    image.fill(Qt::red);
+    if (!image.save("sample.png")) qFatal("Cannot replace preview fixture");
+    const int drawsBeforeImg = reader->diagramDrawCount();
+    const auto tail = text.mid(section.size() * 1499);
+    render(view, tail, "note");
+    const auto redImg = findFirstFigureImage();
+    if (redImg.size() != QSize(128, 128) || reader->diagramDrawCount() != drawsBeforeImg)
+        qFatal("Native image or diagram cache invalidation failed");
+
+    // Verify resize and theme invalidation redraw Mermaid.
+    const int drawsBeforeResize = reader->diagramDrawCount();
+    view.resize(900, 760);
+    render(view, tail + "\nresized\n", "note");
+    if (reader->diagramDrawCount() - drawsBeforeResize != 1) qFatal("Stale native diagram after resize");
+    QSettings().setValue("Appearance/mode", "dark");
+    const int drawsBeforeTheme = reader->diagramDrawCount();
+    view.applyReaderSettings();
+    if (reader->diagramDrawCount() - drawsBeforeTheme != 1) qFatal("Stale native diagram after theme switch");
+    QSettings().setValue("Appearance/mode", "light");
+    view.applyReaderSettings();
+
+    // Verify non-math multi-diagram & extended Markdown native reading (E04e chart split).
+    const QString richDoc =
+        "# Title 1\n\n## Title 2\n\n### Title 3\n\n#### Title 4\n\n##### Title 5\n\n###### Title 6\n\n"
+        "*italic* ~~strike~~ ==mark== H~2~O x^2^ `code`\n\n---\n\n<!-- more -->\n\n"
+        "```mermaid\nflowchart LR\n A[StartNode] --> B[EndNode]\n```\n\n"
+        "```markmap\n# MindRoot\n- BranchOne\n```\n\n"
+        "```flow\nst=>start: FlowStart\ne=>end: FlowEnd\nst->e\n```\n\n"
+        "```wavedrom\n{signal: [{name: 'clk', wave: 'p..'}]}\n```\n\n"
+        "```plot\ny = x^2\n```\n\n"
+        "```layer-arch\nlayer App\n  box UI\n```\n";
+    render(view, richDoc, "rich");
+    reader = view.findChild<ReadingView *>();
+    if (!reader || view.findChild<QWebEngineView *>()) qFatal("Rich non-math doc fell back to WebEngine");
+    if (reader->headings().size() != 6) qFatal("Expected 6 heading levels, got %d", int(reader->headings().size()));
+    const auto findSnap = reader->findText();
+    const auto findStr = findSnap.value("text").toString();
+    if (!findStr.contains("StartNode") || !findStr.contains("MindRoot") || !findStr.contains("italic"))
+        qFatal("Missing native diagram or formatted text in findText");
+    const auto png = reader->diagramPng("diagram-1");
+    const QImage diagImg = QImage::fromData(png, "PNG");
+    if (diagImg.isNull() || diagImg.width() < 100) qFatal("Invalid native Mermaid PNG export");
+    printf("e04e-native headings %d mermaidPng %dx%d webViews 0\n",
+           int(reader->headings().size()), diagImg.width(), diagImg.height());
+
+    // Verify dynamic bidirectional switching: Native -> WebEngine (add math) -> Native (remove math).
+    const QString longPlain = section.repeated(40);
+    render(view, longPlain, "switch");
+    reader = view.findChild<ReadingView *>();
+    if (!reader || view.findChild<QWebEngineView *>()) qFatal("Expected native before adding math");
+    view.scrollToLine(80);
+    waitForEvents(50);
+    const QString withMath = longPlain + "\n$$\nx^2 + y^2 = z^2\n$$\n";
+    render(view, withMath, "switch");
+    if (view.findChild<ReadingView *>() || !view.findChild<QWebEngineView *>())
+        qFatal("Did not dynamically switch to WebEngine on math");
+    waitForEvents(100);
+    render(view, longPlain, "switch");
+    reader = view.findChild<ReadingView *>();
+    if (!reader || view.findChild<QWebEngineView *>())
+        qFatal("Did not dynamically switch back to native after removing math");
+    if (reader->syncLine(false) < 20) qFatal("Lost scroll position across dynamic backend switch: %d", reader->syncLine(false));
+    printf("dynamic-switch Native->Web->Native OK line %d\n", reader->syncLine(false));
     return 0;
 }
 
@@ -429,12 +562,6 @@ static void checkPreviewMenu(MarkdownPreview &view) {
     view.setFocus();
     auto *surface = QApplication::focusWidget();
     if (!surface || !view.isAncestorOf(surface)) qFatal("Preview did not receive focus");
-    const QPoint pos(30, 30);
-    for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
-        QMouseEvent click(type, pos, surface->mapToGlobal(pos), Qt::RightButton,
-                          type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
-        QApplication::sendEvent(surface, &click);
-    }
     QTimer timer;
     bool checked = false;
     QObject::connect(&timer, &QTimer::timeout, [&] {
@@ -450,6 +577,17 @@ static void checkPreviewMenu(MarkdownPreview &view) {
         checked = true;
     });
     timer.start(20);
+    const QPoint pos(30, 30);
+    if (auto *reader = view.findChild<ReadingView *>()) {
+        QContextMenuEvent event(QContextMenuEvent::Mouse, pos, reader->viewport()->mapToGlobal(pos));
+        QApplication::sendEvent(reader->viewport(), &event);
+    } else {
+        for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            QMouseEvent click(type, pos, surface->mapToGlobal(pos), Qt::RightButton,
+                              type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(surface, &click);
+        }
+    }
     for (int i = 0; !checked && i < 100; ++i) waitForEvents(20);
     if (!checked) qFatal("Missing preview menu");
     printf("Preview focus and context menu passed\n");
@@ -3736,6 +3874,7 @@ int probeReadingWorkspace(const QString &backend) {
 }
 
 int captureSnapshots(const QString &name) {
+    qApp->setProperty("nativeReading", false);
     QSettings().setValue("Appearance/mode", "light");
     QApplication::setCursorFlashTime(0);
     const auto source = readFixture("source.md");
@@ -3878,6 +4017,7 @@ int previewTabs(const QString &kind, int count, const QElapsedTimer &startup) {
     auto *view = workspace->findChild<MarkdownPreview *>();
     qint64 readyMs = startup.elapsed();
     if (count) {
+        if (view) last = view->renderedRevision();
         QObject::connect(view, &MarkdownPreview::rendered, &window, [&](int revision) {
             last = revision;
             readyMs = startup.elapsed();
@@ -3929,10 +4069,16 @@ int previewTabs(const QString &kind, int count, const QElapsedTimer &startup) {
         waitForPreview(*view, last, i);
         if (!preview->isChecked() || !view->isVisible() || !view->matchesDocument(sources[i], ids[i]))
             qFatal("Wrong preview for tab %d", i);
-        auto &web = webView(*view);
-        if (evaluate(web, "document.querySelector('#content h1').textContent") != QString("Tab %1").arg(i)
-            || !evaluate(web, QString("!!document.querySelector('#content %1')").arg(selector)).toBool())
-            qFatal("Wrong WebEngine content for tab %d", i);
+        if (auto *reader = view->findChild<ReadingView *>()) {
+            const auto heads = reader->headings();
+            if (heads.isEmpty() || heads.first().toMap().value("title").toString() != QString("Tab %1").arg(i))
+                qFatal("Wrong native reading content for tab %d", i);
+        } else {
+            auto &web = webView(*view);
+            if (evaluate(web, "document.querySelector('#content h1').textContent") != QString("Tab %1").arg(i)
+                || !evaluate(web, QString("!!document.querySelector('#content %1')").arg(selector)).toBool())
+                qFatal("Wrong WebEngine content for tab %d", i);
+        }
         QElapsedTimer editTime;
         editTime.start();
         edit->click();
@@ -4007,6 +4153,7 @@ int previewCycles() {
         workspace->findChild<QPushButton *>("splitMode")->click();
         if (!view) {
             view = workspace->findChild<MarkdownPreview *>();
+            last = view->renderedRevision();
             QObject::connect(view, &MarkdownPreview::rendered, &window, [&](int revision) {
                 if (revision != view->revision()) ++stale;
                 else last = revision;
@@ -4021,8 +4168,15 @@ int previewCycles() {
         workspace->setFullScreenPreview(true);
         waitForEvents(20);
         workspace->setFullScreenPreview(false);
-        if (cycle % 5 && evaluate(webView(*view), "document.querySelector('#content h1').textContent") != QString("Cycle %1").arg(cycle))
-            qFatal("Wrong preview content");
+        if (cycle % 5) {
+            if (auto *reader = view->findChild<ReadingView *>()) {
+                const auto heads = reader->headings();
+                if (heads.isEmpty() || heads.first().toMap().value("title").toString() != QString("Cycle %1").arg(cycle))
+                    qFatal("Wrong native preview content");
+            } else if (evaluate(webView(*view), "document.querySelector('#content h1').textContent") != QString("Cycle %1").arg(cycle)) {
+                qFatal("Wrong preview content");
+            }
+        }
         tabs->tabCloseRequested(tabs->currentIndex());
         waitForPreview(*view, last, cycle);
         if (cycle == 1 && !window.findChild<QTreeWidget *>("findResults")->topLevelItem(0)->isDisabled())
@@ -4036,8 +4190,9 @@ int previewCycles() {
             QSet<qint64> children;
             descendants(pid, children);
             const auto pending = pendingTasks(workspace);
+            auto *web = view->findChild<QWebEngineView *>();
             printf("cycle %d main %d KiB renderer %d KiB processes %d pending %d stale %d\n", cycle, rssKiB(pid),
-                   rssKiB(webView(*view).page()->renderProcessPid()), static_cast<int>(children.size()), pending, stale);
+                   web ? rssKiB(web->page()->renderProcessPid()) : 0, static_cast<int>(children.size()), pending, stale);
             if (stale) qFatal("Obsolete preview callback");
             if (pending || last != view->revision()) qFatal("Unfinished preview tasks");
         }

@@ -1,5 +1,6 @@
 #include "ReadingView.h"
 #include "core/ArticleParser.h"
+#include "core/DiagramRuntime.h"
 #include "core/FlowchartRenderer.h"
 #include "core/GraphvizRenderer.h"
 #include "core/LayerArchRenderer.h"
@@ -21,6 +22,8 @@
 #include <QBuffer>
 #include <QClipboard>
 #include <QDesktopServices>
+#include <QFileInfo>
+#include <QImageReader>
 #include <QShortcut>
 #include <QCoreApplication>
 #include <QDir>
@@ -39,6 +42,44 @@
 #include <algorithm>
 #include <cmath>
 
+namespace {
+bool isPlainCodeLanguage(const QString &language) {
+    return language.isEmpty() || language == "text" || language == "plain"
+        || language == "plaintext" || language == "txt";
+}
+
+qreal headingScale(int level) {
+    switch (level) {
+    case 1:
+    case 2: return 1.5;
+    case 3: return 1.17;
+    case 4: return 1.0;
+    case 5: return 0.83;
+    default: return 0.67;
+    }
+}
+
+QString localImageVersion(const QString &filePath) {
+    const QFileInfo info(filePath);
+    if (!info.isFile() || !info.isReadable()) return {};
+    return QStringLiteral("%1:%2:%3").arg(info.size())
+        .arg(info.lastModified().toMSecsSinceEpoch())
+        .arg(info.metadataChangeTime().toMSecsSinceEpoch());
+}
+
+QList<int> computeLineStarts(const QString &source) {
+    QList<int> starts{0};
+    for (int i = 0; i < source.size(); ++i) {
+        if (source.at(i) == '\n') starts.append(i + 1);
+    }
+    return starts;
+}
+
+int lineOfOffset(const QList<int> &starts, int offset) {
+    return static_cast<int>(std::upper_bound(starts.cbegin(), starts.cend(), offset) - starts.cbegin()) - 1;
+}
+} // namespace
+
 // Keep padding out of the selected text. Letter spacing adds space after the grapheme.
 static void padAfter(QTextCursor cursor) {
     if (!cursor.movePosition(QTextCursor::PreviousCharacter, QTextCursor::KeepAnchor)) return;
@@ -50,7 +91,7 @@ static void padAfter(QTextCursor cursor) {
 
 class ImageViewer : public QAbstractButton {
 public:
-    ImageViewer(QWidget *parent, const QImage &image, const QSizeF &size) : QAbstractButton(parent), image_(image), size_(size) {
+    ImageViewer(QWidget *parent, QImage image, const QSizeF &size) : QAbstractButton(parent), image_(std::move(image)), size_(size) {
         setGeometry(parent->rect());
         setAttribute(Qt::WA_DeleteOnClose);
         setCursor(Qt::PointingHandCursor);
@@ -204,7 +245,89 @@ void ReadingView::cancelGraphics() {
     }
 }
 
-void ReadingView::setSource(const QString &source, const QString &directory, bool reset, int revision, const QString &notebookRoot) {
+bool ReadingView::canRender(const QString &source, const ParsedArticle &article, const QString &directory, const QString &notebookRoot) {
+    const bool allowGraphviz = !DiagramRuntime::graphviz().isEmpty();
+    if (!canRenderArticle(source, article, true, true, allowGraphviz, true, true, true, true, true, true, true)) return false;
+    if (!article.footnotes.isEmpty() || !article.metadata.isEmpty()) return false;
+    const QDir dir(directory);
+    for (int i = 0; i < article.nodes.size(); ++i) {
+        const auto &node = article.nodes.at(i);
+        switch (node.type) {
+        case CMARK_NODE_DOCUMENT:
+        case CMARK_NODE_BLOCK_QUOTE:
+        case CMARK_NODE_LIST:
+        case CMARK_NODE_ITEM:
+        case CMARK_NODE_PARAGRAPH:
+        case CMARK_NODE_HEADING:
+        case CMARK_NODE_THEMATIC_BREAK:
+        case CMARK_NODE_LINK:
+        case CMARK_NODE_STRONG:
+        case CMARK_NODE_EMPH:
+        case CMARK_NODE_STRIKETHROUGH:
+        case CMARK_NODE_MARK:
+        case CMARK_NODE_CUSTOM_INLINE:
+        case CMARK_NODE_CODE:
+        case CMARK_NODE_TEXT:
+        case CMARK_NODE_SOFTBREAK:
+        case CMARK_NODE_LINEBREAK:
+        case CMARK_NODE_TABLE_ROW:
+        case CMARK_NODE_TABLE_CELL:
+            break;
+        case CMARK_NODE_HTML_BLOCK:
+            if (node.text.trimmed() != "<!-- more -->") return false;
+            break;
+        case CMARK_NODE_TABLE: {
+            if (node.children.size() < 2) return false;
+            const auto expectedCols = article.nodes.at(node.children.at(1)).children.size();
+            for (int r = 0; r < node.children.size(); ++r) {
+                if (r == 1) continue;
+                const auto &row = article.nodes.at(node.children.at(r));
+                if (row.children.size() != expectedCols) return false;
+                for (int cellIdx : row.children) {
+                    const auto &cell = article.nodes.at(cellIdx);
+                    for (int childIdx : cell.children) {
+                        if (article.nodes.at(childIdx).text.contains('\t')) return false;
+                    }
+                }
+            }
+            break;
+        }
+        case CMARK_NODE_IMAGE: {
+            const auto info = article.images.constFind(i);
+            if (info == article.images.cend() || !info->figure) return false;
+            const QUrl url(node.url);
+            if (!url.scheme().isEmpty()) return false;
+            const auto path = dir.filePath(QUrl::fromPercentEncoding(node.url.toUtf8()));
+            if (!QImageReader(path).canRead()) return false;
+            break;
+        }
+        case CMARK_NODE_CODE_BLOCK:
+            if (node.isPyplot()) {
+                if (!PyplotEnvironment::executionError(notebookRoot, directory).isEmpty()) return false;
+            } else if (node.isMermaid()) {
+                const bool supported = MermaidFlowRenderer(node.text, MermaidFlowRenderer::Target::Reading).isValid()
+                    || MermaidSequenceRenderer(node.text, MermaidSequenceRenderer::Target::Reading).isValid()
+                    || MermaidClassRenderer(node.text, MermaidClassRenderer::Target::Reading).isValid()
+                    || MermaidGanttRenderer(node.text, MermaidGanttRenderer::Target::Reading).isValid()
+                    || MermaidPieRenderer(node.text, MermaidPieRenderer::Target::Reading).isValid()
+                    || MermaidXYChartRenderer(node.text, MermaidXYChartRenderer::Target::Reading).isValid();
+                if (!supported) return false;
+            } else if (node.isMarkmap()) {
+                if (!MarkmapRenderer(node.text).supportsInteraction()) return false;
+            } else if (!node.isPlantUml() && !node.isGraphviz() && !node.isLayerArch() && !node.isSimplePlot()
+                       && !node.isFunctionPlot() && !node.isFlowchart() && !node.isWaveDrom()
+                       && !isPlainCodeLanguage(node.language)) {
+                return false;
+            }
+            break;
+        default:
+            return false;
+        }
+    }
+    return true;
+}
+
+void ReadingView::setSource(const QString &source, const QString &directory, bool reset, int revision, const QString &notebookRoot, const ParsedArticle *parsed) {
     cancelGraphics();
     anchoredLine_ = -1;
     copiedLine_ = -1;
@@ -219,6 +342,9 @@ void ReadingView::setSource(const QString &source, const QString &directory, boo
     if (reset) {
         collapsed_.clear();
         interactivePlots_.clear();
+        topBlocks_.clear();
+        diagramCache_.clear();
+        localImageCache_.clear();
     }
     source_ = source;
     directory_ = directory;
@@ -231,7 +357,8 @@ void ReadingView::setSource(const QString &source, const QString &directory, boo
     pyplotResults_.clear();
     pyplotHadError_ = false;
     scrollTimer_.stop();
-    const auto article = parseArticleMarkdown(source_);
+    parsedArticle_ = parsed ? *parsed : parseArticleMarkdown(source_);
+    const auto &article = *parsedArticle_;
     QSet<QString> queuedGraphviz;
     const auto previousMaps = std::move(maps_);
     maps_.clear();
@@ -363,11 +490,35 @@ void ReadingView::renderNextGraphic() {
     emit rendered(renderRevision_);
 }
 
+ReadingView::RenderStyleKey ReadingView::currentStyleKey() const {
+    QSettings settings;
+    settings.beginGroup("reader");
+    return {viewport()->width(), width(), Theme::isDark(), folding_,
+            settings.value("fontFamily", defaultUiFontFamily()).toString(),
+            settings.value("fontSize", 16).toInt(),
+            settings.value("lineHeight", 1.75).toDouble(),
+            settings.value("contentWidth", 0).toInt(),
+            devicePixelRatioF()};
+}
+
+int ReadingView::sourceLineOf(const QTextBlock &block) const {
+    const auto style = block.blockFormat();
+    if (!topBlocks_.isEmpty() && style.hasProperty(SourceLineOffset)) {
+        const int num = block.blockNumber();
+        const auto it = std::upper_bound(topBlocks_.cbegin(), topBlocks_.cend(), num,
+                                         [](int value, const TopBlock &tb) { return value < tb.firstBlockNum; });
+        if (it != topBlocks_.cbegin()) return (it - 1)->startLine + style.intProperty(SourceLineOffset);
+    }
+    return style.intProperty(SourceLine);
+}
+
 void ReadingView::finishRender() {
     if (pendingReset_) {
         moveCursor(QTextCursor::Start);
         verticalScrollBar()->setValue(0);
     }
+    const auto style = currentStyleKey();
+    if (!pendingReset_ && parsedArticle_ && tryIncrementalPatch(*parsedArticle_, style)) return;
     reflow();
 }
 
@@ -468,15 +619,25 @@ void ReadingView::paintEvent(QPaintEvent *event) {
     }
     painter.setRenderHint(QPainter::Antialiasing, false);
     const QColor border(Theme::isDark() ? "#485463" : "#e3e5e8");
+    const qreal visibleTop = verticalScrollBar()->value() - 40.0;
+    const qreal visibleBottom = verticalScrollBar()->value() + viewport()->height() + 40.0;
     for (auto block = document()->begin(); block.isValid(); block = block.next()) {
         if (!block.isVisible()) continue;
         const auto style = block.blockFormat();
         const auto rect = document()->documentLayout()->blockBoundingRect(block);
+        if (rect.top() > visibleBottom) break;
         const auto height = block.layout()->lineCount() * style.lineHeight();
+        const qreal extentBottom = qMax(rect.bottom(),
+            style.hasProperty(CodeHeight) ? rect.top() + style.doubleProperty(CodeHeight)
+            : (style.hasProperty(RawCodeHeight) ? rect.top() - 16 + style.doubleProperty(RawCodeHeight) : rect.bottom()));
+        if (extentBottom < visibleTop) continue;
         if (style.hasProperty(CodeHeight)) {
             paintCodePanel(painter, QRectF(rect.topLeft(), QSizeF(rect.width(), style.doubleProperty(CodeHeight))),
                            style.lineHeight(), style.stringProperty(CodeLanguage), document()->defaultFont(),
-                           copiedLine_ == style.intProperty(SourceLine));
+                           copiedLine_ == sourceLineOf(block));
+        }
+        if (style.hasProperty(RuleLine)) {
+            painter.fillRect(QRectF(rect.x(), rect.top() + height / 2.0, rect.width(), 1), border);
         }
         if (style.hasProperty(RawCodeHeight)) {
             painter.save();
@@ -494,7 +655,7 @@ void ReadingView::paintEvent(QPaintEvent *event) {
             if (style.boolProperty(TableHeader)) {
                 painter.fillRect(QRectF(rect.topLeft(), QSizeF(width, height)), QColor(Theme::isDark() ? "#242c36" : "#f6f7f9"));
             }
-            for (auto x : grid) painter.fillRect(QRectF(rect.x() + x.toDouble(), rect.y(), 1, height), rule);
+            for (const auto &x : grid) painter.fillRect(QRectF(rect.x() + x.toDouble(), rect.y(), 1, height), rule);
             painter.fillRect(QRectF(rect.x(), rect.y(), width, 1), rule);
             painter.fillRect(QRectF(rect.x(), rect.y() + height, width, 1), rule);
         }
@@ -555,7 +716,8 @@ void ReadingView::paintEvent(QPaintEvent *event) {
                 painter.setRenderHint(QPainter::Antialiasing, false);
             }
         }
-        if (style.headingLevel() != 1 && style.headingLevel() != 2) continue;
+        const int hLevel = style.headingLevel();
+        if (hLevel <= 0) continue;
         if (folding_) {
             const auto center = toggleRect(block).center();
             const bool closed = collapsed_.contains(style.stringProperty(HeadingId));
@@ -568,20 +730,22 @@ void ReadingView::paintEvent(QPaintEvent *event) {
             painter.drawPolygon(QPolygonF{{-4, -3}, {4, -3}, {0, 5}});
             painter.restore();
         }
-        const auto bottom = rect.top() + height;
-        painter.fillRect(QRectF(rect.x(), bottom + .25 * document()->defaultFont().pixelSize() * 1.5, rect.width(), 1), border);
+        if (hLevel <= 2) {
+            const auto bottom = rect.top() + height;
+            painter.fillRect(QRectF(rect.x(), bottom + .25 * document()->defaultFont().pixelSize() * 1.5, rect.width(), 1), border);
+        }
     }
     painter.end();
     QTextEdit::paintEvent(event);
 }
 
 // One selectable block per row preserves WebEngine's plain-text column and row separators.
-static void layoutTable(QTextBlock first, const ParsedArticle &article, const ArticleNode &table) {
+static void layoutTable(const QTextBlock &first, const ParsedArticle &article, const ArticleNode &table) {
     const auto &markers = article.nodes.at(table.children.at(1)).children;
     QList<qreal> widths(markers.size(), 0);
     QList<QList<qreal>> rows;
     auto block = first;
-    for (int i = 0; i < table.children.size() - 1; ++i, block = block.next()) {
+    for (int i = 0; i < table.children.size() - 1 && block.isValid(); ++i, block = block.next()) {
         QList<qreal> row(markers.size(), 0);
         int column = 0;
         for (auto it = block.begin(); !it.atEnd(); ++it) {
@@ -590,7 +754,7 @@ static void layoutTable(QTextBlock first, const ParsedArticle &article, const Ar
             const auto parts = fragment.text().split('\t');
             for (int j = 0; j < parts.size(); ++j) {
                 if (j) ++column;
-                if (column >= markers.size()) qFatal("Tabs inside table cells are unsupported");
+                if (column >= markers.size()) break;
                 row[column] += metrics.horizontalAdvance(parts.at(j));
                 widths[column] = qMax(widths[column], row[column]);
             }
@@ -600,7 +764,7 @@ static void layoutTable(QTextBlock first, const ParsedArticle &article, const Ar
     QVariantList grid{0};
     for (auto width : widths) grid.append(grid.last().toDouble() + width + 25);
     block = first;
-    for (int i = 0; i < rows.size(); ++i, block = block.next()) {
+    for (int i = 0; i < rows.size() && block.isValid(); ++i, block = block.next()) {
         auto style = block.blockFormat();
         style.setProperty(TableGrid, grid);
         style.setProperty(TableHeader, i == 0);
@@ -620,8 +784,7 @@ static void layoutTable(QTextBlock first, const ParsedArticle &article, const Ar
     }
 }
 
-static void insertCode(QTextCursor &cursor, const ArticleNode &node, int size, qreal scale) {
-    if (!node.language.isEmpty() && node.language != "text") qFatal("Unverified code language");
+static void insertCode(QTextCursor &cursor, const ArticleNode &node, int size, qreal scale, int topStartLine) {
     const auto header = 2.4 * size;
     // At 16 px Chromium combines the monospace pre and Liberation Mono baselines.
     const auto lineHeight = 1.6 * size + 2 / scale;
@@ -631,7 +794,7 @@ static void insertCode(QTextCursor &cursor, const ArticleNode &node, int size, q
     block.setLineHeight(header, QTextBlockFormat::FixedHeight);
     block.setProperty(CodeLanguage, node.language);
     block.setProperty(CodeText, node.text);
-    block.setProperty(CodeHeight, header + 32 + (1 + code.count('\n')) * lineHeight);
+    block.setProperty(CodeHeight, header + 32 + static_cast<qreal>(1 + code.count('\n')) * lineHeight);
     block.setProperty(CodeControl, true);
     cursor.setBlockFormat(block);
     // The Web selection contains both controls, even when Prism covers the first button.
@@ -649,7 +812,9 @@ static void insertCode(QTextCursor &cursor, const ArticleNode &node, int size, q
     line.setLineHeight(lineHeight, QTextBlockFormat::FixedHeight);
     int sourceLine = block.intProperty(SourceLine);
     for (const auto &text : code.split('\n')) {
-        line.setProperty(SourceLine, ++sourceLine);
+        ++sourceLine;
+        line.setProperty(SourceLine, sourceLine);
+        line.setProperty(SourceLineOffset, sourceLine - topStartLine);
         cursor.insertBlock(line, format);
         cursor.insertText(text, format);
         line.setTopMargin(0);
@@ -663,103 +828,178 @@ static void insertCode(QTextCursor &cursor, const ArticleNode &node, int size, q
     }
 }
 
-static void setArticle(ReadingView &view, const QString &source, const QDir &directory, int viewportWidth, bool folding,
-                       const QHash<QString, QPair<QByteArray, QPair<QImage, QString>>> &plantUml,
-                       const QHash<QString, ReadingView::GraphicResult> &graphviz,
-                       const QList<QPair<QByteArray, QPair<QImage, QString>>> &pyplot, QHash<QString, QByteArray> &diagrams,
-                       QHash<QString, ReadingView::InteractivePlot> &interactivePlots) {
-    const auto prevInteractive = interactivePlots;
-    interactivePlots.clear();
-    view.clear();
-    view.decorations.clear();
-    diagrams.clear();
-    auto palette = view.palette();
-    palette.setColor(QPalette::Base, Theme::color("window"));
-    palette.setColor(QPalette::Text, Theme::color("text"));
-    view.setPalette(palette);
-    QSettings settings;
-    settings.beginGroup("reader");
+struct ArticleRenderState {
+    ReadingView &view;
+    const QString &source;
+    const ParsedArticle &article;
+    const QList<int> &lineStarts;
+    const QDir &directory;
+    int viewportWidth = 0;
+    int padding = 20;
+    int maxWidth = 0;
     QFont font;
-    font.setFamilies({settings.value("fontFamily", defaultUiFontFamily()).toString(), "Noto Color Emoji"});
-    font.setPixelSize(settings.value("fontSize", 16).toInt());
-    const auto spacing = settings.value("lineHeight", 1.75).toDouble();
-    const int maxWidth = settings.value("contentWidth", 0).toInt();
-    view.document()->setDefaultFont(font);
-    int padding = view.width() <= 500 ? 16 : 20;
-    if (maxWidth > 0) padding = qMax(padding, (viewportWidth - maxWidth) / 2);
-    view.document()->setDocumentMargin(0);
-    auto cursor = view.textCursor();
+    qreal spacing = 1.75;
+    bool folding = false;
+    const QHash<QString, ReadingView::GraphicResult> &plantUml;
+    const QHash<QString, ReadingView::GraphicResult> &graphviz;
+    const QList<ReadingView::GraphicResult> &pyplot;
+    QHash<QString, ReadingView::GraphicResult> &diagramCache;
+    QHash<QString, QPair<QString, QImage>> &imageCache;
+    QHash<QString, QByteArray> &diagrams;
+    const QHash<QString, ReadingView::InteractivePlot> &prevInteractive;
+    QHash<QString, ReadingView::InteractivePlot> &interactivePlots;
+    int &diagramDrawCount;
     QTextFrameFormat frame;
-    frame.setLeftMargin(padding);
-    frame.setRightMargin(padding);
-    frame.setBottomMargin(font.pixelSize() + (view.width() <= 500 ? 16 : 60));
     qreal previousMargin = 0;
     bool previousHeading = false;
     bool singleBreak = false;
     bool firstBlock = true;
     int previousList = -1;
-    int diagramIndex = 0;
-    int pyplotIndex = 0;
-    const auto article = parseArticleMarkdown(source);
-    QList<int> starts{0};
-    for (int i = 0; i < source.size(); ++i) {
-        if (source.at(i) == '\n') starts.append(i + 1);
+};
+
+static QString topBlockFingerprint(const QString &source, const ParsedArticle &article, int nodeStart, int nodeEnd,
+                                   const QDir &directory, int diagramStart, int pyplotStart,
+                                   const QHash<QString, ReadingView::GraphicResult> &plantUml,
+                                   const QHash<QString, ReadingView::GraphicResult> &graphviz,
+                                   const QList<ReadingView::GraphicResult> &pyplot) {
+    const auto &top = article.nodes.at(nodeStart);
+    QString key;
+    if (top.start >= 0 && top.end >= top.start && top.end <= source.size()) {
+        key = source.mid(top.start, top.end - top.start);
+    } else {
+        key = QString::number(top.type) + '\x1f' + top.text;
     }
-    auto lineOf = [&](int offset) {
-        return int(std::upper_bound(starts.cbegin(), starts.cend(), offset) - starts.cbegin()) - 1;
-    };
-    QHash<int, QTextBlock> tables;
-    // The Linux WebEngine sample advances Noto Color Emoji by 20 px at 16 px body size.
-    static const QRegularExpression pictograph(R"((?=\p{Extended_Pictographic})\X)");
-    QList<QTextCharFormat> formats(article.nodes.size());
-    QList<int> parents(article.nodes.size(), -1);
-    for (int i = 0; i < article.nodes.size(); ++i) {
+    int diagIdx = diagramStart;
+    int pyIdx = pyplotStart;
+    for (int i = nodeStart; i < nodeEnd; ++i) {
         const auto &node = article.nodes.at(i);
-        auto format = formats.at(i);
+        if (node.type == CMARK_NODE_HEADING) {
+            key += QStringLiteral("\x1fH:%1:%2").arg(node.level).arg(node.id);
+        } else if (node.type == CMARK_NODE_IMAGE) {
+            const auto path = directory.filePath(QUrl::fromPercentEncoding(node.url.toUtf8()));
+            key += QStringLiteral("\x1fI:%1=%2").arg(node.url, localImageVersion(path));
+        } else if (node.type == CMARK_NODE_CODE_BLOCK) {
+            ++diagIdx;
+            key += QStringLiteral("\x1fD:%1:%2").arg(diagIdx).arg(node.language);
+            if (node.isPlantUml()) {
+                const auto entry = plantUml.value(node.text);
+                key += QStringLiteral(":%1:%2").arg(entry.png.size()).arg(entry.error);
+            } else if (node.isGraphviz()) {
+                const auto gKey = GraphvizRenderer::engineForLanguage(node.language) + '\n' + node.text;
+                const auto entry = graphviz.value(gKey);
+                key += QStringLiteral(":%1:%2").arg(entry.png.size()).arg(entry.error);
+            } else if (node.isPyplot()) {
+                const auto entry = pyplot.value(pyIdx++);
+                key += QStringLiteral(":%1:%2").arg(entry.png.size()).arg(entry.error);
+            }
+        }
+    }
+    return key;
+}
+
+static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCursor &cursor, int nodeStart, int nodeEnd,
+                                              int diagramStart, int pyplotStart, const QString &fingerprint) {
+    static const QRegularExpression pictograph(R"((?=\p{Extended_Pictographic})\X)");
+    const auto &article = state.article;
+    const int topStartLine = lineOfOffset(state.lineStarts, article.nodes.at(nodeStart).start);
+    const bool wasFirst = state.firstBlock;
+    const int startDocBlock = wasFirst ? 0 : cursor.blockNumber() + 1;
+
+    ReadingView::TopBlock info;
+    info.fingerprint = fingerprint;
+    info.startLine = topStartLine;
+    info.firstBlockNum = startDocBlock;
+
+    const int subCount = nodeEnd - nodeStart;
+    QList<QTextCharFormat> formats(subCount);
+    QList<int> parents(subCount, -1);
+    QHash<int, QTextBlock> tables;
+    int diagramIndex = diagramStart;
+    int pyplotIndex = pyplotStart;
+    int baseCharPos = -1;
+    auto recordFirstPos = [&] {
+        if (baseCharPos < 0) baseCharPos = cursor.block().position();
+    };
+
+    for (int i = nodeStart; i < nodeEnd; ++i) {
+        const auto &node = article.nodes.at(i);
+        auto format = formats.at(i - nodeStart);
         switch (node.type) {
         case CMARK_NODE_DOCUMENT:
         case CMARK_NODE_BLOCK_QUOTE:
         case CMARK_NODE_LIST:
-        case CMARK_NODE_ITEM: break;
+        case CMARK_NODE_ITEM:
+        case CMARK_NODE_HTML_BLOCK:
+            break;
         case CMARK_NODE_LINK:
             format.setAnchor(true);
             format.setAnchorHref(node.url);
             format.setForeground(QColor(Theme::isDark() ? "#8cb4ff" : "#3567c7"));
             break;
         case CMARK_NODE_TABLE_ROW: {
-            const auto &table = article.nodes.at(parents[i]);
+            const int parentIdx = parents[i - nodeStart];
+            if (parentIdx < 0) break;
+            const auto &table = article.nodes.at(parentIdx);
             if (table.children.at(1) == i) {
-                // The delimiter row supplies alignment only.
                 while (!article.nodes.at(i).children.isEmpty()) i = article.nodes.at(i).children.last();
                 continue;
             }
-            if (node.children.size() != article.nodes.at(table.children.at(1)).children.size()) qFatal("Uneven table rows");
             if (table.children.first() == i) {
                 format.setFontWeight(QFont::Bold);
                 if (Theme::isDark()) format.setForeground(QColor("#e6edf3"));
             } else {
+                const int rowLine = lineOfOffset(state.lineStarts, node.start);
                 QTextBlockFormat row;
-                row.setProperty(SourceLine, lineOf(node.start));
+                row.setProperty(SourceLine, rowLine);
+                row.setProperty(SourceLineOffset, rowLine - topStartLine);
                 row.setLineHeight(cursor.blockFormat().lineHeight(), QTextBlockFormat::FixedHeight);
                 cursor.insertBlock(row, format);
             }
             break;
         }
-        case CMARK_NODE_TABLE_CELL:
-            if (article.nodes.at(parents[i]).children.first() != i) cursor.insertText("\t", format);
+        case CMARK_NODE_TABLE_CELL: {
+            const int parentIdx = parents[i - nodeStart];
+            if (parentIdx >= 0 && article.nodes.at(parentIdx).children.first() != i) cursor.insertText("\t", format);
             break;
+        }
+        case CMARK_NODE_THEMATIC_BREAK: {
+            const int line = lineOfOffset(state.lineStarts, node.start);
+            QTextBlockFormat block;
+            block.setProperty(SourceLine, line);
+            block.setProperty(SourceLineOffset, line - topStartLine);
+            block.setProperty(RuleLine, true);
+            block.setLineHeight(state.font.pixelSize() * state.spacing, QTextBlockFormat::FixedHeight);
+            const qreal gap = qMax(state.previousMargin, static_cast<qreal>(state.font.pixelSize()));
+            if (state.firstBlock) {
+                state.firstBlock = false;
+                state.frame.setTopMargin(16 + gap);
+                state.view.document()->rootFrame()->setFrameFormat(state.frame);
+                cursor.setBlockFormat(block);
+            } else {
+                if (state.previousHeading) block.setTopMargin(gap + .25 * state.font.pixelSize() * 1.5 + 1);
+                else block.setTopMargin(gap);
+                cursor.insertBlock(block, format);
+            }
+            recordFirstPos();
+            state.previousMargin = state.font.pixelSize();
+            state.previousHeading = false;
+            state.singleBreak = true;
+            state.previousList = -1;
+            break;
+        }
         case CMARK_NODE_CODE_BLOCK:
         case CMARK_NODE_TABLE:
         case CMARK_NODE_HEADING:
         case CMARK_NODE_PARAGRAPH: {
             const bool heading = node.type == CMARK_NODE_HEADING;
-            if (heading && node.level > 2) qFatal("Unsupported heading level");
-            const auto size = font.pixelSize() * (heading ? 1.5 : 1.);
+            const qreal size = state.font.pixelSize() * (heading ? headingScale(node.level) : 1.);
+            const int blockLine = lineOfOffset(state.lineStarts, node.start);
             QTextBlockFormat block;
-            block.setProperty(SourceLine, lineOf(node.start));
+            block.setProperty(SourceLine, blockLine);
+            block.setProperty(SourceLineOffset, blockLine - topStartLine);
             int list = -1;
             int depth = 0;
-            for (int j = parents[i]; j >= 0; j = parents[j]) {
+            for (int j = parents[i - nodeStart]; j >= 0; j = parents[j - nodeStart]) {
                 const auto &ancestor = article.nodes.at(j);
                 if (ancestor.type == CMARK_NODE_BLOCK_QUOTE) {
                     block.setProperty(QuoteBorder, true);
@@ -768,7 +1008,7 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
                     format.setForeground(QColor(Theme::isDark() ? "#aab6c4" : "#656d76"));
                 }
                 if (ancestor.type == CMARK_NODE_ITEM) {
-                    list = parents[j];
+                    list = parents[j - nodeStart];
                     const auto &items = article.nodes.at(list);
                     if (!depth && ancestor.children.first() == i) {
                         if (ancestor.checked.has_value()) {
@@ -776,7 +1016,7 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
                             // Chromium uses a 13 px input with a 4 px left and .6em right margin.
                             block.setLeftMargin(block.leftMargin() + 4 + 13 + 8);
                         } else {
-                            const int index = items.children.indexOf(j);
+                            const int index = static_cast<int>(items.children.indexOf(j));
                             block.setProperty(ListNumber, items.listStart < 0 ? -1 : items.listStart + index);
                         }
                     }
@@ -797,148 +1037,213 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
             if (node.type == CMARK_NODE_CODE_BLOCK) ++diagramIndex;
             const qreal baseLeft = block.leftMargin();
             const qreal baseRight = block.rightMargin();
-            const qreal available = qMax(1., viewportWidth - 2 * padding - baseLeft - baseRight);
+            const qreal available = qMax(1., state.viewportWidth - 2 * state.padding - baseLeft - baseRight);
             auto svgWidth = [&] {
                 // WebEngine lays out the SVG against the device-pixel viewport.
-                const qreal dpr = view.devicePixelRatioF();
-                const qreal deviceWidth = qCeil(view.width() * dpr) - qFloor((view.width() - viewportWidth) * dpr);
-                return available + (maxWidth > 0 ? 0 : deviceWidth / dpr - viewportWidth);
+                const qreal dpr = state.view.devicePixelRatioF();
+                const qreal deviceWidth = qCeil(state.view.width() * dpr) - qFloor((state.view.width() - state.viewportWidth) * dpr);
+                return available + (state.maxWidth > 0 ? 0 : deviceWidth / dpr - state.viewportWidth);
+            };
+            auto syncCacheKey = [&](qreal widthKey) {
+                return QStringLiteral("%1\x1f%2\x1f%3\x1f%4\x1f%5")
+                    .arg(node.language, Theme::isDark() ? QStringLiteral("d") : QStringLiteral("l"),
+                         QString::number(qRound(widthKey)),
+                         QString::number(state.view.devicePixelRatioF(), 'f', 2), node.text);
             };
             ReadingView::GraphicResult diagramEntry;
             if (plantUmlBlock) {
-                const auto entry = plantUml.value(node.text);
-                diagramEntry = {entry.first, entry.second.first, entry.second.second, QSizeF(entry.second.first.size())};
+                diagramEntry = state.plantUml.value(node.text);
+                if (!diagramEntry.displaySize.isValid() && !diagramEntry.image.isNull())
+                    diagramEntry.displaySize = QSizeF(diagramEntry.image.size());
             } else if (graphvizBlock) {
                 const auto key = GraphvizRenderer::engineForLanguage(node.language) + '\n' + node.text;
-                diagramEntry = graphviz.value(key);
+                diagramEntry = state.graphviz.value(key);
             } else if (layerArchBlock) {
-                const auto arch = LayerArchRenderer::render(node.text, available, 2.0, 1.0);
-                diagramEntry = {arch.png, arch.image, arch.error, arch.naturalSize};
+                const auto key = syncCacheKey(available);
+                const auto cached = state.diagramCache.constFind(key);
+                if (cached != state.diagramCache.cend()) {
+                    diagramEntry = cached.value();
+                } else {
+                    ++state.diagramDrawCount;
+                    const auto arch = LayerArchRenderer::render(node.text, available, 2.0, 1.0);
+                    diagramEntry = {arch.png, arch.image, arch.error, arch.naturalSize};
+                    state.diagramCache.insert(key, diagramEntry);
+                }
             } else if (simplePlotBlock) {
-                const auto plot = PlotRenderer::renderSimplePlot(node.text, available, 2.0, 1.0);
-                diagramEntry = {plot.png, plot.image, plot.error, plot.naturalSize};
+                const auto key = syncCacheKey(available);
+                const auto cached = state.diagramCache.constFind(key);
+                if (cached != state.diagramCache.cend()) {
+                    diagramEntry = cached.value();
+                } else {
+                    ++state.diagramDrawCount;
+                    const auto plot = PlotRenderer::renderSimplePlot(node.text, available, 2.0, 1.0);
+                    diagramEntry = {plot.png, plot.image, plot.error, plot.naturalSize};
+                    state.diagramCache.insert(key, diagramEntry);
+                }
             } else if (functionPlotBlock) {
                 const auto diagId = QStringLiteral("diagram-%1").arg(diagramIndex);
-                const auto prevIt = prevInteractive.constFind(diagId);
+                const auto prevIt = state.prevInteractive.constFind(diagId);
                 const FunctionPlotRenderer::InteractiveState *prevState =
-                    (prevIt != prevInteractive.cend() && prevIt->source == node.text) ? &prevIt->state : nullptr;
-                const auto plot = FunctionPlotRenderer::render(node.text, available, true, 2.0, 1.0, prevState);
-                diagramEntry = {plot.png, plot.image, plot.error, plot.naturalSize};
-                if (plot.error.isEmpty() && !plot.image.isNull() && plot.interactive) {
-                    interactivePlots.insert(diagId, {node.text, available, plot.plotArea, plot.naturalSize,
-                                                     plot.xLog, plot.yLog, plot.xInvert, plot.yInvert, plot.state, plot.image});
+                    (prevIt != state.prevInteractive.cend() && prevIt->source == node.text) ? &prevIt->state : nullptr;
+                const auto key = syncCacheKey(available);
+                const auto cached = !prevState ? state.diagramCache.constFind(key) : state.diagramCache.cend();
+                if (cached != state.diagramCache.cend() && !prevState) {
+                    const auto plot = FunctionPlotRenderer::render(node.text, available, true, 2.0, 1.0, nullptr);
+                    diagramEntry = cached.value();
+                    if (plot.error.isEmpty() && !plot.image.isNull() && plot.interactive) {
+                        state.interactivePlots.insert(diagId, {node.text, available, plot.plotArea, plot.naturalSize,
+                                                               plot.xLog, plot.yLog, plot.xInvert, plot.yInvert, plot.state, diagramEntry.image});
+                    }
+                } else {
+                    ++state.diagramDrawCount;
+                    const auto plot = FunctionPlotRenderer::render(node.text, available, true, 2.0, 1.0, prevState);
+                    diagramEntry = {plot.png, plot.image, plot.error, plot.naturalSize};
+                    if (!prevState) state.diagramCache.insert(key, diagramEntry);
+                    if (plot.error.isEmpty() && !plot.image.isNull() && plot.interactive) {
+                        state.interactivePlots.insert(diagId, {node.text, available, plot.plotArea, plot.naturalSize,
+                                                               plot.xLog, plot.yLog, plot.xInvert, plot.yInvert, plot.state, plot.image});
+                    }
                 }
             } else if (flowchartBlock) {
-                const auto flow = FlowchartRenderer::render(node.text, 2.0, 1.0);
-                diagramEntry = {flow.png, flow.image, flow.error, flow.naturalSize};
-            } else if (waveDromBlock) {
-                const auto wave = WaveDromRenderer::render(node.text, 2.0, 1.0);
-                diagramEntry = {wave.png, wave.image, wave.error, wave.naturalSize};
-            } else if (mermaidBlock) {
-                QImage image;
-                QSizeF natural;
-                if (const MermaidFlowRenderer flow(node.text, MermaidFlowRenderer::Target::Reading, view.devicePixelRatioF()); flow.isValid()) {
-                    image = flow.snapshot();
-                    natural = flow.viewSize();
-                } else if (const MermaidSequenceRenderer seq(node.text, MermaidSequenceRenderer::Target::Reading, view.devicePixelRatioF()); seq.isValid()) {
-                    image = seq.snapshot();
-                    natural = seq.viewSize();
-                } else if (const MermaidClassRenderer cls(node.text, MermaidClassRenderer::Target::Reading, view.devicePixelRatioF()); cls.isValid()) {
-                    image = cls.snapshot();
-                    natural = cls.viewSize();
-                } else if (const MermaidGanttRenderer gantt(node.text, MermaidGanttRenderer::Target::Reading,
-                                                            qRound((qCeil(view.width() * view.devicePixelRatioF()) - qFloor((view.width() - viewportWidth) * view.devicePixelRatioF())) / view.devicePixelRatioF()),
-                                                            view.devicePixelRatioF()); gantt.isValid()) {
-                    image = gantt.snapshot();
-                    natural = gantt.viewSize();
-                } else if (const MermaidPieRenderer pie(node.text, MermaidPieRenderer::Target::Reading, view.devicePixelRatioF()); pie.isValid()) {
-                    image = pie.snapshot();
-                    natural = pie.viewSize();
+                const auto key = syncCacheKey(0);
+                const auto cached = state.diagramCache.constFind(key);
+                if (cached != state.diagramCache.cend()) {
+                    diagramEntry = cached.value();
                 } else {
-                    const qreal dpr = view.devicePixelRatioF();
-                    const qreal bodyWidth = qRound((qCeil(view.width() * dpr) - qFloor((view.width() - viewportWidth) * dpr)) / dpr);
-                    const MermaidXYChartRenderer xy(node.text, MermaidXYChartRenderer::Target::Reading, bodyWidth, dpr);
-                    image = xy.snapshot();
-                    natural = xy.viewSize();
+                    ++state.diagramDrawCount;
+                    const auto flow = FlowchartRenderer::render(node.text, 2.0, 1.0);
+                    diagramEntry = {flow.png, flow.image, flow.error, flow.naturalSize};
+                    state.diagramCache.insert(key, diagramEntry);
                 }
-                QBuffer buffer;
-                image.save(&buffer, "PNG");
-                diagramEntry = {buffer.data(), image, {}, natural};
+            } else if (waveDromBlock) {
+                const auto key = syncCacheKey(0);
+                const auto cached = state.diagramCache.constFind(key);
+                if (cached != state.diagramCache.cend()) {
+                    diagramEntry = cached.value();
+                } else {
+                    ++state.diagramDrawCount;
+                    const auto wave = WaveDromRenderer::render(node.text, 2.0, 1.0);
+                    diagramEntry = {wave.png, wave.image, wave.error, wave.naturalSize};
+                    state.diagramCache.insert(key, diagramEntry);
+                }
+            } else if (mermaidBlock) {
+                const qreal dpr = state.view.devicePixelRatioF();
+                const qreal bodyWidth = qRound((qCeil(state.view.width() * dpr) - qFloor((state.view.width() - state.viewportWidth) * dpr)) / dpr);
+                const bool widthDependent = node.text.trimmed().startsWith("gantt")
+                    || node.text.trimmed().startsWith("xychart");
+                const auto key = syncCacheKey(widthDependent ? bodyWidth : state.view.width());
+                const auto cached = state.diagramCache.constFind(key);
+                if (cached != state.diagramCache.cend()) {
+                    diagramEntry = cached.value();
+                } else {
+                    ++state.diagramDrawCount;
+                    QImage image;
+                    QSizeF natural;
+                    if (const MermaidFlowRenderer flow(node.text, MermaidFlowRenderer::Target::Reading, dpr); flow.isValid()) {
+                        image = flow.snapshot();
+                        natural = flow.viewSize();
+                    } else if (const MermaidSequenceRenderer seq(node.text, MermaidSequenceRenderer::Target::Reading, dpr); seq.isValid()) {
+                        image = seq.snapshot();
+                        natural = seq.viewSize();
+                    } else if (const MermaidClassRenderer cls(node.text, MermaidClassRenderer::Target::Reading, dpr); cls.isValid()) {
+                        image = cls.snapshot();
+                        natural = cls.viewSize();
+                    } else if (const MermaidGanttRenderer gantt(node.text, MermaidGanttRenderer::Target::Reading,
+                                                                static_cast<int>(bodyWidth), dpr); gantt.isValid()) {
+                        image = gantt.snapshot();
+                        natural = gantt.viewSize();
+                    } else if (const MermaidPieRenderer pie(node.text, MermaidPieRenderer::Target::Reading, dpr); pie.isValid()) {
+                        image = pie.snapshot();
+                        natural = pie.viewSize();
+                    } else {
+                        const MermaidXYChartRenderer xy(node.text, MermaidXYChartRenderer::Target::Reading, bodyWidth, dpr);
+                        image = xy.snapshot();
+                        natural = xy.viewSize();
+                    }
+                    QBuffer buffer;
+                    image.save(&buffer, "PNG");
+                    diagramEntry = {buffer.data(), image, {}, natural};
+                    state.diagramCache.insert(key, diagramEntry);
+                }
                 block.setProperty(MermaidSource, node.text);
             } else if (pyplotBlock) {
-                const auto entry = pyplot.value(pyplotIndex++);
-                diagramEntry = {entry.first, entry.second.first, entry.second.second, QSizeF(entry.second.first.size())};
+                diagramEntry = state.pyplot.value(pyplotIndex++);
+                if (!diagramEntry.displaySize.isValid() && !diagramEntry.image.isNull())
+                    diagramEntry.displaySize = QSizeF(diagramEntry.image.size());
             }
             const bool diagramSuccess = (plantUmlBlock || graphvizBlock || layerArchBlock || simplePlotBlock || functionPlotBlock || flowchartBlock || waveDromBlock || mermaidBlock || pyplotBlock)
                 && diagramEntry.error.isEmpty() && !diagramEntry.image.isNull();
             const bool rawError = (plantUmlBlock || graphvizBlock || layerArchBlock || simplePlotBlock || functionPlotBlock || flowchartBlock || waveDromBlock) && !diagramSuccess;
             const bool graphic = diagramSuccess || node.isMarkmap();
-            const auto gap = list >= 0 && list == previousList ? 0 : qMax(previousMargin, graphic ? 16. : size * (heading ? 1.2 : 1.));
-            block.setLineHeight(size * (heading ? 1.35 : spacing), QTextBlockFormat::FixedHeight);
+            const auto gap = list >= 0 && list == state.previousList ? 0 : qMax(state.previousMargin, graphic ? 16. : size * (heading ? 1.2 : 1.));
+            block.setLineHeight(size * (heading ? 1.35 : state.spacing), QTextBlockFormat::FixedHeight);
             if (heading) {
                 block.setHeadingLevel(node.level);
                 block.setProperty(HeadingId, node.id);
-                if (folding) block.setLineHeight(size * 1.4, QTextBlockFormat::FixedHeight);
+                if (state.folding) block.setLineHeight(size * 1.4, QTextBlockFormat::FixedHeight);
                 format.setProperty(QTextFormat::FontPixelSize, size);
                 format.setFontWeight(QFont::Bold);
             }
             const qreal prePadding = rawError ? 16. : 0.;
-            if (firstBlock) {
-                firstBlock = false;
-                frame.setTopMargin(16 + gap + prePadding);
-                view.document()->rootFrame()->setFrameFormat(frame);
+            if (state.firstBlock) {
+                state.firstBlock = false;
+                state.frame.setTopMargin(16 + gap + prePadding);
+                state.view.document()->rootFrame()->setFrameFormat(state.frame);
                 cursor.setBlockFormat(block);
             } else {
-                if (previousHeading) {
-                    block.setTopMargin(gap + .25 * font.pixelSize() * 1.5 + 1 + prePadding);
-                } else if (previousList >= 0 || singleBreak) {
+                if (state.previousHeading) {
+                    block.setTopMargin(gap + .25 * state.font.pixelSize() * 1.5 + 1 + prePadding);
+                } else if (state.previousList >= 0 || state.singleBreak) {
                     block.setTopMargin(gap + prePadding);
                 } else {
                     // Paragraphs contribute a blank line to WebEngine plain-text selections.
                     QTextBlockFormat separator;
                     separator.setLineHeight(gap, QTextBlockFormat::FixedHeight);
                     cursor.insertBlock(separator);
+                    recordFirstPos();
                     if (prePadding > 0) block.setTopMargin(prePadding);
                 }
                 cursor.insertBlock(block, format);
             }
-            previousMargin = graphic ? 16. : size * (heading ? .6 : 1.);
-            previousHeading = heading;
-            singleBreak = node.type == CMARK_NODE_TABLE;
-            if (singleBreak) {
-                block.setLineHeight(size * spacing + 13, QTextBlockFormat::FixedHeight);
+            recordFirstPos();
+            if (heading && info.headingBlockOffset < 0) info.headingBlockOffset = cursor.blockNumber() - startDocBlock;
+            state.previousMargin = graphic ? 16. : size * (heading ? .6 : 1.);
+            state.previousHeading = heading && node.level <= 2;
+            state.singleBreak = node.type == CMARK_NODE_TABLE;
+            if (state.singleBreak) {
+                block.setLineHeight(size * state.spacing + 13, QTextBlockFormat::FixedHeight);
                 cursor.setBlockFormat(block);
                 tables.insert(i, cursor.block());
-                previousMargin += 1;
+                state.previousMargin += 1;
             } else if (node.isMarkmap()) {
                 block.setProperty(DiagramId, QStringLiteral("diagram-%1").arg(diagramIndex));
                 block.setProperty(FigureRect, QRectF(baseLeft, 0, svgWidth(), 320));
                 block.setLineHeight(320, QTextBlockFormat::FixedHeight);
                 cursor.setBlockFormat(block);
-                singleBreak = true;
+                state.singleBreak = true;
             } else if (diagramSuccess) {
                 const auto &image = diagramEntry.image;
                 const QSizeF natural = diagramEntry.displaySize.isValid() ? diagramEntry.displaySize : QSizeF(image.size());
                 const qreal ratio = natural.width() / natural.height();
                 const qreal width = qMin(natural.width(), mermaidBlock ? svgWidth() : available);
                 const qreal height = width / ratio;
-                const auto lineHeight = font.pixelSize() * spacing;
-                const QFontMetricsF metrics(font);
-                const auto scale = view.devicePixelRatioF();
+                const auto lineHeight = state.font.pixelSize() * state.spacing;
+                const QFontMetricsF metrics(state.font);
+                const auto scale = state.view.devicePixelRatioF();
                 const auto baseline = qFloor((lineHeight * scale + qRound(metrics.ascent() * scale)
                                               - qCeil(metrics.descent() * scale)) / 2) / scale;
                 const auto offset = qMax(0., baseline - height);
                 const auto id = QStringLiteral("diagram-%1").arg(diagramIndex);
-                diagrams.insert(id, diagramEntry.png);
+                state.diagrams.insert(id, diagramEntry.png);
                 block.setProperty(DiagramId, id);
                 block.setProperty(DiagramSize, natural);
                 block.setProperty(FigureImage, image);
                 block.setProperty(FigureRect, QRectF(qMax(0., (available - width) / 2.), offset, width, height));
                 block.setLineHeight(offset + height + lineHeight - baseline, QTextBlockFormat::FixedHeight);
                 cursor.setBlockFormat(block);
-                singleBreak = true;
+                state.singleBreak = true;
             } else if (rawError) {
-                const auto codeLineHeight = 1.6 * font.pixelSize() + 2 / view.devicePixelRatioF();
+                const auto codeLineHeight = 1.6 * state.font.pixelSize() + 2 / state.view.devicePixelRatioF();
                 auto code = node.text;
                 if (code.endsWith('\n')) code.chop(1);
                 const auto lines = code.split('\n');
@@ -946,7 +1251,7 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
                 codeFormat.setFontFamilies({"Liberation Mono", "Noto Sans CJK SC", "monospace"});
                 codeFormat.setForeground(QColor(Theme::isDark() ? "#abb2bf" : "#383a42"));
                 block.setProperty(CodeLine, true);
-                block.setProperty(RawCodeHeight, 32 + lines.size() * codeLineHeight);
+                block.setProperty(RawCodeHeight, 32 + static_cast<qreal>(lines.size()) * codeLineHeight);
                 block.setLeftMargin(baseLeft + 16);
                 block.setRightMargin(baseRight + 16);
                 block.setLineHeight(codeLineHeight, QTextBlockFormat::FixedHeight);
@@ -960,7 +1265,9 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
                 cont.setLineHeight(codeLineHeight, QTextBlockFormat::FixedHeight);
                 int sourceLine = block.intProperty(SourceLine);
                 for (int j = 1; j < lines.size(); ++j) {
-                    cont.setProperty(SourceLine, ++sourceLine);
+                    ++sourceLine;
+                    cont.setProperty(SourceLine, sourceLine);
+                    cont.setProperty(SourceLineOffset, sourceLine - topStartLine);
                     cursor.insertBlock(cont, codeFormat);
                     cursor.insertText(lines.at(j), codeFormat);
                 }
@@ -971,70 +1278,100 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
                 QTextBlockFormat errorBlock;
                 errorBlock.setLeftMargin(baseLeft);
                 errorBlock.setRightMargin(baseRight);
-                errorBlock.setLineHeight(font.pixelSize() * spacing, QTextBlockFormat::FixedHeight);
-                errorBlock.setTopMargin(16 + font.pixelSize());
+                errorBlock.setLineHeight(state.font.pixelSize() * state.spacing, QTextBlockFormat::FixedHeight);
+                errorBlock.setTopMargin(16 + state.font.pixelSize());
                 for (const auto &errLine : message.split('\n')) {
                     cursor.insertBlock(errorBlock, errorFormat);
                     cursor.insertText(errLine, errorFormat);
                     errorBlock.setTopMargin(0);
                 }
-                previousMargin = font.pixelSize();
-                singleBreak = false;
+                state.previousMargin = state.font.pixelSize();
+                state.singleBreak = false;
             } else if (node.type == CMARK_NODE_CODE_BLOCK) {
-                insertCode(cursor, node, font.pixelSize(), view.devicePixelRatioF());
-                singleBreak = true;
-                if (node.language.isEmpty()) previousMargin += 16;
+                insertCode(cursor, node, state.font.pixelSize(), state.view.devicePixelRatioF(), topStartLine);
+                state.singleBreak = true;
+                if (node.language.isEmpty()) state.previousMargin += 16;
             }
-            previousList = list;
+            state.previousList = list;
             break;
         }
         case CMARK_NODE_IMAGE: {
-            const auto &info = article.images.value(i);
-            const QImage image(directory.filePath(QUrl::fromPercentEncoding(node.url.toUtf8())));
-            if (!info.figure || image.isNull()) qFatal("Expected a local figure");
-            const qreal available = viewportWidth - 2 * padding;
+            const auto &imageInfo = article.images.value(i);
+            const auto path = state.directory.filePath(QUrl::fromPercentEncoding(node.url.toUtf8()));
+            const auto version = localImageVersion(path);
+            QImage image;
+            const auto cached = state.imageCache.constFind(path);
+            if (cached != state.imageCache.cend() && cached->first == version) {
+                image = cached->second;
+            } else {
+                image = QImage(path);
+                if (!image.isNull()) state.imageCache.insert(path, {version, image});
+            }
+            if (!imageInfo.figure || image.isNull()) break;
+            const qreal available = state.viewportWidth - 2 * state.padding;
             const qreal ratio = qreal(image.width()) / image.height();
-            qreal width = info.width.toDouble();
-            if (info.width.endsWith('%')) width = info.width.chopped(1).toDouble() * available / 100;
-            if (info.width.isEmpty()) width = info.height.isEmpty() ? image.width() : info.height.toDouble() * ratio;
+            qreal width = imageInfo.width.toDouble();
+            if (imageInfo.width.endsWith('%')) width = imageInfo.width.chopped(1).toDouble() * available / 100;
+            if (imageInfo.width.isEmpty()) width = imageInfo.height.isEmpty() ? image.width() : imageInfo.height.toDouble() * ratio;
             width = qMin(width, available);
-            const auto height = info.height.isEmpty() ? width / ratio : info.height.toDouble();
+            const auto height = imageInfo.height.isEmpty() ? width / ratio : imageInfo.height.toDouble();
             // The Web selection includes the caption and a line break, without an object replacement character.
             auto block = cursor.blockFormat();
             block.setProperty(FigureImage, image);
-            const auto lineHeight = font.pixelSize() * spacing;
-            const QFontMetricsF metrics(font);
+            const auto lineHeight = state.font.pixelSize() * state.spacing;
+            const QFontMetricsF metrics(state.font);
             // Inline images sit on the baseline. Reserve the descent in device pixels.
-            const auto scale = view.devicePixelRatioF();
+            const auto scale = state.view.devicePixelRatioF();
             const auto baseline = qFloor((lineHeight * scale + qRound(metrics.ascent() * scale)
                                           - qCeil(metrics.descent() * scale)) / 2) / scale;
             const auto offset = qMax(0., baseline - height);
             block.setProperty(FigureRect, QRectF(0, offset, width, height));
             block.setLineHeight(offset + height + lineHeight - baseline, QTextBlockFormat::FixedHeight);
             cursor.setBlockFormat(block);
-            if (!info.label.isEmpty()) {
+            if (!imageInfo.label.isEmpty()) {
                 QTextBlockFormat caption;
-                caption.setLineHeight(font.pixelSize() * spacing, QTextBlockFormat::FixedHeight);
+                caption.setLineHeight(state.font.pixelSize() * state.spacing, QTextBlockFormat::FixedHeight);
                 caption.setAlignment(Qt::AlignHCenter);
                 format.setForeground(QColor(Theme::isDark() ? "#aab6c4" : "#656d76"));
                 cursor.insertBlock(caption, format);
-                if (node.children.isEmpty()) cursor.insertText(info.label, format);
+                if (node.children.isEmpty()) cursor.insertText(imageInfo.label, format);
             }
-            singleBreak = true;
+            state.singleBreak = true;
             break;
         }
         case CMARK_NODE_STRONG: format.setFontWeight(QFont::Bold); break;
+        case CMARK_NODE_EMPH: format.setFontItalic(true); break;
+        case CMARK_NODE_STRIKETHROUGH: format.setFontStrikeOut(true); break;
+        case CMARK_NODE_MARK:
+            format.setBackground(QColor(Theme::isDark() ? "#665c00" : "#fff3a3"));
+            break;
+        case CMARK_NODE_CUSTOM_INLINE:
+            if (node.script == ArticleNode::Script::Subscript) format.setVerticalAlignment(QTextCharFormat::AlignSubScript);
+            else if (node.script == ArticleNode::Script::Superscript) format.setVerticalAlignment(QTextCharFormat::AlignSuperScript);
+            if (node.children.isEmpty() && !node.text.isEmpty()) cursor.insertText(node.text, format);
+            break;
+        case CMARK_NODE_SOFTBREAK:
+            cursor.insertText(QStringLiteral(" "), format);
+            break;
+        case CMARK_NODE_LINEBREAK:
+            cursor.insertText(QString(QChar::LineSeparator), format);
+            break;
         case CMARK_NODE_CODE:
             padAfter(cursor);
             format.setFontFamilies({"Liberation Mono", "monospace"});
             format.setForeground(QColor(Theme::isDark() ? "#d05a6e" : "#cb1b45"));
-            view.decorations.append({cursor.position(), cursor.position() + int(node.text.size()), {}});
+            if (baseCharPos >= 0) {
+                info.localDecorations.append({cursor.position() - baseCharPos,
+                                              cursor.position() - baseCharPos + static_cast<int>(node.text.size()), {}});
+            }
             cursor.insertText(node.text, format);
             padAfter(cursor);
             break;
         case CMARK_NODE_TEXT: {
-            if (format.isAnchor()) {
-                view.decorations.append({cursor.position(), cursor.position() + int(node.text.size()), format.foreground().color()});
+            if (format.isAnchor() && baseCharPos >= 0) {
+                info.localDecorations.append({cursor.position() - baseCharPos,
+                                              cursor.position() - baseCharPos + static_cast<int>(node.text.size()),
+                                              format.foreground().color()});
             }
             auto matches = pictograph.globalMatch(node.text);
             qsizetype start = 0;
@@ -1042,9 +1379,9 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
                 const auto match = matches.next();
                 cursor.insertText(node.text.mid(start, match.capturedStart() - start), format);
                 auto emoji = format;
-                auto bitmap = font;
+                auto bitmap = state.font;
                 const auto size = format.hasProperty(QTextFormat::FontPixelSize)
-                        ? format.doubleProperty(QTextFormat::FontPixelSize) : font.pixelSize();
+                        ? format.doubleProperty(QTextFormat::FontPixelSize) : state.font.pixelSize();
                 bitmap.setPixelSize(qRound(size * 1.25));
                 emoji.setProperty(QTextFormat::FontPixelSize, bitmap.pixelSize());
                 emoji.setFontLetterSpacingType(QFont::AbsoluteSpacing);
@@ -1055,14 +1392,23 @@ static void setArticle(ReadingView &view, const QString &source, const QDir &dir
             cursor.insertText(node.text.mid(start), format);
             break;
         }
-        default: qFatal("Unsupported reading node %d", node.type);
+        default:
+            break;
         }
         for (int child : node.children) {
-            parents[child] = i;
-            formats[child] = format;
+            if (child >= nodeStart && child < nodeEnd) {
+                parents[child - nodeStart] = i;
+                formats[child - nodeStart] = format;
+            }
         }
     }
     for (auto it = tables.cbegin(); it != tables.cend(); ++it) layoutTable(it.value(), article, article.nodes.at(it.key()));
+    info.blockCount = (baseCharPos < 0) ? 0 : (cursor.blockNumber() - startDocBlock + 1);
+    info.endMargin = state.previousMargin;
+    info.endHeading = state.previousHeading;
+    info.endSingleBreak = state.singleBreak;
+    info.endList = state.previousList;
+    return info;
 }
 
 // CSS centers the extra line spacing separately for each font on a shared baseline.
@@ -1100,25 +1446,310 @@ static qreal positionLines(const QTextBlock &block, bool folding) {
     return y - offset - layout->lineCount() * height;
 }
 
+void ReadingView::rebuildDecorations() {
+    decorations.clear();
+    for (const auto &tb : std::as_const(topBlocks_)) {
+        if (tb.localDecorations.isEmpty() || tb.blockCount <= 0) continue;
+        const auto firstBlock = document()->findBlockByNumber(tb.firstBlockNum);
+        if (!firstBlock.isValid()) continue;
+        const int base = firstBlock.position();
+        for (const auto &dec : tb.localDecorations) {
+            decorations.append({base + dec.start, base + dec.end, dec.underline});
+        }
+    }
+}
+
+void ReadingView::rebuildPoints() {
+    // Both axes use the same block boundaries. Blank source lines interpolate
+    // between neighbours, and line zero includes the document's top padding.
+    points_ = {{0, 0, 0}};
+    for (auto block = document()->begin(); block.isValid(); block = block.next()) {
+        const auto style = block.blockFormat();
+        const int line = sourceLineOf(block);
+        if (line <= points_.last().line || !block.isVisible()) continue;
+        const auto top = document()->documentLayout()->blockBoundingRect(block).top() - (style.hasProperty(RawCodeHeight) ? 16 : 0);
+        points_.append({line, block.position(), top});
+    }
+    points_.append({static_cast<int>(source_.count('\n')) + 1, document()->characterCount() - 1, document()->size().height()});
+}
+
+bool ReadingView::tryIncrementalPatch(const ParsedArticle &article, const RenderStyleKey &style) {
+    if (topBlocks_.isEmpty() || !collapsed_.isEmpty() || !(style == lastStyleKey_)) return false;
+    if (article.nodes.isEmpty() || article.nodes.constFirst().children.isEmpty()) return false;
+
+    const auto &roots = article.nodes.constFirst().children;
+    const int oldN = static_cast<int>(topBlocks_.size());
+    const int newN = static_cast<int>(roots.size());
+    const QDir dir(directory_);
+    const auto lineStarts = computeLineStarts(source_);
+
+    QList<int> diagStarts(newN, 0);
+    QList<int> pyStarts(newN, 0);
+    QList<QString> newFingerprints(newN);
+    QList<int> newStartLines(newN, 0);
+    int diagRunning = 0;
+    int pyRunning = 0;
+    for (int k = 0; k < newN; ++k) {
+        const int nodeStart = roots.at(k);
+        const int nodeEnd = (k + 1 < newN) ? roots.at(k + 1) : static_cast<int>(article.nodes.size());
+        diagStarts[k] = diagRunning;
+        pyStarts[k] = pyRunning;
+        newStartLines[k] = lineOfOffset(lineStarts, article.nodes.at(nodeStart).start);
+        newFingerprints[k] = topBlockFingerprint(source_, article, nodeStart, nodeEnd, dir,
+                                                 diagRunning, pyRunning, plantUml_, graphviz_, pyplotResults_);
+        for (int i = nodeStart; i < nodeEnd; ++i) {
+            if (article.nodes.at(i).type == CMARK_NODE_CODE_BLOCK) ++diagRunning;
+            if (article.nodes.at(i).isPyplot()) ++pyRunning;
+        }
+    }
+
+    int prefix = 0;
+    while (prefix < oldN && prefix < newN && topBlocks_.at(prefix).fingerprint == newFingerprints.at(prefix)) ++prefix;
+    int suffix = 0;
+    while (suffix < oldN - prefix && suffix < newN - prefix
+           && topBlocks_.at(oldN - 1 - suffix).fingerprint == newFingerprints.at(newN - 1 - suffix)) ++suffix;
+
+    int oldEnd = oldN - suffix;
+    int newEnd = newN - suffix;
+    if (prefix == 0) return false;
+    if (oldEnd - prefix > oldN / 2 || newEnd - prefix > newN / 2) return false;
+
+    QScopedValueRollback guard(layingOut_, true);
+    if (oldEnd == prefix && newEnd == prefix) {
+        for (int k = 0; k < newN; ++k) topBlocks_[k].startLine = newStartLines.at(k);
+        rebuildPoints();
+        return true;
+    }
+
+    // Include one trailing context block when present so top-margin spacing stays exact.
+    if (oldEnd < oldN) {
+        ++oldEnd;
+        ++newEnd;
+    }
+
+    const int scroll = verticalScrollBar()->value();
+    const int anchor = textCursor().anchor();
+    const int position = textCursor().position();
+    const qreal scale = devicePixelRatioF();
+
+    QFont font;
+    font.setFamilies({style.fontFamily, "Noto Color Emoji"});
+    font.setPixelSize(style.fontSize);
+    int padding = width() <= 500 ? 16 : 20;
+    if (style.contentWidth > 0) padding = qMax(padding, (style.viewportWidth - style.contentWidth) / 2);
+
+    const auto &prevTop = topBlocks_.at(prefix - 1);
+    const int oldFirstDocBlock = topBlocks_.at(prefix).firstBlockNum;
+    const int oldLastDocBlockExcl = (oldEnd < oldN) ? topBlocks_.at(oldEnd).firstBlockNum : document()->blockCount();
+    const qreal oldTailExtra = topBlocks_.at(oldEnd - 1).endExtra;
+
+    QHash<QString, QPair<QString, QImage>> imageCache;
+    for (auto it = localImageCache_.cbegin(); it != localImageCache_.cend(); ++it) {
+        imageCache.insert(it.key(), {it.value().version, it.value().image});
+    }
+    const auto prevInteractive = interactivePlots_;
+
+    ArticleRenderState state{*this, source_, article, lineStarts, dir, style.viewportWidth, padding, style.contentWidth,
+                             font, style.lineHeight, folding_, plantUml_, graphviz_, pyplotResults_,
+                             diagramCache_, imageCache, diagrams_, prevInteractive, interactivePlots_, diagramDrawCount_,
+                             {}, prevTop.endMargin, prevTop.endHeading, prevTop.endSingleBreak, false, prevTop.endList};
+
+    QList<TopBlock> replacement;
+    replacement.reserve(newEnd - prefix);
+
+    const auto anchorDocBlock = document()->findBlockByNumber(oldFirstDocBlock - 1);
+    if (!anchorDocBlock.isValid()) return false;
+    QTextCursor editCursor(document());
+    editCursor.beginEditBlock();
+    const int posStart = anchorDocBlock.position() + anchorDocBlock.length() - 1;
+    if (oldLastDocBlockExcl > oldFirstDocBlock) {
+        const auto lastRemoved = document()->findBlockByNumber(oldLastDocBlockExcl - 1);
+        const int posEnd = lastRemoved.position() + lastRemoved.length() - 1;
+        editCursor.setPosition(posStart);
+        editCursor.setPosition(posEnd, QTextCursor::KeepAnchor);
+        editCursor.removeSelectedText();
+    } else {
+        editCursor.setPosition(posStart);
+    }
+
+    for (int k = prefix; k < newEnd; ++k) {
+        const int nodeStart = roots.at(k);
+        const int nodeEnd = (k + 1 < newN) ? roots.at(k + 1) : static_cast<int>(article.nodes.size());
+        replacement.append(renderTopSubtree(state, editCursor, nodeStart, nodeEnd,
+                                            diagStarts.at(k), pyStarts.at(k), newFingerprints.at(k)));
+    }
+    editCursor.endEditBlock();
+
+    for (auto it = imageCache.cbegin(); it != imageCache.cend(); ++it) {
+        localImageCache_.insert(it.key(), {it.value().first, it.value().second});
+    }
+
+    const int newLastDocBlockExcl = replacement.isEmpty()
+        ? oldFirstDocBlock
+        : (replacement.constLast().firstBlockNum + replacement.constLast().blockCount);
+    const int deltaDocBlocks = newLastDocBlockExcl - oldLastDocBlockExcl;
+
+    if (!replacement.isEmpty() && prevTop.endExtra > 0) {
+        auto firstInserted = document()->findBlockByNumber(oldFirstDocBlock);
+        if (firstInserted.isValid()) {
+            auto fmt = firstInserted.blockFormat();
+            fmt.setTopMargin(fmt.topMargin() + prevTop.endExtra);
+            QTextCursor(firstInserted).setBlockFormat(fmt);
+        }
+    }
+
+    if (newLastDocBlockExcl > oldFirstDocBlock) {
+        const auto lastInserted = document()->findBlockByNumber(newLastDocBlockExcl - 1);
+        if (lastInserted.isValid()) document()->documentLayout()->blockBoundingRect(lastInserted);
+        for (int b = oldFirstDocBlock; b < newLastDocBlockExcl; ++b) {
+            const auto block = document()->findBlockByNumber(b);
+            if (!block.isValid() || !block.isVisible() || block.text().isEmpty()) continue;
+            const auto extra = qRound(positionLines(block, folding_) * scale) / scale;
+            if (b + 1 < newLastDocBlockExcl) {
+                if (extra > 0 && block.next().isValid()) {
+                    auto nextFmt = block.next().blockFormat();
+                    nextFmt.setTopMargin(nextFmt.topMargin() + extra);
+                    QTextCursor(block.next()).setBlockFormat(nextFmt);
+                }
+            }
+        }
+        // Record endExtra for each replaced TopBlock and reconcile boundary into untouched suffix.
+        for (auto &tb : replacement) {
+            if (tb.blockCount <= 0) continue;
+            const auto lastBlk = document()->findBlockByNumber(tb.firstBlockNum + tb.blockCount - 1);
+            if (lastBlk.isValid() && lastBlk.isVisible() && !lastBlk.text().isEmpty()) {
+                tb.endExtra = qRound(positionLines(lastBlk, folding_) * scale) / scale;
+            }
+        }
+        const qreal newTailExtra = replacement.constLast().endExtra;
+        if (newLastDocBlockExcl < document()->blockCount() && qAbs(newTailExtra - oldTailExtra) > 1e-6) {
+            const auto afterBlock = document()->findBlockByNumber(newLastDocBlockExcl);
+            if (afterBlock.isValid()) {
+                auto fmt = afterBlock.blockFormat();
+                fmt.setTopMargin(qMax(0.0, fmt.topMargin() + (newTailExtra - oldTailExtra)));
+                QTextCursor(afterBlock).setBlockFormat(fmt);
+            }
+        }
+    }
+
+    // Splice topBlocks_ and update block numbers / start lines on the untouched suffix.
+    QList<TopBlock> updated;
+    updated.reserve(newN);
+    for (int k = 0; k < prefix; ++k) updated.append(topBlocks_.at(k));
+    for (const auto &tb : replacement) updated.append(tb);
+    for (int k = oldEnd; k < oldN; ++k) {
+        auto tb = topBlocks_.at(k);
+        tb.firstBlockNum += deltaDocBlocks;
+        tb.startLine = newStartLines.at(newEnd + (k - oldEnd));
+        updated.append(tb);
+    }
+    topBlocks_ = std::move(updated);
+
+    headings_.clear();
+    headings_.reserve(newN / 2);
+    for (const auto &tb : std::as_const(topBlocks_)) {
+        if (tb.headingBlockOffset >= 0) {
+            headings_.append(document()->findBlockByNumber(tb.firstBlockNum + tb.headingBlockOffset));
+        }
+    }
+
+    rebuildDecorations();
+    for (const auto &span : std::as_const(decorations)) {
+        if (span.underline.isValid()) continue;
+        const auto block = document()->findBlock(span.start);
+        if (!block.isVisible() || block.blockNumber() < oldFirstDocBlock || block.blockNumber() >= newLastDocBlockExcl) continue;
+        const int start = span.start - block.position();
+        auto line = block.layout()->lineForTextPosition(start);
+        if (line.textStart() == start) line.setPosition(line.position() + QPointF(4, 0));
+    }
+
+    if (viewport()->width() != layoutWidth_) {
+        // Scrollbar visibility changed; perform full reflow once to align margins.
+        topBlocks_.clear();
+        return false;
+    }
+
+    rebuildPoints();
+    auto cursor = textCursor();
+    const int end = document()->characterCount() - 1;
+    cursor.setPosition(qMin(anchor, end));
+    cursor.setPosition(qMin(position, end), QTextCursor::KeepAnchor);
+    setTextCursor(cursor);
+    verticalScrollBar()->setValue(scroll);
+    viewport()->setMouseTracking(!interactivePlots_.isEmpty() || !maps_.isEmpty());
+    return true;
+}
+
 void ReadingView::reflow() {
     QScopedValueRollback guard(layingOut_, true);
     const int scroll = verticalScrollBar()->value();
     const int anchor = textCursor().anchor();
     const int position = textCursor().position();
     const auto scale = devicePixelRatioF();
-    QHash<QString, QPair<QByteArray, QPair<QImage, QString>>> plantUml;
-    for (auto it = plantUml_.cbegin(); it != plantUml_.cend(); ++it) {
-        plantUml.insert(it.key(), {it.value().png, {it.value().image, it.value().error}});
-    }
-    QList<QPair<QByteArray, QPair<QImage, QString>>> pyplot;
-    pyplot.reserve(pyplotResults_.size());
-    for (const auto &entry : std::as_const(pyplotResults_)) {
-        pyplot.append({entry.png, {entry.image, entry.error}});
+    if (!parsedArticle_) parsedArticle_ = parseArticleMarkdown(source_);
+    const auto &article = *parsedArticle_;
+    const auto lineStarts = computeLineStarts(source_);
+    const QDir dir(directory_);
+    QHash<QString, QPair<QString, QImage>> imageCache;
+    for (auto it = localImageCache_.cbegin(); it != localImageCache_.cend(); ++it) {
+        imageCache.insert(it.key(), {it.value().version, it.value().image});
     }
     // A vertical scrollbar can change the available width after the first layout.
     for (int pass = 0; pass < 2; ++pass) {
         layoutWidth_ = viewport()->width();
-        setArticle(*this, source_, directory_, layoutWidth_, folding_, plantUml, graphviz_, pyplot, diagrams_, interactivePlots_);
+        const auto prevInteractive = interactivePlots_;
+        interactivePlots_.clear();
+        clear();
+        decorations.clear();
+        diagrams_.clear();
+        topBlocks_.clear();
+
+        auto pal = palette();
+        pal.setColor(QPalette::Base, Theme::color("window"));
+        pal.setColor(QPalette::Text, Theme::color("text"));
+        setPalette(pal);
+
+        QSettings settings;
+        settings.beginGroup("reader");
+        QFont font;
+        font.setFamilies({settings.value("fontFamily", defaultUiFontFamily()).toString(), "Noto Color Emoji"});
+        font.setPixelSize(settings.value("fontSize", 16).toInt());
+        const auto spacing = settings.value("lineHeight", 1.75).toDouble();
+        const int maxWidth = settings.value("contentWidth", 0).toInt();
+        document()->setDefaultFont(font);
+        int padding = width() <= 500 ? 16 : 20;
+        if (maxWidth > 0) padding = qMax(padding, (layoutWidth_ - maxWidth) / 2);
+        document()->setDocumentMargin(0);
+        auto cursor = textCursor();
+        QTextFrameFormat frame;
+        frame.setLeftMargin(padding);
+        frame.setRightMargin(padding);
+        frame.setBottomMargin(font.pixelSize() + (width() <= 500 ? 16 : 60));
+
+        ArticleRenderState state{*this, source_, article, lineStarts, dir, layoutWidth_, padding, maxWidth,
+                                 font, spacing, folding_, plantUml_, graphviz_, pyplotResults_,
+                                 diagramCache_, imageCache, diagrams_, prevInteractive, interactivePlots_, diagramDrawCount_,
+                                 frame, 0, false, false, true, -1};
+
+        if (!article.nodes.isEmpty()) {
+            const auto &roots = article.nodes.constFirst().children;
+            const int n = static_cast<int>(roots.size());
+            topBlocks_.reserve(n);
+            int diagRunning = 0;
+            int pyRunning = 0;
+            for (int k = 0; k < n; ++k) {
+                const int nodeStart = roots.at(k);
+                const int nodeEnd = (k + 1 < n) ? roots.at(k + 1) : static_cast<int>(article.nodes.size());
+                const auto fp = topBlockFingerprint(source_, article, nodeStart, nodeEnd, dir,
+                                                    diagRunning, pyRunning, plantUml_, graphviz_, pyplotResults_);
+                topBlocks_.append(renderTopSubtree(state, cursor, nodeStart, nodeEnd, diagRunning, pyRunning, fp));
+                for (int i = nodeStart; i < nodeEnd; ++i) {
+                    if (article.nodes.at(i).type == CMARK_NODE_CODE_BLOCK) ++diagRunning;
+                    if (article.nodes.at(i).isPyplot()) ++pyRunning;
+                }
+            }
+        }
+
         headings_.clear();
         int hiddenLevel = 0;
         for (auto block = document()->begin(); block.isValid(); block = block.next()) {
@@ -1129,7 +1760,8 @@ void ReadingView::reflow() {
                 if (hiddenLevel && level <= hiddenLevel) {
                     hiddenLevel = 0;
                     auto next = style;
-                    next.setTopMargin(document()->defaultFont().pixelSize() * 1.5 * 1.45 + 1);
+                    const qreal hScale = headingScale(level);
+                    next.setTopMargin(document()->defaultFont().pixelSize() * hScale * (level <= 2 ? 1.45 : 1.2) + (level <= 2 ? 1 : 0));
                     QTextCursor(block).setBlockFormat(next);
                 }
             }
@@ -1147,8 +1779,20 @@ void ReadingView::reflow() {
                 QTextCursor(block.next()).setBlockFormat(next);
             }
         }
+        for (auto &tb : topBlocks_) {
+            if (tb.blockCount <= 0) continue;
+            const auto lastBlk = document()->findBlockByNumber(tb.firstBlockNum + tb.blockCount - 1);
+            if (lastBlk.isValid() && lastBlk.isVisible() && !lastBlk.text().isEmpty()) {
+                tb.endExtra = qRound(positionLines(lastBlk, folding_) * scale) / scale;
+            }
+        }
+        rebuildDecorations();
         if (viewport()->width() == layoutWidth_) break;
     }
+    for (auto it = imageCache.cbegin(); it != imageCache.cend(); ++it) {
+        localImageCache_.insert(it.key(), {it.value().first, it.value().second});
+    }
+    lastStyleKey_ = currentStyleKey();
     for (auto block = document()->begin(); !maps_.isEmpty() && block.isValid(); block = block.next()) {
         const auto style = block.blockFormat();
         auto map = maps_.find(style.stringProperty(DiagramId));
@@ -1164,7 +1808,7 @@ void ReadingView::reflow() {
         map->size = style.property(FigureRect).toRectF().size();
     }
     // Padding on the preceding space is discarded when a code span starts a line.
-    for (const auto &span : decorations) {
+    for (const auto &span : std::as_const(decorations)) {
         if (span.underline.isValid()) continue;
         const auto block = document()->findBlock(span.start);
         if (!block.isVisible()) continue;
@@ -1172,17 +1816,7 @@ void ReadingView::reflow() {
         auto line = block.layout()->lineForTextPosition(start);
         if (line.textStart() == start) line.setPosition(line.position() + QPointF(4, 0));
     }
-    // Both axes use the same block boundaries. Blank source lines interpolate
-    // between neighbours, and line zero includes the document's top padding.
-    points_ = {{0, 0, 0}};
-    for (auto block = document()->begin(); block.isValid(); block = block.next()) {
-        const auto style = block.blockFormat();
-        const int line = style.intProperty(SourceLine);
-        if (line <= points_.last().line || !block.isVisible()) continue;
-        const auto top = document()->documentLayout()->blockBoundingRect(block).top() - (style.hasProperty(RawCodeHeight) ? 16 : 0);
-        points_.append({line, block.position(), top});
-    }
-    points_.append({int(source_.count('\n')) + 1, document()->characterCount() - 1, document()->size().height()});
+    rebuildPoints();
     auto cursor = textCursor();
     const int end = document()->characterCount() - 1;
     cursor.setPosition(qMin(anchor, end));
@@ -1243,7 +1877,7 @@ QVariantList ReadingView::headings() const {
 void ReadingView::jumpToHeading(int index) {
     if (index < 0 || index >= headings_.size()) return;
     anchoredLine_ = -1;
-    reveal(headings_.at(index).blockFormat().intProperty(SourceLine));
+    reveal(sourceLineOf(headings_.at(index)));
     const auto rect = document()->documentLayout()->blockBoundingRect(headings_.at(index));
     verticalScrollBar()->setValue(qRound(rect.top()));
 }
@@ -1263,7 +1897,7 @@ void ReadingView::reveal(int line) {
     bool changed = false;
     for (auto it = headings_.crbegin(); it != headings_.crend(); ++it) {
         const auto style = it->blockFormat();
-        const int start = style.intProperty(SourceLine);
+        const int start = sourceLineOf(*it);
         if (start > line || style.headingLevel() >= level) continue;
         level = style.headingLevel();
         if (start < line) changed |= collapsed_.remove(style.stringProperty(HeadingId));
@@ -1448,7 +2082,7 @@ void ReadingView::mousePressEvent(QMouseEvent *event) {
                 const auto text = toolbar ? QStringLiteral("Copy") : QCoreApplication::translate("Web", "复制");
                 if (copyRect(rect, font, text, toolbar).contains(point)) {
                     QApplication::clipboard()->setText(style.stringProperty(CodeText));
-                    copiedLine_ = style.intProperty(SourceLine);
+                    copiedLine_ = sourceLineOf(block);
                     copyTimer_.start(1500);
                     viewport()->update();
                     return;
@@ -1456,7 +2090,7 @@ void ReadingView::mousePressEvent(QMouseEvent *event) {
             }
         }
         if (style.hasProperty(TaskChecked) && taskRect(block).contains(point)) {
-            emit taskToggled(style.intProperty(SourceLine), !style.boolProperty(TaskChecked));
+            emit taskToggled(sourceLineOf(block), !style.boolProperty(TaskChecked));
             return;
         }
         if (!folding_) return QTextEdit::mousePressEvent(event);

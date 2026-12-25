@@ -26,7 +26,7 @@ CASES = {
     "bigbook": (".txt", TEXT, 1000000),
     "gb": (".txt", TEXT, 10000000),
 }
-PREVIEW_CASES = {"card-cache": ("card-cache",), "inplace": ("inplace",), "preview": ("preview",), "cycles": ("cycles",), "tabs-empty": ("tabs", "empty", "0")}
+PREVIEW_CASES = {"card-cache": ("card-cache",), "inplace": ("inplace",), "preview": ("preview",), "preview-native": ("preview-native",), "cycles": ("cycles",), "tabs-empty": ("tabs", "empty", "0")}
 for backend in ("native", "web"):
     PREVIEW_CASES[f"reading-tasks-{backend}"] = ("reading-tasks", backend)
     PREVIEW_CASES[f"reading-actions-{backend}"] = ("reading-actions", backend)

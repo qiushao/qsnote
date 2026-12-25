@@ -2351,6 +2351,7 @@ static void prepareSession() {
 }
 
 int benchmarkPreview();
+int benchmarkNativePreview();
 int benchmarkInplace();
 int riskProbe();
 int probeSitePreview();
@@ -2482,6 +2483,7 @@ int main(int argc, char **argv) {
     if (mode == "pdf-layout") return probePdfLayout();
     if (mode == "inplace") return benchmarkInplace();
     if (mode == "preview") return benchmarkPreview();
+    if (mode == "preview-native") return benchmarkNativePreview();
     if (mode == "cycles") return previewCycles();
     if (mode == "tabs" && argc == 4) return previewTabs(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[3]).toInt(), timer);
     if (mode == "prepareBig") {

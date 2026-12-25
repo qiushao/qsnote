@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/ArticleParser.h"
 #include "core/FunctionPlotRenderer.h"
 #include "core/MarkmapRenderer.h"
 #include <QHash>
@@ -16,14 +17,35 @@ class GraphvizRenderer;
 class PlantUmlRenderer;
 class PyplotRenderer;
 
-enum BlockProperty { ListNumber = QTextFormat::UserProperty, QuoteBorder, FigureImage, FigureRect, DiagramId, DiagramSize, RawCodeHeight, TableGrid, TableHeader, CodeLanguage, CodeText, CodeHeight, CodeControl, CodeLine, SourceLine, HeadingId, TaskChecked, MermaidSource };
+enum BlockProperty {
+    ListNumber = QTextFormat::UserProperty,
+    QuoteBorder,
+    FigureImage,
+    FigureRect,
+    DiagramId,
+    DiagramSize,
+    RawCodeHeight,
+    TableGrid,
+    TableHeader,
+    CodeLanguage,
+    CodeText,
+    CodeHeight,
+    CodeControl,
+    CodeLine,
+    SourceLine,
+    SourceLineOffset,
+    HeadingId,
+    TaskChecked,
+    MermaidSource,
+    RuleLine
+};
 
 class ReadingView : public QTextEdit {
     Q_OBJECT
 public:
     struct Decoration {
-        int start;
-        int end;
+        int start = 0;
+        int end = 0;
         QColor underline;
     };
     struct GraphicResult {
@@ -44,27 +66,42 @@ public:
         FunctionPlotRenderer::InteractiveState state;
         QImage image;
     };
+    struct TopBlock {
+        QString fingerprint;
+        int startLine = 0;
+        int firstBlockNum = 0;
+        int blockCount = 0;
+        int headingBlockOffset = -1;
+        qreal endMargin = 0;
+        bool endHeading = false;
+        bool endSingleBreak = false;
+        int endList = -1;
+        qreal endExtra = 0;
+        QList<Decoration> localDecorations;
+    };
     QList<Decoration> decorations;
     explicit ReadingView(QWidget *parent = nullptr);
     ~ReadingView() override;
-    void setSource(const QString &source, const QString &directory, bool reset = true, int revision = 0, const QString &notebookRoot = {});
+    [[nodiscard]] static bool canRender(const QString &source, const ParsedArticle &article, const QString &directory, const QString &notebookRoot);
+    void setSource(const QString &source, const QString &directory, bool reset = true, int revision = 0, const QString &notebookRoot = {}, const ParsedArticle *parsed = nullptr);
     void cancelGraphics();
     [[nodiscard]] bool isRendering() const { return rendering_; }
+    [[nodiscard]] int diagramDrawCount() const { return diagramDrawCount_; }
     [[nodiscard]] QString diagramIdAt(const QPoint &pos, QPointF *relative = nullptr) const;
     [[nodiscard]] QByteArray diagramPng(const QString &id) const;
 
     void applyReaderSettings();
-    QVariantMap findText();
+    [[nodiscard]] QVariantMap findText();
     void selectMatch(int start, int end);
-    QVariantList headings() const;
+    [[nodiscard]] QVariantList headings() const;
     void jumpToHeading(int index);
     void jumpToAnchor(const QString &id);
     void setFolding(bool enabled);
     void expandAll(bool expanded);
     void scrollToLine(int line, bool center);
     int syncLine(bool onlyIfUserScrolled);
-    int positionForLine(int line) const;
-    int lineForPosition(int position) const;
+    [[nodiscard]] int positionForLine(int line) const;
+    [[nodiscard]] int lineForPosition(int position) const;
 
 signals:
     void rendered(int revision);
@@ -86,17 +123,41 @@ protected:
 
 private:
     struct Point {
-        int line;
-        int position;
-        qreal y;
+        int line = 0;
+        int position = 0;
+        qreal y = 0;
+    };
+    struct RenderStyleKey {
+        int viewportWidth = 0;
+        int widgetWidth = 0;
+        bool dark = false;
+        bool folding = false;
+        QString fontFamily;
+        int fontSize = 16;
+        double lineHeight = 1.75;
+        int contentWidth = 0;
+        qreal dpr = 1.0;
+        bool operator==(const RenderStyleKey &other) const {
+            return viewportWidth == other.viewportWidth && widgetWidth == other.widgetWidth && dark == other.dark
+                && folding == other.folding && fontFamily == other.fontFamily && fontSize == other.fontSize
+                && qFuzzyCompare(lineHeight, other.lineHeight) && contentWidth == other.contentWidth
+                && qFuzzyCompare(dpr, other.dpr);
+        }
+    };
+    struct CachedImage {
+        QString version;
+        QImage image;
     };
     QList<Point> points_;
     QList<int> searchStarts_;
     QList<QTextBlock> headings_;
+    QList<TopBlock> topBlocks_;
     QSet<QString> collapsed_;
     QHash<QString, GraphicResult> plantUml_;
     QHash<QString, GraphicResult> graphviz_;
     QList<GraphicResult> pyplotResults_;
+    QHash<QString, GraphicResult> diagramCache_;
+    QHash<QString, CachedImage> localImageCache_;
     QHash<QString, QByteArray> diagrams_;
     QString matchedFlowId_;
     QImage matchedFlow_;
@@ -122,24 +183,31 @@ private:
     [[nodiscard]] QString interactivePlotHit(const QPointF &viewportPos, QRectF *boxOut = nullptr) const;
     static bool mapPlotPoint(const InteractivePlot &plot, const QRectF &box, const QPointF &docPos, double &mx, double &my);
     void updateInteractivePlot(const QString &id);
+    [[nodiscard]] RenderStyleKey currentStyleKey() const;
+    [[nodiscard]] int sourceLineOf(const QTextBlock &block) const;
+    bool tryIncrementalPatch(const ParsedArticle &article, const RenderStyleKey &style);
+    void rebuildDecorations();
+    void rebuildPoints();
     QStringList plantUmlPending_;
     QList<QPair<QString, QString>> graphvizPending_;
     QStringList pyplotPending_;
     QPointer<PlantUmlRenderer> plantUmlRenderer_;
     QPointer<GraphvizRenderer> graphvizRenderer_;
     QPointer<PyplotRenderer> pyplotRenderer_;
+    std::optional<ParsedArticle> parsedArticle_;
+    RenderStyleKey lastStyleKey_;
     bool folding_ = false;
     void reveal(int line);
     void renderNextGraphic();
     void finishRender();
-    QRectF taskRect(const QTextBlock &block) const;
-    QRectF toggleRect(const QTextBlock &block) const;
+    [[nodiscard]] QRectF taskRect(const QTextBlock &block) const;
+    [[nodiscard]] QRectF toggleRect(const QTextBlock &block) const;
     QTimer scrollTimer_;
     QTimer copyTimer_;
     int copiedLine_ = -1;
     QString pressedLink_;
     void reflow();
-    int currentLine() const;
+    [[nodiscard]] int currentLine() const;
     QString source_;
     QString directory_;
     QString notebookRoot_;
@@ -149,6 +217,7 @@ private:
     bool layingOut_ = false;
     int renderGeneration_ = 0;
     int renderRevision_ = 0;
+    int diagramDrawCount_ = 0;
     bool pendingReset_ = false;
     bool rendering_ = false;
     bool pyplotHadError_ = false;

@@ -1,16 +1,6 @@
 #include "MarkdownPreview.h"
-#ifdef QSNOTE_BUILD_PERF
 #include "ReadingView.h"
 #include "core/ArticleParser.h"
-#include "core/DiagramRuntime.h"
-#include "core/MermaidFlowRenderer.h"
-#include "core/MermaidSequenceRenderer.h"
-#include "core/MermaidClassRenderer.h"
-#include "core/MermaidGanttRenderer.h"
-#include "core/MermaidPieRenderer.h"
-#include "core/MermaidXYChartRenderer.h"
-#include <algorithm>
-#endif
 #include "FindReplaceDialog.h"
 #include "Theme.h"
 #include "UiStyle.h"
@@ -113,25 +103,21 @@ void PreviewBridge::setPyplotContext(const QString &root, const QString &directo
     revision_ = revision;
     notebookRoot_ = root;
     directory_ = directory;
-#ifdef QSNOTE_BUILD_PERF
     if (revision != precomputedRevision_) {
         precomputedRevision_ = -1;
         precomputedPlantUml_.clear();
         precomputedPyplot_.clear();
     }
-#endif
     if (pyplot_) pyplot_->cancel();
     if (plantUml_) plantUml_->cancel();
 }
 
-#ifdef QSNOTE_BUILD_PERF
 void PreviewBridge::setPrecomputedGraphics(int revision, const QHash<QString, QPair<QByteArray, QString>> &plantUml,
                                            const QList<QPair<QByteArray, QString>> &pyplot) {
     precomputedRevision_ = revision;
     precomputedPlantUml_ = plantUml;
     precomputedPyplot_ = pyplot;
 }
-#endif
 
 QString PreviewBridge::mermaidMindmap(const QString &source) {
     return MarkmapRenderer::fromMermaid(source);
@@ -142,7 +128,6 @@ void PreviewBridge::renderPyplot(const QString &source, int revision, int id) {
         emit pyplotRendered(revision, id, {}, tr("Python 绘图已取消。"));
         return;
     }
-#ifdef QSNOTE_BUILD_PERF
     if (revision == precomputedRevision_ && !precomputedPyplot_.isEmpty()) {
         const auto entry = precomputedPyplot_.takeFirst();
         QTimer::singleShot(0, this, [this, revision, id, data = QString::fromLatin1(entry.first.toBase64()), error = entry.second] {
@@ -150,7 +135,6 @@ void PreviewBridge::renderPyplot(const QString &source, int revision, int id) {
         });
         return;
     }
-#endif
     if (pyplot_) pyplot_->cancel();
     if (plantUml_) plantUml_->cancel();
     auto *renderer = new PyplotRenderer(this);
@@ -168,7 +152,6 @@ void PreviewBridge::renderPlantUml(const QString &source, int revision, int id) 
         emit plantUmlRendered(revision, id, {}, {});
         return;
     }
-#ifdef QSNOTE_BUILD_PERF
     if (revision == precomputedRevision_ && precomputedPlantUml_.contains(source)) {
         const auto entry = precomputedPlantUml_.value(source);
         QTimer::singleShot(0, this, [this, revision, id, data = QString::fromLatin1(entry.first.toBase64()), error = entry.second] {
@@ -176,7 +159,6 @@ void PreviewBridge::renderPlantUml(const QString &source, int revision, int id) 
         });
         return;
     }
-#endif
     auto *renderer = new PlantUmlRenderer(this);
     plantUml_ = renderer;
     connect(renderer, &PlantUmlRenderer::finished, this, [this, renderer, revision, id](const QByteArray &png, const QString &error) {
@@ -187,6 +169,11 @@ void PreviewBridge::renderPlantUml(const QString &source, int revision, int id) 
     renderer->render(source);
 }
 
+bool MarkdownPreview::useNativeReading() {
+    const auto setting = qApp->property("nativeReading");
+    return !setting.isValid() || setting.toBool();
+}
+
 MarkdownPreview::MarkdownPreview(QWidget *parent) : QWidget(parent), bridge_(new PreviewBridge(this)) {
     connect(&PyplotEnvironment::instance(), &PyplotEnvironment::changed, this, &MarkdownPreview::invalidatePyplot);
     setObjectName("preview");
@@ -195,60 +182,91 @@ MarkdownPreview::MarkdownPreview(QWidget *parent) : QWidget(parent), bridge_(new
     auto *headings = new QShortcut(QKeySequence("Ctrl+G"), this);
     headings->setContext(Qt::WidgetWithChildrenShortcut);
     connect(headings, &QShortcut::activated, this, &MarkdownPreview::showHeadingNavigation);
-#ifdef QSNOTE_BUILD_PERF
-    if (qApp->property("nativeReading").toBool()) {
-        reader_ = new ReadingView(this);
-        layout->addWidget(reader_);
-        connect(reader_, &ReadingView::rendered, this, [this](int revision) {
-            if (revision != revision_) return;
-            renderedRevision_ = revision;
-            if (pendingLine_ >= 0) {
-                const int line = pendingLine_;
-                pendingLine_ = -1;
-                scrollToLine(line, pendingLineCentered_);
-            }
-            if (!pendingAnchor_.isEmpty()) scrollToAnchor(pendingAnchor_);
-            if (pendingFind_ || (findDialog_ && findDialog_->isVisible())) loadFindText();
-            emit rendered(revision);
-        });
-        connect(reader_, &ReadingView::pyplotFallbackRequested, this,
-                [this](int revision, const QHash<QString, QPair<QByteArray, QString>> &plantUml,
-                       const QList<QPair<QByteArray, QString>> &pyplot) {
-            if (revision != revision_ || !reader_) return;
-            bridge_->setPrecomputedGraphics(revision_, plantUml, pyplot);
-            fallbackToWebView();
-            loading_ = true;
-            webView_->load(QUrl("qrc:/web/preview.html"));
-        });
-        connect(reader_, &ReadingView::localLinkActivated, this, &MarkdownPreview::localLinkActivated);
-        connect(reader_, &ReadingView::taskToggled, this, &MarkdownPreview::taskToggled);
-        connect(reader_, &ReadingView::sourceLineChanged, this, &MarkdownPreview::sourceLineChanged);
-        reader_->setContextMenuPolicy(Qt::CustomContextMenu);
-        connect(reader_, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
-            showContextMenu(reader_->viewport()->mapToGlobal(pos), reader_->diagramIdAt(pos));
-        });
-        setFocusProxy(reader_);
-        setFocusPolicy(reader_->focusPolicy());
+    if (useNativeReading()) {
+        createReader();
         return;
     }
-#endif
     createWebView();
 }
 
-#ifdef QSNOTE_BUILD_PERF
-void MarkdownPreview::fallbackToWebView() {
+void MarkdownPreview::createReader() {
+    if (reader_) return;
+    reader_ = new ReadingView(this);
+    layout()->addWidget(reader_);
+    connect(reader_, &ReadingView::rendered, this, [this](int revision) {
+        if (revision != revision_) return;
+        renderedRevision_ = revision;
+        if (pendingLine_ >= 0) {
+            const int line = pendingLine_;
+            pendingLine_ = -1;
+            scrollToLine(line, pendingLineCentered_);
+        }
+        if (!pendingAnchor_.isEmpty()) scrollToAnchor(pendingAnchor_);
+        if (pendingFind_ || (findDialog_ && findDialog_->isVisible())) loadFindText();
+        emit rendered(revision);
+    });
+    connect(reader_, &ReadingView::pyplotFallbackRequested, this,
+            [this](int revision, const QHash<QString, QPair<QByteArray, QString>> &plantUml,
+                   const QList<QPair<QByteArray, QString>> &pyplot) {
+        if (revision != revision_ || !reader_) return;
+        bridge_->setPrecomputedGraphics(revision_, plantUml, pyplot);
+        switchToWebView(true);
+        loading_ = true;
+        webView_->load(QUrl("qrc:/web/preview.html"));
+    });
+    connect(reader_, &ReadingView::localLinkActivated, this, &MarkdownPreview::localLinkActivated);
+    connect(reader_, &ReadingView::taskToggled, this, &MarkdownPreview::taskToggled);
+    connect(reader_, &ReadingView::sourceLineChanged, this, [this](int line) {
+        if (line >= 0) lastLine_ = line;
+        emit sourceLineChanged(line);
+    });
+    reader_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(reader_, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
+        showContextMenu(reader_->viewport()->mapToGlobal(pos), reader_->diagramIdAt(pos));
+    });
+    setFocusProxy(reader_);
+    setFocusPolicy(reader_->focusPolicy());
+}
+
+void MarkdownPreview::switchToWebView(bool preserveScroll) {
     if (!reader_) return;
     const bool focused = reader_->hasFocus();
+    const int keepLine = (preserveScroll && loading_ && !reader_->isRendering()) ? reader_->syncLine(false) : -1;
     reader_->cancelGraphics();
     reader_->hide();
     reader_->setParent(nullptr);
     reader_->deleteLater();
     reader_ = nullptr;
     loading_ = false;
+    ready_ = false;
+    if (keepLine >= 0 && pendingLine_ < 0) {
+        pendingLine_ = keepLine;
+        pendingLineCentered_ = false;
+    }
     createWebView();
     if (focused) webView_->setFocus();
 }
-#endif
+
+void MarkdownPreview::switchToNative(bool preserveScroll) {
+    if (reader_) return;
+    bool focused = false;
+    if (webView_) {
+        focused = webView_->hasFocus();
+        syncLineCallbacks_.clear();
+        webView_->hide();
+        webView_->setParent(nullptr);
+        webView_->deleteLater();
+        webView_ = nullptr;
+    }
+    loading_ = false;
+    ready_ = false;
+    if (preserveScroll && pendingLine_ < 0 && lastLine_ > 0) {
+        pendingLine_ = lastLine_;
+        pendingLineCentered_ = false;
+    }
+    createReader();
+    if (focused) reader_->setFocus();
+}
 
 void MarkdownPreview::createWebView() {
     webView_ = new QWebEngineView(this);
@@ -268,8 +286,8 @@ void MarkdownPreview::createWebView() {
     // The standard "Save image" action emits a download request that the application
     // must accept, otherwise Qt WebEngine silently cancels it and the item does
     // nothing. Local images are inlined as data URLs, so no other path saves them.
-    connect(webView_->page()->profile(), &QWebEngineProfile::downloadRequested, this, [this](QWebEngineDownloadRequest *download) {
-        if (download->page() != webView_->page()) return;
+    connect(webView_->page()->profile(), &QWebEngineProfile::downloadRequested, webView_, [this](QWebEngineDownloadRequest *download) {
+        if (!webView_ || download->page() != webView_->page()) return;
         const auto mime = download->mimeType();
         if (!mime.isEmpty() && !mime.startsWith("image/")) return;
         auto name = download->suggestedFileName();
@@ -286,7 +304,7 @@ void MarkdownPreview::createWebView() {
         download->setDownloadFileName(target.fileName());
         download->accept();
     });
-    connect(bridge_, &PreviewBridge::readyReceived, this, [this] {
+    connect(bridge_, &PreviewBridge::readyReceived, webView_, [this] {
         ready_ = true;
         applyReaderSettings();
         setHeadingFoldingEnabled(QSettings().value("reader/headingFolding", false).toBool());
@@ -295,26 +313,29 @@ void MarkdownPreview::createWebView() {
         pendingLine_ = -1;
         if (line >= 0) scrollToLine(line, pendingLineCentered_);
     });
-    connect(bridge_, &PreviewBridge::renderedReceived, this, [this](int revision) {
+    connect(bridge_, &PreviewBridge::renderedReceived, webView_, [this](int revision) {
         renderedRevision_ = revision;
         if (!pendingAnchor_.isEmpty()) scrollToAnchor(pendingAnchor_);
         if (pendingFind_ || (findDialog_ && findDialog_->isVisible())) loadFindText();
         emit rendered(revision);
     });
-    connect(bridge_, &PreviewBridge::sourceLineReceived, this, [this](int revision, int line) {
-        if (revision == revision_ && line >= 0) emit sourceLineChanged(line);
+    connect(bridge_, &PreviewBridge::sourceLineReceived, webView_, [this](int revision, int line) {
+        if (revision == revision_ && line >= 0) {
+            lastLine_ = line;
+            emit sourceLineChanged(line);
+        }
     });
-    connect(bridge_, &PreviewBridge::syncLineReceived, this, [this](int requestId, int line) {
+    connect(bridge_, &PreviewBridge::syncLineReceived, webView_, [this](int requestId, int line) {
         if (auto callback = syncLineCallbacks_.take(requestId)) callback(line);
     });
-    connect(bridge_, &PreviewBridge::taskChangedReceived, this, [this](int revision, int line, bool checked) {
+    connect(bridge_, &PreviewBridge::taskChangedReceived, webView_, [this](int revision, int line, bool checked) {
         if (revision == revision_ && line >= 0) emit taskToggled(line, checked);
     });
-    connect(bridge_, &PreviewBridge::localLinkRequested, this, [this](int revision, const QString &url) {
+    connect(bridge_, &PreviewBridge::localLinkRequested, webView_, [this](int revision, const QString &url) {
         const QUrl target(url);
         if (revision == revision_ && revision == renderedRevision_ && target.isLocalFile()) emit localLinkActivated(target);
     });
-    connect(bridge_, &PreviewBridge::diagramPngReceived, this, [this](int requestId, const QString &data) {
+    connect(bridge_, &PreviewBridge::diagramPngReceived, webView_, [this](int requestId, const QString &data) {
         if (requestId != captureId_ || capture_ == Capture::None || data.isEmpty()) return;
         const auto mode = capture_;
         const auto path = capturePath_;
@@ -332,12 +353,11 @@ void MarkdownPreview::createWebView() {
 }
 
 void MarkdownPreview::applyReaderSettings() {
-#ifdef QSNOTE_BUILD_PERF
     if (reader_) {
         reader_->applyReaderSettings();
         return;
     }
-#endif
+    if (!webView_) return;
     webView_->page()->setBackgroundColor(Theme::color("window"));
     if (!ready_) return;
     QSettings settings;
@@ -460,9 +480,7 @@ void MarkdownPreview::showHeadingNavigation() {
         const auto *item = list->currentItem();
         if (!item || item->isHidden() || revision_ != generation) return;
         const int index = item->data(Qt::UserRole).toInt();
-#ifdef QSNOTE_BUILD_PERF
         if (reader_) reader_->jumpToHeading(index);
-#endif
         if (webView_) webView_->page()->runJavaScript(QStringLiteral("window.qsnotePreview.jumpToHeading(%1, %2)").arg(generation).arg(index));
         dialog->close();
         setFocus();
@@ -473,9 +491,7 @@ void MarkdownPreview::showHeadingNavigation() {
     layout->addWidget(close);
     connect(close, &QDialogButtonBox::rejected, dialog, &QDialog::close);
     dialog->show();
-#ifdef QSNOTE_BUILD_PERF
     if (reader_) populate(reader_->headings());
-#endif
     if (webView_) webView_->page()->runJavaScript("window.qsnotePreview.headings()", populate);
     query->setFocus();
 }
@@ -492,10 +508,8 @@ void MarkdownPreview::loadFindText() {
         if (!findDialog_) {
             findCursor_ = QTextCursor(new QTextDocument(this));
             findDialog_ = new FindReplaceDialog(this, findCursor_, [this](int start, int end) {
-#ifdef QSNOTE_BUILD_PERF
                 if (reader_) return reader_->selectMatch(start, end);
-#endif
-                webView_->page()->runJavaScript(QStringLiteral("window.qsnotePreview.selectMatch(%1, %2, %3)").arg(revision_).arg(start).arg(end));
+                if (webView_) webView_->page()->runJavaScript(QStringLiteral("window.qsnotePreview.selectMatch(%1, %2, %3)").arg(revision_).arg(start).arg(end));
             });
         }
         const auto snapshot = value.toMap();
@@ -508,21 +522,18 @@ void MarkdownPreview::loadFindText() {
             findDialog_->present();
         }
     };
-#ifdef QSNOTE_BUILD_PERF
     if (reader_) return present(reader_->findText());
-#endif
-    webView_->page()->runJavaScript("window.qsnotePreview.findText()", present);
+    if (webView_) webView_->page()->runJavaScript("window.qsnotePreview.findText()", present);
 }
 
 void MarkdownPreview::setHeadingFoldingEnabled(bool enabled) {
     QSettings().setValue("reader/headingFolding", enabled);
-#ifdef QSNOTE_BUILD_PERF
     if (reader_) reader_->setFolding(enabled);
-#endif
-    if (ready_) webView_->page()->runJavaScript(QStringLiteral("window.qsnotePreview.setHeadingFolding(%1)").arg(enabled ? "true" : "false"));
+    if (ready_ && webView_) webView_->page()->runJavaScript(QStringLiteral("window.qsnotePreview.setHeadingFolding(%1)").arg(enabled ? "true" : "false"));
 }
 
 void MarkdownPreview::requestContextMenu(const QPoint &pos) {
+    if (!webView_) return;
     const QPoint globalPos = webView_->mapToGlobal(pos);
     const QPointer<MarkdownPreview> guard(this);
     // Diagrams render as inline SVG, which the standard menu cannot copy. Hit-test the
@@ -536,10 +547,9 @@ void MarkdownPreview::requestContextMenu(const QPoint &pos) {
 
 void MarkdownPreview::showContextMenu(const QPoint &globalPos, const QString &diagramId) {
     QScopedPointer<QMenu> menu;
-#ifdef QSNOTE_BUILD_PERF
     if (reader_) menu.reset(reader_->createStandardContextMenu());
-#endif
     if (webView_) menu.reset(webView_->createStandardContextMenu());
+    if (!menu) return;
     removePageItems(menu.data());
     if (!diagramId.isEmpty()) {
         QAction *first = menu->actions().isEmpty() ? nullptr : menu->actions().constFirst();
@@ -570,9 +580,7 @@ void MarkdownPreview::showContextMenu(const QPoint &globalPos, const QString &di
     connect(fold, &QAction::triggered, this, &MarkdownPreview::setHeadingFoldingEnabled);
     if (fold->isChecked()) {
         auto expand = [this](bool expanded) {
-#ifdef QSNOTE_BUILD_PERF
             if (reader_) reader_->expandAll(expanded);
-#endif
             if (webView_) webView_->page()->runJavaScript(expanded ? "window.qsnotePreview.expandAll()" : "window.qsnotePreview.expandAll(false)");
         };
         menu->addAction(tr("展开所有章节"), this, [expand] { expand(true); });
@@ -588,7 +596,6 @@ void MarkdownPreview::saveDiagram(const QString &diagramId) {
 }
 
 void MarkdownPreview::captureDiagram(const QString &diagramId, Capture mode, const QString &path) {
-#ifdef QSNOTE_BUILD_PERF
     if (reader_) {
         const QByteArray png = reader_->diagramPng(diagramId);
         if (png.isEmpty()) return;
@@ -601,7 +608,7 @@ void MarkdownPreview::captureDiagram(const QString &diagramId, Capture mode, con
         if (image.loadFromData(png, "PNG")) QApplication::clipboard()->setImage(image);
         return;
     }
-#endif
+    if (!webView_) return;
     capture_ = mode;
     capturePath_ = path;
     const int requestId = ++captureId_;
@@ -625,6 +632,7 @@ void MarkdownPreview::setMarkdown(const QString &markdown, const QString &docume
     const bool reset = documentId != documentId_ || baseUrl != baseUrl_ || notebookRoot != notebookRoot_;
     if (reset) {
         pendingLine_ = -1;
+        lastLine_ = 0;
         pendingAnchor_.clear();
     }
     markdown_ = markdown;
@@ -636,33 +644,17 @@ void MarkdownPreview::setMarkdown(const QString &markdown, const QString &docume
     ++revision_;
     bridge_->setPyplotContext(notebookRoot_, directory_, revision_);
     if (findDialog_) findCursor_.document()->clear();
-#ifdef QSNOTE_BUILD_PERF
-    // Do not send unsupported formulas, diagrams, or disabled pyplot blocks through the native test renderer.
-    if (reader_) {
+    if (useNativeReading()) {
         const auto article = parseArticleMarkdown(markdown_);
-        const bool hasPyplot = std::any_of(article.nodes.cbegin(), article.nodes.cend(),
-                                           [](const ArticleNode &node) { return node.isPyplot(); });
-        const bool allowGraphviz = !DiagramRuntime::graphviz().isEmpty();
-        const bool nativeOk = canRenderArticle(markdown_, article, true, true, allowGraphviz, true, true, true, true, true, true, true)
-            && std::all_of(article.nodes.cbegin(), article.nodes.cend(), [](const ArticleNode &node) {
-                if (node.isMermaid())
-                    return MermaidFlowRenderer(node.text, MermaidFlowRenderer::Target::Reading).isValid()
-                        || MermaidSequenceRenderer(node.text, MermaidSequenceRenderer::Target::Reading).isValid()
-                        || MermaidClassRenderer(node.text, MermaidClassRenderer::Target::Reading).isValid()
-                        || MermaidGanttRenderer(node.text, MermaidGanttRenderer::Target::Reading).isValid()
-                        || MermaidPieRenderer(node.text, MermaidPieRenderer::Target::Reading).isValid()
-                        || MermaidXYChartRenderer(node.text, MermaidXYChartRenderer::Target::Reading).isValid();
-                return !node.isMarkmap() || MarkmapRenderer(node.text).supportsInteraction();
-            })
-            && (!hasPyplot || PyplotEnvironment::executionError(notebookRoot_, directory_).isEmpty());
-        if (!nativeOk) fallbackToWebView();
+        if (ReadingView::canRender(markdown_, article, directory_, notebookRoot_)) {
+            if (!reader_) switchToNative(!reset);
+            loading_ = true;
+            reader_->setSource(markdown_, directory_, reset, revision_, notebookRoot_, &article);
+            return;
+        }
+        if (reader_) switchToWebView(!reset);
     }
-    if (reader_) {
-        loading_ = true;
-        reader_->setSource(markdown_, directory_, reset, revision_, notebookRoot_);
-        return;
-    }
-#endif
+    if (!webView_) createWebView();
     if (!loading_) {
         loading_ = true;
         webView_->load(QUrl("qrc:/web/preview.html"));
@@ -674,39 +666,36 @@ void MarkdownPreview::setMarkdown(const QString &markdown, const QString &docume
 void MarkdownPreview::scrollToAnchor(const QString &anchor) {
     pendingAnchor_ = anchor;
     if (anchor.isEmpty() || renderedRevision_ != revision_) return;
-#ifdef QSNOTE_BUILD_PERF
     if (reader_) {
         reader_->jumpToAnchor(anchor);
         pendingAnchor_.clear();
         return;
     }
-#endif
+    if (!webView_) return;
     const auto arguments = QJsonDocument(QJsonArray{revision_, anchor}).toJson(QJsonDocument::Compact);
     webView_->page()->runJavaScript("window.qsnotePreview.jumpToAnchor(..." + QString::fromUtf8(arguments) + ")");
     pendingAnchor_.clear();
 }
 
 void MarkdownPreview::scrollToLine(int line, bool center) {
-#ifdef QSNOTE_BUILD_PERF
+    lastLine_ = qMax(0, line);
     if (reader_ && loading_) {
         if (reader_->isRendering()) {
-            pendingLine_ = qMax(0, line);
+            pendingLine_ = lastLine_;
             pendingLineCentered_ = center;
         } else {
             reader_->scrollToLine(line, center);
         }
         return;
     }
-#endif
-    if (ready_) emit bridge_->scrollRequested(revision_, qMax(0, line), center);
+    if (ready_) emit bridge_->scrollRequested(revision_, lastLine_, center);
     else {
-        pendingLine_ = qMax(0, line);
+        pendingLine_ = lastLine_;
         pendingLineCentered_ = center;
     }
 }
 
 bool MarkdownPreview::querySyncLine(bool onlyIfUserScrolled, const std::function<void(int)> &callback) {
-#ifdef QSNOTE_BUILD_PERF
     if (reader_ && loading_) {
         const int line = reader_->isRendering()
             ? (onlyIfUserScrolled ? -1 : pendingLine_)
@@ -714,7 +703,6 @@ bool MarkdownPreview::querySyncLine(bool onlyIfUserScrolled, const std::function
         QTimer::singleShot(0, this, [callback, line] { callback(line); });
         return true;
     }
-#endif
     if (!ready_) return false;
     const int requestId = ++syncLineRequestId_;
     syncLineCallbacks_.insert(requestId, callback);
@@ -726,22 +714,22 @@ void MarkdownPreview::invalidatePyplot() {
     if (pyplotCancelled_) return;
     ++revision_;
     bridge_->setPyplotContext(notebookRoot_, directory_, revision_);
-#ifdef QSNOTE_BUILD_PERF
-    if (reader_) {
+    if (useNativeReading()) {
         if (!loading_) return;
         const auto article = parseArticleMarkdown(markdown_);
-        const bool hasPyplot = std::any_of(article.nodes.cbegin(), article.nodes.cend(),
-                                           [](const ArticleNode &node) { return node.isPyplot(); });
-        if (hasPyplot && !PyplotEnvironment::executionError(notebookRoot_, directory_).isEmpty()) {
-            fallbackToWebView();
+        if (ReadingView::canRender(markdown_, article, directory_, notebookRoot_)) {
+            if (!reader_) switchToNative(true);
+            loading_ = true;
+            reader_->setSource(markdown_, directory_, false, revision_, notebookRoot_, &article);
+            return;
+        }
+        if (reader_) {
+            switchToWebView(true);
             loading_ = true;
             webView_->load(QUrl("qrc:/web/preview.html"));
             return;
         }
-        reader_->setSource(markdown_, directory_, false, revision_, notebookRoot_);
-        return;
     }
-#endif
     if (ready_) emit bridge_->documentChanged(markdown_, revision_, false, baseUrl_);
 }
 
@@ -749,7 +737,5 @@ void MarkdownPreview::cancelPyplot() {
     pyplotCancelled_ = true;
     ++revision_;
     bridge_->setPyplotContext({}, {}, revision_);
-#ifdef QSNOTE_BUILD_PERF
     if (reader_) reader_->cancelGraphics();
-#endif
 }

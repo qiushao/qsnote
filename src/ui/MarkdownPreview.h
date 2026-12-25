@@ -19,21 +19,17 @@ class PreviewBridge : public QObject {
 public:
     using QObject::QObject;
     void setPyplotContext(const QString &root, const QString &directory, int revision);
-#ifdef QSNOTE_BUILD_PERF
     void setPrecomputedGraphics(int revision, const QHash<QString, QPair<QByteArray, QString>> &plantUml,
                                 const QList<QPair<QByteArray, QString>> &pyplot);
-#endif
 private:
     QString notebookRoot_;
     QString directory_;
     int revision_ = 0;
     QPointer<PyplotRenderer> pyplot_;
     QPointer<PlantUmlRenderer> plantUml_;
-#ifdef QSNOTE_BUILD_PERF
     int precomputedRevision_ = -1;
     QHash<QString, QPair<QByteArray, QString>> precomputedPlantUml_;
     QList<QPair<QByteArray, QString>> precomputedPyplot_;
-#endif
 public:
 public slots:
     void ready() { emit readyReceived(); }
@@ -82,7 +78,8 @@ public:
     bool matchesDocument(const QString &markdown, const QString &documentId) const {
         return markdown_ == markdown && documentId_ == documentId;
     }
-    int revision() const { return revision_; }
+    [[nodiscard]] int revision() const { return revision_; }
+    [[nodiscard]] int renderedRevision() const { return renderedRevision_; }
 signals:
     void rendered(int revision);
     void sourceLineChanged(int line);
@@ -94,16 +91,17 @@ protected:
 
 private:
     enum class Capture { None, Clipboard, File };
+    [[nodiscard]] static bool useNativeReading();
+    void createReader();
     void createWebView();
+    void switchToWebView(bool preserveScroll);
+    void switchToNative(bool preserveScroll);
     void loadFindText();
     void requestContextMenu(const QPoint &pos);
     void showContextMenu(const QPoint &globalPos, const QString &diagramId);
     void saveDiagram(const QString &diagramId);
     void captureDiagram(const QString &diagramId, Capture mode, const QString &path = {});
-#ifdef QSNOTE_BUILD_PERF
-    void fallbackToWebView();
     class ReadingView *reader_ = nullptr;
-#endif
     QWebEngineView *webView_ = nullptr;
     PreviewBridge *bridge_;
     FindReplaceDialog *findDialog_ = nullptr;
@@ -119,6 +117,7 @@ private:
     int revision_ = 0;
     int renderedRevision_ = -1;
     int pendingLine_ = -1;
+    int lastLine_ = 0;
     bool pendingLineCentered_ = false;
     bool pyplotCancelled_ = false;
     bool loading_ = false;
