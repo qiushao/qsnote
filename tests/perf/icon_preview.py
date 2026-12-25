@@ -174,8 +174,10 @@ def main():
     subprocess.run([binary, "icon-preview", args.mode], cwd=out, env=env, check=True, timeout=120)
     report = json.loads((out / "report.json").read_text())
 
-    native_cases = {"basic", "wide", "currentcolor", "currentcolor-dark", "gradient"}
-    fallback_cases = {"mask", "animate-transform", "animate-stroke"}
+    if args.verify:
+        for name, spec in CASES.items():
+            if not name.startswith("invalid-"):
+                assert report[name]["isWeb"] is False, (name, report[name])
     summary = {}
     for name, spec in CASES.items():
         entry = report[name]
@@ -188,7 +190,7 @@ def main():
             continue
         assert entry["height"] == 80, (name, entry)
         if args.verify:
-            assert entry["isWeb"] == (name in fallback_cases), (name, entry)
+            assert entry["isWeb"] is False, (name, entry)
         times = spec.get("times", [])
         metrics = {}
         if args.mode == "compare-qsvg":

@@ -13,9 +13,9 @@
   - 共享 Markdown 解析器 + 普通正文原生导出落地，**PDF 导出与多级书签已彻底清除 WebEngine**（**D01–D07、G02–G03**）。
   - 8 类图表全部完成导出 / 卡片 / 阅读三端原生（PlantUML、Pyplot、Graphviz、LayerArch、plot、function-plot、Flowchart、WaveDrom）；Markmap 与 Mermaid 7 大常用图类也已完成常用语法（**F01–F08、F10a–e、F11a–h**）。
   - 原生阅读视图 `ReadingView` 已补齐增量更新、动态双向切换（Native ↔ WebEngine）和常见 Markdown 节点支持并切入正式版，**M2 阶段验收通过**（**E01–E05、M2**）：1,500 标题改段 P95 从 151.18 ms 降至 **13.82 ms（降 90.9%）**，8 篇普通笔记（**60.9 MiB**）与 8 篇 C++ 代码笔记（**64.7 MiB**）读写全程 **0 WebEngine 进程**。
-  - 静态 SVG 图标预览已原生化，电子书归档读取已与 Web 协议解耦，PDF 阅读器 3 个已知 Bug 已修复，站点预览已改为系统默认浏览器打开并彻底清除 `SitePreviewDialog` 中的 WebEngine（**G01a、G04、G07、G08**）。
+  - SVG 图标预览（含 `<mask>`/`<clipPath>`/SMIL 动画）已完全原生化，电子书归档读取已与 Web 协议解耦，PDF 阅读器 3 个已知 Bug 已修复，站点预览已改为系统默认浏览器打开并彻底清除 WebEngine（**G01、G04、G07、G08**）。
 - **剩余卡点（决定能否“彻底删掉 WebEngine 依赖”）**
-  - 日常普通/含代码/含主流图表笔记与站点预览已全部实现 **0 WebEngine 进程**；剩余 3 类 WebEngine 入口待替换：动画/蒙版 SVG 图标（**G01b**）、数学公式（**F09**）、EPUB/CHM 复杂 CSS 排版与检索（**G05b/G06**），清零后即可执行 **H01–H06** 剥离依赖（**F10/F11** 语法增强安排在去 WebEngine 后推进）。
+  - 剩余 2 类 WebEngine 入口待替换：数学公式（**F09**）与 EPUB/CHM 复杂 CSS 排版与检索（**G05b/G06**），清零后即可执行 **H01–H06** 剥离依赖（**F10/F11** 语法增强安排在去 WebEngine 后推进）。
 - **基本底线**
   - 不砍功能、不改现有笔记格式、不强制联网；原生未覆盖的语法必须自动回退到 WebEngine，且不重复执行 PlantUML / Pyplot 等外部命令。
   - 保护用户数据、选区、滚动位置和撤销栈；保留发布站点的主题/作者脚本、离线帮助 `docs.js` 和 JS 文件编辑支持。
@@ -137,13 +137,9 @@
 
 ## G · 其他网页入口（部分完成，4 项受阻/待修）
 
-- [ ] **G01 图标预览（[SiteNavigationIconPicker.cpp](src/ui/SiteNavigationIconPicker.cpp)）**
-  - [x] **G01a 静态图标**：已改用 `QSvgRenderer` 原生预览，支持 48 px 等比居中、浅/暗色 `currentColor`、渐变与安全校验。
-  - [ ] **G01b 蒙版、滤镜与 SMIL 动画** — **受阻**
-    - **阻塞点**：Qt 6.4.2 的 `QtSvg` 仅支持 SVG Tiny 1.2，会直接忽略 `<mask>`/`<filter>`/`<animate>`，且 `<animateTransform>` 旋转中心和帧位置错误。目前遇到这类图标仍懒加载 `QWebEngineView`。
-    - **解决方案**：
-      - **方案 A（推荐）**：静态引入纯 C++ 的 **LunaSVG**（MIT 许可、几百 KB、无外部依赖，完整支持 `<mask>`/`<clipPath>`/`<filter>`/`<symbol>`）替代 `QtSvg`；对少数 SMIL 动画图标（如 `line-md`），要么加少量代码用 `QTimer` 插值重绘，要么在图标选择器中明确只渲染动画终态静态帧。
-      - **方案 B**：等最低 Qt 依赖升到 Qt 6.7+ 可自动补齐 `<mask>`/`<filter>`/`<clipPath>`（但仍无 SMIL，且受限于 Ubuntu 24.04 / Mint 22 等发行版自带 Qt 6.4）。
+- [x] **G01 图标预览（[SiteNavigationIconPicker.cpp](src/ui/SiteNavigationIconPicker.cpp)）** — **已完成，彻底清除 WebEngine**
+  - [x] **G01a 静态图标**：改用 `QSvgRenderer` 原生预览，支持 48 px 等比居中、浅/暗色 `currentColor`、渐变与安全校验。
+  - [x] **G01b 蒙版、裁剪与 SMIL 动画**：在 [SiteNavigationIconPicker.cpp](src/ui/SiteNavigationIconPicker.cpp) 实现纯 Qt SVG 合成器——支持 `<mask>`（亮度转 Alpha + `DestinationIn` 合成）、`<clipPath>`、`<symbol>`/`<use href>`，以及 `<animate>`/`<animateTransform>`/`<set>` 的 SMIL 时间轴插值（30fps 定时刷新 + `animationTime` 帧定位属性），彻底移除 `QWebEngineView` 引用。与 WebEngine 基线逐帧像素比对：`mask`、`animate-transform`（0/0.5/1.0s，0 像素差）、`animate-stroke`（0/0.5/1.0s）及全部静态样本 `shape_diff_px == 0`、`isWeb == false`，零新增第三方依赖。归档见 `tests/perf/results/G01b-34bcbd8-linux/`。
 - [x] **G02 PDF 排版**：在 `EbookExporter` 用 96 DPI `QPdfWriter` 实现 A4/15 mm 边距、长表分页重复表头、居中图表、深色底色、中英文可检索（绕过 Qt 6.4 CFF 字体错映）及内部 `/GoTo` 链接，PDF 体积降约 60%。
 - [x] **G03 PDF 书签**：实现多级书签与精确分页坐标，正式把 PDF 导出切到纯 `QPdfWriter`，**`EbookExporter` 已完全清除 WebEngine 依赖**。
 - [x] **G04 电子书归档解耦**：把 `BookArchive` 的 EPUB/CHM 读取从 WebEngine 协议层剥离，保留安全路径边界、128 MiB 限制与禁脚本策略。
@@ -170,10 +166,10 @@
 ## H · 解除依赖和发布验收（全部受阻于前置清零）
 
 - [ ] **H01 核实旧入口清零** — **受阻**
-  - **阻塞点**：当前生产代码仍有 3 处 WebEngine 依赖未清零——① 蒙版/动画 SVG 图标（待 **G01b**）；② 数学公式（待 **F09**）；③ 电子书显示与搜索（待 **G05b/G06**）。
+  - **阻塞点**：当前生产代码仅剩 2 处 WebEngine 依赖未清零——① 数学公式（待 **F09**）；② 电子书显示与搜索（待 **G05b/G06**）。
   - **推进路线**：
-    - **第一步（已完成）**：**G08b + E05 + B05 + M2 + G07b** 全部落地验收。
-    - **第二步（当前推进，彻底去 WebEngine）**：依次落地 **G01b → F09 → G05b/G06 → H01–H06**，彻底删除 WebEngine 依赖后再继续 **F10/F11** 语法增强。
+    - **第一步（已完成）**：**G08b + E05 + B05 + M2 + G07b + G01b** 全部落地验收。
+    - **第二步（当前推进，彻底去 WebEngine）**：依次落地 **F09 → G05b/G06 → H01–H06**，彻底删除 WebEngine 依赖后再继续 **F10/F11** 语法增强。
 - [ ] **H02 验证无 WebEngine 构建**：*依赖 H01*。剥离两级 CMake、源码、qrc、翻译和基准测试中的 WebEngine/WebChannel 引用。
 - [ ] **H03 干净环境构建与离线帮助**：*依赖 H02*。在未装 WebEngine 开发包的环境跑通 clang-tidy 构建、`--render-docs` 离线帮助生成，并更新 `scripts/check-package.py`。
 - [ ] **H04 Linux 打包验收**：*依赖 H03*。更新 Linux CI 和 CPack，核验 DEB、`readelf`/`ldd`、干净安装依赖和真机窗口。
