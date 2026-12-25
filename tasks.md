@@ -115,12 +115,10 @@
   - 新增纯 C++17 + Qt `QPainter` 盒模型公式排版引擎 [MathRenderer.h](src/core/MathRenderer.h) / [MathRenderer.cpp](src/core/MathRenderer.cpp)，内嵌 20 个 MIT 许可 KaTeX TTF 字体（[math-fonts.qrc](src/resources/math-fonts.qrc)，约 480 KB，并安装上游 LICENSE），支持行内/块级公式、分式、根式、上下标/限号、大型算子、伸缩定界符、矩阵/`cases`/`aligned`/`array` 环境、`\mathbb`/`\mathcal`/`\mathfrak`/`\mathsf`/`\mathtt`/`\mathbf`/`\text{中文}`、重音/上下括号与 `\color`/`\textcolor`/`\colorbox`/`\boxed`。
   - 全链路接入：[ArticleParser.cpp](src/core/ArticleParser.cpp) 支持 `CMARK_NODE_FORMULA_BLOCK` / `CMARK_NODE_FORMULA_INLINE` / `\(...\)` / `\[...\]` / `mathjax` 代码块与 `$5`、`${VAR}` 单美元消歧；[ArticleDom.cpp](src/core/ArticleDom.cpp) / [ArticleRenderer.cpp](src/core/ArticleRenderer.cpp) 原生离线导出（缓存升至 `article-v7`）；[InplacePreview.cpp](src/ui/InplacePreview.cpp) 原生就地公式卡片（0 WebEngine 页）；[ReadingView.cpp](src/ui/ReadingView.cpp) 块级居中公式与 `QTextObjectInterface` 行内基线对齐及查找单次匹配。
   - 验收：`tests/perf/math_feasibility.py` 9 类样本全部 `page=False`（错误用例保留 `KaTeX parse error` 提示）；`tabs-math-8` 8 标签总内存降至 **38.4 MiB**、**0 WebEngine 进程**（`readyMs 192`、`firstEditMs 10.3 ms`）；`editor_replay`、`web_preview`、`inplace_preview`、`preview_cycles`、`article_export`、`chm_export`、`render_docs`（7/7）及 Release clang-tidy `qsnote` + `qsnote_user_docs` 全通过。归档见 `tests/perf/results/F09-3c4f91e-linux/`。
-- [ ] **F10 Markmap** — **部分完成**
+- [x] **F10 Markmap** — **已完成**
   - [x] **F10a–F10e**：已完成三端原生支持 `classic` / `cards` 主题、普通标题和列表树、整节点粗/斜体、静态 HTTP(S) 链接快照，以及阅读下的折叠动画、拖拽、滚轮透传与复制另存。
-  - **未完成与阻塞点**：节点内局部混合富文本（如一句话里只加粗某几个字）、阅读模式点击链接跳转、其他主题与 frontmatter 选项、节点内嵌复杂 Markdown/HTML 尚未支持，目前回退 `markmap.min.js`。
-  - **解决方案**：
-    1. 先在 `MarkmapRenderer` 补齐两个高频功能：**节点内局部粗斜体/行内代码**和**阅读模式链接点击**（改动小，能覆盖日常 95%+ 脑图）。
-    2. 其余冷门 frontmatter 配置或节点内嵌表格/HTML：若保留 WebEngine 兜底则继续回退；若要彻底删 JS（H01），则明确划定 Markmap 原生语法范围，超范围内容降级纯文本展示。
+  - [x] **F10f 混合富文本与阅读链接交互**：在 [MarkmapRenderer.h](src/core/MarkmapRenderer.h) / [MarkmapRenderer.cpp](src/core/MarkmapRenderer.cpp) 实现行内混合富文本解析与绘制（同一节点内混排 `**粗体**`、`*斜体*`、`***粗斜体***`、`` `行内代码` ``（圆角浅底胶囊）、`~~删除线~~`、`[链接](url)`、反斜杠转义、标识符下划线保护与通用标点/符号），支持通用 frontmatter 选项（含 `theme`、`initialExpandLevel` 并安全忽略其他配置）、灵活缩进（2/4 空格与 Tab）和有序列表；新增 `MarkmapRenderer::linkAt()` 并在 [ReadingView.cpp](src/ui/ReadingView.cpp) 接入悬停手型光标、拖拽/点击区分、外部链接打开、本地链接激活与页内锚点跳转。
+  - 验收：`markmap_cards.py`（默认 / `--rich` / `--cards-theme` 全 0 WebEngine）、`qsnote_perf reading-markmap native`（混合富文本双主题截图、`initialExpandLevel`、悬停光标、拖拽防误触、本地链接激活与锚点滚动 `0->1820`）、`web_preview`/`inplace_preview`/`card_cache`/`preview_cycles`/`article_export`/`render_docs` 及 Release clang-tidy `qsnote` + `qsnote_user_docs` 全通过。归档见 `tests/perf/results/F10-529c6c3-linux/`。
 - [ ] **F11 Mermaid** — **部分完成**
   - [x] **F11a–F11h**：已完成帮助文档 7 大主流图类的三端原生——流程图基础形态（四向直链、单根 2/3 分叉、分叉汇合、双节点互指、竖向菱形判断与成对标注、带出口回边、矩形换行与粗斜体标签）、时序图、类图、甘特图、饼图、脑图（按用户要求复用 Markmap 布局与交互）、坐标轴图。
   - **未完成与阻塞点**：

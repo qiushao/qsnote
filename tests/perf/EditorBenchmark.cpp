@@ -1150,7 +1150,7 @@ static int checkDiagramCards(bool expectWeb, const QString &mode) {
         capture("mixed", 2);
         webRequests = 0;
         editor.setText("```markmap\n# Text **with** formatting\n- Branch\n```\n");
-        capture("inline", 1, false, 1);
+        capture("inline", 1);
         webRequests = 0;
         editor.setText("```markmap\n# Root\n- Branch\n  - Leaf\n```\n");
         capture("edited", 1);

@@ -177,6 +177,7 @@ private:
     int animatingToggle_ = -1;
     QString dragMapId_;
     int pressedToggle_ = -1;
+    QString pressedMapLink_;
     QString dragPlotId_;
     QString hoverPlotId_;
     QPointF dragStartPos_;

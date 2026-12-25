@@ -551,7 +551,133 @@ int probeReadingFunctionPlot(const QString &) { return 0; }
 int probeReadingFlowchart(const QString &) { return 0; }
 int probeReadingWaveDrom(const QString &) { return 0; }
 int probeReadingMermaidFlow(const QString &) { return 0; }
-int probeReadingMarkmap(const QString &, const QString &) { return 0; }
+int probeReadingMarkmap(const QString &, const QString &) {
+    // 1. Snapshot verification for rich inline spans, cards/classic, initialExpandLevel, 4-space & ordered lists.
+    const QString richClassic =
+        "# **QSNote** `v2.0` *Roadmap*\n"
+        "- See [Local Guide](./guide.md) and ~~old~~ [Anchor](#target)\n"
+        "    - keep_snake_case & C++ API 2.0\n"
+        "    - Escaped \\*literal\\* and `inline_code`\n"
+        "- Tasks\n"
+        "  1. Ordered **item** one\n"
+        "  2. Ordered *item* two\n";
+    const QString richCards = "---\nmarkmap:\n  theme: cards\n  color: [red]\n---\n" + richClassic;
+    MarkmapRenderer classicMap(richClassic);
+    MarkmapRenderer cardsMap(richCards);
+    if (!classicMap.isValid() || !cardsMap.isValid()) qFatal("Rich Markmap failed to parse");
+    if (!classicMap.visibleText().contains("QSNote v2.0 Roadmap")
+        || !classicMap.visibleText().contains("keep_snake_case & C++ API 2.0")
+        || !classicMap.visibleText().contains("Escaped *literal* and inline_code"))
+        qFatal("Unexpected rich Markmap visibleText: %s", qPrintable(classicMap.visibleText()));
+    const auto classicImg = classicMap.snapshot();
+    const auto cardsImg = cardsMap.snapshot();
+    if (classicImg.isNull() || cardsImg.isNull()) qFatal("Rich Markmap snapshot failed");
+    classicImg.save("f10-rich-classic.png");
+    cardsImg.save("f10-rich-cards.png");
+
+    // 2. Verify initialExpandLevel folds deeper branches.
+    const QString foldedSrc =
+        "---\nmarkmap:\n  initialExpandLevel: 1\n---\n"
+        "# Root\n- Branch\n  - HiddenLeaf\n";
+    MarkmapRenderer foldedMap(foldedSrc);
+    if (!foldedMap.isValid()) qFatal("initialExpandLevel Markmap failed");
+    if (foldedMap.visibleText().contains("HiddenLeaf")) qFatal("Expected HiddenLeaf folded at initialExpandLevel=1");
+
+    // 3. Interactive ReadingView test: hover cursor, local link click, drag-does-not-click, anchor jump.
+    MarkdownPreview preview;
+    preview.resize(760, 480);
+    preview.show();
+    QString md = "```markmap\n" + richCards + "```\n\n";
+    for (int i = 0; i < 40; ++i) md += QString("Spacer paragraph %1.\n\n").arg(i);
+    md += "# Target\n\nReached target section.\n";
+    QUrl activated;
+    QObject::connect(&preview, &MarkdownPreview::localLinkActivated, &preview, [&](const QUrl &url) { activated = url; });
+    render(preview, md, "markmap-f10");
+    auto *reader = preview.findChild<ReadingView *>();
+    if (!reader) qFatal("Missing ReadingView");
+    waitForEvents(50);
+
+    // Find the Markmap block box in viewport coordinates.
+    QRectF mapBox;
+    QString mapId;
+    for (auto block = reader->document()->begin(); block.isValid(); block = block.next()) {
+        const auto id = block.blockFormat().stringProperty(QTextFormat::UserProperty + 23);
+        // Locate diagram box via diagramIdAt scan inside viewport.
+        Q_UNUSED(id);
+    }
+    const auto mapSize = cardsMap.viewSize();
+    // Scan viewport for diagram-1 box bounds.
+    int minX = 10000, minY = 10000, maxX = -1, maxY = -1;
+    for (int y = 0; y < reader->viewport()->height(); y += 4) {
+        for (int x = 0; x < reader->viewport()->width(); x += 4) {
+            if (reader->diagramIdAt(QPoint(x, y)) == "diagram-1") {
+                minX = qMin(minX, x);
+                minY = qMin(minY, y);
+                maxX = qMax(maxX, x);
+                maxY = qMax(maxY, y);
+            }
+        }
+    }
+    if (maxX <= minX || maxY <= minY) qFatal("Cannot locate Markmap diagram box in ReadingView");
+    mapBox = QRectF(minX, minY, maxX - minX, maxY - minY);
+    MarkmapRenderer probe(richCards);
+    probe.fit(QSizeF(qMax(1.0, mapBox.width() + 2), 320.0));
+    Q_UNUSED(mapSize);
+
+    // Find a viewport point hitting ./guide.md and a point hitting #target.
+    QPoint localPt(-1, -1);
+    QPoint anchorPt(-1, -1);
+    for (int y = minY; y <= maxY; y += 2) {
+        for (int x = minX; x <= maxX; x += 2) {
+            QPointF rel;
+            if (reader->diagramIdAt(QPoint(x, y), &rel) != "diagram-1") continue;
+            const auto link = probe.linkAt(rel);
+            if (link == "./guide.md" && localPt.x() < 0) localPt = QPoint(x, y);
+            if (link == "#target" && anchorPt.x() < 0) anchorPt = QPoint(x, y);
+        }
+    }
+    if (localPt.x() < 0 || anchorPt.x() < 0)
+        qFatal("Failed to hit-test Markmap links: local=(%d,%d) anchor=(%d,%d)", localPt.x(), localPt.y(), anchorPt.x(), anchorPt.y());
+
+    // Hover should set pointing hand cursor.
+    QMouseEvent move(QEvent::MouseMove, QPointF(localPt), reader->viewport()->mapToGlobal(localPt), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(reader->viewport(), &move);
+    if (reader->viewport()->cursor().shape() != Qt::PointingHandCursor) qFatal("Expected PointingHandCursor over Markmap link");
+
+    // Drag across link should pan, NOT activate link.
+    QMouseEvent dragPress(QEvent::MouseButtonPress, QPointF(localPt), reader->viewport()->mapToGlobal(localPt), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(reader->viewport(), &dragPress);
+    const QPoint dragged = localPt + QPoint(12, 0);
+    QMouseEvent dragMove(QEvent::MouseMove, QPointF(dragged), reader->viewport()->mapToGlobal(dragged), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(reader->viewport(), &dragMove);
+    QMouseEvent dragRelease(QEvent::MouseButtonRelease, QPointF(dragged), reader->viewport()->mapToGlobal(dragged), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(reader->viewport(), &dragRelease);
+    if (activated.isValid()) qFatal("Drag erroneously activated Markmap link");
+
+    // Click shifted link position (12px right after pan) should emit localLinkActivated.
+    QMouseEvent clickPress(QEvent::MouseButtonPress, QPointF(dragged), reader->viewport()->mapToGlobal(dragged), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(reader->viewport(), &clickPress);
+    QMouseEvent clickRelease(QEvent::MouseButtonRelease, QPointF(dragged), reader->viewport()->mapToGlobal(dragged), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(reader->viewport(), &clickRelease);
+    if (!activated.isLocalFile() || !activated.toLocalFile().endsWith("/guide.md"))
+        qFatal("Expected localLinkActivated for ./guide.md, got %s", qPrintable(activated.toString()));
+
+    // Click shifted anchor link (#target) should scroll down.
+    const QPoint shiftedAnchor = anchorPt + QPoint(12, 0);
+    const int beforeScroll = reader->verticalScrollBar()->value();
+    QMouseEvent aPress(QEvent::MouseButtonPress, QPointF(shiftedAnchor), reader->viewport()->mapToGlobal(shiftedAnchor), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(reader->viewport(), &aPress);
+    QMouseEvent aRelease(QEvent::MouseButtonRelease, QPointF(shiftedAnchor), reader->viewport()->mapToGlobal(shiftedAnchor), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(reader->viewport(), &aRelease);
+    if (reader->verticalScrollBar()->value() <= beforeScroll)
+        qFatal("Anchor link in Markmap did not scroll to #target (%d -> %d)", beforeScroll, reader->verticalScrollBar()->value());
+
+    preview.grab().save("f10-reading-view.png");
+    printf("F10 Markmap OK: classic=%dx%d cards=%dx%d local=%s anchorScroll=%d->%d\n",
+           classicImg.width(), classicImg.height(), cardsImg.width(), cardsImg.height(),
+           qPrintable(activated.toLocalFile()), beforeScroll, reader->verticalScrollBar()->value());
+    return 0;
+}
 int probeReadingFind(const QString &) { return 0; }
 int probeReadingPosition(const QString &) { return 0; }
 int probeHeadings(const QString &) { return 0; }

@@ -2231,6 +2231,7 @@ void ReadingView::mousePressEvent(QMouseEvent *event) {
                 dragMapId_ = id;
                 dragStartPos_ = event->position();
                 pressedToggle_ = map->map.toggleAt(relative);
+                pressedMapLink_ = pressedToggle_ < 0 ? map->map.linkAt(relative) : QString();
                 map->matchStart = map->matchEnd = 0;
                 viewport()->update();
                 event->accept();
@@ -2424,6 +2425,7 @@ void ReadingView::mouseMoveEvent(QMouseEvent *event) {
         const auto delta = event->position() - dragStartPos_;
         if (!delta.isNull()) {
             pressedToggle_ = -1;
+            pressedMapLink_.clear();
             maps_.find(dragMapId_)->map.pan(delta);
             dragStartPos_ = event->position();
             viewport()->update();
@@ -2435,7 +2437,8 @@ void ReadingView::mouseMoveEvent(QMouseEvent *event) {
         QPointF relative;
         const auto map = maps_.constFind(diagramIdAt(event->pos(), &relative));
         if (map != maps_.cend()) {
-            viewport()->setCursor(map->map.toggleAt(relative) >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
+            const bool interactive = map->map.toggleAt(relative) >= 0 || !map->map.linkAt(relative).isEmpty();
+            viewport()->setCursor(interactive ? Qt::PointingHandCursor : Qt::ArrowCursor);
             return;
         }
     }
@@ -2527,17 +2530,33 @@ void ReadingView::leaveEvent(QEvent *event) {
 
 void ReadingView::mouseReleaseEvent(QMouseEvent *event) {
     if (!dragMapId_.isEmpty() && event->button() == Qt::LeftButton) {
-        if (pressedToggle_ >= 0 && event->position() == dragStartPos_) {
-            auto &map = maps_.find(dragMapId_)->map;
-            mapAnimation_.stop();
-            animatingMapId_ = dragMapId_;
-            animatingToggle_ = pressedToggle_;
-            previousMap_ = map;
-            map.toggle(pressedToggle_, event->modifiers() & (Qt::ControlModifier | Qt::MetaModifier));
-            mapAnimation_.start();
-            viewport()->update();
+        if (event->position() == dragStartPos_) {
+            if (pressedToggle_ >= 0) {
+                auto &map = maps_.find(dragMapId_)->map;
+                mapAnimation_.stop();
+                animatingMapId_ = dragMapId_;
+                animatingToggle_ = pressedToggle_;
+                previousMap_ = map;
+                map.toggle(pressedToggle_, event->modifiers() & (Qt::ControlModifier | Qt::MetaModifier));
+                mapAnimation_.start();
+                viewport()->update();
+            } else if (!pressedMapLink_.isEmpty()) {
+                const auto href = pressedMapLink_;
+                dragMapId_.clear();
+                pressedMapLink_.clear();
+                event->accept();
+                if (href.startsWith('#')) {
+                    jumpToAnchor(QUrl(href).fragment(QUrl::FullyDecoded));
+                } else {
+                    const auto url = QUrl::fromLocalFile(directory_ + '/').resolved(QUrl(href));
+                    if (url.isLocalFile()) emit localLinkActivated(url);
+                    else if (url.scheme() == "http" || url.scheme() == "https" || url.scheme() == "mailto") QDesktopServices::openUrl(url);
+                }
+                return;
+            }
         }
         dragMapId_.clear();
+        pressedMapLink_.clear();
         event->accept();
         return;
     }

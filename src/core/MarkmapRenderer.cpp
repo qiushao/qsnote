@@ -32,10 +32,205 @@ void appendTail(QList<Step> &line, const QList<Step> &other) {
         if (line.isEmpty() || step.end > line.last().end) line.append(step);
     }
 }
+struct RawSpan {
+    QString text;
+    QString link;
+    bool bold = false;
+    bool italic = false;
+    bool code = false;
+    bool strike = false;
+};
+
+QString sanitizeLinkUrl(QString raw) {
+    raw = raw.trimmed();
+    if (raw.isEmpty()) return {};
+    if (raw.startsWith('<') && raw.endsWith('>') && raw.size() >= 2) {
+        raw = raw.mid(1, raw.size() - 2).trimmed();
+    } else {
+        const auto space = raw.indexOf(QLatin1Char(' '));
+        if (space > 0) raw = raw.left(space).trimmed();
+    }
+    const auto lower = raw.toLower();
+    if (lower.startsWith("javascript:") || lower.startsWith("vbscript:") || lower.startsWith("data:")) return {};
+    return raw;
+}
+
+bool isWordChar(QChar ch) {
+    return ch.isLetterOrNumber();
+}
+
+void appendSpan(QList<RawSpan> &out, const QString &text, const QString &link, bool bold, bool italic, bool code, bool strike) {
+    if (text.isEmpty()) return;
+    if (!out.isEmpty()) {
+        auto &last = out.last();
+        if (last.link == link && last.bold == bold && last.italic == italic && last.code == code && last.strike == strike && !code) {
+            last.text += text;
+            return;
+        }
+    }
+    out.append(RawSpan{text, link, bold, italic, code, strike});
+}
+
+void appendInlineStyles(const QString &input, const QString &link, QList<RawSpan> &out) {
+    const int n = static_cast<int>(input.size());
+    int i = 0;
+    QString plain;
+    auto flushPlain = [&] {
+        if (!plain.isEmpty()) {
+            appendSpan(out, plain, link, false, false, false, false);
+            plain.clear();
+        }
+    };
+    while (i < n) {
+        const QChar ch = input.at(i);
+        if (ch == QLatin1Char('\\') && i + 1 < n) {
+            const QChar next = input.at(i + 1);
+            if (QStringLiteral("\\`*_{}[]()#+-.!~").contains(next)) {
+                plain.append(next);
+                i += 2;
+                continue;
+            }
+        }
+        if (ch == QLatin1Char('`')) {
+            int ticks = 1;
+            while (i + ticks < n && input.at(i + ticks) == QLatin1Char('`')) ++ticks;
+            const QString delim(ticks, QLatin1Char('`'));
+            const int close = static_cast<int>(input.indexOf(delim, i + ticks));
+            if (close > i + ticks) {
+                flushPlain();
+                auto content = input.mid(i + ticks, close - (i + ticks));
+                if (content.size() >= 2 && content.startsWith(' ') && content.endsWith(' ') && !content.trimmed().isEmpty()) {
+                    content = content.mid(1, content.size() - 2);
+                }
+                appendSpan(out, content, link, false, false, true, false);
+                i = close + ticks;
+                continue;
+            }
+        }
+        if (ch == QLatin1Char('~') && i + 1 < n && input.at(i + 1) == QLatin1Char('~')) {
+            const int close = static_cast<int>(input.indexOf(QStringLiteral("~~"), i + 2));
+            if (close > i + 2) {
+                flushPlain();
+                appendSpan(out, input.mid(i + 2, close - (i + 2)), link, false, false, false, true);
+                i = close + 2;
+                continue;
+            }
+        }
+        if (ch == QLatin1Char('*') || ch == QLatin1Char('_')) {
+            const bool underscore = (ch == QLatin1Char('_'));
+            int count = 1;
+            while (count < 3 && i + count < n && input.at(i + count) == ch) ++count;
+            const bool validOpen = (!underscore || i == 0 || !isWordChar(input.at(i - 1)))
+                && (i + count < n && !input.at(i + count).isSpace());
+            if (validOpen) {
+                const QString delim(count, ch);
+                int search = i + count;
+                int close = -1;
+                while (search < n) {
+                    const int pos = static_cast<int>(input.indexOf(delim, search));
+                    if (pos < 0) break;
+                    const bool validClose = (pos > i + count)
+                        && !input.at(pos - 1).isSpace()
+                        && (!underscore || pos + count >= n || !isWordChar(input.at(pos + count)));
+                    if (validClose) {
+                        close = pos;
+                        break;
+                    }
+                    search = pos + 1;
+                }
+                if (close > i + count) {
+                    flushPlain();
+                    const bool bold = (count >= 2);
+                    const bool italic = (count == 1 || count == 3);
+                    appendSpan(out, input.mid(i + count, close - (i + count)), link, bold, italic, false, false);
+                    i = close + count;
+                    continue;
+                }
+            }
+        }
+        plain.append(ch);
+        ++i;
+    }
+    flushPlain();
+}
+
+QList<RawSpan> parseInlineSpans(const QString &raw) {
+    QList<RawSpan> spans;
+    const int n = static_cast<int>(raw.size());
+    int i = 0;
+    int segmentStart = 0;
+    while (i < n) {
+        if (raw.at(i) == QLatin1Char('\\') && i + 1 < n) {
+            i += 2;
+            continue;
+        }
+        if (raw.at(i) == QLatin1Char('`')) {
+            int ticks = 1;
+            while (i + ticks < n && raw.at(i + ticks) == QLatin1Char('`')) ++ticks;
+            const int close = static_cast<int>(raw.indexOf(QString(ticks, QLatin1Char('`')), i + ticks));
+            if (close > i + ticks) {
+                i = close + ticks;
+                continue;
+            }
+        }
+        if (raw.at(i) == QLatin1Char('[')) {
+            int closeBracket = -1;
+            int depth = 1;
+            for (int k = i + 1; k < n; ++k) {
+                if (raw.at(k) == QLatin1Char('\\') && k + 1 < n) { ++k; continue; }
+                if (raw.at(k) == QLatin1Char('[')) ++depth;
+                else if (raw.at(k) == QLatin1Char(']')) {
+                    --depth;
+                    if (depth == 0) { closeBracket = k; break; }
+                }
+            }
+            if (closeBracket > i + 1 && closeBracket + 1 < n && raw.at(closeBracket + 1) == QLatin1Char('(')) {
+                int closeParen = -1;
+                int pDepth = 1;
+                for (int k = closeBracket + 2; k < n; ++k) {
+                    if (raw.at(k) == QLatin1Char('\\') && k + 1 < n) { ++k; continue; }
+                    if (raw.at(k) == QLatin1Char('(')) ++pDepth;
+                    else if (raw.at(k) == QLatin1Char(')')) {
+                        --pDepth;
+                        if (pDepth == 0) { closeParen = k; break; }
+                    }
+                }
+                if (closeParen > closeBracket + 2) {
+                    const auto url = sanitizeLinkUrl(raw.mid(closeBracket + 2, closeParen - (closeBracket + 2)));
+                    if (!url.isEmpty()) {
+                        if (i > segmentStart) appendInlineStyles(raw.mid(segmentStart, i - segmentStart), {}, spans);
+                        appendInlineStyles(raw.mid(i + 1, closeBracket - (i + 1)), url, spans);
+                        i = closeParen + 1;
+                        segmentStart = i;
+                        continue;
+                    }
+                }
+            }
+        }
+        ++i;
+    }
+    if (segmentStart < n) appendInlineStyles(raw.mid(segmentStart), {}, spans);
+
+    // Collapse internal whitespace runs while keeping inter-span boundary spaces.
+    static const QRegularExpression wsRun(QStringLiteral("\\s+"));
+    for (auto &span : spans) {
+        if (!span.code) span.text.replace(wsRun, QStringLiteral(" "));
+    }
+    while (!spans.isEmpty() && !spans.first().code) {
+        while (spans.first().text.startsWith(QLatin1Char(' '))) spans.first().text.remove(0, 1);
+        if (spans.first().text.isEmpty()) spans.removeFirst();
+        else break;
+    }
+    while (!spans.isEmpty() && !spans.last().code) {
+        while (spans.last().text.endsWith(QLatin1Char(' '))) spans.last().text.chop(1);
+        if (spans.last().text.isEmpty()) spans.removeLast();
+        else break;
+    }
+    return spans;
+}
 }
 
 // Convert the tree, leaving the authored fence and its line numbers untouched.
-// Unknown directives or ambiguous indentation keep the original Mermaid path.
 QString MarkmapRenderer::fromMermaid(const QString &source) {
     const auto text = source.trimmed();
     if (!text.startsWith("mindmap")) return {};
@@ -43,7 +238,6 @@ QString MarkmapRenderer::fromMermaid(const QString &source) {
     if (lines.first().trimmed() != "mindmap") return {};
     static const QRegularExpression shape(
         R"(^[\p{L}\p{N}_-]*(?:\(\((.+)\)\)|\[(.+)\]|\((.+)\)|\{\{(.+)\}\}|\)\)(.+)\(\(|\)(.+)\()$)");
-    static const QRegularExpression labelText(R"(^[\p{L}\p{M}\p{N}\p{S} ,，。！？、：()（）.:!?&*/-]+$)");
     QList<int> indents;
     QStringList result;
     for (int i = 1; i < lines.size(); ++i) {
@@ -61,82 +255,122 @@ QString MarkmapRenderer::fromMermaid(const QString &source) {
             label = match.captured(match.lastCapturedIndex()).trimmed();
             if (label.size() >= 2 && label.startsWith('"') && label.endsWith('"')) label = label.mid(1, label.size() - 2);
         } else if (label.contains('(') || label.contains(')')) return {};
-        if (!labelText.match(label).hasMatch() || label.contains('<') || label.contains('>') || indents.size() > 66) return {};
+        if (label.isEmpty() || label.contains('<') || label.contains('>') || indents.size() > 66) return {};
         const auto prefix = result.isEmpty() ? QStringLiteral("# ") : QString(2 * (indents.size() - 2), ' ') + "- ";
         result.append(prefix + label);
     }
     return result.join('\n');
 }
 
-QFont MarkmapRenderer::Node::font(int size) const {
-    QFont font("Arial");
+QFont MarkmapRenderer::Span::font(int size) const {
+    QFont font(code ? QStringLiteral("monospace") : QStringLiteral("Arial"));
+    if (code) font.setStyleHint(QFont::Monospace);
     font.setPixelSize(size);
     font.setHintingPreference(QFont::PreferNoHinting);
-    font.setBold(style == Bold);
-    font.setItalic(style == Italic);
+    font.setBold(bold);
+    font.setItalic(italic);
     return font;
 }
 
 MarkmapRenderer::MarkmapRenderer(const QString &source) {
-    // Accept a standalone theme setting, ATX headings and two-space nested bullets.
-    static const QRegularExpression theme(R"(^---\nmarkmap:\n  theme: (cards|classic)\n---\n)");
-    const auto options = theme.match(source);
-    cards_ = options.captured(1) == "cards";
-    static const QRegularExpression entry(
-        R"(^(?:(#{1,6})|((?:  )*)[-+*]) (.+)$)");
-    static const QRegularExpression emphasis(R"(^(\*{1,2})(.+)\1$)");
-    static const QRegularExpression text(R"(^[\p{L}\p{N}][\p{L}\p{M}\p{N} ,，。！？、：()（）-]*$)");
-    static const QRegularExpression link(R"(^\[([^\]]+)\]\(https?://[a-zA-Z0-9._/-]+\)$)");
+    QString body = source;
+    body.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    body.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+
+    int initialExpandLevel = -1;
+    if (body.startsWith(QStringLiteral("---\n"))) {
+        const int endFm = static_cast<int>(body.indexOf(QStringLiteral("\n---\n"), 3));
+        const int endFmEof = (endFm < 0 && body.endsWith(QStringLiteral("\n---"))) ? static_cast<int>(body.size()) - 4 : endFm;
+        if (endFmEof >= 3) {
+            const auto fmLines = body.mid(4, endFmEof - 4).split(QLatin1Char('\n'));
+            static const QRegularExpression themeRe(R"(^\s*theme\s*:\s*['"]?(cards|classic)['"]?\s*$)");
+            static const QRegularExpression expandRe(R"(^\s*initialExpandLevel\s*:\s*(-?\d+)\s*$)");
+            for (const auto &fmLine : fmLines) {
+                if (const auto m = themeRe.match(fmLine); m.hasMatch()) cards_ = (m.captured(1) == QStringLiteral("cards"));
+                if (const auto m = expandRe.match(fmLine); m.hasMatch()) initialExpandLevel = m.captured(1).toInt();
+            }
+            body = endFm >= 0 ? body.mid(endFm + 5) : QString();
+        }
+    }
+
+    static const QRegularExpression headingRe(R"(^(#{1,6})\s+(.+)$)");
+    static const QRegularExpression bulletRe(R"(^([ \t]*)(?:[-+*]|\d+[.)])\s+(.+)$)");
     nodes_.append(Node{});
     QList<int> headings{0};
     QList<int> bullets;
+    QList<int> bulletIndents;
+    QList<int> depths{0};
     int firstLevel = 0;
-    for (const auto &line : source.mid(options.capturedLength()).split('\n')) {
-        if (line.trimmed().isEmpty()) continue;
-        const auto match = entry.match(line);
-        const int level = static_cast<int>(match.capturedLength(1));
-        const int indent = static_cast<int>(match.capturedLength(2) / 2);
-        if (!match.hasMatch() || (!level && (indent > bullets.size() || indent > 64))) {
+
+    for (const auto &rawLine : body.split(QLatin1Char('\n'))) {
+        const auto trimmed = rawLine.trimmed();
+        if (trimmed.isEmpty() || (trimmed.startsWith(QStringLiteral("<!--")) && trimmed.endsWith(QStringLiteral("-->")))) continue;
+        int level = 0;
+        int indentWidth = 0;
+        QString labelText;
+        if (const auto hm = headingRe.match(rawLine); hm.hasMatch()) {
+            level = static_cast<int>(hm.capturedLength(1));
+            labelText = hm.captured(2);
+        } else if (const auto bm = bulletRe.match(rawLine); bm.hasMatch()) {
+            for (const QChar ch : bm.captured(1)) indentWidth += (ch == QLatin1Char('\t') ? 2 : 1);
+            labelText = bm.captured(2);
+        } else {
             nodes_.clear();
             return;
         }
         if (nodes_.size() == 1) firstLevel = level;
-        if (level) {
+        int parent = 0;
+        if (level > 0) {
             while (headings.size() < level) headings.append(headings.last());
             headings.resize(level);
             bullets.clear();
+            bulletIndents.clear();
+            parent = headings.last();
         } else {
-            bullets.resize(indent);
+            while (!bulletIndents.isEmpty() && indentWidth <= bulletIndents.last()) {
+                bulletIndents.removeLast();
+                bullets.removeLast();
+            }
+            if (bullets.size() > 64) {
+                nodes_.clear();
+                return;
+            }
+            parent = bullets.isEmpty() ? headings.last() : bullets.last();
         }
-        int parent = bullets.isEmpty() ? headings.last() : bullets.last();
-        const int index = static_cast<int>(nodes_.size());
-        nodes_[parent].children.append(index);
-        nodes_.append(Node{});
-        auto &node = nodes_.last();
-        auto label = match.captured(3);
-        if (label.startsWith('*')) {
-            const auto styled = emphasis.match(label);
-            node.style = styled.capturedLength(1) == 2 ? Node::Bold : Node::Italic;
-            label = styled.captured(2);
-        } else if (label.startsWith('[')) {
-            // Static snapshots only. Interactive links require the original SVG hit targets.
-            node.style = Node::Link;
-            hasLinks_ = true;
-            label = link.match(label).captured(1);
-        }
-        if (!text.match(label).hasMatch() || (node.style != Node::Plain && label.endsWith(' '))) {
+        const auto parsedSpans = parseInlineSpans(labelText);
+        if (parsedSpans.isEmpty()) {
             nodes_.clear();
             return;
         }
-        node.label = label.trimmed();
-        if (level) headings.append(index);
-        else bullets.append(index);
+        const int index = static_cast<int>(nodes_.size());
+        nodes_[parent].children.append(index);
+        nodes_.append(Node{});
+        depths.append(depths[parent] + 1);
+        auto &node = nodes_.last();
+        for (const auto &rs : parsedSpans) {
+            node.spans.append(Span{rs.text, rs.link, rs.bold, rs.italic, rs.code, rs.strike, 0, 0});
+            node.label += rs.text;
+        }
+        if (level > 0) {
+            headings.append(index);
+        } else {
+            bullets.append(index);
+            bulletIndents.append(indentWidth);
+        }
     }
     if (nodes_.size() == 1) {
         nodes_.clear();
         return;
     }
     if (firstLevel == 1 && nodes_.first().children.size() == 1) root_ = 1;
+    if (initialExpandLevel >= 0) {
+        const int baseDepth = depths[root_];
+        for (int i = root_; i < nodes_.size(); ++i) {
+            if (!nodes_[i].children.isEmpty() && depths[i] - baseDepth >= initialExpandLevel) {
+                nodes_[i].folded = true;
+            }
+        }
+    }
     layout();
     const int limit = QImageReader::allocationLimit();
     if (limit > 0 && (bounds_.width() + 41) * (bounds_.height() + 41) * 16 > limit * 1048576.0) nodes_.clear();
@@ -158,8 +392,14 @@ void MarkmapRenderer::layout() {
     for (int index = root_; index < nodes_.size(); ++index) {
         auto &node = nodes_[index];
         node.color = QColor::fromRgb(palette[labelHash(ids[index]) % 10]);
-        const QFontMetricsF metrics(node.font(256));
-        node.rect = QRectF(node.rect.left(), -height / 2, inset.left() + inset.right() + metrics.horizontalAdvance(node.label.simplified()) / 16, height);
+        qreal textWidth = 0;
+        for (auto &span : node.spans) {
+            span.x = textWidth;
+            const QFontMetricsF metrics(span.font(span.code ? 224 : 256));
+            span.width = metrics.horizontalAdvance(span.text) / 16.0 + (span.code ? 8.0 : 0.0);
+            textWidth += span.width;
+        }
+        node.rect = QRectF(node.rect.left(), -height / 2, inset.left() + inset.right() + textWidth, height);
         QHash<QString, int> counts;
         for (int i = 0; i < node.children.size(); ++i) {
             const int child = node.children[i];
@@ -245,6 +485,21 @@ int MarkmapRenderer::toggleAt(QPointF point) const {
     return -1;
 }
 
+QString MarkmapRenderer::linkAt(QPointF point) const {
+    point = (point - origin_) / scale_;
+    for (int i = root_; i < nodes_.size(); ++i) {
+        const auto &node = nodes_[i];
+        if (!node.visible) continue;
+        const auto textRect = node.rect.marginsRemoved(padding());
+        if (!textRect.contains(point)) continue;
+        const qreal localX = point.x() - textRect.left();
+        for (const auto &span : node.spans) {
+            if (!span.link.isEmpty() && localX >= span.x && localX <= span.x + span.width) return span.link;
+        }
+    }
+    return {};
+}
+
 void MarkmapRenderer::toggle(int index, bool subtree) {
     const auto fixed = anchor(nodes_[index]);
     const bool folded = !nodes_[index].folded;
@@ -281,7 +536,7 @@ MarkmapRenderer MarkmapRenderer::transitionFrom(const MarkmapRenderer &before, i
 QString MarkmapRenderer::visibleText() const {
     QString text;
     for (const auto &node : nodes_) {
-        if (node.visible) text += node.label.simplified();
+        if (node.visible) text += node.label;
     }
     return text;
 }
@@ -341,16 +596,35 @@ void MarkmapRenderer::paint(QPainter &painter, int start, int end) const {
             const qreal radius = cards_ ? 5 : 6;
             painter.drawEllipse(point, radius, radius);
         }
-        const auto label = node.label.simplified();
         const auto textRect = node.rect.marginsRemoved(padding());
-        if (start < end && start < offset + label.size() && end > offset) {
+        if (start < end && start < offset + node.label.size() && end > offset) {
             painter.fillRect(textRect, QColor("#add6ff"));
         }
-        offset += static_cast<int>(label.size());
-        painter.setFont(node.font(16));
+        offset += static_cast<int>(node.label.size());
         const auto ink = cards_ ? QColor(0x22, 0x22, 0x22) : QColor(0x33, 0x33, 0x33);
-        painter.setPen(node.style == Node::Link ? QColor(0, 151, 230) : ink);
-        painter.drawText(textRect.topLeft() + QPointF(0, 15.6), label);
+        const QColor linkColor(0, 151, 230);
+        for (const auto &span : node.spans) {
+            const qreal sx = textRect.left() + span.x;
+            if (span.code) {
+                painter.save();
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(cards_ ? QColor(0xec, 0xee, 0xf2) : QColor(0xf0, 0xf2, 0xf5));
+                painter.drawRoundedRect(QRectF(sx + 1, textRect.top() + 1, span.width - 2, textRect.height() - 2), 3, 3);
+                painter.restore();
+                painter.setFont(span.font(14));
+                painter.setPen(!span.link.isEmpty() ? linkColor : QColor(0xb5, 0x2a, 0x4a));
+                painter.drawText(QPointF(sx + 4, textRect.top() + 15.0), span.text);
+            } else {
+                painter.setFont(span.font(16));
+                painter.setPen(!span.link.isEmpty() ? linkColor : ink);
+                painter.drawText(QPointF(sx, textRect.top() + 15.6), span.text);
+            }
+            if (span.strike) {
+                painter.setPen(QPen(!span.link.isEmpty() ? linkColor : ink, 1.0));
+                const qreal strikeY = textRect.top() + 10.5;
+                painter.drawLine(QPointF(sx, strikeY), QPointF(sx + span.width, strikeY));
+            }
+        }
         if (cards_ && node.opacity < 1) painter.restore();
     }
 }
