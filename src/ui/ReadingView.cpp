@@ -673,9 +673,10 @@ void ReadingView::paintEvent(QPaintEvent *event) {
         const auto rect = document()->documentLayout()->blockBoundingRect(block);
         if (rect.top() > visibleBottom) break;
         const auto height = block.layout()->lineCount() * style.lineHeight();
-        const qreal extentBottom = qMax(rect.bottom(),
-            style.hasProperty(CodeHeight) ? rect.top() + style.doubleProperty(CodeHeight)
-            : (style.hasProperty(RawCodeHeight) ? rect.top() - 16 + style.doubleProperty(RawCodeHeight) : rect.bottom()));
+        qreal extentBottom = qMax(rect.bottom(), rect.top() + height);
+        if (style.hasProperty(CodeHeight)) extentBottom = qMax(extentBottom, rect.top() + style.doubleProperty(CodeHeight));
+        if (style.hasProperty(RawCodeHeight)) extentBottom = qMax(extentBottom, rect.top() - 16 + style.doubleProperty(RawCodeHeight));
+        if (style.hasProperty(FigureRect)) extentBottom = qMax(extentBottom, rect.top() + style.property(FigureRect).toRectF().bottom());
         if (extentBottom < visibleTop) continue;
         if (style.hasProperty(CodeHeight)) {
             paintCodePanel(painter, QRectF(rect.topLeft(), QSizeF(rect.width(), style.doubleProperty(CodeHeight))),
@@ -2758,8 +2759,22 @@ void ReadingView::mousePressEvent(QMouseEvent *event) {
         }
         const auto point = event->position() + QPointF(0, verticalScrollBar()->value());
         pressedLink_ = anchorAt(event->pos());
-        const auto block = cursorForPosition(event->pos()).block();
-        const auto style = block.blockFormat();
+        auto block = cursorForPosition(event->pos()).block();
+        auto style = block.blockFormat();
+        if (!style.hasProperty(FigureSvgData) && !style.hasProperty(FigureImage)) {
+            for (auto candidate = document()->begin(); candidate.isValid(); candidate = candidate.next()) {
+                if (!candidate.isVisible()) continue;
+                const auto cStyle = candidate.blockFormat();
+                if (!cStyle.hasProperty(FigureSvgData) && !cStyle.hasProperty(FigureImage)) continue;
+                const auto cRect = document()->documentLayout()->blockBoundingRect(candidate);
+                if (cRect.top() > point.y()) break;
+                if (cStyle.property(FigureRect).toRectF().translated(cRect.topLeft()).contains(point)) {
+                    block = candidate;
+                    style = cStyle;
+                    break;
+                }
+            }
+        }
         if (style.boolProperty(FrontMatterToggle)) {
             frontMatterExpanded_ = !frontMatterExpanded_;
             anchoredLine_ = -1;

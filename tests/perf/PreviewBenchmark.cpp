@@ -675,7 +675,133 @@ int probeReadingGraphics(const QString &) {
 int probeReadingPlantUml(const QString &) { return 0; }
 int probeReadingPyplot(const QString &) { return 0; }
 int probeReadingGraphviz(const QString &) { return 0; }
-int probeReadingLayerArch(const QString &) { return 0; }
+int probeReadingLayerArch(const QString &filePath) {
+    QString md;
+    QString baseDir = QDir::tempPath();
+    if (!filePath.isEmpty()) {
+        QFile f(filePath);
+        if (!f.open(QIODevice::ReadOnly)) qFatal("Cannot open %s", qPrintable(filePath));
+        md = QString::fromUtf8(f.readAll());
+        baseDir = QFileInfo(filePath).absolutePath();
+    } else {
+        md = QStringLiteral(R"md(
+# Tall Layer-Arch Scroll Test
+
+```layer-arch
+# L1
+- A1
+- A2
+# L2
+- B1
+- B2
+# L3
+- C1
+- C2
+# L4
+- D1
+- D2
+# L5
+- E1
+- E2
+# L6
+- F1
+- F2
+# L7
+- G1
+- G2
+# L8
+- H1
+- H2
+# L9
+- I1
+- I2
+# L10
+- J1
+- J2
+```
+
+end
+)md");
+    }
+
+    MarkdownPreview preview;
+    preview.resize(1100, 760);
+    preview.show();
+    QEventLoop loop;
+    int completed = -1;
+    QObject::connect(&preview, &MarkdownPreview::rendered, &loop, [&](int rev) { completed = rev; loop.quit(); });
+    QTimer::singleShot(15000, &loop, &QEventLoop::quit);
+    preview.setMarkdown(md, "layer-arch-repro", baseDir);
+    if (completed != preview.revision()) loop.exec();
+    waitForEvents(200);
+
+    auto *reader = preview.findChild<ReadingView *>();
+    if (!reader) qFatal("Missing ReadingView");
+
+    QRectF tallestFigDocRect;
+    for (auto blk = reader->document()->begin(); blk.isValid(); blk = blk.next()) {
+        const auto fmt = blk.blockFormat();
+        if (!fmt.hasProperty(FigureImage) || !fmt.hasProperty(FigureRect)) continue;
+        const auto r = reader->document()->documentLayout()->blockBoundingRect(blk);
+        const auto box = fmt.property(FigureRect).toRectF().translated(r.topLeft());
+        if (box.height() > tallestFigDocRect.height()) tallestFigDocRect = box;
+    }
+    if (tallestFigDocRect.height() <= reader->viewport()->height()) {
+        qFatal("Expected tall diagram > viewport height, got %.1f vs %d",
+               tallestFigDocRect.height(), reader->viewport()->height());
+    }
+
+    auto countNonWhite = [](const QImage &img, const QRect &region) {
+        int n = 0;
+        const QRect clipped = region.intersected(img.rect());
+        for (int y = clipped.top(); y <= clipped.bottom(); ++y) {
+            const auto *line = reinterpret_cast<const QRgb *>(img.constScanLine(y));
+            for (int x = clipped.left(); x <= clipped.right(); ++x) {
+                const QRgb p = line[x];
+                if (qRed(p) < 245 || qGreen(p) < 245 || qBlue(p) < 245) ++n;
+            }
+        }
+        return n;
+    };
+
+    // Scroll to bottom where the figure's blockBoundingRect.bottom() is far above visibleTop.
+    const int scrollMax = reader->verticalScrollBar()->maximum();
+    reader->verticalScrollBar()->setValue(scrollMax);
+    waitForEvents(100);
+    const QImage bottomShot = preview.grab().toImage();
+    if (!filePath.isEmpty()) bottomShot.save("/tmp/layer-arch-bottom.png");
+    const QRect visibleFigRect(
+        qRound(tallestFigDocRect.left()),
+        qMax(0, qRound(tallestFigDocRect.top() - scrollMax)),
+        qRound(tallestFigDocRect.width()),
+        qRound(tallestFigDocRect.bottom() - scrollMax) - qMax(0, qRound(tallestFigDocRect.top() - scrollMax)));
+    const int paintedPixels = countNonWhite(bottomShot, visibleFigRect);
+    if (paintedPixels < 5000) {
+        qFatal("Tall diagram blank at bottom scroll (scrollMax=%d, visibleFig=%d,%d %dx%d, nonWhite=%d)",
+               scrollMax, visibleFigRect.x(), visibleFigRect.y(), visibleFigRect.width(), visibleFigRect.height(), paintedPixels);
+    }
+
+    // Verify clicking the lower half of the tall diagram opens ImageViewer.
+    const QPoint clickPos(visibleFigRect.center().x(), qMin(visibleFigRect.bottom() - 40, reader->viewport()->height() - 80));
+    QMouseEvent press(QEvent::MouseButtonPress, QPointF(clickPos), QPointF(clickPos),
+                      Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(reader->viewport(), &press);
+    waitForEvents(50);
+    auto *viewer = reader->viewport()->findChild<QAbstractButton *>();
+    if (!viewer) {
+        qFatal("Clicking lower half of tall diagram at (%d,%d) did not open ImageViewer", clickPos.x(), clickPos.y());
+    }
+    delete viewer;
+
+    if (!filePath.isEmpty()) {
+        reader->verticalScrollBar()->setValue(qMax(0, scrollMax - 700));
+        waitForEvents(100);
+        preview.grab().save("/tmp/layer-arch-above.png");
+    }
+    printf("PASS reading-layer-arch: figH=%.1f scrollMax=%d paintedPixels=%d clickOpen=ok\n",
+           tallestFigDocRect.height(), scrollMax, paintedPixels);
+    return 0;
+}
 int probeReadingPlot(const QString &) { return 0; }
 int probeReadingFunctionPlot(const QString &) { return 0; }
 int probeReadingFlowchart(const QString &) { return 0; }
