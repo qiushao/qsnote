@@ -69,7 +69,13 @@ InplacePreview::InplacePreview(MarkdownEditor *editor, bool)
     resizeTimer_.setInterval(80);
     connect(&renderTimer_, &QTimer::timeout, this, &InplacePreview::renderNext);
     connect(&publishTimer_, &QTimer::timeout, this, &InplacePreview::publish);
-    connect(&resizeTimer_, &QTimer::timeout, this, &InplacePreview::refresh);
+    connect(&resizeTimer_, &QTimer::timeout, this, [this] {
+        if (QApplication::mouseButtons() != Qt::NoButton) {
+            resizeTimer_.start(160);
+            return;
+        }
+        refresh();
+    });
     connect(&asyncWatcher_, &QFutureWatcher<AsyncCardResult>::finished, this, [this] {
         const auto res = asyncWatcher_.result();
         renderedImage(res.generation, res.index, res.image, res.logicalSize, res.error);

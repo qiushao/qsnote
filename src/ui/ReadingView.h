@@ -1,8 +1,11 @@
 #pragma once
 
 #include "core/ArticleParser.h"
+#include "core/CodeSyntaxHighlighter.h"
 #include "core/FunctionPlotRenderer.h"
 #include "core/MarkmapRenderer.h"
+#include "core/MathRenderer.h"
+#include <QElapsedTimer>
 #include <QFutureWatcher>
 #include <QHash>
 #include <QImage>
@@ -87,15 +90,25 @@ public:
     struct AsyncDiagramJob {
         enum class Kind { LayerArch, SimplePlot, FunctionPlot, MermaidGantt, MermaidXYChart };
         Kind kind = Kind::LayerArch;
+        QString diagramId;
         QString cacheKey;
         QString sourceKey;
         QString text;
         qreal width = 680.0;
+        qreal available = 680.0;
+        qreal maxDisplayWidth = 680.0;
+        qreal lineHeight = 28.0;
+        qreal baseline = 20.0;
         qreal dpr = 1.0;
     };
     struct AsyncDiagramOutput {
+        QString diagramId;
         QString cacheKey;
         QString sourceKey;
+        qreal available = 680.0;
+        qreal maxDisplayWidth = 680.0;
+        qreal lineHeight = 28.0;
+        qreal baseline = 20.0;
         GraphicResult result;
     };
     struct AsyncDiagramBatch {
@@ -193,10 +206,13 @@ private:
     QList<GraphicResult> pyplotResults_;
     QHash<QString, GraphicResult> diagramCache_;
     QHash<QString, GraphicResult> lastDiagramBySource_;
+    QHash<QString, QList<QList<CodeSyntaxHighlighter::Token>>> syntaxCache_;
+    QHash<QString, MathRenderer::Result> inlineMathCache_;
     QFutureWatcher<AsyncDiagramBatch> asyncDiagramWatcher_;
     std::shared_ptr<std::atomic_bool> asyncCancel_;
     int asyncDiagramGen_ = 0;
     qreal maxBlockExtent_ = 200.0;
+    QElapsedTimer lastResizeElapsed_;
     QHash<QString, CachedImage> localImageCache_;
     mutable QHash<QByteArray, std::shared_ptr<QSvgRenderer>> svgRenderers_;
     QHash<QString, QByteArray> diagrams_;

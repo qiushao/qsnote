@@ -311,6 +311,10 @@ ReadingView::ReadingView(QWidget *parent) : QTextEdit(parent) {
     resizeTimer_.setInterval(32);
     connect(&resizeTimer_, &QTimer::timeout, this, [this] {
         if (layingOut_ || rendering_ || source_.isEmpty()) return;
+        if (QApplication::mouseButtons() != Qt::NoButton && lastResizeElapsed_.isValid() && lastResizeElapsed_.elapsed() < 220) {
+            resizeTimer_.start(120);
+            return;
+        }
         if (!isVisible()) {
             pendingReflow_ = true;
             return;
@@ -324,19 +328,62 @@ ReadingView::ReadingView(QWidget *parent) : QTextEdit(parent) {
         if (rendering_ || source_.isEmpty()) return;
         const auto batch = asyncDiagramWatcher_.result();
         if (batch.generation != asyncDiagramGen_ || batch.items.isEmpty()) return;
+        QHash<QString, AsyncDiagramOutput> byId;
+        byId.reserve(batch.items.size());
         for (const auto &out : batch.items) {
             ++diagramDrawCount_;
             diagramCache_.insert(out.cacheKey, out.result);
             if (!out.sourceKey.isEmpty() && out.result.error.isEmpty() && !out.result.image.isNull()) {
                 lastDiagramBySource_.insert(out.sourceKey, out.result);
             }
+            if (!out.diagramId.isEmpty() && out.result.error.isEmpty() && !out.result.image.isNull()) {
+                byId.insert(out.diagramId, out);
+            }
         }
+        if (byId.isEmpty()) return;
         if (!isVisible()) {
             pendingReflow_ = true;
-        } else if (!resizeTimer_.isActive()) {
-            QScopedValueRollback guard(layingOut_, true);
-            reflow();
+            return;
+        }
+        if (resizeTimer_.isActive()) return;
+        // Update only the affected diagram blocks in-place instead of rebuilding the full document.
+        QScopedValueRollback guard(layingOut_, true);
+        const int scroll = verticalScrollBar()->value();
+        QTextCursor editCursor(document());
+        editCursor.beginEditBlock();
+        bool changed = false;
+        for (auto block = document()->begin(); block.isValid(); block = block.next()) {
+            const auto style = block.blockFormat();
+            const auto id = style.stringProperty(DiagramId);
+            if (id.isEmpty()) continue;
+            const auto it = byId.constFind(id);
+            if (it == byId.cend()) continue;
+            const auto &out = it.value();
+            const auto &image = out.result.image;
+            const QSizeF natural = out.result.displaySize.isValid() ? out.result.displaySize : QSizeF(image.size());
+            const qreal ratio = natural.width() / qMax(1.0, natural.height());
+            const qreal width = qMin(natural.width(), out.maxDisplayWidth);
+            const qreal height = width / ratio;
+            const qreal offset = qMax(0.0, out.baseline - height);
+            auto updated = style;
+            updated.setProperty(DiagramSize, natural);
+            updated.setProperty(FigureImage, image);
+            updated.setProperty(FigureRect, QRectF(qMax(0.0, (out.available - width) / 2.0), offset, width, height));
+            updated.setLineHeight(offset + height + out.lineHeight - out.baseline, QTextBlockFormat::FixedHeight);
+            editCursor.setPosition(block.position());
+            editCursor.setBlockFormat(updated);
+            if (!out.result.png.isEmpty()) diagrams_.insert(id, out.result.png);
+            else diagrams_.remove(id);
+            if (out.result.interactivePlot) interactivePlots_.insert(id, *out.result.interactivePlot);
+            maxBlockExtent_ = qMax(maxBlockExtent_, offset + height + out.lineHeight - out.baseline);
+            changed = true;
+        }
+        editCursor.endEditBlock();
+        if (changed) {
+            rebuildPoints();
+            verticalScrollBar()->setValue(scroll);
             if (anchoredLine_ >= 0) scrollToLine(anchoredLine_, centered_);
+            viewport()->update();
         }
     });
     scrollTimer_.setSingleShot(true);
@@ -419,6 +466,8 @@ void ReadingView::setSource(const QString &source, const QString &directory, boo
         topBlocks_.clear();
         diagramCache_.clear();
         lastDiagramBySource_.clear();
+        syntaxCache_.clear();
+        inlineMathCache_.clear();
         localImageCache_.clear();
         svgRenderers_.clear();
         frontMatterExpanded_ = false;
@@ -657,6 +706,7 @@ void ReadingView::resizeEvent(QResizeEvent *event) {
     if (auto *viewer = viewport()->findChild<QAbstractButton *>()) viewer->setGeometry(viewport()->rect());
     if (!resize) return;
     if (viewport()->width() != layoutWidth_) {
+        lastResizeElapsed_.restart();
         if (!isVisible()) {
             pendingReflow_ = true;
         } else {
@@ -1028,7 +1078,8 @@ static void layoutTable(const QTextBlock &first, const ParsedArticle &article, c
     }
 }
 
-static void insertCode(QTextCursor &cursor, const ArticleNode &node, int size, qreal scale, int topStartLine) {
+static void insertCode(QTextCursor &cursor, const ArticleNode &node, int size, qreal scale, int topStartLine,
+                       QHash<QString, QList<QList<CodeSyntaxHighlighter::Token>>> &syntaxCache) {
     const auto header = 2.4 * size;
     // At 16 px Chromium combines the monospace pre and Liberation Mono baselines.
     const auto lineHeight = 1.6 * size + 2 / scale;
@@ -1056,9 +1107,18 @@ static void insertCode(QTextCursor &cursor, const ArticleNode &node, int size, q
     line.setRightMargin(16);
     line.setLineHeight(lineHeight, QTextBlockFormat::FixedHeight);
     const auto codeLines = code.split('\n');
-    const auto lineTokens = CodeSyntaxHighlighter::isPlainLanguage(node.language)
-        ? QList<QList<CodeSyntaxHighlighter::Token>>{}
-        : CodeSyntaxHighlighter::highlightLines(code, node.language, dark);
+    QList<QList<CodeSyntaxHighlighter::Token>> lineTokens;
+    if (!CodeSyntaxHighlighter::isPlainLanguage(node.language)) {
+        const QString synKey = QStringLiteral("%1\x1f%2\x1f%3")
+            .arg(node.language, dark ? QStringLiteral("d") : QStringLiteral("l"), code);
+        const auto cachedSyn = syntaxCache.constFind(synKey);
+        if (cachedSyn != syntaxCache.cend()) {
+            lineTokens = cachedSyn.value();
+        } else {
+            lineTokens = CodeSyntaxHighlighter::highlightLines(code, node.language, dark);
+            syntaxCache.insert(synKey, lineTokens);
+        }
+    }
     int sourceLine = block.intProperty(SourceLine);
     for (int row = 0; row < codeLines.size(); ++row) {
         const auto &text = codeLines.at(row);
@@ -1114,6 +1174,8 @@ struct ArticleRenderState {
     const QList<ReadingView::GraphicResult> &pyplot;
     QHash<QString, ReadingView::GraphicResult> &diagramCache;
     QHash<QString, ReadingView::GraphicResult> &lastDiagramBySource;
+    QHash<QString, QList<QList<CodeSyntaxHighlighter::Token>>> &syntaxCache;
+    QHash<QString, MathRenderer::Result> &inlineMathCache;
     QList<ReadingView::AsyncDiagramJob> *asyncJobs = nullptr;
     QHash<QString, QPair<QString, QImage>> &imageCache;
     QHash<QString, QByteArray> &diagrams;
@@ -1467,6 +1529,12 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 return QStringLiteral("%1\x1f%2\x1f%3")
                     .arg(node.language, Theme::isDark() ? QStringLiteral("d") : QStringLiteral("l"), node.text);
             };
+            auto diagIdStr = QStringLiteral("diagram-%1").arg(diagramIndex);
+            const auto blockLineH = state.font.pixelSize() * state.spacing;
+            const QFontMetricsF blockMetrics(state.font);
+            const auto blockScale = state.view.devicePixelRatioF();
+            const auto blockBaseline = qFloor((blockLineH * blockScale + qRound(blockMetrics.ascent() * blockScale)
+                                               - qCeil(blockMetrics.descent() * blockScale)) / 2) / blockScale;
             ReadingView::GraphicResult diagramEntry;
             if (plantUmlBlock) {
                 diagramEntry = state.plantUml.value(node.text);
@@ -1483,7 +1551,8 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                     diagramEntry = cached.value();
                 } else if (state.asyncJobs && state.lastDiagramBySource.contains(srcKey)) {
                     diagramEntry = state.lastDiagramBySource.value(srcKey);
-                    state.asyncJobs->append({ReadingView::AsyncDiagramJob::Kind::LayerArch, key, srcKey, node.text, available, 1.0});
+                    state.asyncJobs->append({ReadingView::AsyncDiagramJob::Kind::LayerArch, diagIdStr, key, srcKey, node.text,
+                                             available, available, available, blockLineH, blockBaseline, 1.0});
                 } else {
                     ++state.diagramDrawCount;
                     const auto arch = LayerArchRenderer::render(node.text, available, 2.0, 1.0);
@@ -1499,7 +1568,8 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                     diagramEntry = cached.value();
                 } else if (state.asyncJobs && state.lastDiagramBySource.contains(srcKey)) {
                     diagramEntry = state.lastDiagramBySource.value(srcKey);
-                    state.asyncJobs->append({ReadingView::AsyncDiagramJob::Kind::SimplePlot, key, srcKey, node.text, available, 1.0});
+                    state.asyncJobs->append({ReadingView::AsyncDiagramJob::Kind::SimplePlot, diagIdStr, key, srcKey, node.text,
+                                             available, available, available, blockLineH, blockBaseline, 1.0});
                 } else {
                     ++state.diagramDrawCount;
                     const auto plot = PlotRenderer::renderSimplePlot(node.text, available, 2.0, 1.0);
@@ -1508,8 +1578,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                     if (plot.error.isEmpty() && !plot.image.isNull()) state.lastDiagramBySource.insert(srcKey, diagramEntry);
                 }
             } else if (functionPlotBlock) {
-                const auto diagId = QStringLiteral("diagram-%1").arg(diagramIndex);
-                const auto prevIt = state.prevInteractive.constFind(diagId);
+                const auto prevIt = state.prevInteractive.constFind(diagIdStr);
                 const FunctionPlotRenderer::InteractiveState *prevState =
                     (prevIt != state.prevInteractive.cend() && prevIt->source == node.text) ? &prevIt->state : nullptr;
                 const auto key = syncCacheKey(available);
@@ -1518,14 +1587,15 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 if (cached != state.diagramCache.cend() && !prevState) {
                     diagramEntry = cached.value();
                     if (diagramEntry.interactivePlot) {
-                        state.interactivePlots.insert(diagId, *diagramEntry.interactivePlot);
+                        state.interactivePlots.insert(diagIdStr, *diagramEntry.interactivePlot);
                     }
                 } else if (!prevState && state.asyncJobs && state.lastDiagramBySource.contains(srcKey)) {
                     diagramEntry = state.lastDiagramBySource.value(srcKey);
                     if (diagramEntry.interactivePlot) {
-                        state.interactivePlots.insert(diagId, *diagramEntry.interactivePlot);
+                        state.interactivePlots.insert(diagIdStr, *diagramEntry.interactivePlot);
                     }
-                    state.asyncJobs->append({ReadingView::AsyncDiagramJob::Kind::FunctionPlot, key, srcKey, node.text, available, 1.0});
+                    state.asyncJobs->append({ReadingView::AsyncDiagramJob::Kind::FunctionPlot, diagIdStr, key, srcKey, node.text,
+                                             available, available, available, blockLineH, blockBaseline, 1.0});
                 } else {
                     ++state.diagramDrawCount;
                     const auto plot = FunctionPlotRenderer::render(node.text, available, true, 2.0, 1.0, prevState);
@@ -1533,7 +1603,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                     if (plot.error.isEmpty() && !plot.image.isNull() && plot.interactive) {
                         ReadingView::InteractivePlot ip{node.text, available, plot.plotArea, plot.naturalSize,
                                                         plot.xLog, plot.yLog, plot.xInvert, plot.yInvert, plot.state, plot.image};
-                        state.interactivePlots.insert(diagId, ip);
+                        state.interactivePlots.insert(diagIdStr, ip);
                         diagramEntry.interactivePlot = std::move(ip);
                     }
                     if (!prevState) {
@@ -1578,7 +1648,8 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                     diagramEntry = state.lastDiagramBySource.value(srcKey);
                     state.asyncJobs->append({isGantt ? ReadingView::AsyncDiagramJob::Kind::MermaidGantt
                                                      : ReadingView::AsyncDiagramJob::Kind::MermaidXYChart,
-                                             key, srcKey, node.text, bodyWidth, dpr});
+                                             diagIdStr, key, srcKey, node.text, bodyWidth, available, svgWidth(),
+                                             blockLineH, blockBaseline, dpr});
                 } else {
                     ++state.diagramDrawCount;
                     QImage image;
@@ -1766,7 +1837,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
             } else if (node.type == CMARK_NODE_CODE_BLOCK) {
                 ArticleNode codeNode = node;
                 if (pyplotDisabled) codeNode.language = QStringLiteral("python");
-                insertCode(cursor, codeNode, state.font.pixelSize(), state.view.devicePixelRatioF(), topStartLine);
+                insertCode(cursor, codeNode, state.font.pixelSize(), state.view.devicePixelRatioF(), topStartLine, state.syntaxCache);
                 state.singleBreak = true;
                 if (codeNode.language.isEmpty()) state.previousMargin += 16;
             } else if (node.type == CMARK_NODE_PARAGRAPH && article.contents.contains(i)) {
@@ -2021,7 +2092,19 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 const qreal fontPx = format.hasProperty(QTextFormat::FontPixelSize)
                     ? format.doubleProperty(QTextFormat::FontPixelSize) : static_cast<qreal>(state.font.pixelSize());
                 const QColor fg = format.foreground().style() != Qt::NoBrush ? format.foreground().color() : Theme::color("text");
-                const auto res = MathRenderer::render(node.text, display, fontPx, fg, state.view.devicePixelRatioF() * 2.0);
+                const QString mKey = QStringLiteral("%1\x1f%2\x1f%3\x1f%4\x1f%5")
+                    .arg(display ? QStringLiteral("1") : QStringLiteral("0"),
+                         QString::number(qRound(fontPx * 10.0)),
+                         QString::number(fg.rgba(), 16),
+                         QString::number(state.view.devicePixelRatioF(), 'f', 2), node.text);
+                MathRenderer::Result res;
+                const auto cachedMath = state.inlineMathCache.constFind(mKey);
+                if (cachedMath != state.inlineMathCache.cend()) {
+                    res = cachedMath.value();
+                } else {
+                    res = MathRenderer::render(node.text, display, fontPx, fg, state.view.devicePixelRatioF() * 2.0);
+                    state.inlineMathCache.insert(mKey, res);
+                }
                 if (res.isValid()) {
                     QTextCharFormat objFmt = format;
                     objFmt.setObjectType(inlineMathObjectType);
@@ -2276,7 +2359,7 @@ bool ReadingView::tryIncrementalPatch(const ParsedArticle &article, const Render
 
     ArticleRenderState state{*this, source_, article, lineStarts, dir, style.viewportWidth, padding, style.contentWidth,
                              font, style.lineHeight, folding_, frontMatterExpanded_, plantUml_, graphviz_, pyplotResults_,
-                             diagramCache_, lastDiagramBySource_, nullptr, imageCache, diagrams_, prevInteractive, interactivePlots_, diagramDrawCount_,
+                             diagramCache_, lastDiagramBySource_, syntaxCache_, inlineMathCache_, nullptr, imageCache, diagrams_, prevInteractive, interactivePlots_, diagramDrawCount_,
                              {}, prevTop.endMargin, prevTop.endHeading, prevTop.endSingleBreak, false, prevTop.endList};
 
     QList<TopBlock> replacement;
@@ -2451,6 +2534,7 @@ void ReadingView::reflow() {
         if (maxWidth > 0) padding = qMax(padding, (layoutWidth_ - maxWidth) / 2);
         document()->setDocumentMargin(0);
         auto cursor = textCursor();
+        cursor.beginEditBlock();
         QTextFrameFormat frame;
         frame.setLeftMargin(padding);
         frame.setRightMargin(padding);
@@ -2458,7 +2542,7 @@ void ReadingView::reflow() {
 
         ArticleRenderState state{*this, source_, article, lineStarts, dir, layoutWidth_, padding, maxWidth,
                                  font, spacing, folding_, frontMatterExpanded_, plantUml_, graphviz_, pyplotResults_,
-                                 diagramCache_, lastDiagramBySource_, &asyncJobs, imageCache, diagrams_, prevInteractive, interactivePlots_, diagramDrawCount_,
+                                 diagramCache_, lastDiagramBySource_, syntaxCache_, inlineMathCache_, &asyncJobs, imageCache, diagrams_, prevInteractive, interactivePlots_, diagramDrawCount_,
                                  frame, 0, false, false, true, -1};
 
         if (!article.nodes.isEmpty()) {
@@ -2573,16 +2657,21 @@ void ReadingView::reflow() {
             else if (level && collapsed_.contains(style.stringProperty(HeadingId))) hiddenLevel = level;
         }
         if (!collapsed_.isEmpty()) document()->markContentsDirty(0, document()->characterCount());
+        cursor.endEditBlock();
         document()->documentLayout()->documentSize();
+        QTextCursor marginCursor(document());
+        marginCursor.beginEditBlock();
         for (auto block = document()->begin(); block.isValid(); block = block.next()) {
             if (!block.isVisible() || block.text().isEmpty()) continue;
             const auto extra = qRound(positionLines(block, folding_) * scale) / scale;
             if (extra > 0 && block.next().isValid()) {
                 auto next = block.next().blockFormat();
                 next.setTopMargin(next.topMargin() + extra);
-                QTextCursor(block.next()).setBlockFormat(next);
+                marginCursor.setPosition(block.next().position());
+                marginCursor.setBlockFormat(next);
             }
         }
+        marginCursor.endEditBlock();
         for (auto &tb : topBlocks_) {
             if (tb.blockCount <= 0) continue;
             const auto lastBlk = document()->findBlockByNumber(tb.firstBlockNum + tb.blockCount - 1);
@@ -2699,7 +2788,8 @@ void ReadingView::reflow() {
                     break;
                 }
                 }
-                results.append({job.cacheKey, job.sourceKey, std::move(res)});
+                results.append({job.diagramId, job.cacheKey, job.sourceKey, job.available, job.maxDisplayWidth,
+                                job.lineHeight, job.baseline, std::move(res)});
             }
             return {gen, std::move(results)};
         }));

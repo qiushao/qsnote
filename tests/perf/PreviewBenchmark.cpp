@@ -817,18 +817,31 @@ end
     settleTimer.start();
     waitForEvents(100);
     const qint64 settleMs = settleTimer.elapsed();
+
+    // Immediately drag again (back-to-back drag right after first drag finishes!).
+    QElapsedTimer drag2Timer;
+    drag2Timer.start();
+    qint64 maxStep2Ms = 0;
+    for (int step = 0; step < 30; ++step) {
+        QElapsedTimer stepTimer;
+        stepTimer.start();
+        preview.resize(940 + step * 5, 760);
+        QCoreApplication::processEvents();
+        maxStep2Ms = qMax(maxStep2Ms, stepTimer.elapsed());
+    }
+    const qint64 drag2Ms = drag2Timer.elapsed();
+    waitForEvents(250);
     const int drawsAfterSettle = reader->diagramDrawCount() - drawsBeforeDrag;
-    printf("PROFILE drag40=%lldms maxStep=%lldms settle=%lldms drawsMid=%d drawsFinal=%d decorations=%lld blocks=%d\n",
-           dragMs, maxStepMs, settleMs, drawsDuringDrag, drawsAfterSettle,
-           static_cast<long long>(reader->decorations.size()), reader->document()->blockCount());
+    printf("PROFILE drag1=%lldms(max=%lldms) settle=%lldms drag2=%lldms(max=%lldms) drawsMid=%d drawsFinal=%d blocks=%d\n",
+           dragMs, maxStepMs, settleMs, drag2Ms, maxStep2Ms, drawsDuringDrag, drawsAfterSettle, reader->document()->blockCount());
     if (drawsDuringDrag > 2) {
         qFatal("Continuous resize triggered too many diagram redraws mid-drag: %d (dragMs=%lld)", drawsDuringDrag, dragMs);
     }
-    if (dragMs > 500) {
-        qFatal("Continuous resize took too long: %lld ms for 40 steps", dragMs);
+    if (dragMs > 500 || drag2Ms > 500) {
+        qFatal("Continuous resize took too long: drag1=%lld ms drag2=%lld ms", dragMs, drag2Ms);
     }
-    printf("PASS reading-layer-arch: figH=%.1f scrollMax=%d paintedPixels=%d clickOpen=ok drag40=%lldms drawsMid=%d drawsFinal=%d\n",
-           tallestFigDocRect.height(), scrollMax, paintedPixels, dragMs, drawsDuringDrag, drawsAfterSettle);
+    printf("PASS reading-layer-arch: figH=%.1f scrollMax=%d paintedPixels=%d clickOpen=ok drag1=%lldms drag2=%lldms drawsMid=%d drawsFinal=%d\n",
+           tallestFigDocRect.height(), scrollMax, paintedPixels, dragMs, drag2Ms, drawsDuringDrag, drawsAfterSettle);
     return 0;
 }
 int probeReadingPlot(const QString &) { return 0; }
