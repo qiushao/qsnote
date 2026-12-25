@@ -15,7 +15,7 @@
   - 原生阅读视图 `ReadingView` 已完成排版、导航、查找和大部分交互，目前仅在 `PERF` 测试构建启用（**E01–E04d**）。
   - 静态 SVG 图标预览已原生化，电子书归档读取已与 Web 协议解耦（**G01a、G04**）。
 - **两类卡点**
-  - **可立即推进的工程项**：把 `ReadingView` 补上增量更新并切到正式版（**E05 → M2**），顺带把带语法色的代码块高亮从 Prism 迁到原生（**B05 遗留**），就能先让**日常普通笔记全程 0 WebEngine 进程**；另可顺手修掉 PDF 阅读器的 3 个小 Bug（**G08b**）。
+  - **可立即推进的工程项**：把 `ReadingView` 补上增量更新并切到正式版（**E05 → M2**），顺带把带语法色的代码块高亮从 Prism 迁到原生（**B05 遗留**），就能先让**日常普通笔记全程 0 WebEngine 进程**。
   - **决定能否“彻底删掉 WebEngine 依赖”的 4 个硬阻塞**：数学公式（**F09**）、动画/蒙版 SVG 图标（**G01b**）、EPUB/CHM 复杂 CSS 排版（**G05b/G06**）、内置静态站点预览（**G07b**），以及 Markmap/Mermaid 剩余复杂语法（**F10/F11**）。
 - **基本底线**
   - 不砍功能、不改现有笔记格式、不强制联网；原生未覆盖的语法必须自动回退到 WebEngine，且不重复执行 PlantUML / Pyplot 等外部命令。
@@ -174,16 +174,9 @@
       - **方案 A（保留内嵌体验 + 彻底去自带 Chromium）**：按平台薄封装**系统自带 WebView**——Windows 用 **WebView2**、macOS 用 **WKWebView**、Linux 用 **WebKitGTK**（Wayland 下用独立顶层原生预览窗承载，避开 `fromWinId` 限制；缺库时自动降级系统浏览器）。Windows/macOS 包体可直降上百 MB，且 100% 兼容任意 CSS/JS。
       - **方案 B（最简单、零平台维护成本）**：放宽“应用内嵌”约束——保留本机 `SitePreviewServer`，点「预览站点」时直接调用 `QDesktopServices::openUrl` 用系统默认浏览器打开 `http://127.0.0.1:<port>`，应用内仅显示服务地址与停止按钮。
       - **方案 C（架构折中）**：放弃“完全卸载 WebEngine”，仅把 WebEngine 降级为站点预览/电子书/未支持公式的按需懒加载组件；日常写笔记、阅读与导出仍享受零 WebEngine 进程收益（做到 M2 即可）。
-- [ ] **G08 PDF 阅读器评估（[PdfReader.qml](src/resources/reader/PdfReader.qml)）** — **独立项，不阻塞去 WebEngine**
+- [x] **G08 PDF 阅读器评估与缺陷修复（[PdfReader.qml](src/resources/reader/PdfReader.qml)）** — **已完成**
   - [x] **G08a 依赖评估**：实测改用 C++ `QPdfView` 在 Linux 仅省约 922 KiB，且非 macOS 主窗口动画仍依赖 Qt Quick，净收益太小，决定**继续保留 Qt Quick PDF**。
-  - [ ] **G08b 3 个已知 Bug 待修**（仅评估记录，尚未改正式代码）
-    - **问题点**：
-      1. **搜索结果不更新页码**：从第 2 页搜出唯一结果并点击第 0 项，视图已滚到第 8 页，但 `currentPage` 仍报第 2 页（因为 `currentResult` 原本就是 0，没触发 Qt 6.4 的 `onCurrentResultChanged`）。
-      2. **书签跳转后缩放漂移**：第 5 页书签留了 ~10 px 上边距，视口顶缘露出了第 4 页尾部，`preservePage()` 直接取 `pages.topRow`（第 4 页）导致缩放后跳回第 4 页。
-      3. **千页 PDF 重开偶发偏页（约 4/18 概率 100 → 99）**：`savePosition()` 同样盲信 `pages.topRow`，存成了露出几像素的上一页。
-    - **解决方案**：直接修改 [PdfReader.qml](src/resources/reader/PdfReader.qml)：
-      1. 在 `selectResult(index)` 中显式调用 `view.goToLocation(link.page, link.location, view.renderScale)`（或先 `view.goToPage(link.page)`），强制同步 `currentPage`。
-      2. 在 `preservePage()` 和 `savePosition()` 中改用 `view.currentPage`（或取视口顶部向下偏移一小段边距后的所在页行）计算锚点，不再盲信 `pages.topRow`。
+  - [x] **G08b 3 个已知 Bug 修复**：在 [PdfReader.qml](src/resources/reader/PdfReader.qml) 中，`selectResult(index)` 当选中项索引未变时显式调用 `view.goToLocation(link.page, link.location, 0)` 同步 `currentPage`；新增 `anchorPage()` 避开 10 px 书签上边距露出的上一页尾部，并在 `preservePage()`（配合 `Qt.callLater` + 代次防护与直接回写 `contentY`）与 `savePosition()` 中统一使用真实锚定页。实测 `tests/perf/pdf_reader.py` 全通过（`search page matches true`、`stable bookmark on resize and zoom true`）、`ebook_readers` 通过、千页 PDF 重开连续 20/20 次无偏页。
 
 ---
 
@@ -192,7 +185,7 @@
 - [ ] **H01 核实旧入口清零** — **受阻**
   - **阻塞点**：当前生产代码仍有 6 处 WebEngine 依赖未清零——① 正式版 `MarkdownPreview`（待 **E05/M2**）；② 语法高亮代码块（待 **B05 遗留**）；③ 数学公式（待 **F09**）；④ Markmap/Mermaid 复杂语法（待 **F10/F11**）；⑤ 蒙版/动画 SVG 图标（待 **G01b**）；⑥ 电子书与站点预览（待 **G05b/G06/G07b**）。
   - **建议推进路线**：
-    - **第一步（立竿见影拿大头收益）**：先做 **E05 + M2 + B05 语法高亮 + G08b 修 Bug**，让日常写笔记、看普通/含代码/含主流图表笔记和导出全程 **0 WebEngine 进程**。
+    - **第一步（立竿见影拿大头收益）**：先做 **E05 + M2 + B05 语法高亮**（G08b 已完成），让日常写笔记、看普通/含代码/含主流图表笔记和导出全程 **0 WebEngine 进程**。
     - **第二步（决定是否彻底拆依赖）**：如果确认要从安装包里彻底删除 WebEngine，再依次按上文方案落 **G07b（先定方案 A 还是 B）→ F09（MicroTeX）→ G01b（LunaSVG）→ G05b/G06（litehtml + 原生搜索）→ F10/F11（通用布局 + 明确语法边界）**，全部清零后重跑 H01 审计。
 - [ ] **H02 验证无 WebEngine 构建**：*依赖 H01*。剥离两级 CMake、源码、qrc、翻译和基准测试中的 WebEngine/WebChannel 引用。
 - [ ] **H03 干净环境构建与离线帮助**：*依赖 H02*。在未装 WebEngine 开发包的环境跑通 clang-tidy 构建、`--render-docs` 离线帮助生成，并更新 `scripts/check-package.py`。

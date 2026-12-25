@@ -18,8 +18,8 @@ Item {
     }
     onPageCountChanged: readerSettings.viewChanged()
     onCurrentPageChanged: readerSettings.viewChanged()
-    function goToPage(page) { view.goToPage(page) }
-    function goToBookmark(page, location, zoom) { view.goToLocation(page, location, zoom) }
+    function goToPage(page) { ++scaleGeneration; view.goToPage(page) }
+    function goToBookmark(page, location, zoom) { ++scaleGeneration; view.goToLocation(page, location, zoom) }
     function showFind() {
         search.visible = true
         search.forceActiveFocus()
@@ -42,25 +42,51 @@ Item {
     function setZoom(scale) {
         preservePage(() => { view.renderScale = scale })
     }
+    property int scaleGeneration: 0
+    function anchorPage() {
+        if (!pages || pages.topRow < 0) return -1
+        const top = pages.topRow
+        const next = pages.itemAtCell(0, top + 1)
+        if (next && next.y - pages.contentY <= 12) return top + 1
+        return top
+    }
     function preservePage(changeScale) {
-        const page = pages ? pages.topRow : -1
+        const page = anchorPage()
         const item = page >= 0 ? pages.itemAtCell(0, page) : null
-        const offset = item ? (pages.contentY - item.y) / view.renderScale : 0
+        const xOffset = item ? Math.max(0, pages.contentX - item.x) / view.renderScale : 0
+        const yOffset = item ? Math.max(0, pages.contentY - item.y) / view.renderScale : 0
+        const generation = ++scaleGeneration
         changeScale()
         if (restored && item) {
-            pages.forceLayout()
-            pages.positionViewAtRow(page, TableView.AlignTop, offset * view.renderScale)
+            Qt.callLater(function() {
+                if (!pages || generation !== scaleGeneration) return
+                pages.forceLayout()
+                view.goToLocation(page, Qt.point(xOffset + 10 / view.renderScale,
+                                                 yOffset + 10 / view.renderScale), 0)
+                pages.forceLayout()
+                const target = pages.itemAtCell(0, page)
+                if (target) {
+                    pages.contentY = target.y + yOffset * view.renderScale
+                    pages.returnToBounds()
+                    pages.forceLayout()
+                }
+            })
         }
     }
     function savePosition() {
-        if (!restored || !pages || pages.topRow < 0) return
-        const item = pages.itemAtCell(0, pages.topRow)
-        if (item) readerSettings.savePdf(pages.topRow, pages.contentX - item.x,
-                                         pages.contentY - item.y, view.renderScale, fitWidth)
+        if (!restored || !pages) return
+        const page = anchorPage()
+        if (page < 0) return
+        const item = pages.itemAtCell(0, page)
+        if (item) readerSettings.savePdf(page, Math.max(0, pages.contentX - item.x),
+                                         Math.max(0, pages.contentY - item.y), view.renderScale, fitWidth)
     }
     function selectResult(index) {
+        ++scaleGeneration
+        const unchanged = view.searchModel.currentResult === index
         view.searchModel.currentResult = index
         const link = view.searchModel.currentResultLink
+        if (unchanged && link.valid) view.goToLocation(link.page, link.location, 0)
         // Position after the model's own navigation and any pending scale/layout changes.
         Qt.callLater(function() {
             if (!pages || !link.valid) return
