@@ -6,6 +6,8 @@
 #include "ui/MarkdownPreview.h"
 #include "ui/SiteNavigationIconPicker.h"
 #include "ui/SitePreviewDialog.h"
+#include <QApplication>
+#include <QClipboard>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -13,10 +15,13 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPainter>
 #include <QPointer>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QTcpServer>
+#include <QTcpSocket>
 #include <QPdfBookmarkModel>
 #include <QPdfDocument>
 #include <QPdfSearchModel>
@@ -140,15 +145,11 @@ int riskProbe() {
     parent.show();
     SitePreviewDialog dialog(site, &parent);
     QString error;
-    if (!dialog.start(&error)) qFatal("Cannot start site: %s", qPrintable(error));
+    if (!dialog.start(&error, false)) qFatal("Cannot start site: %s", qPrintable(error));
     dialog.show();
-    auto *browser = dialog.findChild<QWebEngineView *>();
-    captureBrowser(browser, "site");
-    const auto before = evaluate(*browser, "document.querySelector('#state').innerText").toString();
-    const auto after = evaluate(*browser, "document.querySelector('button').click(); document.querySelector('#state').innerText").toString();
-    if (before != "Ready" || after != "Clicked") qFatal("Site script did not run");
-    printf("site %s -> %s\n", qPrintable(before), qPrintable(after));
-    candidate("site", browser->size(), readFixture("public/index.html"), false);
+    if (dialog.findChild<QWebEngineView *>()) qFatal("SitePreviewDialog unexpectedly created WebEngineView");
+    printf("site preview url %s\n", qPrintable(dialog.url().toString()));
+    candidate("site", dialog.size(), readFixture("public/index.html"), false);
     return 0;
 }
 
@@ -227,47 +228,62 @@ int probeSitePreview() {
         }
         QString error;
         if (!store.save(&error) || !StaticSite::generate(book, &error)) qFatal("%s", qPrintable(error));
-        QPointer<QWebEngineView> view;
-        QPointer<QWebEnginePage> page;
         int port = 0;
         {
             SitePreviewDialog dialog(book, &host);
-            if (!dialog.start(&error)) qFatal("%s", qPrintable(error));
+            if (!dialog.start(&error, false)) qFatal("%s", qPrintable(error));
             dialog.show();
-            view = dialog.findChild<QWebEngineView *>();
-            captureBrowser(view, theme.id + "-home");
-            page = view->page();
-            port = view->url().port();
-            const auto root = view->url();
+            if (dialog.findChild<QWebEngineView *>()) qFatal("SitePreviewDialog unexpectedly created QWebEngineView");
+            const auto root = dialog.url();
+            port = root.port();
             if (root.host() != "127.0.0.1" || root.path() != "/notes/" || port <= 0) qFatal("Wrong preview root");
             QStringList labels;
             for (auto *label : dialog.findChildren<QLabel *>()) labels.append(label->text());
             qInfo() << theme.id << labels << root;
             if (!dialog.grab().save(theme.id + "-dialog.png") || !labels.contains(theme.title)) qFatal("Wrong theme label");
-            if (!theme.toggle.isEmpty()) evaluate(*view, "document.querySelector('" + theme.toggle + "').click(); true");
-            const auto search = QStringLiteral("const box=document.querySelector('%1'); box.value='测试'; box.dispatchEvent(new Event('input',{bubbles:true}));").arg(theme.input);
-            evaluate(*view, search);
-            const auto matches = QStringLiteral("document.querySelectorAll('%1')").arg(theme.result);
-            QElapsedTimer timer;
-            timer.start();
-            while (timer.elapsed() < 5000 && evaluate(*view, matches + ".length").toInt() != 1) waitForEvents(30);
-            const auto hits = evaluate(*view, "Array.from(" + matches + ",it=>it.textContent)").toStringList();
-            qInfo() << theme.id << "hits" << hits;
-            if (hits.size() != 1 || !hits.first().contains("测试文章")) qFatal("Wrong site search results");
-            if (theme.id == "custom" && evaluate(*view, "document.querySelector('#status').textContent") != "Filtered")
-                qFatal("Author script was not executed");
-            page->runJavaScript(matches + "[0].click()");
-            captureBrowser(view, theme.id + "-post");
-            qInfo() << theme.id << view->url();
-            if (view->url().port() != port || !view->url().path().startsWith("/notes/")
-                || !view->url().path().endsWith("/测试文章/") || !evaluate(*view, "document.body.innerText.includes('站点正文 测试文章')").toBool())
-                qFatal("Wrong post");
+            auto *urlEdit = dialog.findChild<QLineEdit *>("sitePreviewUrl");
+            if (!urlEdit || urlEdit->text() != root.toString()) qFatal("Wrong URL field");
+            dialog.findChild<QPushButton *>("copySitePreviewUrl")->click();
+            if (QApplication::clipboard()->text() != root.toString()) qFatal("Copy URL failed");
+
+            auto fetch = [&](const QString &path) {
+                QTcpSocket socket;
+                QByteArray response;
+                QEventLoop loop;
+                QObject::connect(&socket, &QTcpSocket::connected, &loop, [&] {
+                    const QByteArray request = "GET " + QUrl(path).toEncoded() + " HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+                    socket.write(request);
+                });
+                QObject::connect(&socket, &QTcpSocket::readyRead, &loop, [&] { response += socket.readAll(); });
+                QObject::connect(&socket, &QTcpSocket::disconnected, &loop, &QEventLoop::quit);
+                QObject::connect(&socket, &QTcpSocket::errorOccurred, &loop, &QEventLoop::quit);
+                QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+                socket.connectToHost(QHostAddress::LocalHost, static_cast<quint16>(port));
+                loop.exec();
+                const int split = response.indexOf("\r\n\r\n");
+                if (split < 0 || !response.startsWith("HTTP/1.1 200")) qFatal("Bad HTTP response for %s: %s", qPrintable(path), response.left(80).constData());
+                return response.mid(split + 4);
+            };
+
+            const auto homeHtml = fetch("/notes/");
+            if (!homeHtml.contains("测试文章") || !homeHtml.contains("另一篇")) qFatal("Missing posts on home page");
+            if (theme.id == "custom" && !homeHtml.contains("statusLabel.textContent = 'Ready'"))
+                qFatal("Missing author script in served custom theme HTML");
+            // Verify Chinese post URL served over HTTP.
+            const QRegularExpression postLink(R"RX(href="([^"]*(?:%E6%B5%8B%E8%AF%95%E6%96%87%E7%AB%A0|测试文章)[^"]*)")RX");
+            const auto match = postLink.match(QString::fromUtf8(homeHtml));
+            if (!match.hasMatch()) qFatal("Missing Chinese post link in %s", qPrintable(theme.id));
+            const auto postPath = match.captured(1);
+            const auto postHtml = fetch(postPath.startsWith('/') ? postPath : "/notes/" + postPath);
+            if (!postHtml.contains("站点正文 测试文章")) qFatal("Wrong served post content for %s", qPrintable(theme.id));
+            qInfo() << theme.id << "served home and post OK" << postPath;
             dialog.findChild<QPushButton *>("closeSitePreview")->click();
             if (dialog.isVisible()) qFatal("Cannot close preview");
         }
+        waitForEvents(20);
         QTcpServer probe;
-        if (view || page || !probe.listen(QHostAddress::LocalHost, port)) qFatal("Preview resources not released");
-        qInfo() << theme.id << "released view, page and port" << port;
+        if (!probe.listen(QHostAddress::LocalHost, port)) qFatal("Preview port not released");
+        qInfo() << theme.id << "released port" << port;
     }
     return 0;
 }

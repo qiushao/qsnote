@@ -3,17 +3,20 @@
 #include "core/NotebookStore.h"
 #include "core/SitePreviewServer.h"
 #include "core/StaticSite.h"
+#include <QApplication>
+#include <QClipboard>
 #include <QCoreApplication>
+#include <QDesktopServices>
 #include <QHostAddress>
-#include <QUrl>
-#include <QWebEngineView>
+#include <QLineEdit>
 
 SitePreviewDialog::SitePreviewDialog(const Notebook &book, QWidget *parent)
     : OverlayDialog(parent, "sitePreviewDialog", true),
       server_(new SitePreviewServer(book.path + "/public", StaticSite::rootPath(book), this)),
       root_(StaticSite::rootPath(book)) {
+    const QSize target(520, 230);
     setMaximumSize(parent->size());
-    resize(parent->size());
+    resize(qMin(target.width(), parent->width()), qMin(target.height(), parent->height()));
     auto *layout = column(this);
     auto *bar = new QWidget(this);
     bar->setObjectName("dialogBar");
@@ -28,25 +31,56 @@ SitePreviewDialog::SitePreviewDialog(const Notebook &book, QWidget *parent)
                                                                                                                                                                              : "Pure",
                                bar, true));
     barLayout->addStretch();
-    auto *close = button(QCoreApplication::translate("MainWindow", "关闭"), "closeSitePreview", bar);
-    barLayout->addWidget(close);
     layout->addWidget(bar);
-    browser_ = new QWebEngineView(this);
-    browser_->setObjectName("siteBrowser");
-    layout->addWidget(browser_, 1);
-    connect(close, &QPushButton::clicked, this, &QDialog::accept);
+
+    auto *body = new QWidget(this);
+    auto *bodyLayout = column(body, 20, 14);
+    auto *hint = label(QCoreApplication::translate("MainWindow", "本地预览服务已启动，已在系统默认浏览器中打开。关闭此窗口后将停止服务。"), body, true);
+    hint->setWordWrap(true);
+    bodyLayout->addWidget(hint);
+
+    address_ = new QLineEdit(body);
+    address_->setObjectName("sitePreviewUrl");
+    address_->setReadOnly(true);
+    bodyLayout->addWidget(address_);
+
+    auto *actions = new QWidget(body);
+    auto *actionsLayout = row(actions, 0, 0, 8);
+    actionsLayout->addStretch();
+    auto *openBtn = button(QCoreApplication::translate("MainWindow", "在浏览器中打开"), "openSitePreview", actions);
+    setPrimaryButton(openBtn);
+    auto *copyBtn = button(QCoreApplication::translate("MainWindow", "复制地址"), "copySitePreviewUrl", actions);
+    auto *closeBtn = button(QCoreApplication::translate("MainWindow", "停止并关闭"), "closeSitePreview", actions);
+    actionsLayout->addWidget(openBtn);
+    actionsLayout->addWidget(copyBtn);
+    actionsLayout->addWidget(closeBtn);
+    bodyLayout->addWidget(actions);
+    bodyLayout->addStretch();
+    layout->addWidget(body, 1);
+
+    connect(openBtn, &QPushButton::clicked, this, [this] {
+        if (url_.isValid()) QDesktopServices::openUrl(url_);
+    });
+    connect(copyBtn, &QPushButton::clicked, this, [this] {
+        if (url_.isValid()) QApplication::clipboard()->setText(url_.toString());
+    });
+    connect(closeBtn, &QPushButton::clicked, this, &QDialog::accept);
+    connect(this, &QDialog::finished, server_, &QTcpServer::close);
 }
 
-bool SitePreviewDialog::start(QString *error) {
+bool SitePreviewDialog::start(QString *error, bool openBrowser) {
     if (!server_->listen(QHostAddress::LocalHost)) {
         *error = server_->errorString();
         return false;
     }
-    QUrl url;
-    url.setScheme("http");
-    url.setHost("127.0.0.1");
-    url.setPort(server_->serverPort());
-    url.setPath(root_);
-    browser_->load(url);
+    url_.clear();
+    url_.setScheme("http");
+    url_.setHost("127.0.0.1");
+    url_.setPort(server_->serverPort());
+    url_.setPath(root_);
+    address_->setText(url_.toString());
+    if (openBrowser && !qApp->property("disableExternalOpen").toBool()) {
+        QDesktopServices::openUrl(url_);
+    }
     return true;
 }

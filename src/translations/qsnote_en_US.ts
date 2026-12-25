@@ -649,6 +649,22 @@
             <translation>Site Preview</translation>
         </message>
         <message>
+            <source>本地预览服务已启动，已在系统默认浏览器中打开。关闭此窗口后将停止服务。</source>
+            <translation>Local preview server started and opened in your default browser. Close this window to stop the server.</translation>
+        </message>
+        <message>
+            <source>在浏览器中打开</source>
+            <translation>Open in Browser</translation>
+        </message>
+        <message>
+            <source>复制地址</source>
+            <translation>Copy URL</translation>
+        </message>
+        <message>
+            <source>停止并关闭</source>
+            <translation>Stop &amp;&amp; Close</translation>
+        </message>
+        <message>
             <location line="-1985" />
             <location line="+971" />
             <location line="+1105" />

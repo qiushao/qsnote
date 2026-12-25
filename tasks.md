@@ -13,9 +13,9 @@
   - 共享 Markdown 解析器 + 普通正文原生导出落地，**PDF 导出与多级书签已彻底清除 WebEngine**（**D01–D07、G02–G03**）。
   - 8 类图表全部完成导出 / 卡片 / 阅读三端原生（PlantUML、Pyplot、Graphviz、LayerArch、plot、function-plot、Flowchart、WaveDrom）；Markmap 与 Mermaid 7 大常用图类也已完成常用语法（**F01–F08、F10a–e、F11a–h**）。
   - 原生阅读视图 `ReadingView` 已补齐增量更新、动态双向切换（Native ↔ WebEngine）和常见 Markdown 节点支持并切入正式版，**M2 阶段验收通过**（**E01–E05、M2**）：1,500 标题改段 P95 从 151.18 ms 降至 **13.82 ms（降 90.9%）**，8 篇普通笔记（**60.9 MiB**）与 8 篇 C++ 代码笔记（**64.7 MiB**）读写全程 **0 WebEngine 进程**。
-  - 静态 SVG 图标预览已原生化，电子书归档读取已与 Web 协议解耦，PDF 阅读器 3 个已知 Bug 已修复（**G01a、G04、G08**）。
+  - 静态 SVG 图标预览已原生化，电子书归档读取已与 Web 协议解耦，PDF 阅读器 3 个已知 Bug 已修复，站点预览已改为系统默认浏览器打开并彻底清除 `SitePreviewDialog` 中的 WebEngine（**G01a、G04、G07、G08**）。
 - **剩余卡点（决定能否“彻底删掉 WebEngine 依赖”）**
-  - 日常普通/含代码/含主流图表笔记已全部实现 **0 WebEngine 进程**；剩余均为是否彻底移除 WebEngine 依赖的架构/复杂渲染项：数学公式（**F09**）、动画/蒙版 SVG 图标（**G01b**）、EPUB/CHM 复杂 CSS 排版与检索（**G05b/G06**）、内置静态站点预览（**G07b**），以及 Markmap/Mermaid 剩余复杂语法（**F10/F11**）。
+  - 日常普通/含代码/含主流图表笔记与站点预览已全部实现 **0 WebEngine 进程**；剩余 3 类 WebEngine 入口待替换：动画/蒙版 SVG 图标（**G01b**）、数学公式（**F09**）、EPUB/CHM 复杂 CSS 排版与检索（**G05b/G06**），清零后即可执行 **H01–H06** 剥离依赖（**F10/F11** 语法增强安排在去 WebEngine 后推进）。
 - **基本底线**
   - 不砍功能、不改现有笔记格式、不强制联网；原生未覆盖的语法必须自动回退到 WebEngine，且不重复执行 PlantUML / Pyplot 等外部命令。
   - 保护用户数据、选区、滚动位置和撤销栈；保留发布站点的主题/作者脚本、离线帮助 `docs.js` 和 JS 文件编辑支持。
@@ -158,16 +158,9 @@
 - [ ] **G06 电子书全书搜索** — **受阻（依赖 G05b）**
   - **阻塞点**：目前依赖隐藏 WebEngine 扫描页和 `find.js`，必须在 G05b 敲定显示引擎后，才能把后台检索与当前章高亮/选区对齐到同一后端。
   - **解决方案**：分两步解耦——后台全书检索先改用 C++ HTML 解析器（如 litehtml 自带的 Gumbo）直接从 `BookArchive` 抽纯文本做跨标签匹配和摘要（按目录树遍历章节，避开 G04 的 CHM 枚举缺章问题）；等 G05b 换上 litehtml 后，再把命中位置接入渲染层高亮与跳转。
-- [ ] **G07 内置站点预览（[SitePreviewDialog.cpp](src/ui/SitePreviewDialog.cpp)）**
+- [x] **G07 内置站点预览（[SitePreviewDialog.cpp](src/ui/SitePreviewDialog.cpp)）** — **已完成**
   - [x] **G07a 基线验证**：补齐 6 种内置/自定义主题、中文 URL、站内搜索和关闭释放端口的自动化验证。
-  - [ ] **G07b 替换嵌入方案** — **受阻（核心架构卡点）**
-    - **阻塞点**：
-      1. 站点预览必须真实执行现代 CSS、主题 JS 和作者自定义脚本，Qt 富文本和 litehtml 都做不到。
-      2. Linux 下 `Qt WebView` 底层仍是 WebEngine；实测 `WebKitGTK + GtkPlug + QWindow::fromWinId` 仅限 X11，在 Wayland 和 Qt 离屏测试直接失败，还额外引入约 121 MiB 系统库且无法跨平台。
-    - **解决方案（需先定产品取舍，三选一）**：
-      - **方案 A（保留内嵌体验 + 彻底去自带 Chromium）**：按平台薄封装**系统自带 WebView**——Windows 用 **WebView2**、macOS 用 **WKWebView**、Linux 用 **WebKitGTK**（Wayland 下用独立顶层原生预览窗承载，避开 `fromWinId` 限制；缺库时自动降级系统浏览器）。Windows/macOS 包体可直降上百 MB，且 100% 兼容任意 CSS/JS。
-      - **方案 B（最简单、零平台维护成本）**：放宽“应用内嵌”约束——保留本机 `SitePreviewServer`，点「预览站点」时直接调用 `QDesktopServices::openUrl` 用系统默认浏览器打开 `http://127.0.0.1:<port>`，应用内仅显示服务地址与停止按钮。
-      - **方案 C（架构折中）**：放弃“完全卸载 WebEngine”，仅把 WebEngine 降级为站点预览/电子书/未支持公式的按需懒加载组件；日常写笔记、阅读与导出仍享受零 WebEngine 进程收益（做到 M2 即可）。
+  - [x] **G07b 切换至系统默认浏览器（方案 B）**：移除 [SitePreviewDialog.h](src/ui/SitePreviewDialog.h) / [SitePreviewDialog.cpp](src/ui/SitePreviewDialog.cpp) 中的 `QWebEngineView` 依赖；保留本地 `SitePreviewServer`，启动后直接调用 `QDesktopServices::openUrl` 在系统默认浏览器打开 `http://127.0.0.1:<port><root>`，弹窗内提供地址展示、「在浏览器中打开」、「复制地址」与「停止并关闭」按钮（补齐英文翻译）。`tests/perf/site_preview.py` 6 种主题全部通过（0 `QWebEngineView`、实测 HTTP 首页与中文文章 URL、自定义脚本保留、关闭释放端口），归档见 `tests/perf/results/G07b-74670d3-linux/`。
 - [x] **G08 PDF 阅读器评估与缺陷修复（[PdfReader.qml](src/resources/reader/PdfReader.qml)）** — **已完成**
   - [x] **G08a 依赖评估**：实测改用 C++ `QPdfView` 在 Linux 仅省约 922 KiB，且非 macOS 主窗口动画仍依赖 Qt Quick，净收益太小，决定**继续保留 Qt Quick PDF**。
   - [x] **G08b 3 个已知 Bug 修复**：在 [PdfReader.qml](src/resources/reader/PdfReader.qml) 中，`selectResult(index)` 当选中项索引未变时显式调用 `view.goToLocation(link.page, link.location, 0)` 同步 `currentPage`；新增 `anchorPage()` 避开 10 px 书签上边距露出的上一页尾部，并在 `preservePage()`（配合 `Qt.callLater` + 代次防护与直接回写 `contentY`）与 `savePosition()` 中统一使用真实锚定页。实测 `tests/perf/pdf_reader.py` 全通过（`search page matches true`、`stable bookmark on resize and zoom true`）、`ebook_readers` 通过、千页 PDF 重开连续 20/20 次无偏页。
@@ -177,10 +170,10 @@
 ## H · 解除依赖和发布验收（全部受阻于前置清零）
 
 - [ ] **H01 核实旧入口清零** — **受阻**
-  - **阻塞点**：当前生产代码仍有 4 处 WebEngine 依赖未清零——① 数学公式（待 **F09**）；② Markmap/Mermaid 复杂语法（待 **F10/F11**）；③ 蒙版/动画 SVG 图标（待 **G01b**）；④ 电子书与站点预览（待 **G05b/G06/G07b**）。
-  - **建议推进路线**：
-    - **第一步（已完成）**：**G08b + E05 + B05 语法高亮 + M2** 已全部落地验收，日常写笔记、看普通/含代码/含主流图表笔记和导出已全程 **0 WebEngine 进程**。
-    - **第二步（决定是否彻底拆依赖）**：如果确认要从安装包里彻底删除 WebEngine，需先明确产品取舍（**G07b 选方案 A 系统 WebView 还是方案 B 外部默认浏览器**），再依次落地 **G07b → F09（MicroTeX）→ G01b（LunaSVG）→ G05b/G06（litehtml + 原生搜索）→ F10/F11（通用布局 + 明确语法边界）**，全部清零后重跑 H01 审计。
+  - **阻塞点**：当前生产代码仍有 3 处 WebEngine 依赖未清零——① 蒙版/动画 SVG 图标（待 **G01b**）；② 数学公式（待 **F09**）；③ 电子书显示与搜索（待 **G05b/G06**）。
+  - **推进路线**：
+    - **第一步（已完成）**：**G08b + E05 + B05 + M2 + G07b** 全部落地验收。
+    - **第二步（当前推进，彻底去 WebEngine）**：依次落地 **G01b → F09 → G05b/G06 → H01–H06**，彻底删除 WebEngine 依赖后再继续 **F10/F11** 语法增强。
 - [ ] **H02 验证无 WebEngine 构建**：*依赖 H01*。剥离两级 CMake、源码、qrc、翻译和基准测试中的 WebEngine/WebChannel 引用。
 - [ ] **H03 干净环境构建与离线帮助**：*依赖 H02*。在未装 WebEngine 开发包的环境跑通 clang-tidy 构建、`--render-docs` 离线帮助生成，并更新 `scripts/check-package.py`。
 - [ ] **H04 Linux 打包验收**：*依赖 H03*。更新 Linux CI 和 CPack，核验 DEB、`readelf`/`ldd`、干净安装依赖和真机窗口。
