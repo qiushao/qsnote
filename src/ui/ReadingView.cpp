@@ -1213,7 +1213,7 @@ static QString topBlockFingerprint(const QString &source, const ParsedArticle &a
             key += QStringLiteral("\x1fI:%1=%2").arg(node.url, localImageVersion(path));
         } else if (node.type == CMARK_NODE_CODE_BLOCK) {
             ++diagIdx;
-            key += QStringLiteral("\x1fD:%1:%2").arg(diagIdx).arg(node.language);
+            key += QStringLiteral("\x1f" "D:%1:%2").arg(diagIdx).arg(node.language);
             if (node.isPlantUml()) {
                 const auto entry = plantUml.value(node.text);
                 key += QStringLiteral(":%1:%2").arg(entry.png.size()).arg(entry.error);
