@@ -1,6 +1,7 @@
 #include "InplacePreview.h"
 #include "MarkdownEditor.h"
 #include "Theme.h"
+#include "core/CodeSyntaxHighlighter.h"
 #include "core/DiagramRuntime.h"
 #include "core/FlowchartRenderer.h"
 #include "core/FunctionPlotRenderer.h"
@@ -174,7 +175,7 @@ void InplacePreview::refresh() {
 
 InplacePreview::Image InplacePreview::codeCard(const Request &request) const {
     const bool fenced = request.language == "codeblock";
-    if (fenced && !request.codeLanguage.isEmpty() && !plainLanguage(request.codeLanguage)) return {};
+    if (fenced && !CodeSyntaxHighlighter::supportsLanguage(request.codeLanguage)) return {};
     const int width = graphWidth();
     const int left = fenced ? 23 : 19;
     if (width <= 2 * left) return {};
@@ -236,11 +237,49 @@ InplacePreview::Image InplacePreview::codeCard(const Request &request) const {
         painter.setPen(QColor(dark ? "#9da4b1" : "#8b8f99"));
         painter.drawText(QRect(0, 16, width, 12), Qt::AlignCenter, language);
     }
-    painter.setPen(QColor(dark ? "#abb2bf" : "#383a42"));
-    painter.setFont(font);
+    const QColor baseColor(dark ? "#abb2bf" : "#383a42");
+    const auto lineTokens = (fenced && !CodeSyntaxHighlighter::isPlainLanguage(request.codeLanguage))
+        ? CodeSyntaxHighlighter::highlightLines(lines.join('\n'), request.codeLanguage, dark)
+        : QList<QList<CodeSyntaxHighlighter::Token>>{};
     int baseline = (fenced ? 53 : 17) + qFloor((textHeight + metrics.ascent() - metrics.descent()) / 2);
-    for (const auto &line : lines) {
-        painter.drawText(left, baseline, line);
+    for (int row = 0; row < lines.size(); ++row) {
+        const auto &line = lines.at(row);
+        if (row >= lineTokens.size() || lineTokens.at(row).isEmpty()) {
+            painter.setPen(baseColor);
+            painter.setFont(font);
+            painter.drawText(left, baseline, line);
+        } else {
+            qreal x = left;
+            int pos = 0;
+            for (const auto &tok : lineTokens.at(row)) {
+                const int start = qBound(pos, tok.start, static_cast<int>(line.size()));
+                const int end = qBound(start, tok.start + tok.length, static_cast<int>(line.size()));
+                if (start > pos) {
+                    const auto plainSeg = line.mid(pos, start - pos);
+                    painter.setPen(baseColor);
+                    painter.setFont(font);
+                    painter.drawText(QPointF(x, baseline), plainSeg);
+                    x += metrics.horizontalAdvance(plainSeg);
+                }
+                if (end > start) {
+                    const auto tokSeg = line.mid(start, end - start);
+                    auto drawFont = font;
+                    drawFont.setBold(tok.bold);
+                    drawFont.setItalic(tok.italic);
+                    painter.setPen(tok.color);
+                    painter.setFont(drawFont);
+                    painter.drawText(QPointF(x, baseline), tokSeg);
+                    x += QFontMetricsF(drawFont).horizontalAdvance(tokSeg);
+                }
+                pos = end;
+            }
+            if (pos < line.size()) {
+                const auto tail = line.mid(pos);
+                painter.setPen(baseColor);
+                painter.setFont(font);
+                painter.drawText(QPointF(x, baseline), tail);
+            }
+        }
         baseline += lineHeight;
     }
     painter.end();

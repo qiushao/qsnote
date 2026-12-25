@@ -1809,6 +1809,7 @@ static void checkResume(EditorWorkspace *workspace, const QString &other) {
     settle(600);
     for (int i = 0; i < 250 && inplace->isBusy(); ++i) settle(20);
     if (!published || requests.isEmpty()) qFatal("Missing formula after split");
+    settle(350);
     edit->verticalScrollBar()->setValue(edit->verticalScrollBar()->maximum() / 2);
     settle(100);
     const auto line = editor->topSourceLine();

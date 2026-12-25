@@ -377,11 +377,23 @@ int benchmarkNativePreview() {
         "```flow\nst=>start: FlowStart\ne=>end: FlowEnd\nst->e\n```\n\n"
         "```wavedrom\n{signal: [{name: 'clk', wave: 'p..'}]}\n```\n\n"
         "```plot\ny = x^2\n```\n\n"
-        "```layer-arch\nlayer App\n  box UI\n```\n";
+        "```layer-arch\nlayer App\n  box UI\n```\n\n"
+        "```cpp\nint answer = 42;\n```\n\n"
+        "```python\ndef greet(name):\n    return 'hi ' + name\n```\n";
     render(view, richDoc, "rich");
     reader = view.findChild<ReadingView *>();
     if (!reader || view.findChild<QWebEngineView *>()) qFatal("Rich non-math doc fell back to WebEngine");
     if (reader->headings().size() != 6) qFatal("Expected 6 heading levels, got %d", int(reader->headings().size()));
+    bool foundColoredCode = false;
+    for (auto block = reader->document()->begin(); block.isValid(); block = block.next()) {
+        if (!block.blockFormat().boolProperty(CodeLine)) continue;
+        int coloredRuns = 0;
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            if (it.fragment().charFormat().foreground().color() != QColor("#383a42")) ++coloredRuns;
+        }
+        if (coloredRuns >= 2) foundColoredCode = true;
+    }
+    if (!foundColoredCode) qFatal("Missing native syntax highlighting in ReadingView code block");
     const auto findSnap = reader->findText();
     const auto findStr = findSnap.value("text").toString();
     if (!findStr.contains("StartNode") || !findStr.contains("MindRoot") || !findStr.contains("italic"))
@@ -500,18 +512,53 @@ int benchmarkInplace() {
     editor.setText("```cpp\nint value = 42;\n```\n");
     const auto code = editor.document()->findBlockByNumber(1);
     while (code.layout()->formats().size() < 3 && clock.elapsed() < 5000) waitForEvents(5);
-    auto *page = inplace->findChild<QWebEnginePage *>();
-    if (!page || code.layout()->formats().size() < 3) qFatal("Missing initial Prism highlight");
+    if (inplace->findChild<QWebEnginePage *>() || code.layout()->formats().size() < 3)
+        qFatal("Expected native KSyntax highlight with 0 WebEngine pages");
+    const auto lightColor = code.layout()->formats().first().format.foreground().color();
     const auto elapsed = clock.elapsed();
-    waitForEvents(200);
-    const auto libraries = evaluate(*page, R"JS([typeof Viz, typeof mermaid, typeof katex, document.fonts.size, document.scripts.length])JS").toList();
-    if (libraries.size() != 5) qFatal("Missing library state");
-    printf("highlightMs %lld rendererKiB %lld cssBytes %d Viz %s Mermaid %s KaTeX %s fonts %d scripts %d\n",
-           elapsed, pssKiB(page->renderProcessPid()), cssBytes, qPrintable(libraries[0].toString()),
-           qPrintable(libraries[1].toString()), qPrintable(libraries[2].toString()), libraries[3].toInt(), libraries[4].toInt());
+    // Verify language aliases (python, pyplot, js, bash, sh) highlight natively with 0 WebEngine pages.
+    for (const auto &[lang, snippet] : QList<QPair<QString, QString>>{
+             {"python", "def foo(x):\n    return x + 1"},
+             {"pyplot", "import matplotlib.pyplot as plt\nplt.plot([1, 2])"},
+             {"js", "const total = 42;"},
+             {"bash", "if [ -f a ]; then echo hi; fi"},
+             {"sh", "for i in 1 2; do echo $i; done"}}) {
+        editor.setText("```" + lang + "\n" + snippet + "\n```\n");
+        const auto lineBlock = editor.document()->findBlockByNumber(1);
+        QElapsedTimer langClock;
+        langClock.start();
+        while (lineBlock.layout()->formats().size() < 2 && langClock.elapsed() < 3000) waitForEvents(5);
+        if (lineBlock.layout()->formats().size() < 2 || inplace->findChild<QWebEnginePage *>())
+            qFatal("Missing native highlight for language %s", qPrintable(lang));
+    }
+    // Verify dark theme switch updates KSyntaxCodeBlockHighlighter colors.
+    QSettings().setValue("Appearance/mode", "dark");
+    editor.setText("```cpp\nint value = 42;\n```\n");
+    editor.reloadSettings();
+    const auto darkCode = editor.document()->findBlockByNumber(1);
+    QElapsedTimer darkClock;
+    darkClock.start();
+    while ((darkCode.layout()->formats().size() < 3
+            || darkCode.layout()->formats().first().format.foreground().color() == lightColor)
+           && darkClock.elapsed() < 3000) {
+        waitForEvents(5);
+    }
+    if (darkCode.layout()->formats().size() < 3
+        || darkCode.layout()->formats().first().format.foreground().color() == lightColor)
+        qFatal("Dark mode did not update KSyntax code block colors");
+    QSettings().setValue("Appearance/mode", "light");
+    editor.reloadSettings();
+    // Verify native syntax-highlighted code card in live preview uses 0 WebEngine requests.
+    editor.setLivePreviewMode(true);
+    editor.setText("```cpp\nint value = 42;\n```\n\nparagraph\n");
+    editor.findChild<QTextEdit *>("editor")->moveCursor(QTextCursor::End);
+    waitForEvents(300);
+    while (inplace->isBusy()) waitForEvents(10);
+    if (requests != 0 || inplace->findChild<QWebEnginePage *>())
+        qFatal("Syntax-highlighted code card unexpectedly triggered WebEngine");
+    editor.setLivePreviewMode(false);
+    printf("highlightMs %lld nativeWebPages 0 cssBytes %d requests %d\n", elapsed, cssBytes, requests);
     fflush(stdout);
-    if (cssBytes || libraries[0] != "undefined" || libraries[1] != "undefined" || libraries[2] != "undefined"
-        || libraries[3].toInt()) qFatal("Unneeded resources loaded for source highlighting");
     auto card = [&](const QString &lang, const QString &body, bool valid = true) {
         const int previous = requests;
         const bool local = lang == "layer-arch" || lang == "plot" || lang == "function-plot"
@@ -542,6 +589,11 @@ int benchmarkInplace() {
         if (requests != previous + expectedRequests || inplace->isBusy() || valid == size.isEmpty()) qFatal("Bad %s card", qPrintable(lang));
     };
     card("math", "x^2");
+    auto *page = inplace->findChild<QWebEnginePage *>();
+    if (!page) qFatal("Missing WebEngine page for math card");
+    const auto libraries = evaluate(*page, R"JS([typeof Viz, typeof mermaid, typeof katex])JS").toList();
+    if (libraries.size() != 3 || libraries[0] != "undefined" || libraries[1] != "undefined" || libraries[2] == "undefined")
+        qFatal("Unexpected library state after math card");
     const int initialCss = cssBytes;
     card("math", "x^3");
     if (!initialCss || initialCss != cssBytes) qFatal("Math stylesheet missing or sent twice");

@@ -1993,8 +1993,9 @@ void VMarkdownEditor::setupSyntaxHighlighter() {
 
     codeBlockHighlighter = m_webCodeBlockHighlighter;
   } else {
-    codeBlockHighlighter =
+    m_ksyntaxCodeBlockHighlighter =
         new KSyntaxCodeBlockHighlighter(m_config->m_textEditorConfig->m_syntaxTheme, this);
+    codeBlockHighlighter = m_ksyntaxCodeBlockHighlighter;
   }
   auto highlighterConfig = QSharedPointer<md::HighlighterConfig>::create();
   highlighterConfig->m_mathExtEnabled = true;
@@ -2281,6 +2282,9 @@ void VMarkdownEditor::setConfig(const QSharedPointer<MarkdownEditorConfig> &p_co
   // SyntaxHighlighter; the MarkdownHighlighter is not one, so its styles stay
   // locked to the theme set at construction. Re-apply the new theme explicitly
   // and rehighlight so a theme switch refreshes editor colors.
+  if (m_ksyntaxCodeBlockHighlighter) {
+    m_ksyntaxCodeBlockHighlighter->setTheme(p_config->m_textEditorConfig->m_syntaxTheme);
+  }
   if (auto *hl = getHighlighter()) {
     hl->setTheme(theme());
     hl->rehighlight();

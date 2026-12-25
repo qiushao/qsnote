@@ -21,6 +21,8 @@ public:
   // @p_theme: a theme file path or a theme name.
   KSyntaxCodeBlockHighlighter(const QString &p_theme, QObject *p_parent);
 
+  void setTheme(const QString &p_theme);
+
 private:
   struct HighlightInfo {
     void startNewHighlight(int p_index, int p_numOfLines) {

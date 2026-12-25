@@ -55,6 +55,8 @@ public:
 
   void highlight(TimeStamp p_timeStamp, const QVector<md::FencedCodeBlock> &p_codeBlocks);
 
+  void clearCache() { m_cache.clear(); }
+
 protected:
   // @p_idx Index in m_codeBlocks.
   virtual void highlightInternal(int p_idx) = 0;

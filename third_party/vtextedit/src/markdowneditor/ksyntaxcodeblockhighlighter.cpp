@@ -33,11 +33,20 @@ KSyntaxCodeBlockHighlighter::KSyntaxCodeBlockHighlighter(const QString &p_theme,
   };
 
   m_syntaxHighlighter = new KSyntaxHighlighterWrapper(formatFunctor, foldingFunctor, this);
+  setTheme(p_theme);
+}
 
+void KSyntaxCodeBlockHighlighter::setTheme(const QString &p_theme) {
   KSyntaxHighlighting::Theme th;
   if (!p_theme.isEmpty()) {
     if (Utils::isFilePath(p_theme)) {
       th = KSyntaxHighlighterWrapper::repository()->themeFromFile(p_theme);
+    } else if (p_theme.compare(QStringLiteral("Breeze Dark"), Qt::CaseInsensitive) == 0) {
+      th = KSyntaxHighlighterWrapper::repository()->defaultTheme(
+          KSyntaxHighlighting::Repository::DarkTheme);
+    } else if (p_theme.compare(QStringLiteral("Default"), Qt::CaseInsensitive) == 0) {
+      th = KSyntaxHighlighterWrapper::repository()->defaultTheme(
+          KSyntaxHighlighting::Repository::LightTheme);
     } else {
       th = KSyntaxHighlighterWrapper::repository()->theme(p_theme);
     }
@@ -46,6 +55,8 @@ KSyntaxCodeBlockHighlighter::KSyntaxCodeBlockHighlighter(const QString &p_theme,
     th = KSyntaxHighlighterWrapper::repository()->defaultTheme();
   }
   m_syntaxHighlighter->setTheme(th);
+  m_formatCache.clear();
+  clearCache();
 }
 
 void KSyntaxCodeBlockHighlighter::highlightInternal(int p_idx) {
@@ -126,8 +137,5 @@ void KSyntaxCodeBlockHighlighter::initExtraAndExcludedLangs() {
   }
 
   s_extraLangs.insert(QStringLiteral("shell"), QStringLiteral("bash"));
-  s_excludedLangs.insert(QStringLiteral("sh"));
-
   s_extraLangs.insert(QStringLiteral("powershell"), QStringLiteral("ps1"));
-  s_excludedLangs.insert(QStringLiteral("ps1"));
 }

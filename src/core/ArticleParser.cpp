@@ -1,4 +1,5 @@
 #include "ArticleParser.h"
+#include "CodeSyntaxHighlighter.h"
 #include "MarkmapRenderer.h"
 #include "../../third_party/vtextedit/src/markdowneditor/cmarkadapter.h"
 
@@ -369,17 +370,47 @@ bool canRenderArticle(const QString &source, const ParsedArticle &article, bool 
             break;
         }
         case CMARK_NODE_CODE_BLOCK:
-            if (allowPlantUml && node.isPlantUml()) break;
-            if (allowPyplot && node.isPyplot()) break;
-            if (allowGraphviz && node.isGraphviz()) break;
-            if (allowLayerArch && node.isLayerArch()) break;
-            if (allowSimplePlot && node.isSimplePlot()) break;
-            if (allowFunctionPlot && node.isFunctionPlot()) break;
-            if (allowFlowchart && node.isFlowchart()) break;
-            if (allowWaveDrom && node.isWaveDrom()) break;
-            if (allowMarkmap && node.isMarkmap()) break;
-            if (allowMermaid && node.isMermaid()) break;
-            if (!node.language.isEmpty() && node.language != "text") return false;
+            if (node.isPlantUml()) {
+                if (!allowPlantUml) return false;
+                break;
+            }
+            if (node.isPyplot()) {
+                if (!allowPyplot) return false;
+                break;
+            }
+            if (node.isGraphviz()) {
+                if (!allowGraphviz) return false;
+                break;
+            }
+            if (node.isLayerArch()) {
+                if (!allowLayerArch) return false;
+                break;
+            }
+            if (node.isSimplePlot()) {
+                if (!allowSimplePlot) return false;
+                break;
+            }
+            if (node.isFunctionPlot()) {
+                if (!allowFunctionPlot) return false;
+                break;
+            }
+            if (node.isFlowchart()) {
+                if (!allowFlowchart) return false;
+                break;
+            }
+            if (node.isWaveDrom()) {
+                if (!allowWaveDrom) return false;
+                break;
+            }
+            if (node.isMarkmap()) {
+                if (!allowMarkmap) return false;
+                break;
+            }
+            if (node.isMermaid()) {
+                if (!allowMermaid) return false;
+                break;
+            }
+            if (!CodeSyntaxHighlighter::supportsLanguage(node.language)) return false;
             break;
         case CMARK_NODE_TEXT:
             if (node.text.contains("://") || node.text.contains('@') || node.text.contains("](")) return false;

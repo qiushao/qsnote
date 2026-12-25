@@ -20,6 +20,7 @@ class EditorPreviewMgr;
 class PreviewMgr;
 class MarkdownEditorConfig;
 class WebCodeBlockHighlighter;
+class KSyntaxCodeBlockHighlighter;
 class MathBlockHighlighter;
 class MarkdownFoldingProvider;
 class PreviewWidgetFactory;
@@ -249,6 +250,9 @@ private:
 
   // Managed by QObject.
   WebCodeBlockHighlighter *m_webCodeBlockHighlighter = nullptr;
+
+  // Managed by QObject.
+  KSyntaxCodeBlockHighlighter *m_ksyntaxCodeBlockHighlighter = nullptr;
 
   // Managed by QObject.
   MathBlockHighlighter *m_mathBlockHighlighter = nullptr;

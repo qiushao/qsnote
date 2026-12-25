@@ -8,15 +8,14 @@
 
 - **已完成的大头**
   - 建好性能与视觉一致性对照基线（**A01–A07**）。
-  - 消除后台标签与阅读模式下的隐藏网页，3 篇代码/公式内存降 **44%–45%**，8 篇降 **67%–69%**（**B01–B06、M1**）。
-  - 元数据、纯文本代码、目录、提示框、步骤等就地卡片改为原生绘制（**C01–C04**）。
+  - 消除后台标签与阅读模式下的隐藏网页，3 篇代码/公式内存降 **44%–45%**，8 篇降 **67%–69%**（**B01–B06、M1**）；已完成全链路原生代码块语法高亮（**B05 遗留**），编辑器、代码卡片、原生阅读与静态导出统一复用 `KSyntaxHighlighting`（含语言别名与深浅主题联动）。
+  - 元数据、纯文本/语法色代码、目录、提示框、步骤等就地卡片改为原生绘制（**C01–C04**）。
   - 共享 Markdown 解析器 + 普通正文原生导出落地，**PDF 导出与多级书签已彻底清除 WebEngine**（**D01–D07、G02–G03**）。
   - 8 类图表全部完成导出 / 卡片 / 阅读三端原生（PlantUML、Pyplot、Graphviz、LayerArch、plot、function-plot、Flowchart、WaveDrom）；Markmap 与 Mermaid 7 大常用图类也已完成常用语法（**F01–F08、F10a–e、F11a–h**）。
-  - 原生阅读视图 `ReadingView` 已补齐增量更新、动态双向切换（Native ↔ WebEngine）和常见 Markdown 节点支持，并已切入正式版默认启用（**E01–E05**）；1,500 标题改段 P95 从 140.06 ms 降至 **14.66 ms（降 89.5%）**，8 篇普通笔记全程 **0 WebEngine 进程**（整树 61.2 MiB）。
-  - 静态 SVG 图标预览已原生化，电子书归档读取已与 Web 协议解耦（**G01a、G04**）。
-- **两类卡点**
-  - **可立即推进的工程项**：把带语法色的代码块高亮从 Prism 迁到原生（**B05 遗留**），再跑完 **M2** 综合验收，就能让**含常见代码块的日常笔记也全程 0 WebEngine 进程**。
-  - **决定能否“彻底删掉 WebEngine 依赖”的 4 个硬阻塞**：数学公式（**F09**）、动画/蒙版 SVG 图标（**G01b**）、EPUB/CHM 复杂 CSS 排版（**G05b/G06**）、内置静态站点预览（**G07b**），以及 Markmap/Mermaid 剩余复杂语法（**F10/F11**）。
+  - 原生阅读视图 `ReadingView` 已补齐增量更新、动态双向切换（Native ↔ WebEngine）和常见 Markdown 节点支持并切入正式版，**M2 阶段验收通过**（**E01–E05、M2**）：1,500 标题改段 P95 从 151.18 ms 降至 **13.82 ms（降 90.9%）**，8 篇普通笔记（**60.9 MiB**）与 8 篇 C++ 代码笔记（**64.7 MiB**）读写全程 **0 WebEngine 进程**。
+  - 静态 SVG 图标预览已原生化，电子书归档读取已与 Web 协议解耦，PDF 阅读器 3 个已知 Bug 已修复（**G01a、G04、G08**）。
+- **剩余卡点（决定能否“彻底删掉 WebEngine 依赖”）**
+  - 日常普通/含代码/含主流图表笔记已全部实现 **0 WebEngine 进程**；剩余均为是否彻底移除 WebEngine 依赖的架构/复杂渲染项：数学公式（**F09**）、动画/蒙版 SVG 图标（**G01b**）、EPUB/CHM 复杂 CSS 排版与检索（**G05b/G06**）、内置静态站点预览（**G07b**），以及 Markmap/Mermaid 剩余复杂语法（**F10/F11**）。
 - **基本底线**
   - 不砍功能、不改现有笔记格式、不强制联网；原生未覆盖的语法必须自动回退到 WebEngine，且不重复执行 PlantUML / Pyplot 等外部命令。
   - 保护用户数据、选区、滚动位置和撤销栈；保留发布站点的主题/作者脚本、离线帮助 `docs.js` 和 JS 文件编辑支持。
@@ -38,15 +37,16 @@
 
 ---
 
-## B · 消除后台标签的隐藏网页（已完成，留 1 项遗留）
+## B · 消除后台标签的隐藏网页与原生代码高亮（已完成）
 
 - [x] **B01 定位触发点**：查明打开阅读页时先设正文再切模式，导致代码高亮和公式卡片两条路径提前创建隐藏网页，并补上回归断言。
 - [x] **B02 暂停不可见编辑器渲染**：阅读模式和后台标签不再触发高亮与卡片渲染，切回前台编辑时只补渲最新版本。
 - [x] **B03 释放闲置网页**：编辑器停用时直接销毁就地网页并隔离过期回调与定时器，防止后台持页和旧结果覆盖。
 - [x] **B04 实测原生代码高亮**：对比了 VTextEdit 内置 `KSyntaxCodeBlockHighlighter` 与 Prism 的差异（原生重绘更快，但配色与语言映射未对齐）。
-- [x] **B05 接入已验证的高亮**：纯文本代码围栏（无语言及 `plain`/`plaintext`/`text`/`txt`）不再建网页，修复了原生高亮器收到旧 JS 回调崩溃的问题。
-  - *遗留问题（影响 M2 与 H01）*：**带语法色的代码块（C++、Python、JS、Bash 等）目前仍走 Prism 网页**。原因：`VTextEdit` 的 `KSyntaxCodeBlockHighlighter` 按扩展名匹配导致 `python`/`pyplot` 无色、深色模式下仍用浅色前景，且开关在编辑器构造时写死无法按块回退。
-  - *解决方案*：参考项目里已经做好的 [SourceHighlighter.cpp](src/ui/SourceHighlighter.cpp)（已稳定使用 `KSyntaxHighlighting` + `Tree-sitter`，支持深浅主题切换和语言别名映射），改造 `KSyntaxCodeBlockHighlighter` 补齐语言别名与深浅配色（必要时配一套接近 Prism 的自定义主题），并在编辑、代码卡片、原生阅读和导出四处统一复用，即可彻底撤掉 Prism。
+- [x] **B05 接入原生代码语法高亮**：
+  - 改造 `VTextEdit`（`KSyntaxHighlighterWrapper::definitionForSyntax` 补齐 `python`/`pyplot`/`cpp`/`js`/`ts`/`sh`/`bash`/`json`/`yaml`/`go`/`rust` 等常用语言别名与定义名回退，`KSyntaxCodeBlockHighlighter::setTheme` 支持深浅主题热切换与缓存清理，`VMarkdownEditor::setConfig` 联动更新），将编辑器默认切至原生 `KSyntaxCodeBlockHighlighter`。
+  - 新增统一模块 [CodeSyntaxHighlighter.cpp](src/core/CodeSyntaxHighlighter.cpp)（对齐 `highlight.css` / `preview.css` 深浅配色与 Prism `.token.*` 类名），接入就地代码卡片（[InplacePreview.cpp](src/ui/InplacePreview.cpp)）、原生阅读（[ReadingView.cpp](src/ui/ReadingView.cpp)）与静态导出（[ArticleParser.cpp](src/core/ArticleParser.cpp)、[ArticleDom.cpp](src/core/ArticleDom.cpp)，缓存键升级 `article-v6`）。
+  - 实测首块 C++ 高亮从 323 ms 降至 **21 ms（降 93.5%）**，0 WebEngine 页面；`tabs-cpp-8` 整树内存降至 **64.7 MiB、0 WebEngine 进程、0 隐藏页**。
 - [x] **B06 延迟就地网页脚本加载**：按卡片类型按需加载 JS 与数学字体，纯代码高亮首次渲染提速 62%（855 → 323 ms），渲染进程内存降 43%。
 - [x] **M1 阶段验收**：后台隐藏网页清零；3 篇代码/公式整树内存分别降 **43.7% / 45.1%**（超过 25% 目标），8 篇分别降 **67.0% / 69.2%**；单篇降 21.2% / 23.9%，首次转编辑略增 0.9–2.5 ms。
 
@@ -87,8 +87,10 @@
   - 移除 `QSNOTE_BUILD_PERF` 限制，将 [ReadingView.cpp](src/ui/ReadingView.cpp) 编入正式版 `qsnote`（clang-tidy 全通过），新增 `ReadingView::canRender` 预检并补齐 H1–H6、斜体/删除线/高亮/上下标、分隔线、`<!-- more -->` 与纯文本代码别名。
   - 实现顶层块指纹前后缀 diff 增量替换 `QTextBlock`、同步图表缓存（`diagramCache_`）与本地图片版本缓存（`localImageCache_`），1,500 标题文档中段编辑 P95 从 140.06 ms（WebEngine）降至 **14.66 ms（降 89.5%）**，中位数 **11.60 ms**，未改动 Mermaid 重绘 **0 次**，启动从 290.07 ms 降至 **6.31 ms**。
   - 在 [MarkdownPreview.cpp](src/ui/MarkdownPreview.cpp) 实现原生与 WebEngine 的无感双向动态切换（增删公式自动切入/切回并保持滚动行，切回原生立即释放 `QWebEngineView`）；`tabs-plain-8` 整树内存 **61.2 MiB、0 WebEngine 进程**，`preview_cycles` 40 轮 0 子进程、0 过期回调。数据归档见 `tests/perf/results/E05-fc1bd30-linux/`。
-- [ ] **M2 阶段验收（普通笔记零 WebEngine + 改段提速 30%）** — **依赖 B05 遗留**
-  - *当前状态*：普通图文 + 已支持图表已达成全程 0 WebEngine 进程及 1,500 标题改段 P95 降 89.5%；待补完 B05 的 `KSyntaxHighlighting` 改造后，一并完成含带语法色代码块笔记的 M2 终验。
+- [x] **M2 阶段验收（普通/代码笔记零 WebEngine + 改段提速 ≥ 30%）**：
+  - **零 WebEngine 进程**：`tabs-plain-1/3/8`（59.6 / 59.9 / **60.9 MiB**）与 `tabs-cpp-1/3/8`（62.8 / 63.5 / **64.7 MiB**）在阅读、40 轮切换编辑与关闭全流程均为 **0 WebEngine 进程、0 阅读页、0 隐藏页**；`tabs-math-1/3/8` 正确按需回退并在关闭/切回原生时销毁 `PreviewPage`（`reading 1/1, inplace 1/1`，关闭后即时释放 ~95 MiB）。
+  - **改段延迟**：1,500 标题文档中段编辑 P95 从 151.18 ms（WebEngine）降至 **13.82 ms（降 90.9%）**，中位数 **11.41 ms**，未改动 Mermaid 重绘 **0 次**，启动从 307.45 ms 降至 **4.56 ms**。
+  - **全量回归**：正式 Release 构建（clang-tidy 全通过）与 `qsnote_user_docs` 通过；编辑/预览/导出/阅读/多标签全组 CTest 通过；原始数据归档见 `tests/perf/results/M2-fca9370-linux/`。
 
 ---
 
@@ -175,10 +177,10 @@
 ## H · 解除依赖和发布验收（全部受阻于前置清零）
 
 - [ ] **H01 核实旧入口清零** — **受阻**
-  - **阻塞点**：当前生产代码仍有 5 处 WebEngine 依赖未清零——① 语法高亮代码块（待 **B05 遗留**）；② 数学公式（待 **F09**）；③ Markmap/Mermaid 复杂语法（待 **F10/F11**）；④ 蒙版/动画 SVG 图标（待 **G01b**）；⑤ 电子书与站点预览（待 **G05b/G06/G07b**）。
+  - **阻塞点**：当前生产代码仍有 4 处 WebEngine 依赖未清零——① 数学公式（待 **F09**）；② Markmap/Mermaid 复杂语法（待 **F10/F11**）；③ 蒙版/动画 SVG 图标（待 **G01b**）；④ 电子书与站点预览（待 **G05b/G06/G07b**）。
   - **建议推进路线**：
-    - **第一步（立竿见影拿大头收益）**：补完 **B05 语法高亮 + M2 验收**（G08b 与 E05 已完成），让日常写笔记、看普通/含代码/含主流图表笔记和导出全程 **0 WebEngine 进程**。
-    - **第二步（决定是否彻底拆依赖）**：如果确认要从安装包里彻底删除 WebEngine，再依次按上文方案落 **G07b（先定方案 A 还是 B）→ F09（MicroTeX）→ G01b（LunaSVG）→ G05b/G06（litehtml + 原生搜索）→ F10/F11（通用布局 + 明确语法边界）**，全部清零后重跑 H01 审计。
+    - **第一步（已完成）**：**G08b + E05 + B05 语法高亮 + M2** 已全部落地验收，日常写笔记、看普通/含代码/含主流图表笔记和导出已全程 **0 WebEngine 进程**。
+    - **第二步（决定是否彻底拆依赖）**：如果确认要从安装包里彻底删除 WebEngine，需先明确产品取舍（**G07b 选方案 A 系统 WebView 还是方案 B 外部默认浏览器**），再依次落地 **G07b → F09（MicroTeX）→ G01b（LunaSVG）→ G05b/G06（litehtml + 原生搜索）→ F10/F11（通用布局 + 明确语法边界）**，全部清零后重跑 H01 审计。
 - [ ] **H02 验证无 WebEngine 构建**：*依赖 H01*。剥离两级 CMake、源码、qrc、翻译和基准测试中的 WebEngine/WebChannel 引用。
 - [ ] **H03 干净环境构建与离线帮助**：*依赖 H02*。在未装 WebEngine 开发包的环境跑通 clang-tidy 构建、`--render-docs` 离线帮助生成，并更新 `scripts/check-package.py`。
 - [ ] **H04 Linux 打包验收**：*依赖 H03*。更新 Linux CI 和 CPack，核验 DEB、`readelf`/`ldd`、干净安装依赖和真机窗口。

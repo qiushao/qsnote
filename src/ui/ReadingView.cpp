@@ -1,5 +1,6 @@
 #include "ReadingView.h"
 #include "core/ArticleParser.h"
+#include "core/CodeSyntaxHighlighter.h"
 #include "core/DiagramRuntime.h"
 #include "core/FlowchartRenderer.h"
 #include "core/GraphvizRenderer.h"
@@ -43,11 +44,6 @@
 #include <cmath>
 
 namespace {
-bool isPlainCodeLanguage(const QString &language) {
-    return language.isEmpty() || language == "text" || language == "plain"
-        || language == "plaintext" || language == "txt";
-}
-
 qreal headingScale(int level) {
     switch (level) {
     case 1:
@@ -316,7 +312,7 @@ bool ReadingView::canRender(const QString &source, const ParsedArticle &article,
                 if (!MarkmapRenderer(node.text).supportsInteraction()) return false;
             } else if (!node.isPlantUml() && !node.isGraphviz() && !node.isLayerArch() && !node.isSimplePlot()
                        && !node.isFunctionPlot() && !node.isFlowchart() && !node.isWaveDrom()
-                       && !isPlainCodeLanguage(node.language)) {
+                       && !CodeSyntaxHighlighter::supportsLanguage(node.language)) {
                 return false;
             }
             break;
@@ -801,22 +797,46 @@ static void insertCode(QTextCursor &cursor, const ArticleNode &node, int size, q
     QTextCharFormat control;
     control.setForeground(Qt::transparent);
     cursor.insertText(QCoreApplication::translate("Web", "复制"), control);
+    const bool dark = Theme::isDark();
     QTextCharFormat format;
     format.setFontFamilies({"Liberation Mono", "Noto Sans CJK SC", "monospace"});
-    format.setForeground(QColor(Theme::isDark() ? "#abb2bf" : "#383a42"));
+    format.setForeground(QColor(dark ? "#abb2bf" : "#383a42"));
     QTextBlockFormat line;
     line.setProperty(CodeLine, true);
     line.setTopMargin(16);
     line.setLeftMargin(16);
     line.setRightMargin(16);
     line.setLineHeight(lineHeight, QTextBlockFormat::FixedHeight);
+    const auto codeLines = code.split('\n');
+    const auto lineTokens = CodeSyntaxHighlighter::isPlainLanguage(node.language)
+        ? QList<QList<CodeSyntaxHighlighter::Token>>{}
+        : CodeSyntaxHighlighter::highlightLines(code, node.language, dark);
     int sourceLine = block.intProperty(SourceLine);
-    for (const auto &text : code.split('\n')) {
+    for (int row = 0; row < codeLines.size(); ++row) {
+        const auto &text = codeLines.at(row);
         ++sourceLine;
         line.setProperty(SourceLine, sourceLine);
         line.setProperty(SourceLineOffset, sourceLine - topStartLine);
         cursor.insertBlock(line, format);
-        cursor.insertText(text, format);
+        if (row >= lineTokens.size() || lineTokens.at(row).isEmpty()) {
+            cursor.insertText(text, format);
+        } else {
+            int pos = 0;
+            for (const auto &tok : lineTokens.at(row)) {
+                const int start = qBound(pos, tok.start, static_cast<int>(text.size()));
+                const int end = qBound(start, tok.start + tok.length, static_cast<int>(text.size()));
+                if (start > pos) cursor.insertText(text.mid(pos, start - pos), format);
+                if (end > start) {
+                    auto tokFmt = format;
+                    tokFmt.setForeground(tok.color);
+                    if (tok.bold) tokFmt.setFontWeight(QFont::Bold);
+                    if (tok.italic) tokFmt.setFontItalic(true);
+                    cursor.insertText(text.mid(start, end - start), tokFmt);
+                }
+                pos = end;
+            }
+            if (pos < text.size()) cursor.insertText(text.mid(pos), format);
+        }
         line.setTopMargin(0);
     }
     if (!node.language.isEmpty()) {

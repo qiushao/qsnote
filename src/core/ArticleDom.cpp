@@ -1,5 +1,6 @@
 #include "ArticleRenderer.h"
 #include "ArticleParser.h"
+#include "CodeSyntaxHighlighter.h"
 #include "GraphvizRenderer.h"
 
 #include <QCoreApplication>
@@ -31,7 +32,34 @@ void codeBlock(QDomElement parent, const ArticleNode &node) {
         pre.setAttribute("class", "language-" + language);
         code.setAttribute("class", "language-" + language);
     }
-    text(code, node.text);
+    if (CodeSyntaxHighlighter::isPlainLanguage(language) || !CodeSyntaxHighlighter::supportsLanguage(language)) {
+        text(code, node.text);
+        return;
+    }
+    const auto lines = node.text.split('\n');
+    const auto lineTokens = CodeSyntaxHighlighter::highlightLines(node.text, language, false);
+    for (int row = 0; row < lines.size(); ++row) {
+        const auto &line = lines.at(row);
+        if (row >= lineTokens.size() || lineTokens.at(row).isEmpty()) {
+            text(code, line);
+        } else {
+            int pos = 0;
+            for (const auto &tok : lineTokens.at(row)) {
+                const int start = qBound(pos, tok.start, static_cast<int>(line.size()));
+                const int end = qBound(start, tok.start + tok.length, static_cast<int>(line.size()));
+                if (start > pos) text(code, line.mid(pos, start - pos));
+                if (end > start) {
+                    QString cls = QStringLiteral("token ") + tok.cssClass;
+                    if (tok.bold) cls += QStringLiteral(" bold");
+                    if (tok.italic) cls += QStringLiteral(" italic");
+                    text(add(code, "span", cls), line.mid(start, end - start));
+                }
+                pos = end;
+            }
+            if (pos < line.size()) text(code, line.mid(pos));
+        }
+        if (row + 1 < lines.size()) text(code, "\n");
+    }
 }
 
 void imageElement(const QDomElement &parent, const ArticleNode &node, const ArticleImage &image) {

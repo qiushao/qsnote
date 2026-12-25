@@ -1,0 +1,8 @@
+QStandardPaths: XDG_RUNTIME_DIR not set, defaulting to '/tmp/runtime-qiushao'
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+# fca9370-dirty Linux-6.14.0-29-generic-x86_64-with-glibc2.39 x86_64 offscreen GPU=off OS-cache=uncontrolled
+pid 328 kind empty tabs 0
+startup ms 2001 mainKiB 54093 treeKiB 54093 children 0 web 0 visible 0 reading 0/0 inplace 0/0 pending 0
+readyMs 64
+idle ms 5067 mainKiB 54209 treeKiB 54209 children 0 web 0 visible 0 reading 0/0 inplace 0/0 pending 0

@@ -131,6 +131,7 @@ QSharedPointer<vte::MarkdownEditorConfig> editorConfig(bool livePreview = false)
     text->m_textFoldingEnabled = livePreview ? false : settings.value("folding", true).toBool();
     text->m_expandTab = settings.value("expandTab", true).toBool();
     text->m_tabStopWidth = settings.value("tabWidth", 4).toInt();
+    text->m_syntaxTheme = Theme::isDark() ? QStringLiteral("Breeze Dark") : QStringLiteral("Default");
     text->m_highlightWhitespace = livePreview ? false : settings.value("whitespace", false).toBool();
     text->m_lineSpacing = settings.value("lineSpacing", 1.0).toDouble();
     if (livePreview && text->m_lineSpacing < 1.35) text->m_lineSpacing = 1.45;
@@ -182,9 +183,10 @@ QSharedPointer<vte::MarkdownEditorConfig> editorConfig(bool livePreview = false)
         styles[vte::Theme::LIST_BULLET].m_textColor = Theme::color("textSecondary").rgb();
         styles[vte::Theme::LIST_ENUMERATOR].m_textColor = Theme::color("textSecondary").rgb();
     }
-    config->m_webCodeBlockHighlighterEnabled = true;
+    config->m_webCodeBlockHighlighterEnabled = false;
 #ifdef QSNOTE_BUILD_PERF
-    if (qApp->property("benchmarkKSyntax").toBool()) config->m_webCodeBlockHighlighterEnabled = false;
+    const auto ksyntaxProp = qApp->property("benchmarkKSyntax");
+    if (ksyntaxProp.isValid()) config->m_webCodeBlockHighlighterEnabled = !ksyntaxProp.toBool();
 #endif
     config->m_inplacePreviewSources |= vte::MarkdownEditorConfig::Table;
     config->m_inplacePreviewSources.setFlag(vte::MarkdownEditorConfig::ImageLink, livePreview || settings.value("previewImages", true).toBool());

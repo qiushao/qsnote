@@ -86,6 +86,8 @@ add_executable(qsnote WIN32 MACOSX_BUNDLE
         core/ArticleParser.cpp
         core/ArticleParser.h
         core/ArticleRenderer.cpp
+        core/CodeSyntaxHighlighter.cpp
+        core/CodeSyntaxHighlighter.h
         core/MathStylesheet.cpp
         core/MathStylesheet.h
         core/EbookExporter.cpp

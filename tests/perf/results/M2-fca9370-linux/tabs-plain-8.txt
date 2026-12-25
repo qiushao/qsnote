@@ -1,0 +1,32 @@
+QStandardPaths: XDG_RUNTIME_DIR not set, defaulting to '/tmp/runtime-qiushao'
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+use Markdown highlighter theme "Default"
+use Markdown highlighter theme "Default"
+use Markdown highlighter theme "Default"
+use Markdown highlighter theme "Default"
+use Markdown highlighter theme "Default"
+use Markdown highlighter theme "Default"
+use Markdown highlighter theme "Default"
+use Markdown highlighter theme "Default"
+use Markdown highlighter theme "Default"
+use Markdown highlighter theme "Default"
+use Markdown highlighter theme "Default"
+use Markdown highlighter theme "Default"
+use Markdown highlighter theme "Default"
+use Markdown highlighter theme "Default"
+use Markdown highlighter theme "Default"
+use Markdown highlighter theme "Default"
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+# fca9370-dirty Linux-6.14.0-29-generic-x86_64-with-glibc2.39 x86_64 offscreen GPU=off OS-cache=uncontrolled
+pid 390 kind plain tabs 8
+startup ms 2001 mainKiB 62394 treeKiB 62394 children 0 web 0 visible 1 reading 0/0 inplace 0/0 pending 0
+readyMs 150
+idle ms 5153 mainKiB 62384 treeKiB 62384 children 0 web 0 visible 1 reading 0/0 inplace 0/0 pending 0
+firstEditMs 15.181
+switched ms 6937 mainKiB 62625 treeKiB 62625 children 0 web 0 visible 0 reading 0/0 inplace 0/0 pending 0
+drainMs 0
+closed ms 7486 mainKiB 62633 treeKiB 62633 children 0 web 0 visible 0 reading 0/0 inplace 0/0 pending 0
+staleCards 0
+read 8 edit 8 restored 7 closed 8

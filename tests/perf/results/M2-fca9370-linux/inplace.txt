@@ -1,0 +1,56 @@
+QStandardPaths: XDG_RUNTIME_DIR not set, defaulting to '/tmp/runtime-qiushao'
+use Markdown highlighter theme "Default"
+use Markdown highlighter theme "Default"
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+use Markdown highlighter theme "Default"
+use Markdown highlighter theme "Default"
+use Markdown highlighter theme "Default"
+This plugin does not support propagateSizeHints()
+use Markdown highlighter theme "Default"
+This plugin does not support propagateSizeHints()
+Sandboxing disabled by user.
+qt.webenginecontext: 
+
+GL Type: disabled
+Surface Type: DefaultRenderableType
+Surface Profile: NoProfile
+Surface Version: 2.0
+QSG RHI Backend: OpenGL
+Using Supported QSG Backend: yes
+Using Software Dynamic GL: no
+Using Multithreaded OpenGL: yes
+
+Init Parameters:
+  *  application-name qsnote-perf 
+  *  browser-subprocess-path /usr/lib/qt6/libexec/QtWebEngineProcess 
+  *  disable-features ConsolidatedMovementXY,InstalledApp,BackgroundFetch,WebOTP,WebPayments,WebUSB,PictureInPicture 
+  *  disable-gpu  
+  *  disable-speech-api  
+  *  enable-features NetworkServiceInProcess,TracingServiceInProcess 
+  *  enable-threaded-compositing  
+  *  in-process-gpu  
+  *  no-sandbox  
+  *  use-gl disabled 
+
+No suitable graphics backend found
+
+就地预览渲染失败（mermaid）： Parse error on line 4:
+flowchart LRA -->
+-----------------^
+Expecting 'AMP', 'COLON', 'PIPE', 'TESTSTR', 'DOWN', 'DEFAULT', 'NUM', 'COMMA', 'NODE_STRING', 'BRKT', 'MINUS', 'MULT', 'UNICODE_TEXT', got 'EOF'
+就地预览渲染失败（dot）： Graphviz 渲染失败：Error: <stdin>: syntax error in line 2
+# fca9370-dirty Linux-6.14.0-29-generic-x86_64-with-glibc2.39 x86_64 offscreen GPU=off OS-cache=uncontrolled
+highlightMs 21 nativeWebPages 0 cssBytes 0 requests 0
+math 461 ms 23x29 requests 1 cssBytes 367453
+math 349 ms 23x29 requests 1 cssBytes 367453
+mermaid 518 ms -1x-1 requests 1 cssBytes 367453
+mermaid 400 ms 360x64 requests 0 cssBytes 367453
+dot 400 ms -1x-1 requests 0 cssBytes 367453
+dot 401 ms 62x116 requests 0 cssBytes 367453
+flowchart 401 ms 59x137 requests 0 cssBytes 367453
+wave 401 ms 220x30 requests 0 cssBytes 367453
+markmap 402 ms 240x69 requests 0 cssBytes 367453
+layer-arch 402 ms 755x162 requests 0 cssBytes 367453
+plot 401 ms 755x372 requests 0 cssBytes 367453
+function-plot 401 ms 755x400 requests 0 cssBytes 367453

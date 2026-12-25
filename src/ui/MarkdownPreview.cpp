@@ -253,6 +253,7 @@ void MarkdownPreview::switchToNative(bool preserveScroll) {
     if (webView_) {
         focused = webView_->hasFocus();
         syncLineCallbacks_.clear();
+        if (auto *page = webView_->page()) page->deleteLater();
         webView_->hide();
         webView_->setParent(nullptr);
         webView_->deleteLater();
