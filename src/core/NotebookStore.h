@@ -32,6 +32,8 @@ struct Note {
     bool contentLoaded = true;
     TextEncoding::Format format;
     std::shared_ptr<LargeTextBuffer> largeText;
+
+    void unloadText();
 };
 
 struct Notebook {

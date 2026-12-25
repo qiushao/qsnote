@@ -1094,6 +1094,19 @@ void EditorWorkspace::activateEditor(const QString &id) {
     });
 }
 
+void EditorWorkspace::setSearchNotebook(const QString &id) {
+    if (searchNotebookId_ == id) return;
+    // Full-text search shares the loaded buffers while the query is active.
+    if (auto *book = store_.notebook(searchNotebookId_); book && book->type == "normal") {
+        QSet<QString> open;
+        for (int i = 0; i < tabs_->count(); ++i) open.insert(tabs_->tabData(i).toString());
+        for (auto &note: book->notes) {
+            if (note.contentLoaded && !open.contains(note.id)) note.unloadText();
+        }
+    }
+    searchNotebookId_ = id;
+}
+
 void EditorWorkspace::removeEditor(const QString &id) {
     delete readers_.take(id);
     collapsedOutlineItems_.remove(id);
@@ -1106,10 +1119,15 @@ void EditorWorkspace::removeEditor(const QString &id) {
     if (auto *editor = textEditors_.take(id)) {
         pages_->removeWidget(editor);
         delete editor;
-        if (auto *note = store_.note(id); note && note->largeText && !note->contentDirty) {
-            note->largeText.reset();
-            note->contentLoaded = false;
-        }
+    }
+    if (sourceOutlineId_ == id) {
+        sourceOutlineId_.clear();
+        sourceOutlinePath_.clear();
+        sourceOutlineContent_.clear();
+        sourceOutlineWatcher_->setFuture({});
+    }
+    if (const auto *book = store_.owner(id); book && book->type == "normal" && book->id != searchNotebookId_) {
+        store_.note(id)->unloadText();
     }
     externalFiles_.remove(id);
     if (!editorSessions_.contains(id)) return;

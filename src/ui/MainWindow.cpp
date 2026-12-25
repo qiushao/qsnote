@@ -643,7 +643,9 @@ void MainWindow::buildUi() {
     connect(search_, &QLineEdit::textChanged, searchTimer, [searchTimer] { searchTimer->start(200); });
     connect(searchTimer, &QTimer::timeout, this, [this, searchTimer] {
         auto *book = store_.notebook(currentNotebookId_);
-        if (book && book->type == "normal" && !search_->text().trimmed().isEmpty()) {
+        const bool searchFiles = book && book->type == "normal" && !search_->text().trimmed().isEmpty();
+        editorWorkspace_->setSearchNotebook(searchFiles ? book->id : QString());
+        if (searchFiles) {
             QString error;
             const bool first = searchTimer->interval() != 0;
             if (first && !NotebookStore::loadAllDirectories(*book, &error)) editorWorkspace_->showStatus(error);

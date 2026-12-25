@@ -45,6 +45,7 @@ public:
     void openExternalFile(const QString &path);
     void restoreSession(const QStringList &ids, const QString &currentId);
     void removeDocuments(const QSet<QString> &ids);
+    void setSearchNotebook(const QString &id);
     void refresh(bool suspended);
     bool saveExternalFilesAndSync();
     bool reloadSiteFiles(const QStringList &roots);
@@ -114,6 +115,7 @@ private:
     NotebookStore &store_;
     std::function<bool()> save_;
     QHash<QString, Note> externalFiles_;
+    QString searchNotebookId_;
     bool suspended_ = false;
     bool syncingDocument_ = false;
     QWidget *outlinePanel_ = nullptr;

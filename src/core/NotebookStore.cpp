@@ -88,6 +88,14 @@ bool writeNote(const Notebook &book, Note &note, const QString &path, QString *e
 }
 }// namespace
 
+void Note::unloadText() {
+    if (folder || contentDirty || (kind != Kind::Text && kind != Kind::Markdown)) return;
+    content.clear();
+    largeText.reset();
+    format = {};
+    contentLoaded = false;
+}
+
 QString NotebookStore::newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
 
 QString NotebookStore::typeLabel(const QString &type) {
@@ -466,9 +474,17 @@ bool NotebookStore::syncNotebook(Notebook &book, QString *error) {
                 }
             }
         }
+        bool loadForMove = false;
         if (!oldPath.isEmpty() && oldPath != expected) {
             const QString oldAbsolute = root.absoluteFilePath(oldPath);
             const QString newAbsolute = root.absoluteFilePath(expected);
+            loadForMove = !note->contentLoaded && !note->folder && note->kind == Note::Kind::Markdown
+                && QFileInfo(oldPath).path() != QFileInfo(expected).path();
+            if (loadForMove) {
+                auto loaded = *note;
+                if (!readFile(loaded, oldAbsolute, error)) return false;
+                *note = std::move(loaded);
+            }
             auto content = note->content;
             if (!SiteDocuments::isDocument(*note) && !note->folder && note->kind == Note::Kind::Markdown && !copyInsertedImages(content, QFileInfo(oldAbsolute).absolutePath(), QFileInfo(newAbsolute).absolutePath(), book.type == "site" ? &movedImages : nullptr, error)) return false;
             if ((QFileInfo::exists(oldAbsolute) || QFileInfo(oldAbsolute).isSymLink()) && (!QDir().mkpath(QFileInfo(newAbsolute).absolutePath()) || !QDir().rename(oldAbsolute, newAbsolute))) {
@@ -525,6 +541,7 @@ bool NotebookStore::syncNotebook(Notebook &book, QString *error) {
         } else if ((book.type != "normal" || note->kind == Note::Kind::Markdown || note->kind == Note::Kind::Text) && (book.type == "site" || note->contentDirty || !QFileInfo::exists(root.absoluteFilePath(expected)))) {
             if (!writeNote(book, *note, root.absoluteFilePath(expected), error)) return false;
         }
+        if (loadForMove) note->unloadText();
         if (book.type == "normal" && oldPath != expected && !note->parentId.isEmpty()) {
             book.loadedDirectories.insert(QFileInfo(expected).path());
         }
