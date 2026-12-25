@@ -19,10 +19,12 @@
 #include "core/PlotRenderer.h"
 #include "core/PyplotRenderer.h"
 #include "core/WaveDromRenderer.h"
+#include <QApplication>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QEvent>
 #include <QFile>
+#include <QFutureWatcher>
 #include <QGraphicsDropShadowEffect>
 #include <QGraphicsPixmapItem>
 #include <QGraphicsScene>
@@ -33,6 +35,7 @@
 #include <QRegularExpression>
 #include <QScrollBar>
 #include <QSettings>
+#include <QtConcurrentRun>
 #include <QTextBlock>
 #include <QTextLayout>
 #include <vtextedit/markdownhighlighter.h>
@@ -67,6 +70,10 @@ InplacePreview::InplacePreview(MarkdownEditor *editor, bool)
     connect(&renderTimer_, &QTimer::timeout, this, &InplacePreview::renderNext);
     connect(&publishTimer_, &QTimer::timeout, this, &InplacePreview::publish);
     connect(&resizeTimer_, &QTimer::timeout, this, &InplacePreview::refresh);
+    connect(&asyncWatcher_, &QFutureWatcher<AsyncCardResult>::finished, this, [this] {
+        const auto res = asyncWatcher_.result();
+        renderedImage(res.generation, res.index, res.image, res.logicalSize, res.error);
+    });
     connect(editor_->document(), &QTextDocument::contentsChange, this, [this](int, int removed, int added) {
         if (removed || added) invalidate();
     });
@@ -79,6 +86,12 @@ InplacePreview::InplacePreview(MarkdownEditor *editor, bool)
     auto *manager = editor_->getPreviewMgr();
     connect(manager, &vte::PreviewMgr::requestUpdateCodeBlocks, this, &InplacePreview::refresh);
     connect(manager, &vte::PreviewMgr::requestUpdateMathBlocks, this, &InplacePreview::refresh);
+}
+
+InplacePreview::~InplacePreview() {
+    asyncWatcher_.disconnect(this);
+    invalidate();
+    if (asyncWatcher_.isRunning()) asyncWatcher_.waitForFinished();
 }
 
 int InplacePreview::graphWidth() const {
@@ -98,7 +111,7 @@ bool InplacePreview::eventFilter(QObject *watched, QEvent *event) {
                 graphWidth_ = width;
                 if (highlightActive_) {
                     invalidate();
-                    resizeTimer_.start();
+                    resizeTimer_.start(QApplication::mouseButtons() != Qt::NoButton ? 160 : 80);
                 }
             }
         } else if (event->type() == QEvent::ScreenChangeInternal || event->type() == QEvent::FontChange) {
@@ -121,6 +134,7 @@ void InplacePreview::setPyplotContext(const QString &root, const QString &direct
 }
 
 void InplacePreview::invalidate() {
+    if (asyncCancel_) asyncCancel_->store(true, std::memory_order_relaxed);
     if (cancelRender_) {
         cancelRender_();
         cancelRender_ = {};
@@ -440,24 +454,10 @@ void InplacePreview::update(const QVector<QSharedPointer<const vte::Preview>> &p
         const bool card = article || diagram || math || request.language == "frontmatter" || request.language == "indentedcode" || request.language == "codeblock";
         request.key = (card ? "qt-v1-" : "renderer-v1-") + digest;
         const auto *image = cached(request.key);
-        Image painted;
-        if (card && !image) {
-            if (article) painted = articleCard(request);
-            else if (diagram) painted = diagramCard(request);
-            else if (math) painted = mathCard(request);
-            else painted = request.language == "frontmatter" ? metadataCard() : codeCard(request);
-            if (!painted.pixmap.isNull()) {
-                cacheImage(request.key, painted);
-                image = &painted;
-            }
-        }
         requests_.append(request);
         if (image) {
             activeImages_.insert(request.key, *image);
             attach(static_cast<int>(requests_.size()) - 1, *image);
-        } else if (card) {
-            // Card did not produce an image (e.g., invalid Mermaid/Markmap syntax); skip async queue.
-            requests_.last().language.clear();
         }
     };
     for (const auto &preview: previews) {
@@ -664,7 +664,22 @@ void InplacePreview::update(const QVector<QSharedPointer<const vte::Preview>> &p
     }
     publishTimer_.start();
     // With no rendered elements there is no preview-driven fold to refresh.
-    if (!requests_.isEmpty()) renderTimer_.start();
+    if (!requests_.isEmpty()) {
+        bool hasUncachedCard = false;
+        for (const auto &r : requests_) {
+            if (!r.item && !r.language.isEmpty()) {
+                const bool card = r.language == "toc" || r.language == "alert" || r.language == "steps"
+                    || r.language == "markmap" || r.language == "mermaid" || r.language == "math"
+                    || r.language == "mathjax" || r.language == "frontmatter"
+                    || r.language == "indentedcode" || r.language == "codeblock";
+                if (card) {
+                    hasUncachedCard = true;
+                    break;
+                }
+            }
+        }
+        renderTimer_.start(hasUncachedCard ? 0 : 150);
+    }
 }
 
 void InplacePreview::renderNext() {
@@ -677,6 +692,27 @@ void InplacePreview::renderNext() {
         return;
     }
     const auto &request = requests_[next_];
+    const bool article = request.language == "toc" || request.language == "alert" || request.language == "steps";
+    const bool diagram = request.language == "markmap" || request.language == "mermaid";
+    const bool math = request.language == "math" || request.language == "mathjax";
+    const bool card = article || diagram || math || request.language == "frontmatter"
+        || request.language == "indentedcode" || request.language == "codeblock";
+    if (card) {
+        Image painted;
+        if (article) painted = articleCard(request);
+        else if (diagram) painted = diagramCard(request);
+        else if (math) painted = mathCard(request);
+        else painted = request.language == "frontmatter" ? metadataCard() : codeCard(request);
+        if (!painted.pixmap.isNull()) {
+            cacheImage(request.key, painted);
+            activeImages_.insert(request.key, painted);
+            attach(next_, painted);
+            publishTimer_.start();
+        }
+        ++next_;
+        QTimer::singleShot(0, this, &InplacePreview::renderNext);
+        return;
+    }
     const bool localGraphviz = GraphvizRenderer::isGraphvizLanguage(request.language)
         && (request.language == "sfdp" || !DiagramRuntime::graphviz().isEmpty());
     runningGeneration_ = generation_;
@@ -698,47 +734,42 @@ void InplacePreview::renderNext() {
         renderer->render(request.text, notebookRoot_, directory_);
         return;
     }
-    if (request.language == "layer-arch") {
-        const qreal available = renderStyle_.value("graphWidth").toDouble(680.0);
+    if (request.language == "layer-arch" || request.language == "plot" || request.language == "function-plot"
+        || request.language == "flow" || request.language == "flowchart"
+        || request.language == "wave" || request.language == "wavedrom") {
+        const QString lang = request.language;
+        const QString text = request.text;
+        const qreal defaultW = lang == "layer-arch" ? 680.0 : 800.0;
+        const qreal available = renderStyle_.value("graphWidth").toDouble(defaultW);
         const qreal scale = renderStyle_.value("scale").toDouble(1.0);
         const qreal zoom = renderStyle_.value("zoom").toDouble(1.0);
-        const auto result = LayerArchRenderer::render(request.text, available, scale * 2.0, zoom);
-        rendered(generation_, next_, QString::fromLatin1(result.png.toBase64()),
-                 result.logicalSize.width(), result.logicalSize.height(), result.error);
-        return;
-    }
-    if (request.language == "plot") {
-        const qreal available = renderStyle_.value("graphWidth").toDouble(800.0);
-        const qreal scale = renderStyle_.value("scale").toDouble(1.0);
-        const qreal zoom = renderStyle_.value("zoom").toDouble(1.0);
-        const auto result = PlotRenderer::renderSimplePlot(request.text, available, scale * 2.0, zoom);
-        rendered(generation_, next_, QString::fromLatin1(result.png.toBase64()),
-                 result.logicalSize.width(), result.logicalSize.height(), result.error);
-        return;
-    }
-    if (request.language == "function-plot") {
-        const qreal available = renderStyle_.value("graphWidth").toDouble(800.0);
-        const qreal scale = renderStyle_.value("scale").toDouble(1.0);
-        const qreal zoom = renderStyle_.value("zoom").toDouble(1.0);
-        const auto result = FunctionPlotRenderer::render(request.text, available, false, scale * 2.0, zoom);
-        rendered(generation_, next_, QString::fromLatin1(result.png.toBase64()),
-                 result.logicalSize.width(), result.logicalSize.height(), result.error);
-        return;
-    }
-    if (request.language == "flow" || request.language == "flowchart") {
-        const qreal scale = renderStyle_.value("scale").toDouble(1.0);
-        const qreal zoom = renderStyle_.value("zoom").toDouble(1.0);
-        const auto result = FlowchartRenderer::render(request.text, scale * 2.0, zoom);
-        rendered(generation_, next_, QString::fromLatin1(result.png.toBase64()),
-                 result.logicalSize.width(), result.logicalSize.height(), result.error);
-        return;
-    }
-    if (request.language == "wave" || request.language == "wavedrom") {
-        const qreal scale = renderStyle_.value("scale").toDouble(1.0);
-        const qreal zoom = renderStyle_.value("zoom").toDouble(1.0);
-        const auto result = WaveDromRenderer::render(request.text, scale * 2.0, zoom);
-        rendered(generation_, next_, QString::fromLatin1(result.png.toBase64()),
-                 result.logicalSize.width(), result.logicalSize.height(), result.error);
+        const int gen = generation_;
+        const int idx = next_;
+        if (asyncCancel_) asyncCancel_->store(true, std::memory_order_relaxed);
+        auto cancel = std::make_shared<std::atomic_bool>(false);
+        asyncCancel_ = cancel;
+        cancelRender_ = [cancel] { cancel->store(true, std::memory_order_relaxed); };
+        asyncWatcher_.setFuture(QtConcurrent::run([gen, idx, cancel, lang, text, available, scale, zoom]() -> AsyncCardResult {
+            if (cancel->load(std::memory_order_relaxed)) return {gen, idx, {}, {}, {}};
+            if (lang == "layer-arch") {
+                const auto r = LayerArchRenderer::render(text, available, scale * 2.0, zoom);
+                return {gen, idx, r.image, r.logicalSize, r.error};
+            }
+            if (lang == "plot") {
+                const auto r = PlotRenderer::renderSimplePlot(text, available, scale * 2.0, zoom);
+                return {gen, idx, r.image, r.logicalSize, r.error};
+            }
+            if (lang == "function-plot") {
+                const auto r = FunctionPlotRenderer::render(text, available, false, scale * 2.0, zoom);
+                return {gen, idx, r.image, r.logicalSize, r.error};
+            }
+            if (lang == "flow" || lang == "flowchart") {
+                const auto r = FlowchartRenderer::render(text, scale * 2.0, zoom);
+                return {gen, idx, r.image, r.logicalSize, r.error};
+            }
+            const auto r = WaveDromRenderer::render(text, scale * 2.0, zoom);
+            return {gen, idx, r.image, r.logicalSize, r.error};
+        }));
         return;
     }
     if (localGraphviz) {
@@ -793,6 +824,25 @@ void InplacePreview::renderNext() {
         return;
     }
     rendered(generation_, next_, {}, 0, 0, QCoreApplication::translate("InplacePreview", "当前图表引擎未安装或暂不支持：%1").arg(request.language));
+}
+
+void InplacePreview::renderedImage(int generation, int index, const QImage &img, const QSize &logicalSize, const QString &error) {
+    if (generation != runningGeneration_ || index != runningIndex_ || generation < 0) return;
+    runningGeneration_ = -1;
+    cancelRender_ = {};
+    if (generation == generation_ && index < requests_.size()) {
+        Image image{QPixmap::fromImage(img), logicalSize};
+        if (!image.pixmap.isNull() && logicalSize.width() > 0 && logicalSize.height() > 0) {
+            attach(index, image);
+            activeImages_.insert(requests_[index].key, image);
+            cacheImage(requests_[index].key, image);
+        } else if (!error.isEmpty()) {
+            qWarning().noquote() << QCoreApplication::translate("InplacePreview", "就地预览渲染失败（%1）：").arg(requests_[index].language) << error;
+        }
+        next_ = index + 1;
+        publishTimer_.start();
+    }
+    QTimer::singleShot(0, this, &InplacePreview::renderNext);
 }
 
 void InplacePreview::rendered(int generation, int index, const QString &png, int width, int height, const QString &error) {

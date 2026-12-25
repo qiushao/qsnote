@@ -803,14 +803,24 @@ end
     const int drawsBeforeDrag = reader->diagramDrawCount();
     QElapsedTimer dragTimer;
     dragTimer.start();
+    qint64 maxStepMs = 0;
     for (int step = 0; step < 40; ++step) {
+        QElapsedTimer stepTimer;
+        stepTimer.start();
         preview.resize(1100 - step * 4, 760);
         QCoreApplication::processEvents();
+        maxStepMs = qMax(maxStepMs, stepTimer.elapsed());
     }
     const qint64 dragMs = dragTimer.elapsed();
     const int drawsDuringDrag = reader->diagramDrawCount() - drawsBeforeDrag;
+    QElapsedTimer settleTimer;
+    settleTimer.start();
     waitForEvents(100);
+    const qint64 settleMs = settleTimer.elapsed();
     const int drawsAfterSettle = reader->diagramDrawCount() - drawsBeforeDrag;
+    printf("PROFILE drag40=%lldms maxStep=%lldms settle=%lldms drawsMid=%d drawsFinal=%d decorations=%lld blocks=%d\n",
+           dragMs, maxStepMs, settleMs, drawsDuringDrag, drawsAfterSettle,
+           static_cast<long long>(reader->decorations.size()), reader->document()->blockCount());
     if (drawsDuringDrag > 2) {
         qFatal("Continuous resize triggered too many diagram redraws mid-drag: %d (dragMs=%lld)", drawsDuringDrag, dragMs);
     }

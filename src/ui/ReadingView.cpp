@@ -40,6 +40,7 @@
 #include <QScopedValueRollback>
 #include <QScrollBar>
 #include <QSettings>
+#include <QtConcurrentRun>
 #include <QTextBlock>
 #include <QTextFrame>
 #include <QTextObjectInterface>
@@ -293,6 +294,8 @@ static void paintCodePanel(QPainter &painter, const QRectF &rect, qreal header, 
 ReadingView::ReadingView(QWidget *parent) : QTextEdit(parent) {
     setFrameShape(QFrame::NoFrame);
     setReadOnly(true);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    setLineWrapMode(QTextEdit::FixedPixelWidth);
     document()->documentLayout()->registerHandler(inlineMathObjectType, new InlineMathObject(this));
     folding_ = QSettings().value("reader/headingFolding", false).toBool();
     mapAnimation_.setEasingCurve(QEasingCurve::InOutCubic);
@@ -317,6 +320,25 @@ ReadingView::ReadingView(QWidget *parent) : QTextEdit(parent) {
         if (viewport()->width() != layoutWidth_) reflow();
         if (anchoredLine_ >= 0) scrollToLine(anchoredLine_, centered_);
     });
+    connect(&asyncDiagramWatcher_, &QFutureWatcher<AsyncDiagramBatch>::finished, this, [this] {
+        if (rendering_ || source_.isEmpty()) return;
+        const auto batch = asyncDiagramWatcher_.result();
+        if (batch.generation != asyncDiagramGen_ || batch.items.isEmpty()) return;
+        for (const auto &out : batch.items) {
+            ++diagramDrawCount_;
+            diagramCache_.insert(out.cacheKey, out.result);
+            if (!out.sourceKey.isEmpty() && out.result.error.isEmpty() && !out.result.image.isNull()) {
+                lastDiagramBySource_.insert(out.sourceKey, out.result);
+            }
+        }
+        if (!isVisible()) {
+            pendingReflow_ = true;
+        } else if (!resizeTimer_.isActive()) {
+            QScopedValueRollback guard(layingOut_, true);
+            reflow();
+            if (anchoredLine_ >= 0) scrollToLine(anchoredLine_, centered_);
+        }
+    });
     scrollTimer_.setSingleShot(true);
     connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
         if (layingOut_) return;
@@ -328,11 +350,15 @@ ReadingView::ReadingView(QWidget *parent) : QTextEdit(parent) {
 }
 
 ReadingView::~ReadingView() {
+    asyncDiagramWatcher_.disconnect(this);
     cancelGraphics();
+    if (asyncDiagramWatcher_.isRunning()) asyncDiagramWatcher_.waitForFinished();
 }
 
 void ReadingView::cancelGraphics() {
     ++renderGeneration_;
+    ++asyncDiagramGen_;
+    if (asyncCancel_) asyncCancel_->store(true, std::memory_order_relaxed);
     rendering_ = false;
     plantUmlPending_.clear();
     graphvizPending_.clear();
@@ -392,6 +418,7 @@ void ReadingView::setSource(const QString &source, const QString &directory, boo
         interactivePlots_.clear();
         topBlocks_.clear();
         diagramCache_.clear();
+        lastDiagramBySource_.clear();
         localImageCache_.clear();
         svgRenderers_.clear();
         frontMatterExpanded_ = false;
@@ -633,7 +660,7 @@ void ReadingView::resizeEvent(QResizeEvent *event) {
         if (!isVisible()) {
             pendingReflow_ = true;
         } else {
-            resizeTimer_.start();
+            resizeTimer_.start(QApplication::mouseButtons() != Qt::NoButton ? 120 : 32);
         }
         return;
     }
@@ -660,11 +687,17 @@ void ReadingView::paintEvent(QPaintEvent *event) {
     const QColor kbdBg(Theme::isDark() ? "#2d333b" : "#f6f8fa");
     const QColor kbdBorder(Theme::isDark() ? "#545d68" : "#d0d7de");
     const qreal scale = devicePixelRatioF();
+    const qreal visibleTop = verticalScrollBar()->value() - 40.0;
+    const qreal visibleBottom = verticalScrollBar()->value() + viewport()->height() + 40.0;
     auto snap = [scale](qreal value) { return qRound(value * scale) / scale; };
     for (auto [start, end, underline, isKbd] : decorations) {
         const auto block = document()->findBlock(start);
         if (!block.isVisible()) continue;
-        const auto origin = document()->documentLayout()->blockBoundingRect(block).topLeft();
+        const auto blockRect = document()->documentLayout()->blockBoundingRect(block);
+        if (blockRect.top() > visibleBottom) continue;
+        const auto blkHeight = block.layout() ? block.layout()->lineCount() * block.blockFormat().lineHeight() : blockRect.height();
+        if (qMax(blockRect.bottom(), blockRect.top() + blkHeight) < visibleTop) continue;
+        const auto origin = blockRect.topLeft();
         start -= block.position();
         end -= block.position();
         auto *layout = block.layout();
@@ -711,9 +744,21 @@ void ReadingView::paintEvent(QPaintEvent *event) {
     }
     painter.setRenderHint(QPainter::Antialiasing, false);
     const QColor border(Theme::isDark() ? "#485463" : "#e3e5e8");
-    const qreal visibleTop = verticalScrollBar()->value() - 40.0;
-    const qreal visibleBottom = verticalScrollBar()->value() + viewport()->height() + 40.0;
-    for (auto block = document()->begin(); block.isValid(); block = block.next()) {
+    const qreal searchTop = visibleTop - maxBlockExtent_;
+    QTextBlock startBlock = document()->begin();
+    const int totalBlocks = document()->blockCount();
+    if (totalBlocks > 64 && searchTop > 0.0 && collapsed_.isEmpty()) {
+        int lo = 0;
+        int hi = totalBlocks - 1;
+        while (lo < hi) {
+            const int mid = lo + (hi - lo) / 2;
+            const auto blk = document()->findBlockByNumber(mid);
+            if (document()->documentLayout()->blockBoundingRect(blk).top() < searchTop) lo = mid + 1;
+            else hi = mid;
+        }
+        startBlock = document()->findBlockByNumber(qMax(0, lo - 1));
+    }
+    for (auto block = startBlock; block.isValid(); block = block.next()) {
         if (!block.isVisible()) continue;
         const auto style = block.blockFormat();
         const auto rect = document()->documentLayout()->blockBoundingRect(block);
@@ -1068,6 +1113,8 @@ struct ArticleRenderState {
     const QHash<QString, ReadingView::GraphicResult> &graphviz;
     const QList<ReadingView::GraphicResult> &pyplot;
     QHash<QString, ReadingView::GraphicResult> &diagramCache;
+    QHash<QString, ReadingView::GraphicResult> &lastDiagramBySource;
+    QList<ReadingView::AsyncDiagramJob> *asyncJobs = nullptr;
     QHash<QString, QPair<QString, QImage>> &imageCache;
     QHash<QString, QByteArray> &diagrams;
     const QHash<QString, ReadingView::InteractivePlot> &prevInteractive;
@@ -1416,6 +1463,10 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                          QString::number(qRound(widthKey)),
                          QString::number(state.view.devicePixelRatioF(), 'f', 2), node.text);
             };
+            auto sourceOnlyKey = [&] {
+                return QStringLiteral("%1\x1f%2\x1f%3")
+                    .arg(node.language, Theme::isDark() ? QStringLiteral("d") : QStringLiteral("l"), node.text);
+            };
             ReadingView::GraphicResult diagramEntry;
             if (plantUmlBlock) {
                 diagramEntry = state.plantUml.value(node.text);
@@ -1426,25 +1477,35 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 diagramEntry = state.graphviz.value(key);
             } else if (layerArchBlock) {
                 const auto key = syncCacheKey(available);
+                const auto srcKey = sourceOnlyKey();
                 const auto cached = state.diagramCache.constFind(key);
                 if (cached != state.diagramCache.cend()) {
                     diagramEntry = cached.value();
+                } else if (state.asyncJobs && state.lastDiagramBySource.contains(srcKey)) {
+                    diagramEntry = state.lastDiagramBySource.value(srcKey);
+                    state.asyncJobs->append({ReadingView::AsyncDiagramJob::Kind::LayerArch, key, srcKey, node.text, available, 1.0});
                 } else {
                     ++state.diagramDrawCount;
                     const auto arch = LayerArchRenderer::render(node.text, available, 2.0, 1.0);
                     diagramEntry = {arch.png, arch.image, arch.error, arch.naturalSize};
                     state.diagramCache.insert(key, diagramEntry);
+                    if (arch.error.isEmpty() && !arch.image.isNull()) state.lastDiagramBySource.insert(srcKey, diagramEntry);
                 }
             } else if (simplePlotBlock) {
                 const auto key = syncCacheKey(available);
+                const auto srcKey = sourceOnlyKey();
                 const auto cached = state.diagramCache.constFind(key);
                 if (cached != state.diagramCache.cend()) {
                     diagramEntry = cached.value();
+                } else if (state.asyncJobs && state.lastDiagramBySource.contains(srcKey)) {
+                    diagramEntry = state.lastDiagramBySource.value(srcKey);
+                    state.asyncJobs->append({ReadingView::AsyncDiagramJob::Kind::SimplePlot, key, srcKey, node.text, available, 1.0});
                 } else {
                     ++state.diagramDrawCount;
                     const auto plot = PlotRenderer::renderSimplePlot(node.text, available, 2.0, 1.0);
                     diagramEntry = {plot.png, plot.image, plot.error, plot.naturalSize};
                     state.diagramCache.insert(key, diagramEntry);
+                    if (plot.error.isEmpty() && !plot.image.isNull()) state.lastDiagramBySource.insert(srcKey, diagramEntry);
                 }
             } else if (functionPlotBlock) {
                 const auto diagId = QStringLiteral("diagram-%1").arg(diagramIndex);
@@ -1452,12 +1513,19 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 const FunctionPlotRenderer::InteractiveState *prevState =
                     (prevIt != state.prevInteractive.cend() && prevIt->source == node.text) ? &prevIt->state : nullptr;
                 const auto key = syncCacheKey(available);
+                const auto srcKey = sourceOnlyKey();
                 const auto cached = !prevState ? state.diagramCache.constFind(key) : state.diagramCache.cend();
                 if (cached != state.diagramCache.cend() && !prevState) {
                     diagramEntry = cached.value();
                     if (diagramEntry.interactivePlot) {
                         state.interactivePlots.insert(diagId, *diagramEntry.interactivePlot);
                     }
+                } else if (!prevState && state.asyncJobs && state.lastDiagramBySource.contains(srcKey)) {
+                    diagramEntry = state.lastDiagramBySource.value(srcKey);
+                    if (diagramEntry.interactivePlot) {
+                        state.interactivePlots.insert(diagId, *diagramEntry.interactivePlot);
+                    }
+                    state.asyncJobs->append({ReadingView::AsyncDiagramJob::Kind::FunctionPlot, key, srcKey, node.text, available, 1.0});
                 } else {
                     ++state.diagramDrawCount;
                     const auto plot = FunctionPlotRenderer::render(node.text, available, true, 2.0, 1.0, prevState);
@@ -1468,7 +1536,10 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                         state.interactivePlots.insert(diagId, ip);
                         diagramEntry.interactivePlot = std::move(ip);
                     }
-                    if (!prevState) state.diagramCache.insert(key, diagramEntry);
+                    if (!prevState) {
+                        state.diagramCache.insert(key, diagramEntry);
+                        if (plot.error.isEmpty() && !plot.image.isNull()) state.lastDiagramBySource.insert(srcKey, diagramEntry);
+                    }
                 }
             } else if (flowchartBlock) {
                 const auto key = syncCacheKey(0);
@@ -1495,12 +1566,19 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
             } else if (mermaidBlock) {
                 const qreal dpr = state.view.devicePixelRatioF();
                 const qreal bodyWidth = qRound((qCeil(state.view.width() * dpr) - qFloor((state.view.width() - state.viewportWidth) * dpr)) / dpr);
-                const bool widthDependent = node.text.trimmed().startsWith("gantt")
-                    || node.text.trimmed().startsWith("xychart");
+                const bool isGantt = node.text.trimmed().startsWith("gantt");
+                const bool isXY = node.text.trimmed().startsWith("xychart");
+                const bool widthDependent = isGantt || isXY;
                 const auto key = syncCacheKey(widthDependent ? bodyWidth : 0);
+                const auto srcKey = sourceOnlyKey();
                 const auto cached = state.diagramCache.constFind(key);
                 if (cached != state.diagramCache.cend()) {
                     diagramEntry = cached.value();
+                } else if (widthDependent && state.asyncJobs && state.lastDiagramBySource.contains(srcKey)) {
+                    diagramEntry = state.lastDiagramBySource.value(srcKey);
+                    state.asyncJobs->append({isGantt ? ReadingView::AsyncDiagramJob::Kind::MermaidGantt
+                                                     : ReadingView::AsyncDiagramJob::Kind::MermaidXYChart,
+                                             key, srcKey, node.text, bodyWidth, dpr});
                 } else {
                     ++state.diagramDrawCount;
                     QImage image;
@@ -1528,6 +1606,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                     if (!image.isNull()) {
                         diagramEntry = {{}, image, {}, natural};
                         state.diagramCache.insert(key, diagramEntry);
+                        if (widthDependent) state.lastDiagramBySource.insert(srcKey, diagramEntry);
                     } else {
                         diagramEntry = {{}, {}, QCoreApplication::translate("ReadingView", "暂不支持此 Mermaid 语法或图表存在语法错误。"), {}};
                     }
@@ -2197,7 +2276,7 @@ bool ReadingView::tryIncrementalPatch(const ParsedArticle &article, const Render
 
     ArticleRenderState state{*this, source_, article, lineStarts, dir, style.viewportWidth, padding, style.contentWidth,
                              font, style.lineHeight, folding_, frontMatterExpanded_, plantUml_, graphviz_, pyplotResults_,
-                             diagramCache_, imageCache, diagrams_, prevInteractive, interactivePlots_, diagramDrawCount_,
+                             diagramCache_, lastDiagramBySource_, nullptr, imageCache, diagrams_, prevInteractive, interactivePlots_, diagramDrawCount_,
                              {}, prevTop.endMargin, prevTop.endHeading, prevTop.endSingleBreak, false, prevTop.endList};
 
     QList<TopBlock> replacement;
@@ -2342,9 +2421,12 @@ void ReadingView::reflow() {
     for (auto it = localImageCache_.cbegin(); it != localImageCache_.cend(); ++it) {
         imageCache.insert(it.key(), {it.value().version, it.value().image});
     }
+    QList<AsyncDiagramJob> asyncJobs;
     // A vertical scrollbar can change the available width after the first layout.
     for (int pass = 0; pass < 2; ++pass) {
         layoutWidth_ = viewport()->width();
+        setLineWrapColumnOrWidth(layoutWidth_);
+        asyncJobs.clear();
         const auto prevInteractive = interactivePlots_;
         interactivePlots_.clear();
         clear();
@@ -2376,7 +2458,7 @@ void ReadingView::reflow() {
 
         ArticleRenderState state{*this, source_, article, lineStarts, dir, layoutWidth_, padding, maxWidth,
                                  font, spacing, folding_, frontMatterExpanded_, plantUml_, graphviz_, pyplotResults_,
-                                 diagramCache_, imageCache, diagrams_, prevInteractive, interactivePlots_, diagramDrawCount_,
+                                 diagramCache_, lastDiagramBySource_, &asyncJobs, imageCache, diagrams_, prevInteractive, interactivePlots_, diagramDrawCount_,
                                  frame, 0, false, false, true, -1};
 
         if (!article.nodes.isEmpty()) {
@@ -2551,6 +2633,17 @@ void ReadingView::reflow() {
         if (line.textStart() == start) line.setPosition(line.position() + QPointF(4, 0));
     }
     rebuildPoints();
+    maxBlockExtent_ = 200.0;
+    for (auto block = document()->begin(); block.isValid(); block = block.next()) {
+        if (!block.isVisible()) continue;
+        const auto style = block.blockFormat();
+        qreal ext = block.layout() ? block.layout()->lineCount() * style.lineHeight() : 0.0;
+        if (style.hasProperty(CodeHeight)) ext = qMax(ext, style.doubleProperty(CodeHeight));
+        if (style.hasProperty(RawCodeHeight)) ext = qMax(ext, style.doubleProperty(RawCodeHeight));
+        if (style.hasProperty(FigureRect)) ext = qMax(ext, style.property(FigureRect).toRectF().bottom());
+        if (style.hasProperty(AlertBgColor)) ext = qMax(ext, 600.0);
+        if (ext > maxBlockExtent_) maxBlockExtent_ = ext;
+    }
     auto cursor = textCursor();
     const int end = document()->characterCount() - 1;
     cursor.setPosition(qMin(anchor, end));
@@ -2558,6 +2651,59 @@ void ReadingView::reflow() {
     setTextCursor(cursor);
     verticalScrollBar()->setValue(scroll);
     viewport()->setMouseTracking(!interactivePlots_.isEmpty() || !maps_.isEmpty());
+    if (!asyncJobs.isEmpty()) {
+        ++asyncDiagramGen_;
+        if (asyncCancel_) asyncCancel_->store(true, std::memory_order_relaxed);
+        auto cancel = std::make_shared<std::atomic_bool>(false);
+        asyncCancel_ = cancel;
+        const int gen = asyncDiagramGen_;
+        asyncDiagramWatcher_.setFuture(QtConcurrent::run([gen, cancel, jobs = std::move(asyncJobs)]() -> ReadingView::AsyncDiagramBatch {
+            QList<ReadingView::AsyncDiagramOutput> results;
+            results.reserve(jobs.size());
+            for (const auto &job : jobs) {
+                if (cancel->load(std::memory_order_relaxed)) return {gen, {}};
+                ReadingView::GraphicResult res;
+                switch (job.kind) {
+                case ReadingView::AsyncDiagramJob::Kind::LayerArch: {
+                    const auto arch = LayerArchRenderer::render(job.text, job.width, 2.0, 1.0);
+                    res = {arch.png, arch.image, arch.error, arch.naturalSize};
+                    break;
+                }
+                case ReadingView::AsyncDiagramJob::Kind::SimplePlot: {
+                    const auto plot = PlotRenderer::renderSimplePlot(job.text, job.width, 2.0, 1.0);
+                    res = {plot.png, plot.image, plot.error, plot.naturalSize};
+                    break;
+                }
+                case ReadingView::AsyncDiagramJob::Kind::FunctionPlot: {
+                    const auto plot = FunctionPlotRenderer::render(job.text, job.width, true, 2.0, 1.0, nullptr);
+                    res = {plot.png, plot.image, plot.error, plot.naturalSize, {}};
+                    if (plot.error.isEmpty() && !plot.image.isNull() && plot.interactive) {
+                        res.interactivePlot = ReadingView::InteractivePlot{
+                            job.text, job.width, plot.plotArea, plot.naturalSize,
+                            plot.xLog, plot.yLog, plot.xInvert, plot.yInvert, plot.state, plot.image};
+                    }
+                    break;
+                }
+                case ReadingView::AsyncDiagramJob::Kind::MermaidGantt: {
+                    if (const MermaidGanttRenderer gantt(job.text, MermaidGanttRenderer::Target::Reading,
+                                                         static_cast<int>(job.width), job.dpr); gantt.isValid()) {
+                        res = {{}, gantt.snapshot(), {}, gantt.viewSize()};
+                    }
+                    break;
+                }
+                case ReadingView::AsyncDiagramJob::Kind::MermaidXYChart: {
+                    if (const MermaidXYChartRenderer xy(job.text, MermaidXYChartRenderer::Target::Reading,
+                                                        job.width, job.dpr); xy.isValid()) {
+                        res = {{}, xy.snapshot(), {}, xy.viewSize()};
+                    }
+                    break;
+                }
+                }
+                results.append({job.cacheKey, job.sourceKey, std::move(res)});
+            }
+            return {gen, std::move(results)};
+        }));
+    }
 }
 
 int ReadingView::positionForLine(int line) const {

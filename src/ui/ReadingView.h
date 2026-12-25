@@ -3,6 +3,7 @@
 #include "core/ArticleParser.h"
 #include "core/FunctionPlotRenderer.h"
 #include "core/MarkmapRenderer.h"
+#include <QFutureWatcher>
 #include <QHash>
 #include <QImage>
 #include <QPointer>
@@ -11,6 +12,7 @@
 #include <QTextEdit>
 #include <QTimer>
 #include <QTimeLine>
+#include <atomic>
 #include <memory>
 #include <optional>
 
@@ -81,6 +83,24 @@ public:
         QString error;
         QSizeF displaySize;
         std::optional<InteractivePlot> interactivePlot;
+    };
+    struct AsyncDiagramJob {
+        enum class Kind { LayerArch, SimplePlot, FunctionPlot, MermaidGantt, MermaidXYChart };
+        Kind kind = Kind::LayerArch;
+        QString cacheKey;
+        QString sourceKey;
+        QString text;
+        qreal width = 680.0;
+        qreal dpr = 1.0;
+    };
+    struct AsyncDiagramOutput {
+        QString cacheKey;
+        QString sourceKey;
+        GraphicResult result;
+    };
+    struct AsyncDiagramBatch {
+        int generation = 0;
+        QList<AsyncDiagramOutput> items;
     };
     struct TopBlock {
         QString fingerprint;
@@ -172,6 +192,11 @@ private:
     QHash<QString, GraphicResult> graphviz_;
     QList<GraphicResult> pyplotResults_;
     QHash<QString, GraphicResult> diagramCache_;
+    QHash<QString, GraphicResult> lastDiagramBySource_;
+    QFutureWatcher<AsyncDiagramBatch> asyncDiagramWatcher_;
+    std::shared_ptr<std::atomic_bool> asyncCancel_;
+    int asyncDiagramGen_ = 0;
+    qreal maxBlockExtent_ = 200.0;
     QHash<QString, CachedImage> localImageCache_;
     mutable QHash<QByteArray, std::shared_ptr<QSvgRenderer>> svgRenderers_;
     QHash<QString, QByteArray> diagrams_;

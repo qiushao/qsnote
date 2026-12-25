@@ -3,6 +3,7 @@
 #include "UiStyle.h"
 #include "core/BookArchive.h"
 
+#include <QApplication>
 #include <QByteArray>
 #include <QConicalGradient>
 #include <QFontMetricsF>
@@ -399,7 +400,7 @@ void LiteHtmlWidget::resizeEvent(QResizeEvent *event) {
         verticalScrollBar()->setRange(0, qMax(0, qCeil(docH - vh)));
         return;
     }
-    resizeTimer_.start();
+    resizeTimer_.start(QApplication::mouseButtons() != Qt::NoButton ? 120 : 32);
 }
 
 void LiteHtmlWidget::showEvent(QShowEvent *event) {

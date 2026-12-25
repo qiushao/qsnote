@@ -2,11 +2,14 @@
 #define QSNOTE_INPLACEPREVIEW_H
 
 #include <QCache>
+#include <QFutureWatcher>
 #include <QHash>
 #include <QJsonObject>
 #include <QObject>
 #include <QTimer>
+#include <atomic>
 #include <functional>
+#include <memory>
 #include <vtextedit/preview.h>
 #include <vtextedit/previewmgr.h>
 
@@ -16,6 +19,7 @@ class InplacePreview : public QObject {
     Q_OBJECT
 public:
     explicit InplacePreview(MarkdownEditor *editor, bool webHighlighter = false);
+    ~InplacePreview() override;
     void setRenderingActive(bool active, bool split);
     void refresh();
     void setPyplotContext(const QString &root, const QString &directory);
@@ -33,6 +37,7 @@ public:
 
 public slots:
     void rendered(int generation, int index, const QString &png, int width, int height, const QString &error);
+    void renderedImage(int generation, int index, const QImage &img, const QSize &logicalSize, const QString &error);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -54,6 +59,13 @@ private:
         QPixmap pixmap;
         QSize size;
     };
+    struct AsyncCardResult {
+        int generation = -1;
+        int index = -1;
+        QImage image;
+        QSize logicalSize;
+        QString error;
+    };
     [[nodiscard]] Image codeCard(const Request &request) const;
     [[nodiscard]] Image metadataCard() const;
     [[nodiscard]] Image diagramCard(const Request &request) const;
@@ -69,6 +81,8 @@ private:
     QString notebookRoot_;
     QString directory_;
     std::function<void()> cancelRender_;
+    QFutureWatcher<AsyncCardResult> asyncWatcher_;
+    std::shared_ptr<std::atomic_bool> asyncCancel_;
     MarkdownEditor *editor_;
     QTimer renderTimer_;
     QTimer publishTimer_;
