@@ -2809,7 +2809,7 @@ bool ReadingView::tryIncrementalPatch(const ParsedArticle &article, const Render
 
     int oldEnd = oldN - suffix;
     int newEnd = newN - suffix;
-    if (prefix == 0) return false;
+    if (prefix == oldN && newN > oldN) --prefix;
     if (oldEnd - prefix > oldN / 2 || newEnd - prefix > newN / 2) return false;
 
     QScopedValueRollback guard(layingOut_, true);
@@ -2836,7 +2836,8 @@ bool ReadingView::tryIncrementalPatch(const ParsedArticle &article, const Render
     int padding = width() <= 500 ? 16 : 20;
     if (style.contentWidth > 0) padding = qMax(padding, (style.viewportWidth - style.contentWidth) / 2);
 
-    const auto &prevTop = topBlocks_.at(prefix - 1);
+    const TopBlock initial;
+    const auto &prevTop = prefix ? topBlocks_.at(prefix - 1) : initial;
     const int oldFirstDocBlock = topBlocks_.at(prefix).firstBlockNum;
     const int oldLastDocBlockExcl = (oldEnd < oldN) ? topBlocks_.at(oldEnd).firstBlockNum : document()->blockCount();
     const qreal oldTailExtra = topBlocks_.at(oldEnd - 1).endExtra;
@@ -2851,16 +2852,17 @@ bool ReadingView::tryIncrementalPatch(const ParsedArticle &article, const Render
                              font, style.lineHeight, folding_, frontMatterExpanded_, plantUml_, graphviz_, pyplotResults_,
                              pendingPlantUmlKeys_, pendingGraphvizKeys_, pendingPyplotIndices_,
                              diagramCache_, lastDiagramBySource_, syntaxCache_, inlineMathCache_, nullptr, imageCache, diagrams_, prevInteractive, interactivePlots_, diagramDrawCount_,
-                             {}, prevTop.endMargin, prevTop.endHeading, prevTop.endSingleBreak, false, prevTop.endList};
+                             document()->rootFrame()->frameFormat(), prevTop.endMargin, prevTop.endHeading, prevTop.endSingleBreak, prefix == 0, prevTop.endList};
 
     QList<TopBlock> replacement;
     replacement.reserve(newEnd - prefix);
 
-    const auto anchorDocBlock = document()->findBlockByNumber(oldFirstDocBlock - 1);
-    if (!anchorDocBlock.isValid()) return false;
+    // At the start of the document reuse the first block, just as full reflow does.
+    const auto firstChanged = document()->findBlockByNumber(oldFirstDocBlock);
+    if (!firstChanged.isValid() || (prefix > 0 && firstChanged.position() == 0)) return false;
     QTextCursor editCursor(document());
     editCursor.beginEditBlock();
-    const int posStart = anchorDocBlock.position() + anchorDocBlock.length() - 1;
+    const int posStart = prefix ? firstChanged.position() - 1 : 0;
     if (oldLastDocBlockExcl > oldFirstDocBlock) {
         const auto lastRemoved = document()->findBlockByNumber(oldLastDocBlockExcl - 1);
         const int posEnd = lastRemoved.position() + lastRemoved.length() - 1;

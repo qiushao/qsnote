@@ -473,6 +473,8 @@ private:
   bool m_concealTimerPending = false;
   bool m_concealGeometryChanged = false;
 
+  friend class VMarkdownEditor;
+  bool m_applyingConfig = false;
   bool m_livePreviewEnabled = false;
   QHash<int, md::LivePreviewBlockDecor> m_liveBlockDecors;
   QHash<int, QVector<LiveFormatSpec>> m_liveBlockFormats;

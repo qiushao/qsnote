@@ -1917,6 +1917,9 @@ QRectF TextDocumentLayout::blockBoundingRect(const QTextBlock &p_block) const {
 }
 
 void TextDocumentLayout::documentChanged(int p_from, int p_charsRemoved, int p_charsAdded) {
+  if (m_applyingConfig && p_charsRemoved == p_charsAdded && document()->blockCount() == m_blockCount) {
+    return;
+  }
   PassGuard pass(this);
 
   QTextDocument *doc = document();
@@ -2873,6 +2876,7 @@ void TextDocumentLayout::drawPreviewMarker(QPainter *p_painter, const QTextBlock
 }
 
 void TextDocumentLayout::relayout() {
+  if (m_applyingConfig) return;
   PassGuard pass(this);
 
   QTextDocument *doc = document();
@@ -2896,6 +2900,7 @@ void TextDocumentLayout::relayout() {
 }
 
 void TextDocumentLayout::relayout(const OrderedIntSet &p_blocks) {
+  if (m_applyingConfig) return;
   PassGuard pass(this);
 
   if (p_blocks.isEmpty()) {

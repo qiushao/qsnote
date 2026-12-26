@@ -2276,21 +2276,28 @@ void VMarkdownEditor::setConfig(const QSharedPointer<MarkdownEditorConfig> &p_co
   m_config = p_config;
   m_config->fillDefaultTheme();
 
-  VTextEditor::setConfig(p_config->m_textEditorConfig);
+  // Font, spacing and syntax changes invalidate many of the same blocks.
+  // Apply all formats first, then measure the document once.
+  auto *layout = documentLayout();
+  {
+    QScopedValueRollback<bool> guard(layout->m_applyingConfig, true);
+    VTextEditor::setConfig(p_config->m_textEditorConfig);
 
-  // The base VTextEditor::updateFromConfig only re-applies the syntax theme to a
-  // SyntaxHighlighter; the MarkdownHighlighter is not one, so its styles stay
-  // locked to the theme set at construction. Re-apply the new theme explicitly
-  // and rehighlight so a theme switch refreshes editor colors.
-  if (m_ksyntaxCodeBlockHighlighter) {
-    m_ksyntaxCodeBlockHighlighter->setTheme(p_config->m_textEditorConfig->m_syntaxTheme);
-  }
-  if (auto *hl = getHighlighter()) {
-    hl->setTheme(theme());
-    hl->rehighlight();
-  }
+    // The base VTextEditor::updateFromConfig only re-applies the syntax theme to a
+    // SyntaxHighlighter; the MarkdownHighlighter is not one, so its styles stay
+    // locked to the theme set at construction. Re-apply the new theme explicitly
+    // and rehighlight so a theme switch refreshes editor colors.
+    if (m_ksyntaxCodeBlockHighlighter) {
+      m_ksyntaxCodeBlockHighlighter->setTheme(p_config->m_textEditorConfig->m_syntaxTheme);
+    }
+    if (auto *hl = getHighlighter()) {
+      hl->setTheme(theme());
+      hl->rehighlight();
+    }
 
-  updateFromConfig();
+    updateFromConfig();
+  }
+  layout->relayout();
 }
 
 void VMarkdownEditor::updateFromConfig() {
