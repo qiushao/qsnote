@@ -1,5 +1,5 @@
 QWidget { font-family: "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif; font-size: 14px; color: @text; }
-QMainWindow, QDialog, QWidget#center, QWidget#emptyState, QWidget#todoListPage { background: @window; }
+QMainWindow, QDialog, QWidget#center, QWidget#emptyState, QWidget#todoListPage, QWidget#preview { background: @window; }
 QWidget#header, QWidget#toolbar, QWidget#dialogBar { background: @surface; border-bottom: 1px solid @border; }
 QWidget#leftPanel { background: @panel; }
 QWidget#rightPanel, QWidget#tabStrip, QWidget#metadata { background: @panelAlt; }
@@ -89,6 +89,8 @@ QPushButton#noteTabClose, QPushButton#searchResultTabClose, QPushButton#searchRe
 QWidget#searchResultsTitleBar { background: @surface; border-bottom: 1px solid @border; }
 QLabel#searchResultsTitle { font-size: 13px; font-weight: 600; color: @textSecondary; }
 QTextEdit#editor, QTextEdit#inactiveEditor { border: none; background: @window; padding: 8px 12px; selection-background-color: @accentSoft; }
+QTextEdit#readingView { border: none; background: @window; color: @text; selection-background-color: @accentSoft; selection-color: @text; }
+QPlainTextEdit#plainTextEditor { border: none; background: @window; color: @text; selection-background-color: @accentSoft; selection-color: @text; }
 QTextBrowser { border: none; background: @surface; padding: 20px 24px; selection-background-color: @accentSoft; }
 QScrollBar:vertical { background: transparent; width: 8px; margin: 0; }
 QScrollBar:horizontal { background: transparent; height: 8px; margin: 0; }

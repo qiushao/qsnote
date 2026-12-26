@@ -35,6 +35,7 @@ enum BlockProperty {
     FigureTag,
     DiagramId,
     DiagramSize,
+    DiagramLightBackdrop,
     RawCodeStart,
     TableGrid,
     TableHeader,

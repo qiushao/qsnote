@@ -1030,7 +1030,7 @@ void EditorWorkspace::activatePlainText(const QString &id) {
                 QMessageBox::warning(this, QCoreApplication::translate("MainWindow", "无法保存笔记"), error);
             }, Qt::QueuedConnection);
         } else {
-            auto *highlighter = new SourceHighlighter(editor->document(), note->path, editor->palette().color(QPalette::Base).lightness() < 128);
+            auto *highlighter = new SourceHighlighter(editor->document(), note->path, Theme::isDark());
             connect(highlighter, &SourceHighlighter::outlineReady, this, [this, id] {
                 if (currentNoteId() == id && !outlineTimer_->isActive()) refreshOutline();
             });
@@ -1937,7 +1937,7 @@ void EditorWorkspace::removeDocuments(const QSet<QString> &ids) {
 void EditorWorkspace::reloadSettings() {
     for (auto *editor: std::as_const(textEditors_)) {
         if (auto *highlighter = editor->document()->findChild<SourceHighlighter *>()) {
-            highlighter->setDark(editor->palette().color(QPalette::Base).lightness() < 128);
+            highlighter->setDark(Theme::isDark());
         }
     }
     for (const auto &session: editorSessions_) {

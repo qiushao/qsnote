@@ -1,4 +1,5 @@
 #include "PlainTextEditor.h"
+#include "Theme.h"
 #include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QFontInfo>
@@ -30,7 +31,12 @@ void PlainTextEditor::resizeEvent(QResizeEvent *event) {
 
 void PlainTextEditor::changeEvent(QEvent *event) {
     QPlainTextEdit::changeEvent(event);
-    if (event->type() == QEvent::FontChange) updateLineNumberArea();
+    if (event->type() == QEvent::FontChange) {
+        updateLineNumberArea();
+    } else if (event->type() == QEvent::StyleChange || event->type() == QEvent::PaletteChange) {
+        highlightCurrentLine();
+        lineNumberArea_->update();
+    }
 }
 
 void PlainTextEditor::wheelEvent(QWheelEvent *event) {
@@ -65,8 +71,8 @@ void PlainTextEditor::contextMenuEvent(QContextMenuEvent *event) {
 bool PlainTextEditor::eventFilter(QObject *watched, QEvent *event) {
     if (watched != lineNumberArea_ || event->type() != QEvent::Paint) return QPlainTextEdit::eventFilter(watched, event);
     QPainter painter(lineNumberArea_);
-    painter.fillRect(lineNumberArea_->rect(), palette().color(QPalette::AlternateBase));
-    painter.setPen(palette().color(QPalette::PlaceholderText));
+    painter.fillRect(lineNumberArea_->rect(), Theme::color("panel"));
+    painter.setPen(Theme::color("textDim"));
     painter.setFont(font());
     auto block = firstVisibleBlock();
     qreal top = blockBoundingGeometry(block).translated(contentOffset()).top();
@@ -83,7 +89,7 @@ bool PlainTextEditor::eventFilter(QObject *watched, QEvent *event) {
 
 void PlainTextEditor::highlightCurrentLine() {
     QTextEdit::ExtraSelection selection;
-    selection.format.setBackground(QColor(245, 247, 250));
+    selection.format.setBackground(Theme::color("hoverSoft"));
     selection.format.setProperty(QTextFormat::FullWidthSelection, true);
     selection.cursor = textCursor();
     selection.cursor.clearSelection();

@@ -194,8 +194,8 @@ static void padAfter(QTextCursor cursor) {
 
 class ImageViewer : public QAbstractButton {
 public:
-    ImageViewer(QWidget *parent, QImage image, const QSizeF &size, QByteArray svgData = {})
-        : QAbstractButton(parent), image_(std::move(image)), svgData_(std::move(svgData)), size_(size) {
+    ImageViewer(QWidget *parent, QImage image, const QSizeF &size, QByteArray svgData = {}, bool lightBackdrop = false)
+        : QAbstractButton(parent), image_(std::move(image)), svgData_(std::move(svgData)), size_(size), lightBackdrop_(lightBackdrop) {
         setGeometry(parent->rect());
         setAttribute(Qt::WA_DeleteOnClose);
         setCursor(Qt::PointingHandCursor);
@@ -215,7 +215,8 @@ protected:
         const auto scale = svgData_.isEmpty() ? qMin(1., fitScale) : qMin(fitScale, qMax(1., qMin(4., fitScale)));
         QRectF box(QPointF(), size_ * scale);
         box.moveCenter(QPointF(width() / 2., height() / 2. - 3.5));
-        painter.fillRect(box.adjusted(-10, -10, 10, 17), Theme::isDark() ? Qt::black : Qt::white);
+        const QColor backdrop = (Theme::isDark() && !lightBackdrop_) ? Theme::color("window") : QColor(lightBackdrop_ && Theme::isDark() ? "#f8fafc" : "#ffffff");
+        painter.fillRect(box.adjusted(-10, -10, 10, 17), backdrop);
         if (!svgData_.isEmpty()) {
             QSvgRenderer renderer(svgData_);
             if (renderer.isValid()) {
@@ -232,6 +233,7 @@ private:
     QImage image_;
     QByteArray svgData_;
     QSizeF size_;
+    bool lightBackdrop_ = false;
 };
 
 static QRectF copyRect(const QRectF &rect, const QFont &font, const QString &text, bool toolbar) {
@@ -298,6 +300,7 @@ static void paintCodePanel(QPainter &painter, const QRectF &rect, qreal header, 
 }
 
 ReadingView::ReadingView(QWidget *parent) : QTextEdit(parent) {
+    setObjectName("readingView");
     setFrameShape(QFrame::NoFrame);
     setReadOnly(true);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -723,7 +726,10 @@ QByteArray ReadingView::diagramPng(const QString &id) const {
 }
 
 void ReadingView::applyReaderSettings() {
-    if (points_.isEmpty() || rendering_) return;
+    if (points_.isEmpty() || rendering_) {
+        viewport()->update();
+        return;
+    }
     const int line = currentLine();
     reflow();
     scrollToLine(line, false);
@@ -773,6 +779,7 @@ static qreal codePanelBottom(const QTextBlock &block, const QTextBlockFormat &st
 
 void ReadingView::paintEvent(QPaintEvent *event) {
     QPainter painter(viewport());
+    painter.fillRect(event->rect(), Theme::color("window"));
     painter.translate(0, -verticalScrollBar()->value());
     painter.setFont(document()->defaultFont());
     painter.setRenderHint(QPainter::Antialiasing);
@@ -948,9 +955,19 @@ void ReadingView::paintEvent(QPaintEvent *event) {
                 painter.restore();
             }
         }
+        const auto paintDiagramBackdrop = [&](const QRectF &box) {
+            if (!Theme::isDark() || !style.boolProperty(DiagramLightBackdrop)) return;
+            painter.save();
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.setBrush(QColor("#f8fafc"));
+            painter.setPen(QPen(QColor("#30363d"), 1.0));
+            painter.drawRoundedRect(box.adjusted(-0.5, -0.5, 0.5, 0.5), 8.0, 8.0);
+            painter.restore();
+        };
         const auto map = maps_.constFind(style.stringProperty(DiagramId));
         if (map != maps_.cend()) {
             const auto box = style.property(FigureRect).toRectF().translated(rect.topLeft());
+            paintDiagramBackdrop(box);
             if (previousMap_ && map.key() == animatingMapId_) {
                 map->map.transitionFrom(*previousMap_, animatingToggle_, mapAnimation_.currentValue()).paintView(painter, box);
             } else {
@@ -958,6 +975,7 @@ void ReadingView::paintEvent(QPaintEvent *event) {
             }
         } else if (style.hasProperty(FigureSvgData)) {
             const auto box = style.property(FigureRect).toRectF().translated(rect.topLeft());
+            paintDiagramBackdrop(box);
             const auto svgData = style.property(FigureSvgData).toByteArray();
             if (!svgData.isEmpty()) {
                 const QByteArray key = QCryptographicHash::hash(svgData, QCryptographicHash::Sha1);
@@ -976,6 +994,7 @@ void ReadingView::paintEvent(QPaintEvent *event) {
             }
         } else if (style.hasProperty(FigureImage)) {
             const auto box = style.property(FigureRect).toRectF().translated(rect.topLeft());
+            paintDiagramBackdrop(box);
             const auto diagId = style.stringProperty(DiagramId);
             bool paintedVector = false;
             if (style.hasProperty(MermaidSource)) {
@@ -1033,7 +1052,7 @@ void ReadingView::paintEvent(QPaintEvent *event) {
                 if (!tag.isEmpty()) {
                     painter.save();
                     painter.setFont(document()->defaultFont());
-                    painter.setPen(palette().color(QPalette::Text));
+                    painter.setPen(Theme::color("text"));
                     const QFontMetricsF tfm(painter.font());
                     const qreal tx = rect.right() - tfm.horizontalAdvance(tag);
                     const qreal ty = box.center().y() + (tfm.ascent() - tfm.descent()) / 2.0;
@@ -1218,7 +1237,7 @@ void ReadingView::paintEvent(QPaintEvent *event) {
             const int number = style.intProperty(ListNumber);
             const auto line = block.layout()->lineAt(0);
             const QPointF baseline(rect.x() + style.leftMargin(), rect.y() + line.y() + line.ascent());
-            const auto color = palette().color(QPalette::Text);
+            const auto color = Theme::color("text");
             const QColor markerColor(Theme::isDark() ? "#8b98a9" : "#64748b");
             painter.setPen(color);
             if (number >= 0) {
@@ -2012,6 +2031,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 state.previousMargin += 1;
             } else if (markmapValid) {
                 block.setProperty(DiagramId, QStringLiteral("diagram-%1").arg(diagramIndex));
+                block.setProperty(DiagramLightBackdrop, true);
                 block.setProperty(FigureRect, QRectF(baseLeft, 0, svgWidth(), 320));
                 block.setLineHeight(320, QTextBlockFormat::FixedHeight);
                 cursor.setBlockFormat(block);
@@ -2032,6 +2052,9 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 state.diagrams.insert(id, diagramEntry.png);
                 block.setProperty(DiagramId, id);
                 block.setProperty(DiagramSize, natural);
+                if (plantUmlBlock || graphvizBlock || simplePlotBlock || flowchartBlock || waveDromBlock || mermaidBlock) {
+                    block.setProperty(DiagramLightBackdrop, true);
+                }
                 block.setProperty(FigureImage, image);
                 if (!diagramEntry.svg.isEmpty()) block.setProperty(FigureSvgData, diagramEntry.svg);
                 if (displayMathBlock && !node.mathTag.isEmpty()) block.setProperty(FigureTag, node.mathTag);
@@ -3343,13 +3366,14 @@ void ReadingView::mousePressEvent(QMouseEvent *event) {
                 if (style.hasProperty(FigureSvgData)) {
                     const auto svgData = style.property(FigureSvgData).toByteArray();
                     const auto natural = svgNaturalSize(svgData);
-                    new ImageViewer(viewport(), {}, natural.isValid() ? natural : box.size(), svgData);
+                    new ImageViewer(viewport(), {}, natural.isValid() ? natural : box.size(), svgData,
+                                    style.boolProperty(DiagramLightBackdrop));
                     return;
                 }
                 const auto image = style.property(FigureImage).value<QImage>();
                 const auto targetSize = style.hasProperty(DiagramSize) ? style.property(DiagramSize).toSizeF()
                     : (style.hasProperty(DiagramId) ? QSizeF(image.size()) : box.size());
-                new ImageViewer(viewport(), image, targetSize);
+                new ImageViewer(viewport(), image, targetSize, {}, style.boolProperty(DiagramLightBackdrop));
                 return;
             }
             if (style.hasProperty(CodeText)) {
