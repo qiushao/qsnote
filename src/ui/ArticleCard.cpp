@@ -143,29 +143,43 @@ InplacePreview::Image InplacePreview::articleCard(const Request &request) const 
     QPixmap pixmap(size * scale);
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
     painter.scale(scale, scale);
     if (alert) {
         QPainterPath path;
         path.addRoundedRect(QRectF(2, 4, width - 4, qRound(y - 10)), 8, 8);
         painter.fillPath(path, style.background);
+        painter.save();
         painter.setClipPath(path);
         painter.fillRect(QRectF(2, 4, 4, y - 10), style.border);
-        painter.setClipping(false);
+        painter.restore();
+        QColor outline = style.border;
+        outline.setAlpha(dark ? 70 : 48);
+        painter.setPen(QPen(outline, 1.0));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawPath(path);
     }
     if (steps) {
-        painter.fillRect(QRectF(15, 8, 1, badges.last().first - 8), QColor(dark ? "#485463" : "#cfd1c7"));
-        QFont font("Liberation Mono");
-        font.setPixelSize(9);
+        const QColor lineColor(dark ? "#485463" : "#d0d7de");
+        const QColor accent(dark ? "#58a6ff" : "#2563eb");
+        const QColor normalBg(dark ? "#1f2a38" : "#eff6ff");
+        if (badges.size() > 1) {
+            painter.fillRect(QRectF(15.0, qRound(badges.first().first) + 13.0, 2.0,
+                                    qRound(badges.last().first) - qRound(badges.first().first)), lineColor);
+        }
+        QFont font(renderStyle_.value("fontFamily").toString());
+        font.setPixelSize(11);
+        font.setBold(true);
+        font.setHintingPreference(QFont::PreferNoHinting);
         painter.setFont(font);
-        const QColor keyColor(dark ? "#e06c75" : "#b93a1c");
         for (int i = 0; i < badges.size(); ++i) {
             const auto [top, key] = badges.at(i);
-            painter.setPen(key ? keyColor : QColor(dark ? "#566070" : "#afb3a7"));
-            painter.setBrush(QColor(renderStyle_.value("surface").toString()));
-            painter.drawRect(QRectF(2.5, qRound(top) - .5, 27, 27));
-            painter.setPen(key ? keyColor : QColor(dark ? "#9da4b1" : "#7c8078"));
-            painter.drawText(QRectF(2, qRound(top) - 1, 28, 28), Qt::AlignCenter, QString::number(i + 1).rightJustified(2, '0'));
+            const QRectF circle(3.0, qRound(top), 26.0, 26.0);
+            painter.setBrush(key ? accent : normalBg);
+            painter.setPen(QPen(accent, 1.5));
+            painter.drawEllipse(circle);
+            painter.setPen(key ? QColor(Qt::white) : accent);
+            painter.drawText(circle, Qt::AlignCenter, QString::number(i + 1).rightJustified(2, '0'));
         }
     }
     painter.resetTransform();
@@ -173,6 +187,7 @@ InplacePreview::Image InplacePreview::articleCard(const Request &request) const 
         if (row.text.isEmpty()) return {};
         QFont font(renderStyle_.value("fontFamily").toString());
         font.setPixelSize(qRound(row.pixels * scale));
+        font.setHintingPreference(QFont::PreferNoHinting);
         if (row.bold) font.setWeight(QFont::DemiBold);
         font.setLetterSpacing(QFont::PercentageSpacing, 100 * row.pixels * scale / font.pixelSize());
         QTextLayout layout(row.text, font);
@@ -193,7 +208,7 @@ InplacePreview::Image InplacePreview::articleCard(const Request &request) const 
             painter.setBrush(row.x == 42 ? QBrush(Qt::NoBrush) : QBrush(row.color));
             painter.setPen(QPen(row.color, scale));
             const QRectF marker((row.x - 18.5) * scale, (row.y + row.height / 2 - 1.5) * scale, 5 * scale, 5 * scale);
-            if (row.x == 62) painter.drawRect(marker);
+            if (row.x == 62) painter.drawRoundedRect(marker, 1.2 * scale, 1.2 * scale);
             else painter.drawEllipse(marker);
         }
     }

@@ -67,6 +67,7 @@ public:
         int end = 0;
         QColor underline;
         bool kbd = false;
+        bool mark = false;
     };
     struct InteractivePlot {
         QString source;

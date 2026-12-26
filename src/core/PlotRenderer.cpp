@@ -460,6 +460,7 @@ QFont makeUiFont(int pixelSize, QFont::Weight weight = QFont::Normal) {
     QFont font = family.isEmpty() ? QFontDatabase::systemFont(QFontDatabase::GeneralFont) : QFont(family);
     font.setPixelSize(pixelSize);
     font.setWeight(weight);
+    font.setHintingPreference(QFont::PreferNoHinting);
     return font;
 }
 
@@ -468,6 +469,7 @@ QFont makeMonoFont(int pixelSize) {
                ? QStringLiteral("Liberation Mono")
                : QFontDatabase::systemFont(QFontDatabase::FixedFont).family());
     font.setPixelSize(pixelSize);
+    font.setHintingPreference(QFont::PreferNoHinting);
     return font;
 }
 
@@ -713,23 +715,26 @@ PlotRenderer::Result PlotRenderer::renderSimplePlot(const QString &source, qreal
     const QList<double> xTicks = d3Ticks(xMin, xMax, 10);
     const QList<double> yTicks = d3Ticks(yMin, yMax, 10);
     QColor gridColor(QStringLiteral("#7896f0"));
-    gridColor.setAlphaF(0.22F);
+    gridColor.setAlphaF(0.24F);
     painter.setPen(QPen(gridColor, 1.0));
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(QRectF(mLeft, mTop, innerW, innerH));
+    QPen dashGridPen(gridColor, 0.9, Qt::DashLine, Qt::RoundCap);
+    dashGridPen.setDashPattern({3.5, 3.5});
+    painter.setPen(dashGridPen);
     for (double tx : xTicks) {
         const qreal px = mapX(tx);
-        painter.drawLine(QPointF(px, mTop), QPointF(px, mTop + innerH));
+        if (px > mLeft + 0.5 && px < mLeft + innerW - 0.5) painter.drawLine(QPointF(px, mTop), QPointF(px, mTop + innerH));
     }
     for (double ty : yTicks) {
         const qreal py = mapY(ty);
-        painter.drawLine(QPointF(mLeft, py), QPointF(mLeft + innerW, py));
+        if (py > mTop + 0.5 && py < mTop + innerH - 0.5) painter.drawLine(QPointF(mLeft, py), QPointF(mLeft + innerW, py));
     }
 
     // Origin axes (x = 0, y = 0).
     QColor originColor(QStringLiteral("#8fa3e8"));
-    originColor.setAlphaF(0.65F);
-    painter.setPen(QPen(originColor, 1.0));
+    originColor.setAlphaF(0.68F);
+    painter.setPen(QPen(originColor, 1.2));
     if (xMin <= 0.0 && xMax >= 0.0) {
         const qreal ox = mapX(0.0);
         painter.drawLine(QPointF(ox, mTop), QPointF(ox, mTop + innerH));
@@ -739,22 +744,27 @@ PlotRenderer::Result PlotRenderer::renderSimplePlot(const QString &source, qreal
         painter.drawLine(QPointF(mLeft, oy), QPointF(mLeft + innerW, oy));
     }
 
-    // Tick labels.
+    // Short tick marks & tick labels.
     const QFont tickFont = makeUiFont(11);
     const QFontMetricsF tickMetrics(tickFont);
     painter.setFont(tickFont);
-    painter.setPen(QColor(QStringLiteral("#ccd6f6")));
     for (double tx : xTicks) {
         const QString label = formatTick(tx);
         const qreal px = mapX(tx);
         const qreal tw = tickMetrics.horizontalAdvance(label);
-        painter.drawText(QPointF(px - tw / 2.0, mTop + innerH + 12.0), label);
+        painter.setPen(QPen(originColor, 1.0));
+        painter.drawLine(QPointF(px, mTop + innerH), QPointF(px, mTop + innerH + 3.5));
+        painter.setPen(QColor(QStringLiteral("#ccd6f6")));
+        painter.drawText(QPointF(px - tw / 2.0, mTop + innerH + 14.0), label);
     }
     for (double ty : yTicks) {
         const QString label = formatTick(ty);
         const qreal py = mapY(ty);
         const qreal tw = tickMetrics.horizontalAdvance(label);
-        painter.drawText(QPointF(mLeft - 6.0 - tw, py + (tickMetrics.ascent() - tickMetrics.descent()) / 2.0), label);
+        painter.setPen(QPen(originColor, 1.0));
+        painter.drawLine(QPointF(mLeft - 3.5, py), QPointF(mLeft, py));
+        painter.setPen(QColor(QStringLiteral("#ccd6f6")));
+        painter.drawText(QPointF(mLeft - 7.0 - tw, py + (tickMetrics.ascent() - tickMetrics.descent()) / 2.0), label);
     }
 
     // Sample curves into QPainterPaths (matching simple-plot.js asymptote breaking).

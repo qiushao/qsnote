@@ -821,9 +821,19 @@ void InplacePreview::renderNext() {
             else renderer->deleteLater();
         };
         connect(renderer, &PlantUmlRenderer::finished, this,
-                [this, renderer, generation = generation_, index = next_](const QByteArray &png, const QString &error) {
-                    const auto image = QImage::fromData(png);
-                    rendered(generation, index, QString::fromLatin1(png.toBase64()), image.width(), image.height(), error);
+                [this, renderer, generation = generation_, index = next_,
+                 scale = renderStyle_.value("scale").toDouble(1.0),
+                 zoom = renderStyle_.value("zoom").toDouble(1.0)](const QByteArray &svg, const QString &error) {
+                    if (error.isEmpty()) {
+                        const auto raster = PlantUmlRenderer::rasterizeSvg(svg, scale * 2.0, zoom);
+                        if (raster.image.isNull()) {
+                            rendered(generation, index, {}, 0, 0, QCoreApplication::translate("PlantUmlRenderer", "未生成有效 SVG 图像。"));
+                        } else {
+                            renderedImage(generation, index, raster.image, raster.logicalSize, {});
+                        }
+                    } else {
+                        rendered(generation, index, {}, 0, 0, error);
+                    }
                     renderer->deleteLater();
                 });
         renderer->render(request.text);

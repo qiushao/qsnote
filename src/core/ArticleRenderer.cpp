@@ -292,21 +292,26 @@ bool ArticleRenderer::renderPlantUml(const QVariantList &sources, QJsonObject &p
         writeRenderLog(logFile_, "PlantUML begin: " + source);
         PlantUmlRenderer renderer;
         QEventLoop loop;
-        QByteArray png;
+        QByteArray svg;
         QString message;
         QObject::connect(&renderer, &PlantUmlRenderer::finished, &loop, [&](const QByteArray &data, const QString &failure) {
-            png = data; message = failure; loop.quit();
+            svg = data; message = failure; loop.quit();
         });
         QTimer::singleShot(0, &renderer, [&] { renderer.render(source); });
         loop.exec(QEventLoop::ExcludeUserInputEvents);
+        PlantUmlRenderer::Rasterized rasterized;
+        if (message.isEmpty()) {
+            rasterized = PlantUmlRenderer::rasterizeSvg(svg, 2.0, 1.0);
+            if (rasterized.png.isEmpty()) message = QCoreApplication::translate("PlantUmlRenderer", "未生成有效 SVG 图像。");
+        }
         if (!message.isEmpty()) {
             if (strict_) { *error = "PlantUML：" + message; return false; }
             writeRenderLog(logFile_, "PlantUML fallback: " + message);
             plantUml[source] = QJsonObject{{"error", message}};
             continue;
         }
-        writeRenderLog(logFile_, "PlantUML completed: bytes=" + QString::number(png.size()));
-        plantUml[source] = QString::fromLatin1(png.toBase64());
+        writeRenderLog(logFile_, "PlantUML completed: bytes=" + QString::number(rasterized.png.size()));
+        plantUml[source] = QString::fromLatin1(rasterized.png.toBase64());
     }
     return true;
 }

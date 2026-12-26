@@ -240,56 +240,67 @@ static QRectF copyRect(const QRectF &rect, const QFont &font, const QString &tex
             width, toolbar ? 21 : font.pixelSize() * 1.8 + 2};
 }
 
-static void paintCodePanel(QPainter &painter, const QRectF &rect, qreal header, const QString &language, QFont font, bool copied) {
+static void paintCodePanel(QPainter &painter, const QRectF &rect, qreal header, const QString &language, const QFont &font, bool copied) {
     const bool dark = Theme::isDark();
     painter.save();
-    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
     painter.setPen(Qt::NoPen);
-    // Approximate the two CSS shadow layers with translucent rounded contours.
-    for (int i = -15; i <= 15; ++i) {
-        const auto spread = i * 2;
-        painter.setBrush(QColor(0, 0, 0, qRound(3.2 * qExp(-i * i / 128.))));
-        painter.drawRoundedRect(rect.translated(0, 14).adjusted(-spread, -spread, spread, spread), qMax(0, 8 + spread), qMax(0, 8 + spread));
-        painter.setBrush(QColor(0, 0, 0, qRound(2.2 * qExp(-i * i / 50.))));
-        painter.drawRoundedRect(rect.translated(0, 4).adjusted(-i, -i, i, i), qMax(0, 8 + i), qMax(0, 8 + i));
-    }
+    // Clean, subtle layered shadow instead of heavy multi-pass smudge.
+    painter.setBrush(QColor(15, 23, 42, dark ? 42 : 12));
+    painter.drawRoundedRect(rect.translated(0, 4).adjusted(-1, -1, 1, 1), 9, 9);
+    painter.setBrush(QColor(15, 23, 42, dark ? 56 : 16));
+    painter.drawRoundedRect(rect.translated(0, 2), 8, 8);
+
     QPainterPath path;
     path.addRoundedRect(rect, 8, 8);
+    painter.save();
     painter.setClipPath(path);
-    painter.fillRect(rect, QColor(dark ? "#282c34" : "#fafafa"));
-    painter.fillRect(QRectF(rect.topLeft(), QSizeF(rect.width(), header)), QColor(dark ? "#21252b" : "#ececee"));
+    painter.fillRect(rect, QColor(dark ? "#21262d" : "#f8fafc"));
+    painter.fillRect(QRectF(rect.topLeft(), QSizeF(rect.width(), header)), QColor(dark ? "#1b2028" : "#eff3f8"));
+    painter.setPen(QPen(QColor(dark ? "#30363d" : "#e2e8f0"), 1.0));
+    painter.drawLine(QPointF(rect.left(), rect.top() + header), QPointF(rect.right(), rect.top() + header));
     const int size = font.pixelSize();
     int x = 14;
+    painter.setPen(Qt::NoPen);
     for (const auto *color : {"#fc625d", "#fdbc40", "#35cd4b"}) {
         painter.setBrush(QColor(color));
-        painter.drawEllipse(QRectF(rect.x() + x, rect.y() + size, 12, 12));
-        x += 20;
+        painter.drawEllipse(QRectF(rect.x() + x, rect.y() + (header - 11.0) / 2.0, 11, 11));
+        x += 19;
     }
-    font.setPixelSize(qRound(size * .75));
     if (!language.isEmpty()) {
         auto label = font;
         label.setFamily("Liberation Mono");
-        label.setLetterSpacing(QFont::AbsoluteSpacing, label.pixelSize() * .05);
+        label.setPixelSize(qMax(11, qRound(size * .72)));
+        label.setBold(true);
+        label.setLetterSpacing(QFont::AbsoluteSpacing, label.pixelSize() * .06);
         painter.setFont(label);
-        painter.setPen(QColor(dark ? "#9da4b1" : "#8b8f99"));
-        painter.drawText(QRectF(rect.x(), rect.y() + label.pixelSize() * 1.05, rect.width(), label.pixelSize()), Qt::AlignCenter, language.toUpper());
+        painter.setPen(QColor(dark ? "#8b949e" : "#64748b"));
+        painter.drawText(QRectF(rect.x(), rect.y(), rect.width(), header), Qt::AlignCenter, language.toUpper());
     }
-    for (bool toolbar : {false, true}) {
-        if (toolbar && language.isEmpty()) break;
-        const auto copy = toolbar ? (copied ? QStringLiteral("Copied!") : QStringLiteral("Copy"))
-                                  : (copied ? QCoreApplication::translate("Web", "已复制") : QCoreApplication::translate("Web", "复制"));
-        if (toolbar) {
-            font.setFamily("Arial");
-            font.setPixelSize(13);
-        }
-        painter.setFont(font);
-        const auto button = copyRect(rect, font, copy, toolbar);
-        painter.setPen(QColor(dark ? (toolbar ? "#485463" : "#3b4048") : "#d8dce2"));
-        painter.setBrush(QColor(dark ? (toolbar ? "#242c36" : "#21252b") : "#ffffff"));
-        painter.drawRoundedRect(button.adjusted(.5, .5, -.5, -.5), 4, 4);
-        painter.setPen(QColor(toolbar ? (dark ? "#e6edf3" : "#000000") : (dark ? "#9da4b1" : "#656d76")));
-        painter.drawText(button, Qt::AlignCenter, copy);
+    // Render only the single active copy button matching click hit-testing (no double-drawn overlap).
+    const bool toolbar = !language.isEmpty();
+    const auto copy = toolbar ? (copied ? QStringLiteral("Copied!") : QStringLiteral("Copy"))
+                              : (copied ? QCoreApplication::translate("Web", "已复制") : QCoreApplication::translate("Web", "复制"));
+    auto btnFont = font;
+    if (toolbar) {
+        btnFont.setFamily("Arial");
+        btnFont.setPixelSize(12);
+    } else {
+        btnFont.setPixelSize(qRound(size * .75));
     }
+    painter.setFont(btnFont);
+    const auto button = copyRect(rect, btnFont, copy, toolbar);
+    painter.setPen(QPen(QColor(copied ? (dark ? "#3fb950" : "#16a34a") : (dark ? "#3b434f" : "#cbd5e1")), 1.0));
+    painter.setBrush(QColor(dark ? "#262c36" : "#ffffff"));
+    painter.drawRoundedRect(button.adjusted(.5, .5, -.5, -.5), 5, 5);
+    painter.setPen(QColor(copied ? (dark ? "#3fb950" : "#15803d") : (dark ? "#c9d1d9" : "#475569")));
+    painter.drawText(button, Qt::AlignCenter, copy);
+    painter.restore();
+
+    // Subtle crisp outer border.
+    painter.setPen(QPen(QColor(dark ? "#30363d" : "#dde3ec"), 1.0));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawPath(path);
     painter.restore();
 }
 
@@ -563,14 +574,21 @@ void ReadingView::renderNextGraphic() {
         auto *renderer = new PlantUmlRenderer(this);
         plantUmlRenderer_ = renderer;
         const int generation = renderGeneration_;
-        connect(renderer, &PlantUmlRenderer::finished, this, [this, renderer, generation, source](const QByteArray &png, const QString &error) {
+        connect(renderer, &PlantUmlRenderer::finished, this, [this, renderer, generation, source](const QByteArray &svg, const QString &error) {
             if (plantUmlRenderer_ == renderer) plantUmlRenderer_.clear();
             renderer->deleteLater();
             if (generation != renderGeneration_) return;
-            GraphicResult result{png, {}, error, {}};
+            GraphicResult result{{}, {}, error, {}};
             if (result.error.isEmpty()) {
-                result.image = QImage::fromData(png, "PNG");
-                if (result.image.isNull()) result.error = QCoreApplication::translate("Web", "PlantUML 图片无效。");
+                const auto raster = PlantUmlRenderer::rasterizeSvg(svg, 2.0, 1.0);
+                if (raster.png.isEmpty()) {
+                    result.error = QCoreApplication::translate("Web", "PlantUML 图片无效。");
+                } else {
+                    result.png = raster.png;
+                    result.image = raster.image;
+                    result.displaySize = raster.displaySize;
+                    result.svg = svg;
+                }
             }
             plantUml_.insert(source, result);
             renderNextGraphic();
@@ -765,14 +783,16 @@ void ReadingView::paintEvent(QPaintEvent *event) {
     painter.translate(0, -verticalScrollBar()->value());
     painter.setFont(document()->defaultFont());
     painter.setRenderHint(QPainter::Antialiasing);
-    const QColor code(Theme::isDark() ? "#282c34" : "#fcfaf2");
+    const QColor code(Theme::isDark() ? "#2b313a" : "#f1f5f9");
+    const QColor codeBorder(Theme::isDark() ? "#3f4854" : "#e2e8f0");
+    const QColor markBg(Theme::isDark() ? QColor(180, 130, 10, 120) : QColor(254, 240, 138, 200));
     const QColor kbdBg(Theme::isDark() ? "#2d333b" : "#f6f8fa");
     const QColor kbdBorder(Theme::isDark() ? "#545d68" : "#d0d7de");
     const qreal scale = devicePixelRatioF();
     const qreal visibleTop = verticalScrollBar()->value() - 40.0;
     const qreal visibleBottom = verticalScrollBar()->value() + viewport()->height() + 40.0;
     auto snap = [scale](qreal value) { return qRound(value * scale) / scale; };
-    for (auto [start, end, underline, isKbd] : decorations) {
+    for (auto [start, end, underline, isKbd, isMark] : decorations) {
         const auto block = document()->findBlock(start);
         if (!block.isVisible()) continue;
         const auto blockRect = document()->documentLayout()->blockBoundingRect(block);
@@ -800,6 +820,17 @@ void ReadingView::paintEvent(QPaintEvent *event) {
             const auto runs = line.glyphRuns(from, to - from);
             if (runs.isEmpty()) continue;
             const auto face = runs.first().rawFont();
+            if (isMark) {
+                const auto left = line.cursorToX(from) - (start == from ? 2.0 : 0.0);
+                const auto right = line.cursorToX(to) + (end == to ? 2.0 : 0.0);
+                const auto top = line.y() + line.ascent() - face.ascent() - 1.0;
+                const QRectF rect(QPointF(snap(origin.x() + left), snap(origin.y() + top)),
+                                  QPointF(snap(origin.x() + right), snap(origin.y() + top + face.ascent() + face.descent() + 2.0)));
+                QPainterPath path;
+                path.addRoundedRect(rect, 3.5, 3.5);
+                painter.fillPath(path, markBg);
+                continue;
+            }
             const qreal hPad = isKbd ? 5.0 : 4.0;
             const auto left = line.cursorToX(from) - (start == from ? hPad : 0);
             const auto right = line.cursorToX(to) + (isKbd && end == to ? 1.0 : 0.0);
@@ -816,12 +847,15 @@ void ReadingView::paintEvent(QPaintEvent *event) {
                 painter.restore();
                 continue;
             }
-            // Round only the outer ends of a wrapped inline box.
+            // Round only the outer ends of a wrapped inline code box with a subtle crisp hairline border.
             QPainterPath path;
-            path.addRoundedRect(rect.adjusted(from == start ? 0 : -3, 0, to == end ? 0 : 3, 0), 3, 3);
+            path.addRoundedRect(rect.adjusted(from == start ? 0.5 : -4.0, 0.5, to == end ? -0.5 : 4.0, -0.5), 4.0, 4.0);
+            painter.save();
             painter.setClipRect(rect);
-            painter.fillPath(path, code);
-            painter.setClipping(false);
+            painter.setBrush(code);
+            painter.setPen(QPen(codeBorder, 0.9));
+            painter.drawPath(path);
+            painter.restore();
         }
     }
     painter.setRenderHint(QPainter::Antialiasing, false);
@@ -868,15 +902,57 @@ void ReadingView::paintEvent(QPaintEvent *event) {
             painter.restore();
         }
         if (style.hasProperty(TableGrid)) {
-            const auto grid = style.property(TableGrid).toList();
-            const auto width = grid.last().toDouble() + 1;
-            const QColor rule(Theme::isDark() ? "#485463" : "#d8dce2");
-            if (style.boolProperty(TableHeader)) {
-                painter.fillRect(QRectF(rect.topLeft(), QSizeF(width, height)), QColor(Theme::isDark() ? "#242c36" : "#f6f7f9"));
+            const bool prevTable = block.previous().isValid() && block.previous().blockFormat().hasProperty(TableGrid)
+                && !style.boolProperty(TableHeader);
+            if (!prevTable) {
+                const auto grid = style.property(TableGrid).toList();
+                const auto tableW = grid.last().toDouble();
+                const bool dark = Theme::isDark();
+                const QColor rule(dark ? "#36404d" : "#dce2ea");
+                const QColor headerBg(dark ? "#222933" : "#f1f5f9");
+                const QColor zebraBg(dark ? "#1b212a" : "#f8fafc");
+                QList<QPair<qreal, qreal>> rowSpans;
+                rowSpans.append({rect.y(), height});
+                qreal tableBottom = rect.y() + height;
+                for (auto nb = block.next(); nb.isValid(); nb = nb.next()) {
+                    const auto nf = nb.blockFormat();
+                    if (!nf.hasProperty(TableGrid) || nf.boolProperty(TableHeader)) break;
+                    const auto nRect = document()->documentLayout()->blockBoundingRect(nb);
+                    const qreal nH = nb.layout()->lineCount() * nf.lineHeight();
+                    rowSpans.append({nRect.y(), nH});
+                    tableBottom = nRect.y() + nH;
+                }
+                const QRectF tableRect(rect.x(), rect.y(), tableW, tableBottom - rect.y());
+                painter.save();
+                painter.setRenderHint(QPainter::Antialiasing);
+                QPainterPath tablePath;
+                tablePath.addRoundedRect(tableRect, 6.0, 6.0);
+                painter.save();
+                painter.setClipPath(tablePath);
+                painter.fillRect(tableRect, QColor(dark ? "#161b22" : "#ffffff"));
+                for (int ri = 0; ri < rowSpans.size(); ++ri) {
+                    const auto [ry, rh] = rowSpans.at(ri);
+                    if (ri == 0 && style.boolProperty(TableHeader)) {
+                        painter.fillRect(QRectF(tableRect.left(), ry, tableW, rh), headerBg);
+                    } else if (ri % 2 == 0) {
+                        painter.fillRect(QRectF(tableRect.left(), ry, tableW, rh), zebraBg);
+                    }
+                    if (ri > 0) {
+                        painter.setPen(QPen(ri == 1 ? rule.darker(dark ? 85 : 108) : rule, ri == 1 ? 1.2 : 0.9));
+                        painter.drawLine(QPointF(tableRect.left(), ry), QPointF(tableRect.right(), ry));
+                    }
+                }
+                painter.setPen(QPen(rule, 0.9));
+                for (int ci = 1; ci + 1 < grid.size(); ++ci) {
+                    const qreal gx = tableRect.left() + grid.at(ci).toDouble();
+                    painter.drawLine(QPointF(gx, tableRect.top()), QPointF(gx, tableRect.bottom()));
+                }
+                painter.restore();
+                painter.setPen(QPen(rule, 1.0));
+                painter.setBrush(Qt::NoBrush);
+                painter.drawPath(tablePath);
+                painter.restore();
             }
-            for (const auto &x : grid) painter.fillRect(QRectF(rect.x() + x.toDouble(), rect.y(), 1, height), rule);
-            painter.fillRect(QRectF(rect.x(), rect.y(), width, 1), rule);
-            painter.fillRect(QRectF(rect.x(), rect.y() + height, width, 1), rule);
         }
         const auto map = maps_.constFind(style.stringProperty(DiagramId));
         if (map != maps_.cend()) {
@@ -1002,10 +1078,17 @@ void ReadingView::paintEvent(QPaintEvent *event) {
                 painter.save();
                 painter.setRenderHint(QPainter::Antialiasing);
                 QPainterPath cardPath;
-                cardPath.addRoundedRect(alertRect, 6, 6);
+                cardPath.addRoundedRect(alertRect, 8, 8);
                 painter.fillPath(cardPath, bgColor);
+                painter.save();
                 painter.setClipPath(cardPath);
                 painter.fillRect(QRectF(alertRect.left(), alertRect.top(), 4, alertRect.height()), bdColor);
+                painter.restore();
+                QColor outline = bdColor;
+                outline.setAlpha(Theme::isDark() ? 70 : 48);
+                painter.setPen(QPen(outline, 1.0));
+                painter.setBrush(Qt::NoBrush);
+                painter.drawPath(cardPath);
                 painter.restore();
             }
         }
@@ -1047,21 +1130,45 @@ void ReadingView::paintEvent(QPaintEvent *event) {
             painter.restore();
         }
         if (style.hasProperty(QuoteBorder)) {
-            painter.fillRect(QRectF(rect.x() + style.leftMargin() - 20, rect.y(), 4, height), QColor(Theme::isDark() ? "#485463" : "#d8dce2"));
+            const bool prevQuote = block.previous().isValid()
+                && block.previous().blockFormat().hasProperty(QuoteBorder)
+                && qAbs(rect.top() - document()->documentLayout()->blockBoundingRect(block.previous()).bottom()) < 36.0;
+            if (!prevQuote) {
+                qreal groupBottom = rect.top() + height;
+                for (auto nb = block.next(); nb.isValid(); nb = nb.next()) {
+                    const auto nf = nb.blockFormat();
+                    if (!nf.hasProperty(QuoteBorder)) break;
+                    const auto nRect = document()->documentLayout()->blockBoundingRect(nb);
+                    if (nRect.top() - groupBottom >= 36.0) break;
+                    groupBottom = nRect.top() + nb.layout()->lineCount() * nf.lineHeight();
+                }
+                const bool dark = Theme::isDark();
+                const qreal qLeft = rect.x() + style.leftMargin() - 20.0;
+                const QRectF quoteRect(qLeft, rect.top() - 4.0, rect.width() - (qLeft - rect.x()), (groupBottom - rect.top()) + 8.0);
+                painter.save();
+                painter.setRenderHint(QPainter::Antialiasing);
+                QPainterPath qPath;
+                qPath.addRoundedRect(quoteRect, 6.0, 6.0);
+                painter.fillPath(qPath, QColor(dark ? "#1d242e" : "#f8fafc"));
+                painter.setClipPath(qPath);
+                painter.fillRect(QRectF(quoteRect.left(), quoteRect.top(), 3.5, quoteRect.height()), QColor(dark ? "#526073" : "#94a3b8"));
+                painter.restore();
+            }
         }
         if (style.hasProperty(TaskChecked)) {
             const auto box = taskRect(block);
             const bool checked = style.boolProperty(TaskChecked);
-            const QColor accent("#0075ff");
+            const bool dark = Theme::isDark();
+            const QColor accent("#3b82f6");
             painter.save();
             painter.setRenderHint(QPainter::Antialiasing);
-            painter.setBrush(checked ? accent : Qt::white);
-            painter.setPen(checked ? accent : QColor("#767676"));
-            painter.drawRoundedRect(box.adjusted(.5, .5, -.5, -.5), 2, 2);
+            painter.setBrush(checked ? accent : QColor(dark ? "#1f2630" : "#ffffff"));
+            painter.setPen(QPen(checked ? accent : QColor(dark ? "#566374" : "#94a3b8"), 1.2));
+            painter.drawRoundedRect(box.adjusted(.6, .6, -.6, -.6), 3.5, 3.5);
             if (checked) {
                 painter.translate(box.topLeft());
-                painter.setPen(QPen(Qt::white, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-                painter.drawPolyline(QPolygonF{{3, 7}, {5, 9}, {10, 4}});
+                painter.setPen(QPen(Qt::white, 1.85, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                painter.drawPolyline(QPolygonF{{3.2, 6.8}, {5.4, 9.1}, {9.8, 4.2}});
             }
             painter.restore();
         } else if (style.hasProperty(ListNumber)) {
@@ -1069,17 +1176,28 @@ void ReadingView::paintEvent(QPaintEvent *event) {
             const auto line = block.layout()->lineAt(0);
             const QPointF baseline(rect.x() + style.leftMargin(), rect.y() + line.y() + line.ascent());
             const auto color = palette().color(QPalette::Text);
+            const QColor markerColor(Theme::isDark() ? "#8b98a9" : "#64748b");
             painter.setPen(color);
             if (number >= 0) {
                 const auto label = QString::number(number) + ". ";
                 painter.drawText(baseline - QPointF(QFontMetricsF(document()->defaultFont()).horizontalAdvance(label), 0), label);
             } else {
                 painter.setRenderHint(QPainter::Antialiasing);
-                painter.setBrush(number == -1 ? QBrush(color) : Qt::NoBrush);
-                painter.setPen(number == -1 ? QPen(Qt::NoPen) : QPen(color, 1 / scale));
-                // Chromium leaves a seven-device-pixel gap in addition to the marker width.
-                const auto radius = document()->defaultFont().pixelSize() * 3. / 16;
-                painter.drawEllipse(baseline - QPointF(3 * radius + 7 / scale, 2 * radius), radius, radius);
+                const auto radius = document()->defaultFont().pixelSize() * 2.8 / 16.0;
+                const QPointF center = baseline - QPointF(3 * radius + 7 / scale, 2 * radius);
+                if (number == -1) {
+                    painter.setBrush(markerColor);
+                    painter.setPen(Qt::NoPen);
+                    painter.drawEllipse(center, radius, radius);
+                } else if (number == -2) {
+                    painter.setBrush(Qt::NoBrush);
+                    painter.setPen(QPen(markerColor, 1.2));
+                    painter.drawEllipse(center, radius, radius);
+                } else {
+                    painter.setBrush(markerColor);
+                    painter.setPen(Qt::NoPen);
+                    painter.drawRoundedRect(QRectF(center.x() - radius * 0.85, center.y() - radius * 0.85, radius * 1.7, radius * 1.7), 1.2, 1.2);
+                }
                 painter.setRenderHint(QPainter::Antialiasing, false);
             }
         }
@@ -1092,9 +1210,9 @@ void ReadingView::paintEvent(QPaintEvent *event) {
             painter.translate(center);
             if (closed) painter.rotate(-90);
             painter.setRenderHint(QPainter::Antialiasing);
-            painter.setPen(Qt::NoPen);
-            painter.setBrush(QColor(Theme::isDark() ? "#aab6c4" : "#656d76"));
-            painter.drawPolygon(QPolygonF{{-4, -3}, {4, -3}, {0, 5}});
+            painter.setPen(QPen(QColor(Theme::isDark() ? "#8b98a9" : "#64748b"), 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            painter.setBrush(Qt::NoBrush);
+            painter.drawPolyline(QPolygonF{{-3.8, -1.8}, {0.0, 2.2}, {3.8, -1.8}});
             painter.restore();
         }
         if (hLevel <= 2) {
@@ -2113,7 +2231,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 } else if (name == "sub") {
                     fmt.setVerticalAlignment(QTextCharFormat::AlignSubScript);
                 } else if (name == "mark") {
-                    fmt.setBackground(QColor(Theme::isDark() ? "#665c00" : "#fff3a3"));
+                    fmt.setProperty(QTextFormat::UserProperty + 50, true);
                 } else {
                     recognized = false;
                 }
@@ -2157,7 +2275,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
         case CMARK_NODE_EMPH: format.setFontItalic(true); break;
         case CMARK_NODE_STRIKETHROUGH: format.setFontStrikeOut(true); break;
         case CMARK_NODE_MARK:
-            format.setBackground(QColor(Theme::isDark() ? "#665c00" : "#fff3a3"));
+            format.setProperty(QTextFormat::UserProperty + 50, true);
             break;
         case CMARK_NODE_FORMULA_INLINE:
         case CMARK_NODE_CUSTOM_INLINE:
@@ -2212,7 +2330,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
         case CMARK_NODE_CODE:
             padAfter(cursor);
             format.setFontFamilies({"Liberation Mono", "monospace"});
-            format.setForeground(QColor(Theme::isDark() ? "#d05a6e" : "#cb1b45"));
+            format.setForeground(QColor(Theme::isDark() ? "#f472b6" : "#be123c"));
             if (baseCharPos >= 0) {
                 info.localDecorations.append({cursor.position() - baseCharPos,
                                               cursor.position() - baseCharPos + static_cast<int>(node.text.size()), {}, false});
@@ -2234,6 +2352,11 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 textChunk.remove(0, 1);
                 stripNextStepStar = false;
                 if (textChunk.isEmpty()) break;
+            }
+            if (format.boolProperty(QTextFormat::UserProperty + 50) && baseCharPos >= 0 && !textChunk.isEmpty()) {
+                info.localDecorations.append({cursor.position() - baseCharPos,
+                                              cursor.position() - baseCharPos + static_cast<int>(textChunk.size()),
+                                              {}, false, true});
             }
             if (format.isAnchor() && baseCharPos >= 0) {
                 info.localDecorations.append({cursor.position() - baseCharPos,
@@ -2336,7 +2459,7 @@ void ReadingView::rebuildDecorations() {
         if (!firstBlock.isValid()) continue;
         const int base = firstBlock.position();
         for (const auto &dec : tb.localDecorations) {
-            decorations.append({base + dec.start, base + dec.end, dec.underline, dec.kbd});
+            decorations.append({base + dec.start, base + dec.end, dec.underline, dec.kbd, dec.mark});
         }
     }
 }
@@ -2548,7 +2671,7 @@ bool ReadingView::tryIncrementalPatch(const ParsedArticle &article, const Render
 
     rebuildDecorations();
     for (const auto &span : std::as_const(decorations)) {
-        if (span.underline.isValid()) continue;
+        if (span.underline.isValid() || span.mark) continue;
         const auto block = document()->findBlock(span.start);
         if (!block.isVisible() || block.blockNumber() < oldFirstDocBlock || block.blockNumber() >= newLastDocBlockExcl) continue;
         const int start = span.start - block.position();
@@ -2799,7 +2922,7 @@ void ReadingView::reflow() {
     }
     // Padding on the preceding space is discarded when a code span starts a line.
     for (const auto &span : std::as_const(decorations)) {
-        if (span.underline.isValid()) continue;
+        if (span.underline.isValid() || span.mark) continue;
         const auto block = document()->findBlock(span.start);
         if (!block.isVisible()) continue;
         const int start = span.start - block.position();
@@ -3170,7 +3293,7 @@ void ReadingView::mousePressEvent(QMouseEvent *event) {
                 const bool toolbar = !style.stringProperty(CodeLanguage).isEmpty();
                 auto font = document()->defaultFont();
                 if (toolbar) font.setFamily("Arial");
-                font.setPixelSize(toolbar ? 13 : qRound(font.pixelSize() * .75));
+                font.setPixelSize(toolbar ? 12 : qRound(font.pixelSize() * .75));
                 const auto text = toolbar ? QStringLiteral("Copy") : QCoreApplication::translate("Web", "复制");
                 if (copyRect(rect, font, text, toolbar).contains(point)) {
                     QApplication::clipboard()->setText(style.stringProperty(CodeText));

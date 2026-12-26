@@ -265,6 +265,7 @@ QFont makeUiFont(int pixelSize, QFont::Weight weight) {
     QFont font = family.isEmpty() ? QFontDatabase::systemFont(QFontDatabase::GeneralFont) : QFont(family);
     font.setPixelSize(pixelSize);
     font.setWeight(weight);
+    font.setHintingPreference(QFont::PreferNoHinting);
     return font;
 }
 
@@ -683,19 +684,20 @@ LayerArchRenderer::Result LayerArchRenderer::render(const QString &source, qreal
     painter.scale(static_cast<qreal>(pixels.width()) / totalWidth, static_cast<qreal>(pixels.height()) / totalHeight);
     painter.fillRect(QRectF(0.0, 0.0, totalWidth, totalHeight), background);
 
-    // Paint connectors between top-level blocks.
+    // Paint connectors between top-level blocks with smooth rounded strokes and crisp chevron heads.
     const QColor bgInk = inkColor(background);
     for (qreal cy : connectorYs) {
-        painter.setPen(QPen(bgInk, 1.5, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
-        painter.drawLine(QPointF(totalWidth / 2.0, cy), QPointF(totalWidth / 2.0, cy + 30.0));
-        QPen arrowPen(bgInk, 1.35, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin);
-        painter.setPen(arrowPen);
+        painter.setPen(QPen(bgInk, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.drawLine(QPointF(totalWidth / 2.0, cy), QPointF(totalWidth / 2.0, cy + 28.5));
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(bgInk);
         const QPolygonF head{
-            QPointF(totalWidth / 2.0 + 3.6, cy + 30.0 - 5.4),
             QPointF(totalWidth / 2.0, cy + 30.0),
-            QPointF(totalWidth / 2.0 - 3.6, cy + 30.0 - 5.4),
+            QPointF(totalWidth / 2.0 - 4.2, cy + 22.0),
+            QPointF(totalWidth / 2.0, cy + 24.0),
+            QPointF(totalWidth / 2.0 + 4.2, cy + 22.0),
         };
-        painter.drawPolyline(head);
+        painter.drawPolygon(head);
     }
 
     const QFontMetricsF titleMetrics(titleFont);
@@ -706,18 +708,28 @@ LayerArchRenderer::Result LayerArchRenderer::render(const QString &source, qreal
         const auto &node = nodes.at(i);
         if (node.kind == NodeKind::Connector) continue;
         const auto &box = boxes.at(i);
+        const QRectF cardRect(box.absX, box.absY, box.width, box.height);
+
+        // Subtle soft shadow under leaf cards for gentle depth.
+        if (node.kind == NodeKind::Node && !box.fillNone) {
+            painter.save();
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(QColor(15, 23, 42, 12));
+            painter.drawRoundedRect(cardRect.translated(0.0, 2.0), 8.0, 8.0);
+            painter.restore();
+        }
 
         if (box.border == QLatin1String("none")) {
             painter.setPen(Qt::NoPen);
         } else {
-            QPen pen(mixColor(box.surface, box.ink, 0.55), 1.0);
+            QPen pen(mixColor(box.surface, box.ink, 0.55), 1.15, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
             if (box.border == QLatin1String("dashed")) {
                 pen.setDashPattern({5.0, 4.0});
             }
             painter.setPen(pen);
         }
         painter.setBrush(box.fillNone ? Qt::NoBrush : QBrush(box.surface));
-        painter.drawRoundedRect(QRectF(box.absX, box.absY, box.width, box.height), 8.0, 8.0);
+        painter.drawRoundedRect(cardRect, 8.0, 8.0);
 
         const qreal textHeight = static_cast<qreal>(box.titleLines.size()) * kTitleLineHeight
             + static_cast<qreal>(box.subtitleLines.size()) * kSubtitleLineHeight;
