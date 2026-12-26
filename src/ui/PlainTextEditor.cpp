@@ -57,6 +57,7 @@ void PlainTextEditor::wheelEvent(QWheelEvent *event) {
 void PlainTextEditor::contextMenuEvent(QContextMenuEvent *event) {
     const QScopedPointer<QMenu> menu(createStandardContextMenu());
     prepareMenu(menu.data());
+    emit preparingMenu(menu.data());
     menu->addSeparator();
     auto *showLineNumbers = menu->addAction(QCoreApplication::translate("PlainTextEditor", "显示行号"));
     showLineNumbers->setCheckable(true);
@@ -104,10 +105,17 @@ void PlainTextEditor::setLineWindow(qsizetype first, qsizetype total, int rightM
     updateLineNumberArea();
 }
 
+void PlainTextEditor::setAnnotationArea(QWidget *area) {
+    annotationArea_ = area;
+    updateLineNumberArea();
+}
+
 void PlainTextEditor::updateLineNumberArea() {
     const int width = lineNumbersVisible_ ? 12 + fontMetrics().horizontalAdvance(QLatin1Char('9')) * static_cast<int>(QString::number(totalLines_ ? totalLines_ : blockCount()).size()) : 0;
-    setViewportMargins(width, 0, rightMargin_, 0);
-    lineNumberArea_->setGeometry(contentsRect().left(), viewport()->geometry().top(), width, viewport()->height());
+    const int extra = annotationArea_ ? annotationArea_->width() : 0;
+    setViewportMargins(width + extra, 0, rightMargin_, 0);
+    if (annotationArea_) annotationArea_->setGeometry(contentsRect().left(), viewport()->geometry().top(), extra, viewport()->height());
+    lineNumberArea_->setGeometry(contentsRect().left() + extra, viewport()->geometry().top(), width, viewport()->height());
     lineNumberArea_->setVisible(lineNumbersVisible_);
     lineNumberArea_->update();
 }

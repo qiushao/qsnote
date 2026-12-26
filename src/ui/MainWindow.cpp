@@ -3,6 +3,7 @@
 #include "EbookExportDialog.h"
 #include "EditorWorkspace.h"
 #include "FlowLayout.h"
+#include "git/GitMenu.h"
 #ifdef Q_OS_MACOS
 #include "MacWindow.h"
 #include "MarkdownPreview.h"
@@ -1874,6 +1875,18 @@ void MainWindow::showTreeMenu(const QPoint &position) {
         paste->setEnabled(std::any_of(urls.cbegin(), urls.cend(), [](const QUrl &url) { return url.isLocalFile(); }));
     }
     if (!menu.actions().isEmpty()) menu.addSeparator();
+    if (book && (note || !item)) {
+        QStringList paths;
+        if (!item) {
+            paths << book->path;
+        } else {
+            for (const auto *selected : tree_->selectedItems()) {
+                const auto *target = store_.note(selected->data(0, Qt::UserRole).toString());
+                if (target && !target->path.isEmpty()) paths << QDir(book->path).absoluteFilePath(target->path);
+            }
+        }
+        GitMenu::addTree(&menu, this, paths, [this] { return !saveTimer_->isActive() || save(true); });
+    }
     menu.addAction(tr("打开电子书…"), this, [this] {
         const auto files = QFileDialog::getOpenFileNames(this, tr("打开电子书…"), {}, tr("电子书 (*.pdf *.epub *.chm)"));
         for (const auto &file: files) openFile(file);

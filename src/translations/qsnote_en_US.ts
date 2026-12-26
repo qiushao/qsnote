@@ -3848,4 +3848,268 @@ Waiting for transfer to finish; byte progress is unavailable with SCP.</translat
             <translation>Rendering diagram…</translation>
         </message>
     </context>
+    <context>
+        <name>GitClient</name>
+        <message>
+            <source>差异过大，无法预览。</source>
+            <translation>The diff is too large to preview.</translation>
+        </message>
+        <message>
+            <source>尚未提交</source>
+            <translation>Not Committed Yet</translation>
+        </message>
+        <message>
+            <source>二进制文件存在差异。</source>
+            <translation>Binary file differs.</translation>
+        </message>
+        <message>
+            <source>无差异。</source>
+            <translation>No differences.</translation>
+        </message>
+        <message>
+            <source>Git 命令执行失败（退出码 %1）。</source>
+            <translation>Git command failed (exit code %1).</translation>
+        </message>
+        <message>
+            <source>（新文件）</source>
+            <translation>(New file)</translation>
+        </message>
+        <message>
+            <source>工作区：%1</source>
+            <translation>Working Tree: %1</translation>
+        </message>
+        <message>
+            <source>编辑器（未保存）：%1</source>
+            <translation>Editor (Unsaved): %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>GitCommitDialog</name>
+        <message>
+            <source>Git 提交 - %1</source>
+            <translation>Git Commit - %1</translation>
+        </message>
+        <message>
+            <source>全选</source>
+            <translation>Select All</translation>
+        </message>
+        <message>
+            <source>全不选</source>
+            <translation>Select None</translation>
+        </message>
+        <message>
+            <source>刷新</source>
+            <translation>Refresh</translation>
+        </message>
+        <message>
+            <source>提交说明：</source>
+            <translation>Commit message:</translation>
+        </message>
+        <message>
+            <source>请输入提交说明…</source>
+            <translation>Enter commit message…</translation>
+        </message>
+        <message>
+            <source>正在加载变更…</source>
+            <translation>Loading changes…</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>提交</source>
+            <translation>Commit</translation>
+        </message>
+        <message>
+            <source>没有可提交的更改，工作区干净。</source>
+            <translation>Nothing to commit, working tree clean.</translation>
+        </message>
+        <message>
+            <source>没有本地更改。</source>
+            <translation>No local changes.</translation>
+        </message>
+        <message>
+            <source>已选择 %1 / %2 个文件用于提交</source>
+            <translation>%1 of %2 file(s) selected for commit</translation>
+        </message>
+        <message>
+            <source>正在提交…</source>
+            <translation>Committing…</translation>
+        </message>
+        <message>
+            <source>Git 提交</source>
+            <translation>Git Commit</translation>
+        </message>
+    </context>
+    <context>
+        <name>GitDiffDialog</name>
+        <message>
+            <source>关闭</source>
+            <translation>Close</translation>
+        </message>
+        <message>
+            <source>Git 提交 - %1</source>
+            <translation>Git Commit - %1</translation>
+        </message>
+        <message>
+            <source>正在加载提交 %1…</source>
+            <translation>Loading commit %1…</translation>
+        </message>
+        <message>
+            <source>无法加载提交详情。</source>
+            <translation>Unable to load commit details.</translation>
+        </message>
+        <message>
+            <source>此次提交没有文件变更。</source>
+            <translation>No file changes in this commit.</translation>
+        </message>
+        <message>
+            <source>Git 差异 - %1</source>
+            <translation>Git Diff - %1</translation>
+        </message>
+        <message>
+            <source>Git 差异 - %1 (%2)</source>
+            <translation>Git Diff - %1 (%2)</translation>
+        </message>
+        <message>
+            <source>无差异。</source>
+            <translation>No differences.</translation>
+        </message>
+    </context>
+    <context>
+        <name>GitDiffView</name>
+        <message>
+            <source>上一处变更</source>
+            <translation>Previous Change</translation>
+        </message>
+        <message>
+            <source>下一处变更</source>
+            <translation>Next Change</translation>
+        </message>
+        <message>
+            <source>正在加载差异…</source>
+            <translation>Loading diff…</translation>
+        </message>
+        <message>
+            <source>无差异。</source>
+            <translation>No differences.</translation>
+        </message>
+        <message>
+            <source>+%1 / -%2 · 第 %3 / %4 处变更</source>
+            <translation>+%1 / -%2 · Change %3 of %4</translation>
+        </message>
+    </context>
+    <context>
+        <name>GitHistoryDialog</name>
+        <message>
+            <source>Git 选区历史 - %1（第 %2-%3 行）</source>
+            <translation>Git History for Selection - %1 (%2-%3)</translation>
+        </message>
+        <message>
+            <source>Git 历史记录 - %1</source>
+            <translation>Git History - %1</translation>
+        </message>
+        <message>
+            <source>按哈希、作者、提交说明或路径筛选…</source>
+            <translation>Filter commits by hash, author, message, or path…</translation>
+        </message>
+        <message>
+            <source>刷新</source>
+            <translation>Refresh</translation>
+        </message>
+        <message>
+            <source>提交</source>
+            <translation>Commit</translation>
+        </message>
+        <message>
+            <source>提交说明</source>
+            <translation>Message</translation>
+        </message>
+        <message>
+            <source>作者</source>
+            <translation>Author</translation>
+        </message>
+        <message>
+            <source>日期</source>
+            <translation>Date</translation>
+        </message>
+        <message>
+            <source>关闭</source>
+            <translation>Close</translation>
+        </message>
+        <message>
+            <source>正在加载选区历史记录…</source>
+            <translation>Loading selection history…</translation>
+        </message>
+        <message>
+            <source>正在加载历史记录…</source>
+            <translation>Loading history…</translation>
+        </message>
+        <message>
+            <source>未找到提交历史。</source>
+            <translation>No commit history found.</translation>
+        </message>
+        <message>
+            <source>未找到所选行的历史记录。</source>
+            <translation>No history found for the selected lines.</translation>
+        </message>
+        <message>
+            <source>此次提交没有文件变更。</source>
+            <translation>No file changes in this commit.</translation>
+        </message>
+        <message>
+            <source>更改的文件（%1）— 双击查看差异</source>
+            <translation>Changed files (%1) — double-click to view diff</translation>
+        </message>
+    </context>
+    <context>
+        <name>GitMenu</name>
+        <message>
+            <source>提交：%1
+作者：%2
+日期：%3
+%4
+
+点击查看此次提交</source>
+            <translation>Commit: %1
+Author: %2
+Date: %3
+%4
+
+Click to view commit</translation>
+        </message>
+        <message>
+            <source>查看提交</source>
+            <translation>Show Commit</translation>
+        </message>
+        <message>
+            <source>复制提交哈希</source>
+            <translation>Copy Revision Number</translation>
+        </message>
+        <message>
+            <source>关闭标注</source>
+            <translation>Close Annotations</translation>
+        </message>
+        <message>
+            <source>提交…</source>
+            <translation>Commit…</translation>
+        </message>
+        <message>
+            <source>显示历史记录</source>
+            <translation>Show History</translation>
+        </message>
+        <message>
+            <source>显示差异</source>
+            <translation>Show Diff</translation>
+        </message>
+        <message>
+            <source>显示选中区域历史记录</source>
+            <translation>Show History for Selection</translation>
+        </message>
+        <message>
+            <source>使用 Git Blame 标注</source>
+            <translation>Annotate with Git Blame</translation>
+        </message>
+    </context>
 </TS>

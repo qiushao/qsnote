@@ -35,6 +35,7 @@ public:
     QMenu *createEditorMenu(QWidget *parent);
 
 signals:
+    void preparingMenu(QMenu *menu);
     void settingsChanged();
     void pyplotError(const QString &error);
     void imageDirectoryRequested(QString *directory);

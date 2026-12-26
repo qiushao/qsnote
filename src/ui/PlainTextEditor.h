@@ -4,8 +4,13 @@
 #include <QPlainTextEdit>
 
 class PlainTextEditor : public QPlainTextEdit {
+    Q_OBJECT
 public:
     explicit PlainTextEditor(QWidget *parent);
+    void setAnnotationArea(QWidget *area);
+
+signals:
+    void preparingMenu(QMenu *menu);
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
@@ -24,6 +29,7 @@ private:
     void highlightCurrentLine();
     void updateLineNumberArea();
 
+    QWidget *annotationArea_ = nullptr;
     QWidget *lineNumberArea_;
     bool lineNumbersVisible_ = true;
 };

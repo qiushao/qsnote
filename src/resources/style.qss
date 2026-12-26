@@ -123,6 +123,11 @@ QWidget[configCard="true"] { background: @surface; border: 1px solid @cardBorder
 QWidget[configCard="true"] QLabel[heading="true"] { font-size: 14px; font-weight: 600; color: @text; border: none; margin: 0; padding: 0 0 2px 0; }
 QWidget[configCard="true"] QTreeWidget { border: 1px solid @border; border-radius: 7px; background: @surface; }
 QWidget#dialogFooter QPushButton { min-width: 68px; }
+QDialog[gitWindow="true"] QPushButton, QDialog[gitWindow="true"] QWidget#dialogFooter QPushButton { min-width: 48px; padding: 5px 12px; border-radius: 4px; }
+QDialog[gitWindow="true"] QLineEdit, QDialog[gitWindow="true"] QPlainTextEdit { background: @surface; border: 1px solid @inputBorder; border-radius: 4px; padding: 2px 6px; }
+QDialog[gitWindow="true"] QLineEdit:focus, QDialog[gitWindow="true"] QPlainTextEdit:focus { border-color: @accent; }
+GitHistoryDialog QTreeWidget { background: @surface; border: 1px solid @inputBorder; }
+GitHistoryDialog QTreeWidget::item { min-height: 0; padding: 0 4px; border: none; border-radius: 0; }
 QListWidget#siteCategories { background: @surface; border: 1px solid @border; border-radius: 7px; outline: none; }
 QListWidget#siteCategories::item { background: transparent; padding: 7px 10px; }
 QListWidget#siteCategories::item:selected { background: @accentMuted; color: @accentStrong; }

@@ -213,6 +213,7 @@ MarkdownEditor::MarkdownEditor(const QSharedPointer<vte::MarkdownEditorConfig> &
         options->setTitle(tr("编辑器选项"));
         (*menu)->addSeparator();
         (*menu)->addMenu(options);
+        emit preparingMenu(menu->data());
     });
     inplacePreview_ = new InplacePreview(this, config->m_webCodeBlockHighlighterEnabled);
     scrollAnchorTimer_ = new QTimer(this);

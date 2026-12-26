@@ -1,6 +1,7 @@
 #include "EditorWorkspace.h"
 #include "EbookReader.h"
 #include "FlowLayout.h"
+#include "git/GitMenu.h"
 #include "FindReplaceDialog.h"
 #include "SearchResultsDock.h"
 #include <QMainWindow>
@@ -1013,12 +1014,34 @@ void EditorWorkspace::markEdited(const QString &id) {
     emit saveRequested();
 }
 
+void EditorWorkspace::addGitMenu(QMenu *menu, const QString &id, QAbstractScrollArea *editor) {
+    const auto *note = documentNote(id);
+    if (!note || note->path.isEmpty()) return;
+    const auto *book = store_.owner(id);
+    const auto path = book ? QDir(book->path).absoluteFilePath(note->path) : note->path;
+    const bool site = book && book->type == "site";
+    // Site documents can have generated front matter above the editable body.
+    const int offset = site ? static_cast<int>(StaticSite::postSource(*note).count('\n') - note->content.count('\n')) : 0;
+    GitMenu::addEditor(menu, editor, path, offset, [this, id, site, editor] {
+        const auto *current = documentNote(id);
+        if (!current || !current->contentDirty) return QString();
+        if (site) return QString::fromUtf8(StaticSite::postSource(*current));
+        if (auto *plain = qobject_cast<PlainTextEditor *>(editor)) return plain->toPlainText();
+        return qobject_cast<QTextEdit *>(editor)->toPlainText();
+    }, [this, id] {
+        const auto *current = documentNote(id);
+        return current && (!current->contentDirty || save_());
+    });
+}
+
 void EditorWorkspace::activatePlainText(const QString &id) {
     auto *editor = textEditors_.value(id);
     const auto *note = documentNote(id);
     if (!editor) {
         auto *large = note->largeText ? new LargeTextEditor(note->largeText, pages_) : nullptr;
-        editor = large ? large : new PlainTextEditor(pages_);
+        auto *plain = large ? large : new PlainTextEditor(pages_);
+        connect(plain, &PlainTextEditor::preparingMenu, this, [this, id, plain](QMenu *menu) { addGitMenu(menu, id, plain); });
+        editor = plain;
         editor->setObjectName("plainTextEditor");
         textEditors_.insert(id, editor);
         pages_->addWidget(editor);
@@ -1058,6 +1081,7 @@ MarkdownEditor *EditorWorkspace::ensureEditor(const QString &id) {
     auto *textEdit = documentEditor->getTextEdit();
     textEdit->setPlaceholderText(QCoreApplication::translate("MainWindow", "开始书写 Markdown..."));
     textEdit->setProperty("noteId", id);
+    connect(documentEditor, &MarkdownEditor::preparingMenu, this, [this, id, textEdit](QMenu *menu) { addGitMenu(menu, id, textEdit); });
     const auto *owner = store_.owner(id);
     textEdit->document()->setMetaInformation(QTextDocument::DocumentTitle, owner ? QDir(owner->path).filePath(note->path) : note->path);
     it->editor = documentEditor;

@@ -25,6 +25,8 @@ class QLabel;
 class QPushButton;
 class QUrl;
 class QLineEdit;
+class QAbstractScrollArea;
+class QMenu;
 class QPlainTextEdit;
 class QScrollArea;
 template<typename T>
@@ -97,6 +99,7 @@ private:
     void activateEditor(const QString &id);
     void deactivateEditor();
     void activatePlainText(const QString &id);
+    void addGitMenu(QMenu *menu, const QString &id, QAbstractScrollArea *editor);
     void removeEditor(const QString &id);
     void setPreview(bool enabled);
     void ensureEditable();

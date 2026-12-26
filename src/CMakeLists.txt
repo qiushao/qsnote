@@ -28,6 +28,15 @@ add_executable(qsnote WIN32 MACOSX_BUNDLE
         core/TextSearch.h
         ui/EditorWorkspace.cpp
         ui/EditorWorkspace.h
+        ui/git/GitClient.cpp
+        ui/git/GitClient.h
+        ui/git/GitDialogs.cpp
+        ui/git/GitDialogs.h
+        ui/git/GitDiffView.cpp
+        ui/git/GitDiffView.h
+        ui/git/HistoryFileDelegate.h
+        ui/git/GitMenu.cpp
+        ui/git/GitMenu.h
         ui/PlainTextEditor.cpp
         ui/PlainTextEditor.h
         ui/LargeTextEditor.cpp
