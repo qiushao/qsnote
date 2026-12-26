@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AtomicFile.h"
 #include "TextEncoding.h"
 #include <QList>
 #include <QString>
@@ -21,6 +22,7 @@ public:
     [[nodiscard]] qsizetype lineStart(qsizetype line) const;
     [[nodiscard]] QString errorString() const { return file_.errorString(); }
 
+    AtomicFile::Revision &revision() { return revision_; }
     bool replace(qsizetype position, qsizetype length, QStringView insertion);
     [[nodiscard]] bool canUndo() const { return !undo_.isEmpty(); }
     [[nodiscard]] bool canRedo() const { return !redo_.isEmpty(); }
@@ -47,7 +49,7 @@ private:
     void merge(qsizetype index);
     bool splice(qsizetype position, qsizetype length, const QList<Span> &insertion, QList<Span> *removed);
     qsizetype replay(QList<Edit> &from, QList<Edit> &to, bool undo);
-    QByteArray originalHash_;
+    AtomicFile::Revision revision_;
     bool mixed_ = false;
     QList<TextEncoding::LineEnding> endings_;
     TextEncoding::LineEnding defaultEnding_ = TextEncoding::LineEnding::LF;

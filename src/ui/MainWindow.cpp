@@ -364,7 +364,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
         search_->selectAll();
     });
     auto *saveShortcut = new QShortcut(QKeySequence::Save, this);
-    connect(saveShortcut, &QShortcut::activated, this, [this] { save(); });
+    connect(saveShortcut, &QShortcut::activated, this, [this] {
+        if (editorWorkspace_->resolveSaveConflicts()) save();
+    });
     auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), search_);
     escape->setContext(Qt::WidgetShortcut);
     connect(escape, &QShortcut::activated, search_, &QLineEdit::clear);

@@ -4,6 +4,14 @@
     <context>
         <name>EditorWorkspace</name>
         <message>
+            <source>文件冲突</source>
+            <translation>File Conflict</translation>
+        </message>
+        <message>
+            <source>将磁盘上的版本备份到 %1，然后用当前编辑覆盖 %2 吗？</source>
+            <translation>Back up the on-disk version to %1, then overwrite %2 with your edits?</translation>
+        </message>
+        <message>
             <source>放大</source>
             <translation>Zoom In</translation>
         </message>
@@ -2697,8 +2705,8 @@ It will be removed from the list. Files on disk will be kept, and you can add it
             <translation>Unable to decode text file: %1</translation>
         </message>
         <message>
-            <source>文件已在外部修改，未覆盖原文件：%1</source>
-            <translation>The file was modified externally and has not been overwritten: %1</translation>
+            <source>文件已在外部修改，未覆盖原文件：%1。请使用“全部保存”处理冲突。</source>
+            <translation>The file was modified externally and has not been overwritten: %1. Use Save All to resolve the conflict.</translation>
         </message>
         <message>
             <source>文件已被移除，未保存的编辑仍保留：%1</source>

@@ -5,6 +5,7 @@
 #include "StaticSite.h"
 #include "SiteDocuments.h"
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -75,7 +76,7 @@ bool writeNote(const Notebook &book, Note &note, const QString &path, QString *e
         auto source = note;
         if (book.type == "site") TextEncoding::updateText(source.content, QString::fromUtf8(StaticSite::postSource(note)), source.format);
         QByteArray bytes;
-        if (!NotebookStore::fileContents(source, bytes, error) || !AtomicFile::write(path, bytes, error)) return false;
+        if (!NotebookStore::fileContents(source, bytes, error) || !AtomicFile::write(path, bytes, error, book.type == "normal" ? &note.revision : nullptr)) return false;
     }
     note.contentDirty = false;
     if (book.type == "normal") {
@@ -652,6 +653,7 @@ bool NotebookStore::readFile(Note &note, const QString &path, QString *error, co
     }
     note.kind = markdown ? Note::Kind::Markdown : Note::Kind::Text;
     note.content = content;
+    note.revision = {QCryptographicHash::hash(bytes, QCryptographicHash::Blake2b_256), {}};
     note.format = format;
     return true;
 }

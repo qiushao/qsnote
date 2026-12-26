@@ -22,6 +22,7 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QDropEvent>
+#include <QFile>
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QImageReader>
@@ -34,7 +35,6 @@
 #include <QPlainTextEdit>
 #include <QProxyStyle>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include <QScopedValueRollback>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -896,7 +896,7 @@ void EditorWorkspace::showTabMenu(const QPoint &position) {
     });
     locate->setEnabled(book);
     menu.addSeparator();
-    menu.addAction(QCoreApplication::translate("MainWindow", "全部保存"), this, [this] { save_(); });
+    menu.addAction(QCoreApplication::translate("MainWindow", "全部保存"), this, [this] { if (resolveSaveConflicts()) save_(); });
     menu.addAction(QCoreApplication::translate("MainWindow", "关闭标签"), this, [this, index] { closeTab(index); });
     const auto closeTabs = [this, id](bool keepTarget) {
         if (!save_()) return;
@@ -1721,6 +1721,40 @@ bool EditorWorkspace::encodeDocument(Note note, QByteArray &bytes, QString *erro
     return NotebookStore::fileContents(note, bytes, error);
 }
 
+bool EditorWorkspace::resolveSaveConflicts() {
+    for (int index = 0; index < tabs_->count(); ++index) {
+        const auto id = tabs_->tabData(index).toString();
+        auto *note = documentNote(id);
+        if (!note || !note->contentDirty) continue;
+        const auto hash = note->largeText ? note->largeText->revision().conflict : note->revision.conflict;
+        if (hash.isEmpty()) continue;
+        const auto *book = store_.owner(id);
+        const auto path = book ? QDir(book->path).filePath(note->path) : note->path;
+        const auto backup = NotebookStore::uniqueDirectory(QFileInfo(path).absolutePath(), QFileInfo(path).fileName() + ".bak");
+        if (QMessageBox::question(this, tr("文件冲突"), tr("将磁盘上的版本备份到 %1，然后用当前编辑覆盖 %2 吗？").arg(backup, path),
+                                  QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return false;
+        // The file watcher can rebuild the notebook while the dialog runs.
+        note = documentNote(id);
+        if (!note || !note->contentDirty) return false;
+        QFile file(path);
+        if (!file.copy(backup)) {
+            QMessageBox::warning(this, tr("文件冲突"), file.errorString());
+            return false;
+        }
+        AtomicFile::Revision saved{hash, {}};
+        QString error;
+        if (!saved.verify(backup, &error)) {
+            QMessageBox::warning(this, tr("文件冲突"), error);
+            return false;
+        }
+        // The write still checks this exact version immediately before commit.
+        auto &revision = note->largeText ? note->largeText->revision() : note->revision;
+        revision.original = hash;
+        revision.conflict.clear();
+    }
+    return true;
+}
+
 bool EditorWorkspace::saveExternalFilesAndSync() {
     for (auto &note: externalFiles_) {
         if (!note.contentDirty) continue;
@@ -1738,9 +1772,8 @@ bool EditorWorkspace::saveExternalFilesAndSync() {
             QMessageBox::warning(this, QCoreApplication::translate("MainWindow", "无法保存笔记"), error);
             return false;
         }
-        QSaveFile file(note.path);
-        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
-            QMessageBox::warning(this, QCoreApplication::translate("MainWindow", "无法保存笔记"), file.errorString());
+        if (!AtomicFile::write(note.path, bytes, &error, &note.revision)) {
+            QMessageBox::warning(this, QCoreApplication::translate("MainWindow", "无法保存笔记"), error);
             return false;
         }
         note.contentDirty = false;

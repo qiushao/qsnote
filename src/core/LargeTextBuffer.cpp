@@ -268,7 +268,7 @@ bool LargeTextBuffer::load(const QString &path, TextEncoding::Format &format, QS
     }
     mixed_ = !endings_.isEmpty();
     defaultEnding_ = format.lineEnding;
-    originalHash_ = hash.result();
+    revision_ = {hash.result(), {}};
     return true;
 }
 
@@ -316,18 +316,11 @@ bool LargeTextBuffer::save(const QString &path, const TextEncoding::Format &form
     }
     QByteArray hash;
     if (!encode(&output, format, error, &hash)) return false;
-    QFile original(path);
-    QCryptographicHash digest(QCryptographicHash::Blake2b_256);
-    if (!original.open(QIODevice::ReadOnly) || !digest.addData(&original) || original.error() != QFileDevice::NoError ||
-        digest.result() != originalHash_) {
-        *error = QCoreApplication::translate("NotebookStore", "文件已在外部修改，未覆盖原文件：%1").arg(path);
-        return false;
-    }
-    original.close();
+    if (!revision_.verify(path, error)) return false;
     if (!output.commit()) {
         *error = output.errorString();
         return false;
     }
-    originalHash_ = hash;
+    revision_.original = hash;
     return true;
 }

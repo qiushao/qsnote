@@ -50,6 +50,7 @@ public:
     void setSearchNotebook(const QString &id);
     void refresh(bool suspended);
     bool saveExternalFilesAndSync();
+    bool resolveSaveConflicts();
     bool reloadSiteFiles(const QStringList &roots);
     void reloadSettings();
     void showStatus(const QString &text);

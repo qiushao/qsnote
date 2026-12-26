@@ -1,6 +1,7 @@
 #ifndef QSNOTE_NOTEBOOKSTORE_H
 #define QSNOTE_NOTEBOOKSTORE_H
 
+#include "AtomicFile.h"
 #include "TextEncoding.h"
 #include <QByteArray>
 #include <QHash>
@@ -33,6 +34,7 @@ struct Note {
     TextEncoding::Format format;
     std::shared_ptr<LargeTextBuffer> largeText;
 
+    AtomicFile::Revision revision;
     void unloadText();
 };
 
