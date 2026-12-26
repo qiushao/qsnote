@@ -17,6 +17,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPointer>
+#include <QQuickWindow>
 #include <QSettings>
 #include <QSpinBox>
 #include <QTemporaryDir>
@@ -182,7 +183,13 @@ int main(int argc, char *argv[]) {
 #endif
     // Normalize before Qt initializes D-Bus or starts external applications.
     DesktopSession::normalizeBusAddress();
-    QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
+    // Keep Qt Quick on the software backend so the first PDF QQuickWidget does not
+    // recreate the raster MainWindow native window for RHI compositing and flash the screen.
+    if (qEnvironmentVariableIsEmpty("QT_QUICK_BACKEND") && qEnvironmentVariableIsEmpty("QSG_RHI_BACKEND")) {
+        QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+    } else {
+        QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
+    }
     QCoreApplication::setApplicationName("qsnote");
     QCoreApplication::setOrganizationName("qiushao");
 
