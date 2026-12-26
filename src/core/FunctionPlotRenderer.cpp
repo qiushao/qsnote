@@ -24,7 +24,7 @@ constexpr double kHalfPi = 0.5 * kPi;
 constexpr double kJsMaxSafeInt = 9007199254740991.0;
 
 constexpr std::array<const char *, 9> kColors = {
-    "#4682b4", "#ff0000", "#05b378", "#ffa500", "#4040e8", "#ffff00", "#a52a2a", "#ff00ff", "#00ffff"
+    "#6366f1", "#ef4444", "#10b981", "#f59e0b", "#0ea5e9", "#8b5cf6", "#ec4899", "#14b8a6", "#f97316"
 };
 
 bool isJson5Whitespace(QChar ch) {
@@ -1388,41 +1388,21 @@ QString formatTick(double value) {
     return num + QString::fromUtf8(kPrefixes[static_cast<size_t>(prefixIdx)]);
 }
 
-QFont makeSansFont(qreal px) {
+QFont makeSansFont(qreal px, bool bold = false) {
     QFont font;
-    for (const auto *family : {"PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", "DejaVu Sans"}) {
-        if (QFontDatabase::hasFamily(QLatin1String(family))) {
-            font.setFamily(QLatin1String(family));
-            break;
-        }
+    QStringList families;
+    for (const auto *family : {"PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", "Arial", "Liberation Sans", "DejaVu Sans"}) {
+        if (QFontDatabase::hasFamily(QLatin1String(family))) families.append(QLatin1String(family));
     }
+    if (!families.isEmpty()) font.setFamilies(families);
     font.setPixelSize(qMax(1, qRound(px)));
+    font.setBold(bold);
+    font.setHintingPreference(QFont::PreferNoHinting);
     return font;
 }
 
-QFont makeSerifFont(qreal px) {
-    QFont font;
-    for (const auto *family : {"Noto Serif CJK SC", "DejaVu Serif", "Liberation Serif", "Times New Roman"}) {
-        if (QFontDatabase::hasFamily(QLatin1String(family))) {
-            font.setFamily(QLatin1String(family));
-            break;
-        }
-    }
-    font.setPixelSize(qMax(1, qRound(px)));
-    return font;
-}
-
-QColor brighterColor(const QColor &c) {
-    float h = 0.0F;
-    float s = 0.0F;
-    float l = 0.0F;
-    float a = 1.0F;
-    c.getHslF(&h, &s, &l, &a);
-    // Approximate d3.hsl(c).brighter(1.5): l /= 0.7^1.5
-    const float nextL = std::min(1.0F, l / std::pow(0.7F, 1.5F));
-    QColor out;
-    out.setHslF(h < 0.0F ? 0.0F : h, s, nextL, a);
-    return out;
+QFont makeLabelFont(qreal px, bool bold = false) {
+    return makeSansFont(px, bold);
 }
 
 QList<double> sampleSpace(bool isLog, double a, double b, int n) {
@@ -1557,19 +1537,19 @@ void applyPenAttr(QPen &pen, qreal &opacity, const QVariantMap &attr) {
     }
 }
 
-void drawArrowhead(QPainter &painter, const QPointF &from, const QPointF &to) {
+void drawArrowhead(QPainter &painter, const QPointF &from, const QPointF &to, const QColor &color) {
     const double angle = std::atan2(to.y() - from.y(), to.x() - from.x());
     painter.save();
     painter.translate(to);
     painter.rotate(qRadiansToDegrees(angle));
-    // Matches function-plot marker viewBox="0 -5 10 10" refX=10 markerWidth=5 markerHeight=5.
     QPainterPath arrow;
-    arrow.moveTo(-5.0, -2.5);
-    arrow.lineTo(0.0, 0.0);
-    arrow.lineTo(-5.0, 2.5);
+    arrow.moveTo(0.0, 0.0);
+    arrow.lineTo(-9.5, -4.2);
+    arrow.lineTo(-7.4, 0.0);
+    arrow.lineTo(-9.5, 4.2);
     arrow.closeSubpath();
     painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(QStringLiteral("#777777")));
+    painter.setBrush(color);
     painter.drawPath(arrow);
     painter.restore();
 }
@@ -1577,14 +1557,16 @@ void drawArrowhead(QPainter &painter, const QPointF &from, const QPointF &to) {
 void drawPolylineSegments(QPainter &painter, const QList<QList<QPointF>> &segments,
                           const Scale &xScale, const Scale &yScale,
                           const QColor &color, bool closed, bool skipBoundsCheck,
-                          bool isVector, qreal baseOpacity, const QVariantMap &attr) {
+                          bool isVector, qreal baseOpacity, const QVariantMap &attr,
+                          qreal defaultWidth = 2.0, bool dashed = false) {
     const double rMin = std::min(yScale.r0, yScale.r1);
     const double rMax = std::max(yScale.r0, yScale.r1);
     const double span = rMax - rMin;
     const double clampLo = skipBoundsCheck ? -kJsMaxSafeInt : (rMin - 1e6 * span);
     const double clampHi = skipBoundsCheck ? kJsMaxSafeInt : (rMax + 1e6 * span);
 
-    QPen pen(color, 1.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    QPen pen(color, defaultWidth, dashed ? Qt::DashLine : Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    if (dashed) pen.setDashPattern({5.0, 4.0});
     qreal opacity = baseOpacity;
     applyPenAttr(pen, opacity, attr);
 
@@ -1625,7 +1607,7 @@ void drawPolylineSegments(QPainter &painter, const QList<QList<QPointF>> &segmen
             area.lineTo(firstPx.x(), yZero);
             area.closeSubpath();
             QColor fillColor = color;
-            fillColor.setAlphaF(0.3F);
+            fillColor.setAlphaF(0.18F);
             painter.setPen(Qt::NoPen);
             painter.setBrush(fillColor);
             painter.drawPath(area);
@@ -1633,7 +1615,7 @@ void drawPolylineSegments(QPainter &painter, const QList<QList<QPointF>> &segmen
         painter.setPen(pen);
         painter.setBrush(Qt::NoBrush);
         painter.drawPath(linePath);
-        if (isVector) drawArrowhead(painter, prevPx, lastPx);
+        if (isVector) drawArrowhead(painter, prevPx, lastPx, pen.color());
     }
     painter.restore();
 }
@@ -2134,25 +2116,34 @@ FunctionPlotRenderer::Result FunctionPlotRenderer::render(const QString &source,
     const QSize pixels(qMax(1, qCeil(static_cast<qreal>(logical.width()) * scale)),
                        qMax(1, qCeil(static_cast<qreal>(logical.height()) * scale)));
     QImage image(pixels, QImage::Format_ARGB32_Premultiplied);
-    image.fill(Qt::white);
+    image.fill(Qt::transparent);
 
     const qreal sx = static_cast<qreal>(pixels.width()) / width;
     const qreal sy = static_cast<qreal>(pixels.height()) / height;
-    const qreal rootFontSize = qMax(qMax(innerW, innerH) / 50.0, 8.0);
+    const qreal rootFontSize = qBound(11.0, qMax(innerW, innerH) / 48.0, 14.0);
 
     QPainter painter(&image);
     painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
     painter.scale(sx, sy);
 
-    // White background (matches plot.js:108).
-    painter.fillRect(QRectF(0.0, 0.0, width, height), Qt::white);
+    const QColor titleInk(QStringLiteral("#1e293b"));
+    const QColor labelInk(QStringLiteral("#334155"));
+    const QColor tickInk(QStringLiteral("#64748b"));
+    const QColor axisColor(QStringLiteral("#94a3b8"));
+    const QColor gridColor(QStringLiteral("#e2e8f0"));
+    const QColor frameBorder(QStringLiteral("#cbd5e1"));
 
-    // Title (matches buildTitle: font-size 25, centered at mLeft + innerW/2, mTop/2).
+    // Rounded card background.
+    painter.setPen(QPen(QColor(QStringLiteral("#e2e8f0")), 1.0));
+    painter.setBrush(Qt::white);
+    painter.drawRoundedRect(QRectF(0.5, 0.5, width - 1.0, height - 1.0), 12.0, 12.0);
+
+    // Title.
     if (!title.isEmpty()) {
-        const QFont titleFont = makeSerifFont(25.0);
+        const QFont titleFont = makeLabelFont(20.0, true);
         const QFontMetricsF tm(titleFont);
         painter.setFont(titleFont);
-        painter.setPen(Qt::black);
+        painter.setPen(titleInk);
         const qreal tw = tm.horizontalAdvance(title);
         const qreal ty = (isPolarCoord ? 20.0 : mTop / 2.0) + (tm.ascent() - tm.descent()) / 2.0;
         painter.drawText(QPointF(mLeft + (innerW - tw) / 2.0, ty), title);
@@ -2161,6 +2152,15 @@ FunctionPlotRenderer::Result FunctionPlotRenderer::render(const QString &source,
     // Translate into canvas coordinate frame.
     painter.save();
     painter.translate(mLeft, mTop);
+
+    // Subtle tinted plot area surface.
+    if (!isPolarCoord) {
+        painter.save();
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(QStringLiteral("#fafbfd")));
+        painter.drawRect(QRectF(0.0, 0.0, innerW, innerH));
+        painter.restore();
+    }
 
     // Axes & Grid (cartesian or polar).
     if (!isPolarCoord) {
@@ -2178,56 +2178,64 @@ FunctionPlotRenderer::Result FunctionPlotRenderer::render(const QString &source,
             yAxisX = qBound(0.0, innerW / (xMin - xMax) * mid + innerW / 2.0, innerW);
         }
 
-        // Axis lines & grid lines (black opacity 0.1).
-        QColor axisStroke(Qt::black);
-        axisStroke.setAlphaF(0.1F);
-        painter.setPen(QPen(axisStroke, 1.0));
-        painter.setBrush(Qt::NoBrush);
-        painter.drawLine(QPointF(0.0, xAxisY), QPointF(innerW, xAxisY));
-        painter.drawLine(QPointF(yAxisX, 0.0), QPointF(yAxisX, innerH));
         if (grid) {
-            painter.drawLine(QPointF(0.0, 0.0), QPointF(innerW, 0.0));
-            painter.drawLine(QPointF(innerW, 0.0), QPointF(innerW, innerH));
+            QPen gridPen(gridColor, 1.0, Qt::DashLine, Qt::RoundCap);
+            gridPen.setDashPattern({3.5, 3.5});
+            painter.setPen(gridPen);
+            painter.setBrush(Qt::NoBrush);
             for (double tx : xTicks) {
                 const qreal px = xScale.map(tx);
-                if (px >= -0.5 && px <= innerW + 0.5) painter.drawLine(QPointF(px, 0.0), QPointF(px, innerH));
+                if (px > 0.5 && px < innerW - 0.5) painter.drawLine(QPointF(px, 0.0), QPointF(px, innerH));
             }
             for (double ty : yTicks) {
                 const qreal py = yScale.map(ty);
-                if (py >= -0.5 && py <= innerH + 0.5) painter.drawLine(QPointF(0.0, py), QPointF(innerW, py));
+                if (py > 0.5 && py < innerH - 0.5) painter.drawLine(QPointF(0.0, py), QPointF(innerW, py));
             }
         }
 
-        // Tick labels (10px sans-serif black).
-        const QFont tickFont = makeSansFont(10.0);
+        // Clean plot frame + axis lines.
+        painter.setPen(QPen(frameBorder, 1.0));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRect(QRectF(0.0, 0.0, innerW, innerH));
+        painter.setPen(QPen(axisColor, 1.2));
+        painter.drawLine(QPointF(0.0, xAxisY), QPointF(innerW, xAxisY));
+        painter.drawLine(QPointF(yAxisX, 0.0), QPointF(yAxisX, innerH));
+
+        // Tick marks & crisp sans-serif tick labels.
+        const QFont tickFont = makeSansFont(10.5);
         const QFontMetricsF tickFm(tickFont);
         painter.setFont(tickFont);
-        painter.setPen(Qt::black);
         for (double tx : xTicks) {
             const qreal px = xScale.map(tx);
             if (px < -0.5 || px > innerW + 0.5) continue;
+            painter.setPen(QPen(axisColor, 1.0));
+            painter.drawLine(QPointF(px, xAxisY), QPointF(px, xAxisY + 4.0));
             const QString lbl = formatTick(tx);
-            painter.drawText(QPointF(px - tickFm.horizontalAdvance(lbl) / 2.0, xAxisY + 11.0), lbl);
+            painter.setPen(tickInk);
+            painter.drawText(QPointF(px - tickFm.horizontalAdvance(lbl) / 2.0, xAxisY + 15.0), lbl);
         }
         for (double ty : yTicks) {
             const qreal py = yScale.map(ty);
             if (py < -0.5 || py > innerH + 0.5) continue;
+            painter.setPen(QPen(axisColor, 1.0));
+            painter.drawLine(QPointF(yAxisX - 4.0, py), QPointF(yAxisX, py));
             const QString lbl = formatTick(ty);
-            painter.drawText(QPointF(yAxisX - 4.0 - tickFm.horizontalAdvance(lbl), py + (tickFm.ascent() - tickFm.descent()) / 2.0), lbl);
+            painter.setPen(tickInk);
+            painter.drawText(QPointF(yAxisX - 7.0 - tickFm.horizontalAdvance(lbl), py + (tickFm.ascent() - tickFm.descent()) / 2.0), lbl);
         }
 
-        // Axis labels (rootFontSize serif, matching buildAxisLabel).
-        const QFont labelFont = makeSerifFont(rootFontSize);
+        // Axis labels.
+        const QFont labelFont = makeLabelFont(rootFontSize, true);
         const QFontMetricsF labelFm(labelFont);
         painter.setFont(labelFont);
-        painter.setPen(Qt::black);
+        painter.setPen(labelInk);
         if (!xAxis.label.isEmpty()) {
-            painter.drawText(QPointF(innerW - labelFm.horizontalAdvance(xAxis.label), innerH - 6.0), xAxis.label);
+            painter.drawText(QPointF(innerW - labelFm.horizontalAdvance(xAxis.label) - 6.0, innerH - 8.0), xAxis.label);
         }
         if (!yAxis.label.isEmpty()) {
             painter.save();
             painter.rotate(-90.0);
-            painter.drawText(QPointF(-labelFm.horizontalAdvance(yAxis.label), 6.0 + 0.75 * rootFontSize), yAxis.label);
+            painter.drawText(QPointF(-labelFm.horizontalAdvance(yAxis.label) - 6.0, 8.0 + labelFm.ascent()), yAxis.label);
             painter.restore();
         }
     } else {
@@ -2237,15 +2245,16 @@ FunctionPlotRenderer::Result FunctionPlotRenderer::render(const QString &source,
         const double maxR = hasPolarRadius ? polarRMax : std::hypot(std::max(std::fabs(xMin), std::fabs(xMax)),
                                                                     std::max(std::fabs(yMin), std::fabs(yMax)));
         const auto radii = d3LinearTicks(0.0, maxR, 5);
-        QColor gridStroke(Qt::black);
-        gridStroke.setAlphaF(0.15F);
-        painter.setPen(QPen(gridStroke, 1.0));
+        QPen circlePen(frameBorder, 1.0, Qt::DashLine);
+        circlePen.setDashPattern({3.5, 3.5});
+        painter.setPen(circlePen);
         painter.setBrush(Qt::NoBrush);
         for (double r : radii) {
             if (r <= 0.0) continue;
             const qreal pr = r * pxPerUnit;
             painter.drawEllipse(origin, pr, pr);
         }
+        painter.setPen(QPen(gridColor, 1.0));
         for (int k = 0; k < 12; ++k) {
             const double ang = kTwoPi * static_cast<double>(k) / 12.0;
             const double rPx = maxR * pxPerUnit;
@@ -2257,11 +2266,9 @@ FunctionPlotRenderer::Result FunctionPlotRenderer::render(const QString &source,
     painter.save();
     painter.setClipRect(QRectF(0.0, 0.0, innerW, innerH));
 
-    // Origin lines (black opacity 0.2).
+    // Origin axes (x=0, y=0).
     if (!isPolarCoord) {
-        QColor originStroke(Qt::black);
-        originStroke.setAlphaF(0.2F);
-        painter.setPen(QPen(originStroke, 1.0));
+        painter.setPen(QPen(axisColor, 1.25));
         if (!xAxis.isLog && std::min(xMin, xMax) <= 0.0 && std::max(xMin, xMax) >= 0.0) {
             const qreal ox = xScale.map(0.0);
             painter.drawLine(QPointF(ox, 0.0), QPointF(ox, innerH));
@@ -2272,30 +2279,42 @@ FunctionPlotRenderer::Result FunctionPlotRenderer::render(const QString &source,
         }
     }
 
-    // Annotations (#eeeeee lines + text).
+    // Annotations.
     if (!annotations.isEmpty()) {
-        const QFont annFont = makeSerifFont(rootFontSize);
+        const QFont annFont = makeLabelFont(rootFontSize - 1.0);
         const QFontMetricsF annFm(annFont);
         painter.setFont(annFont);
+        QPen annPen(QColor(QStringLiteral("#94a3b8")), 1.15, Qt::DashLine, Qt::RoundCap);
+        annPen.setDashPattern({4.0, 3.5});
         for (const auto &ann : annotations) {
-            painter.setPen(QPen(QColor(QStringLiteral("#eeeeee")), 1.0));
+            painter.setPen(annPen);
             if (ann.hasX) {
                 const qreal ax = xScale.map(ann.value);
                 painter.drawLine(QPointF(ax, 0.0), QPointF(ax, innerH));
                 if (!ann.text.isEmpty()) {
+                    const qreal tw = annFm.horizontalAdvance(ann.text);
+                    const QRectF pill(ax + 4.0, 6.0, tw + 10.0, annFm.height() + 4.0);
                     painter.save();
-                    painter.translate(ax, 0.0);
-                    painter.rotate(-90.0);
-                    painter.setPen(Qt::black);
-                    painter.drawText(QPointF(-annFm.horizontalAdvance(ann.text), 8.0), ann.text);
+                    painter.setPen(QPen(frameBorder, 0.9));
+                    painter.setBrush(QColor(255, 255, 255, 238));
+                    painter.drawRoundedRect(pill, 5.0, 5.0);
+                    painter.setPen(labelInk);
+                    painter.drawText(QPointF(pill.left() + 5.0, pill.center().y() + (annFm.ascent() - annFm.descent()) / 2.0), ann.text);
                     painter.restore();
                 }
             } else {
                 const qreal ay = yScale.map(ann.value);
                 painter.drawLine(QPointF(0.0, ay), QPointF(innerW, ay));
                 if (!ann.text.isEmpty()) {
-                    painter.setPen(Qt::black);
-                    painter.drawText(QPointF(3.0, ay - 5.0), ann.text);
+                    const qreal tw = annFm.horizontalAdvance(ann.text);
+                    const QRectF pill(6.0, ay - annFm.height() - 6.0, tw + 10.0, annFm.height() + 4.0);
+                    painter.save();
+                    painter.setPen(QPen(frameBorder, 0.9));
+                    painter.setBrush(QColor(255, 255, 255, 238));
+                    painter.drawRoundedRect(pill, 5.0, 5.0);
+                    painter.setPen(labelInk);
+                    painter.drawText(QPointF(pill.left() + 5.0, pill.center().y() + (annFm.ascent() - annFm.descent()) / 2.0), ann.text);
+                    painter.restore();
                 }
             }
         }
@@ -2305,13 +2324,13 @@ FunctionPlotRenderer::Result FunctionPlotRenderer::render(const QString &source,
     const int defaultSamples = qMin(5500, qMax(64, static_cast<int>(std::floor(innerW * 2.0 + 0.5))));
     for (const auto &d : data) {
         if (d.graphType == QLatin1String("text")) {
-            QFont tf = makeSerifFont(rootFontSize);
+            QFont tf = makeLabelFont(rootFontSize);
             if (d.attr.contains(QStringLiteral("font-size"))) {
                 bool ok = false;
                 const double fs = d.attr.value(QStringLiteral("font-size")).toDouble(&ok);
                 if (ok && fs > 0.0) tf.setPixelSize(qRound(fs));
             }
-            QColor tc = brighterColor(d.color);
+            QColor tc = d.color;
             if (d.attr.contains(QStringLiteral("fill"))) {
                 const QColor c(d.attr.value(QStringLiteral("fill")).toString());
                 if (c.isValid()) tc = c;
@@ -2371,19 +2390,20 @@ FunctionPlotRenderer::Result FunctionPlotRenderer::render(const QString &source,
                         }
                     }
                     const qreal scaledDx = xs.size() >= 2 ? std::fabs(xScale.map(xs.at(1)) - xScale.map(xs.at(0))) : 1.0;
-                    const qreal strokeW = qMax<qreal>(scaledDx, 1.0);
-                    QPen pen(d.color, strokeW, Qt::SolidLine, Qt::FlatCap);
-                    qreal opacity = d.closed ? 0.5 : 1.0;
+                    const qreal strokeW = qMax<qreal>(scaledDx, 2.0);
+                    QPen pen(d.color, strokeW, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+                    qreal opacity = 1.0;
                     applyPenAttr(pen, opacity, d.attr);
                     painter.save();
-                    painter.setOpacity(opacity);
-                    painter.setPen(pen);
+                    const double rMin = std::min(yScale.r0, yScale.r1);
+                    const double rMax = std::max(yScale.r0, yScale.r1);
                     if (d.closed) {
+                        painter.save();
                         painter.setRenderHint(QPainter::Antialiasing, false);
                         painter.setPen(Qt::NoPen);
-                        painter.setBrush(d.color);
-                        const double rMin = std::min(yScale.r0, yScale.r1);
-                        const double rMax = std::max(yScale.r0, yScale.r1);
+                        QColor fillCol = pen.color();
+                        fillCol.setAlphaF(static_cast<float>(0.22 * opacity));
+                        painter.setBrush(fillCol);
                         for (const auto &s : strips) {
                             if (s.isHole) continue;
                             const double lo = std::min(s.yIv.lo, 0.0);
@@ -2397,26 +2417,27 @@ FunctionPlotRenderer::Result FunctionPlotRenderer::render(const QString &source,
                             double x1 = xScale.map(s.xIv.lo);
                             double x2 = xScale.map(s.xIv.hi);
                             if (x1 > x2) std::swap(x1, x2);
-                            painter.drawRect(QRectF(x1, top, x2 - x1, std::max(bot - top, strokeW)));
+                            painter.drawRect(QRectF(x1, top, x2 - x1, std::max(bot - top, 1.0)));
                         }
-                    } else {
-                        QPainterPath intervalPath;
-                        const double rMin = std::min(yScale.r0, yScale.r1);
-                        const double rMax = std::max(yScale.r0, yScale.r1);
-                        for (const auto &s : strips) {
-                            if (s.isHole) continue;
-                            double p1 = std::isfinite(s.yIv.hi) ? yScale.map(s.yIv.hi) : (yAxis.invert ? rMax : rMin);
-                            double p2 = std::isfinite(s.yIv.lo) ? yScale.map(s.yIv.lo) : (yAxis.invert ? rMin : rMax);
-                            if (p1 > p2) std::swap(p1, p2);
-                            const double top = std::max(rMin, p1);
-                            const double bot = std::min(rMax, p2);
-                            if (top > bot) continue;
-                            const double cx = 0.5 * (xScale.map(s.xIv.lo) + xScale.map(s.xIv.hi));
-                            intervalPath.moveTo(cx, top);
-                            intervalPath.lineTo(cx, std::max(bot, top + strokeW));
-                        }
-                        painter.drawPath(intervalPath);
+                        painter.restore();
                     }
+                    painter.setOpacity(opacity);
+                    painter.setPen(pen);
+                    painter.setBrush(Qt::NoBrush);
+                    QPainterPath intervalPath;
+                    for (const auto &s : strips) {
+                        if (s.isHole) continue;
+                        double p1 = std::isfinite(s.yIv.hi) ? yScale.map(s.yIv.hi) : (yAxis.invert ? rMax : rMin);
+                        double p2 = std::isfinite(s.yIv.lo) ? yScale.map(s.yIv.lo) : (yAxis.invert ? rMin : rMax);
+                        if (p1 > p2) std::swap(p1, p2);
+                        const double top = std::max(rMin, p1);
+                        const double bot = std::min(rMax, p2);
+                        if (top > bot) continue;
+                        const double cx = 0.5 * (xScale.map(s.xIv.lo) + xScale.map(s.xIv.hi));
+                        intervalPath.moveTo(cx, top);
+                        intervalPath.lineTo(cx, std::max(bot, top + 0.5));
+                    }
+                    painter.drawPath(intervalPath);
                     painter.restore();
                 }
             } else if (d.fnType == QLatin1String("implicit")) {
@@ -2426,7 +2447,7 @@ FunctionPlotRenderer::Result FunctionPlotRenderer::render(const QString &source,
                 QList<QPair<Interval, Interval>> work;
                 work.reserve(1024);
                 work.append({Interval::make(domLo, domHi), Interval::make(std::min(yMin, yMax), std::max(yMin, yMax))});
-                QPen pen(d.color, 1.0, Qt::SolidLine, Qt::FlatCap);
+                QPen pen(d.color, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
                 qreal opacity = 1.0;
                 applyPenAttr(pen, opacity, d.attr);
                 painter.save();
@@ -2446,7 +2467,7 @@ FunctionPlotRenderer::Result FunctionPlotRenderer::render(const QString &source,
                         double y1 = yScale.map(box.second.hi);
                         double y2 = yScale.map(box.second.lo);
                         if (y1 > y2) std::swap(y1, y2);
-                        painter.drawLine(QPointF(cx, y1), QPointF(cx, std::max(y2, y1 + 1.0)));
+                        painter.drawLine(QPointF(cx, y1), QPointF(cx, std::max(y2, y1 + 0.5)));
                         continue;
                     }
                     const double mx = 0.5 * (box.first.lo + box.first.hi);
@@ -2502,16 +2523,16 @@ FunctionPlotRenderer::Result FunctionPlotRenderer::render(const QString &source,
                 drawPolylineSegments(painter, segments, xScale, yScale, d.color, d.closed,
                                      false, d.fnType == QLatin1String("vector"), 1.0, d.attr);
             } else if (d.graphType == QLatin1String("scatter")) {
-                qreal radius = 1.0;
+                qreal radius = 3.2;
                 if (d.attr.contains(QStringLiteral("r"))) {
                     bool ok = false;
                     const double rv = d.attr.value(QStringLiteral("r")).toDouble(&ok);
                     if (ok && rv > 0.0) radius = rv;
                 }
-                QPen pen(d.color, 1.0);
-                qreal opacity = 0.7;
+                QPen pen(Qt::white, 1.4);
+                qreal opacity = 0.9;
                 applyPenAttr(pen, opacity, d.attr);
-                QColor fill = brighterColor(d.color);
+                QColor fill = d.color;
                 if (d.attr.contains(QStringLiteral("fill"))) {
                     const QColor fc(d.attr.value(QStringLiteral("fill")).toString());
                     if (fc.isValid()) fill = fc;
@@ -2533,7 +2554,7 @@ FunctionPlotRenderer::Result FunctionPlotRenderer::render(const QString &source,
             }
         }
 
-        // Derivative tangent line helper (opacity 0.5).
+        // Derivative tangent line helper.
         if (d.derivative.present && d.fnType == QLatin1String("linear")) {
             bool activeX0 = d.derivative.hasX0;
             double x0 = d.derivative.x0;
@@ -2546,12 +2567,12 @@ FunctionPlotRenderer::Result FunctionPlotRenderer::render(const QString &source,
                 const double m = evalScalar(d.derivative.expr, {x0, 0.0, 0.0, 0.0, &d.scope});
                 if (std::isfinite(y0) && std::isfinite(m)) {
                     const QList<QPointF> line{{domLo, m * (domLo - x0) + y0}, {domHi, m * (domHi - x0) + y0}};
-                    drawPolylineSegments(painter, {line}, xScale, yScale, d.color, false, true, false, 0.5, {});
+                    drawPolylineSegments(painter, {line}, xScale, yScale, d.color, false, true, false, 0.7, {}, 1.5, true);
                 }
             }
         }
 
-        // Secant lines helper (opacity 0.5).
+        // Secant lines helper.
         if (!d.secants.isEmpty() && d.fnType == QLatin1String("linear")) {
             for (const auto &sec : d.secants) {
                 bool hasX1 = sec.hasX1;
@@ -2566,52 +2587,75 @@ FunctionPlotRenderer::Result FunctionPlotRenderer::render(const QString &source,
                 if (std::isfinite(y0) && std::isfinite(y1)) {
                     const double m = (y1 - y0) / (x1 - sec.x0);
                     const QList<QPointF> line{{domLo, m * (domLo - sec.x0) + y0}, {domHi, m * (domHi - sec.x0) + y0}};
-                    drawPolylineSegments(painter, {line}, xScale, yScale, d.color, false, true, false, 0.5, {});
+                    drawPolylineSegments(painter, {line}, xScale, yScale, d.color, false, true, false, 0.7, {}, 1.5, true);
                 }
             }
         }
     }
 
-    // Interactive hover tip (circle, dashed guidelines, coordinates).
+    // Interactive hover tip (circle, dashed guidelines, pill tooltip).
     if (tipIndex >= 0) {
         const auto &d = data.at(tipIndex);
         const double cx = qBound(-20.0, xScale.map(tipX), innerW + 20.0);
         const double cy = qBound(-20.0, yScale.map(tipY), innerH + 20.0);
-        QPen guidePen(QColor(Qt::gray), 1.0, Qt::CustomDashLine);
-        guidePen.setDashPattern({5.0, 5.0});
+        QPen guidePen(QColor(QStringLiteral("#94a3b8")), 1.0, Qt::CustomDashLine, Qt::RoundCap);
+        guidePen.setDashPattern({4.0, 4.0});
         painter.save();
-        painter.setOpacity(0.5);
         painter.setPen(guidePen);
-        if (tipXLine) painter.drawLine(QPointF(cx, -20.0), QPointF(cx, innerH + 20.0));
-        if (tipYLine) painter.drawLine(QPointF(-20.0, cy), QPointF(innerW + 20.0, cy));
+        if (tipXLine) painter.drawLine(QPointF(cx, 0.0), QPointF(cx, innerH));
+        if (tipYLine) painter.drawLine(QPointF(0.0, cy), QPointF(innerW, cy));
         painter.restore();
 
-        painter.setPen(Qt::NoPen);
+        painter.setPen(QPen(Qt::white, 2.0));
         painter.setBrush(d.color);
-        painter.drawEllipse(QPointF(cx, cy), 3.0, 3.0);
+        painter.drawEllipse(QPointF(cx, cy), 4.5, 4.5);
 
-        const QFont tipFont = makeSerifFont(rootFontSize);
-        painter.setFont(tipFont);
-        painter.setPen(d.color);
+        const QFont tipFont = makeSansFont(11.0, true);
+        const QFontMetricsF tipFm(tipFont);
         const QString coordText = QStringLiteral("(%1, %2)").arg(tipX, 0, 'f', 3).arg(tipY, 0, 'f', 3);
-        painter.drawText(QPointF(cx + 5.0, cy - 5.0), coordText);
+        const qreal tw = tipFm.horizontalAdvance(coordText);
+        const qreal pillW = tw + 12.0;
+        const qreal pillH = tipFm.height() + 6.0;
+        const qreal px = (cx + 10.0 + pillW <= innerW - 4.0) ? (cx + 10.0) : qMax(4.0, cx - 10.0 - pillW);
+        const qreal py = (cy - 10.0 - pillH >= 4.0) ? (cy - 10.0 - pillH) : qMin(innerH - pillH - 4.0, cy + 10.0);
+        const QRectF pill(px, py, pillW, pillH);
+        painter.save();
+        painter.setPen(QPen(frameBorder, 1.0));
+        painter.setBrush(QColor(255, 255, 255, 242));
+        painter.drawRoundedRect(pill, 6.0, 6.0);
+        painter.setFont(tipFont);
+        painter.setPen(titleInk);
+        painter.drawText(QPointF(pill.left() + 6.0, pill.center().y() + (tipFm.ascent() - tipFm.descent()) / 2.0), coordText);
+        painter.restore();
     }
 
     painter.restore(); // unclip
     painter.restore(); // untranslate canvas
 
-    // Top-right interactive legend (matches setUpEventListeners tip:update).
+    // Top-right interactive legend pill.
     if (tipIndex >= 0) {
         const auto &d = data.at(tipIndex);
         QString legend = QStringLiteral("%1, %2").arg(tipX, 0, 'f', 3).arg(tipY, 0, 'f', 3);
         if (!d.title.isEmpty()) legend = d.title + QLatin1Char(' ') + legend;
-        const QFont legFont = makeSerifFont(rootFontSize);
+        const QFont legFont = makeSansFont(11.5, true);
         const QFontMetricsF legFm(legFont);
+        const qreal lw = legFm.horizontalAdvance(legend);
+        const qreal pillW = lw + 18.0;
+        const qreal pillH = legFm.height() + 6.0;
+        const qreal lx = mLeft + innerW - (isPolarCoord ? 8.0 : 0.0) - pillW;
+        const qreal ly = isPolarCoord ? 8.0 : qMax(4.0, (mTop - pillH) / 2.0);
+        const QRectF pill(lx, ly, pillW, pillH);
+        painter.save();
+        painter.setPen(QPen(frameBorder, 1.0));
+        painter.setBrush(QColor(255, 255, 255, 240));
+        painter.drawRoundedRect(pill, 6.0, 6.0);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(d.color);
+        painter.drawEllipse(QPointF(pill.left() + 8.0, pill.center().y()), 3.5, 3.5);
         painter.setFont(legFont);
-        painter.setPen(d.color);
-        const qreal lx = mLeft + innerW - (isPolarCoord ? 8.0 : 0.0) - legFm.horizontalAdvance(legend);
-        const qreal ly = isPolarCoord ? (8.0 + legFm.ascent()) : (mTop / 2.0);
-        painter.drawText(QPointF(lx, ly), legend);
+        painter.setPen(labelInk);
+        painter.drawText(QPointF(pill.left() + 15.0, pill.center().y() + (legFm.ascent() - legFm.descent()) / 2.0), legend);
+        painter.restore();
     }
 
     painter.end();
