@@ -40,6 +40,7 @@
 #include <QScopedValueRollback>
 #include <QScrollBar>
 #include <QSettings>
+#include <QThreadPool>
 #include <QtConcurrentMap>
 #include <QtConcurrentRun>
 #include <QTextBlock>
@@ -3255,7 +3256,13 @@ void ReadingView::reflow() {
             return {gen, job.diagramId, job.cacheKey, job.sourceKey, mermaidSource,
                     job.available, job.maxDisplayWidth, job.lineHeight, job.baseline, std::move(res)};
         };
-        asyncDiagramWatcher_.setFuture(QtConcurrent::mapped(asyncJobs, renderOne));
+        // Each render thread retains font caches. Share a small pool across views.
+        static auto *const diagramPool = [] {
+            auto *pool = new QThreadPool(qApp);
+            pool->setMaxThreadCount(2);
+            return pool;
+        }();
+        asyncDiagramWatcher_.setFuture(QtConcurrent::mapped(diagramPool, asyncJobs, renderOne));
     }
 }
 
