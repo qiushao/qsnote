@@ -25,9 +25,6 @@
 #include <QEvent>
 #include <QFile>
 #include <QFutureWatcher>
-#include <QGraphicsDropShadowEffect>
-#include <QGraphicsPixmapItem>
-#include <QGraphicsScene>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPainter>
@@ -291,17 +288,6 @@ InplacePreview::Image InplacePreview::codeCard(const Request &request) const {
         baseline += lineHeight;
     }
     painter.end();
-    if (fenced) {
-        QGraphicsScene scene;
-        auto *shadow = new QGraphicsDropShadowEffect;
-        shadow->setOffset(0, 3 * scale);
-        shadow->setBlurRadius(18 * scale);
-        shadow->setColor(QColor(0, 0, 0, dark ? 82 : 20));
-        scene.addPixmap(pixmap)->setGraphicsEffect(shadow);
-        pixmap.fill(Qt::transparent);
-        QPainter composite(&pixmap);
-        scene.render(&composite, QRectF(), pixmap.rect());
-    }
     return {pixmap, size};
 }
 

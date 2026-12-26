@@ -244,13 +244,6 @@ static void paintCodePanel(QPainter &painter, const QRectF &rect, qreal header, 
     const bool dark = Theme::isDark();
     painter.save();
     painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
-    painter.setPen(Qt::NoPen);
-    // Clean, subtle layered shadow instead of heavy multi-pass smudge.
-    painter.setBrush(QColor(15, 23, 42, dark ? 42 : 12));
-    painter.drawRoundedRect(rect.translated(0, 4).adjusted(-1, -1, 1, 1), 9, 9);
-    painter.setBrush(QColor(15, 23, 42, dark ? 56 : 16));
-    painter.drawRoundedRect(rect.translated(0, 2), 8, 8);
-
     QPainterPath path;
     path.addRoundedRect(rect, 8, 8);
     painter.save();
@@ -874,6 +867,7 @@ void ReadingView::paintEvent(QPaintEvent *event) {
         }
         startBlock = document()->findBlockByNumber(qMax(0, lo - 1));
     }
+    int lastPaintedQuoteGroup = -1;
     for (auto block = startBlock; block.isValid(); block = block.next()) {
         if (!block.isVisible()) continue;
         const auto style = block.blockFormat();
@@ -1129,29 +1123,78 @@ void ReadingView::paintEvent(QPaintEvent *event) {
             }
             painter.restore();
         }
-        if (style.hasProperty(QuoteBorder)) {
-            const bool prevQuote = block.previous().isValid()
-                && block.previous().blockFormat().hasProperty(QuoteBorder)
-                && qAbs(rect.top() - document()->documentLayout()->blockBoundingRect(block.previous()).bottom()) < 36.0;
-            if (!prevQuote) {
-                qreal groupBottom = rect.top() + height;
-                for (auto nb = block.next(); nb.isValid(); nb = nb.next()) {
-                    const auto nf = nb.blockFormat();
-                    if (!nf.hasProperty(QuoteBorder)) break;
-                    const auto nRect = document()->documentLayout()->blockBoundingRect(nb);
-                    if (nRect.top() - groupBottom >= 36.0) break;
-                    groupBottom = nRect.top() + nb.layout()->lineCount() * nf.lineHeight();
+        if (style.hasProperty(QuoteGroup)) {
+            const int qGroup = style.intProperty(QuoteGroup);
+            if (qGroup != lastPaintedQuoteGroup) {
+                lastPaintedQuoteGroup = qGroup;
+                auto firstBlk = block;
+                while (firstBlk.previous().isValid()
+                       && firstBlk.previous().blockFormat().hasProperty(QuoteGroup)
+                       && firstBlk.previous().blockFormat().intProperty(QuoteGroup) == qGroup) {
+                    firstBlk = firstBlk.previous();
                 }
+                auto lastBlk = block;
+                while (lastBlk.next().isValid()
+                       && lastBlk.next().blockFormat().hasProperty(QuoteGroup)
+                       && lastBlk.next().blockFormat().intProperty(QuoteGroup) == qGroup) {
+                    lastBlk = lastBlk.next();
+                }
+                const auto firstRect = document()->documentLayout()->blockBoundingRect(firstBlk);
+                const auto lastRect = document()->documentLayout()->blockBoundingRect(lastBlk);
+                const qreal lastH = lastBlk.layout() ? lastBlk.layout()->lineCount() * lastBlk.blockFormat().lineHeight() : lastRect.height();
+                const qreal groupTop = firstRect.top() - 8.0;
+                const qreal groupBottom = lastRect.top() + lastH + 8.0;
                 const bool dark = Theme::isDark();
-                const qreal qLeft = rect.x() + style.leftMargin() - 20.0;
-                const QRectF quoteRect(qLeft, rect.top() - 4.0, rect.width() - (qLeft - rect.x()), (groupBottom - rect.top()) + 8.0);
+                const QRectF quoteRect(firstRect.x(), groupTop, firstRect.width(), groupBottom - groupTop);
                 painter.save();
                 painter.setRenderHint(QPainter::Antialiasing);
                 QPainterPath qPath;
                 qPath.addRoundedRect(quoteRect, 6.0, 6.0);
                 painter.fillPath(qPath, QColor(dark ? "#1d242e" : "#f8fafc"));
+                painter.save();
                 painter.setClipPath(qPath);
-                painter.fillRect(QRectF(quoteRect.left(), quoteRect.top(), 3.5, quoteRect.height()), QColor(dark ? "#526073" : "#94a3b8"));
+                painter.fillRect(QRectF(quoteRect.left(), quoteRect.top(), 4.0, quoteRect.height()),
+                                 QColor(dark ? "#526073" : "#94a3b8"));
+                painter.restore();
+                // Draw nested blockquote containers & left accent bars (level >= 2).
+                int maxDepth = 1;
+                for (auto b = firstBlk; b.isValid(); b = b.next()) {
+                    maxDepth = qMax(maxDepth, b.blockFormat().intProperty(QuoteBorder));
+                    if (b == lastBlk) break;
+                }
+                for (int level = 2; level <= maxDepth; ++level) {
+                    auto b = firstBlk;
+                    while (b.isValid()) {
+                        while (b.isValid() && b.blockFormat().intProperty(QuoteBorder) < level) {
+                            if (b == lastBlk) { b = QTextBlock(); break; }
+                            b = b.next();
+                        }
+                        if (!b.isValid()) break;
+                        auto spanStart = b;
+                        auto spanEnd = b;
+                        while (spanEnd != lastBlk && spanEnd.next().isValid()
+                               && spanEnd.next().blockFormat().intProperty(QuoteBorder) >= level) {
+                            spanEnd = spanEnd.next();
+                        }
+                        const auto sRect = document()->documentLayout()->blockBoundingRect(spanStart);
+                        const auto eRect = document()->documentLayout()->blockBoundingRect(spanEnd);
+                        const qreal eH = spanEnd.layout() ? spanEnd.layout()->lineCount() * spanEnd.blockFormat().lineHeight() : eRect.height();
+                        const qreal nestedLeft = firstRect.x() + (level - 1) * 20.0;
+                        const QRectF nestedRect(nestedLeft, sRect.top() - 4.0,
+                                                firstRect.width() - (level - 1) * 20.0 - 8.0,
+                                                (eRect.top() + eH - sRect.top()) + 8.0);
+                        QPainterPath nPath;
+                        nPath.addRoundedRect(nestedRect, 5.0, 5.0);
+                        painter.fillPath(nPath, QColor(dark ? "#242d39" : "#f1f5f9"));
+                        painter.save();
+                        painter.setClipPath(nPath);
+                        painter.fillRect(QRectF(nestedRect.left(), nestedRect.top(), 3.0, nestedRect.height()),
+                                         QColor(dark ? "#64748b" : "#94a3b8"));
+                        painter.restore();
+                        if (spanEnd == lastBlk) break;
+                        b = spanEnd.next();
+                    }
+                }
                 painter.restore();
             }
         }
@@ -1616,14 +1659,14 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
             int list = -1;
             int listItemIdx = -1;
             int depth = 0;
+            int quoteDepth = 0;
+            int quoteRoot = -1;
             bool inStepsContainer = false;
             for (int j = parents[i - nodeStart]; j >= 0; j = parents[j - nodeStart]) {
                 const auto &ancestor = article.nodes.at(j);
                 if (ancestor.type == CMARK_NODE_BLOCK_QUOTE) {
-                    block.setProperty(QuoteBorder, true);
-                    block.setLeftMargin(20);
-                    block.setRightMargin(40);
-                    format.setForeground(QColor(Theme::isDark() ? "#aab6c4" : "#656d76"));
+                    ++quoteDepth;
+                    quoteRoot = j;
                 }
                 if (ancestor.type == CMARK_NODE_ITEM) {
                     list = parents[j - nodeStart];
@@ -1663,6 +1706,13 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                     ++depth;
                 }
             }
+            if (quoteDepth > 0 && quoteRoot >= 0) {
+                block.setProperty(QuoteBorder, quoteDepth);
+                block.setProperty(QuoteGroup, article.nodes.at(quoteRoot).start);
+                block.setLeftMargin(block.leftMargin() + quoteDepth * 20.0);
+                block.setRightMargin(16.0);
+                format.setForeground(QColor(Theme::isDark() ? "#aab6c4" : "#64748b"));
+            }
             if (inStepsContainer) {
                 block.setLeftMargin(42.0 + qMax(0, depth - 1) * 28.0);
             } else {
@@ -1679,6 +1729,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                         block.setProperty(AlertBgColor, bg);
                         block.setProperty(AlertBorderColor, bd);
                         block.clearProperty(QuoteBorder);
+                        block.clearProperty(QuoteGroup);
                         block.setLeftMargin(18.0);
                         block.setRightMargin(16.0);
                         format.clearForeground();
@@ -1931,6 +1982,18 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                     // Paragraphs contribute a blank line to WebEngine plain-text selections.
                     QTextBlockFormat separator;
                     separator.setLineHeight(gap, QTextBlockFormat::FixedHeight);
+                    const auto prevFmt = cursor.blockFormat();
+                    if (block.hasProperty(QuoteGroup) && prevFmt.hasProperty(QuoteGroup)
+                        && prevFmt.intProperty(QuoteGroup) == block.intProperty(QuoteGroup)) {
+                        separator.setProperty(QuoteGroup, block.intProperty(QuoteGroup));
+                        separator.setProperty(QuoteBorder, qMin(prevFmt.intProperty(QuoteBorder), block.intProperty(QuoteBorder)));
+                    }
+                    if (block.hasProperty(AlertBgColor) && prevFmt.hasProperty(AlertBgColor)
+                        && prevFmt.property(AlertBgColor) == block.property(AlertBgColor)
+                        && prevFmt.property(AlertBorderColor) == block.property(AlertBorderColor)) {
+                        separator.setProperty(AlertBgColor, block.property(AlertBgColor));
+                        separator.setProperty(AlertBorderColor, block.property(AlertBorderColor));
+                    }
                     cursor.insertBlock(separator);
                     recordFirstPos();
                     if (prePadding > 0) block.setTopMargin(prePadding);

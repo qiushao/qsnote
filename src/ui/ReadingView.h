@@ -27,6 +27,7 @@ class PyplotRenderer;
 enum BlockProperty {
     ListNumber = QTextFormat::UserProperty,
     QuoteBorder,
+    QuoteGroup,
     FigureImage,
     FigureSvgData,
     FigureRect,
