@@ -237,9 +237,11 @@ void codeBlock(QDomElement parent, const ArticleNode &node, const QString &langu
 void imageElement(const QDomElement &parent, const ArticleNode &node, const ArticleImage &image) {
     auto element = add(parent, "img");
     element.setAttribute("src", node.url);
-    element.setAttribute("alt", image.figure ? QString() : image.label);
+    const bool caption = image.figure && !image.label.isEmpty() && parent.tagName() == "figure";
+    element.setAttribute("alt", caption ? QString() : image.label);
     if (!node.title.isEmpty()) element.setAttribute("title", node.title);
     QStringList styles;
+    if (caption) styles.append("display: block; margin: 0 auto;");
     auto dimension = [&](const QString &name, const QString &value) {
         if (value.isEmpty()) return;
         element.setAttribute(name, value);
@@ -248,7 +250,7 @@ void imageElement(const QDomElement &parent, const ArticleNode &node, const Arti
     dimension("width", image.width);
     dimension("height", image.height);
     if (!styles.isEmpty()) element.setAttribute("style", styles.join(' '));
-    if (image.figure && !image.label.isEmpty()) text(add(parent, "figcaption"), image.label);
+    if (caption) text(add(parent, "figcaption"), image.label);
 }
 
 void tableCells(const ParsedArticle &article, const ArticleNode &table, const QDomElement &element,
@@ -385,10 +387,24 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
         parents[child] = root;
     }
 
-    // Map footnote targets to 1-based ordinals.
-    QHash<int, int> footnoteNumber;
-    for (int f = 0; f < article.footnotes.size(); ++f) {
-        footnoteNumber.insert(article.footnotes.at(f), f + 1);
+    // Route footnote children through the same renderer as the body, in reference order.
+    QDomElement footnotes;
+    QList<QDomElement> notes;
+    if (!article.footnotes.isEmpty()) {
+        footnotes = document.createElement("section");
+        footnotes.setAttribute("class", "footnotes");
+        auto ol = add(footnotes, "ol", "footnotes-list");
+        for (int target : article.footnotes) {
+            auto li = add(ol, "li", "footnote-item");
+            li.setAttribute("id", "fn" + QString::number(notes.size() + 1));
+            notes.append(li);
+            const auto &note = nodes.at(target);
+            auto parent = note.type == CMARK_NODE_INLINE_FOOTNOTE ? add(li, "p") : li;
+            for (int child : note.children) {
+                parents[child] = parent;
+                owners[child] = target;
+            }
+        }
     }
 
     int pyplotIndex = 0;
@@ -471,7 +487,7 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
             }
             if (keyStepItems.contains(i)) element.setAttribute("class", "k");
             break;
-        case CMARK_NODE_PARAGRAPH:
+        case CMARK_NODE_PARAGRAPH: {
             if (tocParagraphs.contains(i)) {
                 appendToc(parent, article);
                 break;
@@ -484,17 +500,22 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
                     break;
                 }
             }
-            if (stepItems.contains(owners.at(i))) {
+            int onlyChild = node.children.size() == 1 ? node.children.first() : -1;
+            if (onlyChild >= 0 && nodes.at(onlyChild).type == CMARK_NODE_LINK) {
+                onlyChild = nodes.at(onlyChild).children.value(0, -1);
+            }
+            if (onlyChild >= 0 && article.images.value(onlyChild).figure) {
+                element = add(parent, "figure");
+            } else if (stepItems.contains(owners.at(i))) {
                 const bool isFirst = owner.children.first() == i;
                 element = add(parent, "p", isFirst ? "t" : "d");
             } else if (owner.type == CMARK_NODE_ITEM && nodes.at(owners.at(owners.at(i))).tight) {
                 element = parent;
                 newline = false;
             } else {
-                const bool figure = node.children.size() == 1 && article.images.value(node.children.first()).figure;
                 const bool standaloneMath = node.children.size() == 1
                     && nodes.at(node.children.first()).math == ArticleNode::MathKind::Display;
-                element = standaloneMath ? add(parent, "div", "math-block") : add(parent, figure ? "figure" : "p");
+                element = standaloneMath ? add(parent, "div", "math-block") : add(parent, "p");
             }
             if (owner.checked && owner.children.first() == i) {
                 auto box = add(element, "input", "task-list-item-checkbox");
@@ -503,6 +524,7 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
                 if (*owner.checked) box.setAttribute("checked", "");
             }
             break;
+        }
         case CMARK_NODE_TABLE: tableCells(article, node, add(parent, "table"), parents, owners); break;
         case CMARK_NODE_THEMATIC_BREAK: add(parent, "hr"); break;
         case CMARK_NODE_FORMULA_BLOCK: {
@@ -693,95 +715,15 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
         }
     }
 
-    // Render footnotes section at the end of the article.
-    if (!article.footnotes.isEmpty()) {
+    if (!footnotes.isNull()) {
         add(root, "hr", "footnotes-sep");
-        auto section = add(root, "section", "footnotes");
-        auto ol = add(section, "ol", "footnotes-list");
-        for (int f = 0; f < article.footnotes.size(); ++f) {
-            const int target = article.footnotes.at(f);
-            const auto num = QString::number(f + 1);
-            auto li = add(ol, "li", "footnote-item");
-            li.setAttribute("id", "fn" + num);
-            auto p = add(li, "p");
-            // Render rich inline formatting inside footnote definition / inline footnote.
-            QHash<int, QDomElement> fnParents;
-            fnParents.insert(target, p);
-            QHash<int, int> fnOwners;
-            QHash<int, QList<QPair<QString, QDomElement>>> fnHtmlStacks;
-            int subEnd = target;
-            while (!nodes.at(subEnd).children.isEmpty()) subEnd = nodes.at(subEnd).children.last();
-            for (int cur = target; cur <= subEnd; ++cur) {
-                auto curParent = fnParents.value(cur);
-                if (curParent.isNull()) continue;
-                const auto &fn = nodes.at(cur);
-                const int fnOwner = fnOwners.value(cur, target);
-                if (fn.type >= CMARK_NODE_FIRST_INLINE) {
-                    const auto sIt = fnHtmlStacks.constFind(fnOwner);
-                    if (sIt != fnHtmlStacks.cend() && !sIt->isEmpty()) curParent = sIt->constLast().second;
-                }
-                QDomElement fnEl;
-                switch (fn.type) {
-                case CMARK_NODE_FOOTNOTE_DEFINITION:
-                case CMARK_NODE_INLINE_FOOTNOTE:
-                case CMARK_NODE_PARAGRAPH:
-                    fnEl = curParent;
-                    break;
-                case CMARK_NODE_STRONG: fnEl = add(curParent, "strong"); break;
-                case CMARK_NODE_EMPH: fnEl = add(curParent, "em"); break;
-                case CMARK_NODE_STRIKETHROUGH: fnEl = add(curParent, "s"); break;
-                case CMARK_NODE_MARK: fnEl = add(curParent, "mark"); break;
-                case CMARK_NODE_LINK:
-                    fnEl = add(curParent, "a");
-                    fnEl.setAttribute("href", fn.url);
-                    if (!fn.title.isEmpty()) fnEl.setAttribute("title", fn.title);
-                    break;
-                case CMARK_NODE_CODE: text(add(curParent, "code"), fn.text); break;
-                case CMARK_NODE_LINEBREAK: add(curParent, "br"); break;
-                case CMARK_NODE_SOFTBREAK: text(curParent, " "); break;
-                case CMARK_NODE_TEXT: text(curParent, fn.text); break;
-                case CMARK_NODE_FORMULA_INLINE:
-                case CMARK_NODE_CUSTOM_INLINE:
-                    if (fn.math != ArticleNode::MathKind::None) {
-                        renderMathImg(curParent, fn.text, fn.math == ArticleNode::MathKind::Display, false);
-                    } else if (fn.script == ArticleNode::Script::Normal) {
-                        text(curParent, fn.text);
-                    } else {
-                        text(add(curParent, fn.script == ArticleNode::Script::Superscript ? "sup" : "sub"), fn.text);
-                    }
-                    break;
-                case CMARK_NODE_HTML_INLINE: {
-                    const QString trimmed = fn.text.trimmed();
-                    if (trimmed.startsWith("<!--")) break;
-                    if (const auto cm = closeTagRe.match(trimmed); cm.hasMatch()) {
-                        const QString closeName = cm.captured(1).toLower();
-                        auto &st = fnHtmlStacks[fnOwner];
-                        for (int k = static_cast<int>(st.size()) - 1; k >= 0; --k) {
-                            if (st.at(k).first == closeName) { st.resize(k); break; }
-                        }
-                    } else {
-                        QString openedTag;
-                        if (auto opened = tryOpenSanitizedInlineTag(curParent, trimmed, openedTag); !opened.isNull()) {
-                            fnHtmlStacks[fnOwner].append({openedTag, opened});
-                        } else {
-                            appendSanitizedHtml(curParent, fn.text);
-                        }
-                    }
-                    break;
-                }
-                default:
-                    break;
-                }
-                if (!fnEl.isNull()) {
-                    for (int ch : fn.children) {
-                        fnParents.insert(ch, fnEl);
-                        fnOwners.insert(ch, cur);
-                    }
-                }
-            }
+        root.appendChild(footnotes);
+        for (int i = 0; i < notes.size(); ++i) {
+            auto p = notes.at(i).lastChildElement();
+            if (p.tagName() != "p") p = add(notes.at(i), "p");
             text(p, " ");
             auto back = add(p, "a", "footnote-backref");
-            back.setAttribute("href", "#fnref" + num);
+            back.setAttribute("href", "#fnref" + QString::number(i + 1));
             text(back, QStringLiteral("\u21a9\ufe0e"));
         }
     }

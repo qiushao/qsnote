@@ -12,6 +12,7 @@
 #include <QSet>
 #include <QUrl>
 #include <algorithm>
+#include <houdini.h>
 
 namespace {
 // Only consider complete marker lines parsed as text, never fenced code.
@@ -111,15 +112,33 @@ void setRange(ArticleNode &item, cmark_node *node, const LineOffsetTable &offset
     item.end = qBound(item.start, item.end, int(source.size()));
 }
 
+bool isEscapedAt(const QString &src, int pos) {
+    int slashes = 0;
+    for (int i = pos - 1; i >= 0 && src.at(i) == '\\'; --i) ++slashes;
+    return (slashes % 2) == 1;
+}
+
+QString decodeInlineText(QString text) {
+    if (text.contains('&') && text.contains(';')) {
+        const auto bytes = text.toUtf8();
+        cmark_strbuf buffer = CMARK_BUF_INIT(cmark_get_default_mem_allocator());
+        houdini_unescape_html_f(&buffer, reinterpret_cast<const uint8_t *>(bytes.constData()), int(bytes.size()));
+        text = QString::fromUtf8(reinterpret_cast<const char *>(buffer.ptr), buffer.size);
+        cmark_strbuf_free(&buffer);
+    }
+    static const QRegularExpression escRe(QStringLiteral(R"(\\([!"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~]))"));
+    return text.replace(escRe, QStringLiteral("\\1"));
+}
+
 void expandInlineText(ParsedArticle &article, cmark_node *node, int parent, const QString &source) {
     const auto &text = article.nodes.constLast();
     static const QRegularExpression trigger("[:;@^~<)%]");
     if (!text.text.contains(trigger)) return;
     const auto raw = source.mid(text.start, text.end - text.start);
-    auto unescape = [](QString value) { return value.replace("\\^", "^").replace("\\~", "~"); };
-    if (raw != text.text && unescape(raw) != text.text) return;
+    if (raw != text.text && decodeInlineText(raw) != text.text) return;
     for (auto *p = cmark_node_parent(node); p; p = cmark_node_parent(p)) {
-        if (cmark_node_get_type(p) == CMARK_NODE_LINK || cmark_node_get_type(p) == CMARK_NODE_IMAGE) return;
+        const auto type = cmark_node_get_type(p);
+        if (type == CMARK_NODE_LINK || type == CMARK_NODE_WIKILINK || type == CMARK_NODE_IMAGE) return;
     }
     static const auto emoji = [] {
         QFile file(":/emoji.json");
@@ -134,7 +153,7 @@ void expandInlineText(ParsedArticle &article, cmark_node *node, int parent, cons
         shortcuts.sort();
         std::reverse(shortcuts.begin(), shortcuts.end());
         return QRegularExpression(QStringLiteral(
-            R"((?:^|(?<=[\s(]))((?i:https?|ftp)://[a-zA-Z0-9.-]+(?::[0-9]+)?(?:[/?#][a-zA-Z0-9._~%+&=?#/:-]*)?|[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})(?=$|[\s),.!?]))"
+            R"((?:^|(?<=[\s(（：，。；、【]))((?i:https?|ftp)://[a-zA-Z0-9.-]+(?::[0-9]+)?(?:[/?#](?:&amp;|[a-zA-Z0-9._~%+&=?#/:-]|\([^()\s]*\))*)?|[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})(?=$|[\s),!?，。；：、！？）】]|\.(?![a-zA-Z0-9])))"
             R"(|(?<![\\^])\^((?:\\ |[^\s^\\])+)\^(?!\^)|(?<![\\~])~((?:\\ |[^\s~\\])+)~(?!~))"
             R"(|(:[a-z0-9_+-]+:|(?<![^\p{P}\p{Z}\p{Cc}])(?:%1)(?![^\p{P}\p{Z}\p{Cc}])))"
             R"(|!\[([^\[\]]*)\]\(([^\s()]+) +=(?=[0-9x%]*%)((?:[0-9]+%?)?)x((?:[0-9]+%?)?)\))").arg(shortcuts.join('|')));
@@ -151,7 +170,7 @@ void expandInlineText(ParsedArticle &article, cmark_node *node, int parent, cons
         part.type = type;
         part.start = original.start + start;
         part.end = original.start + end;
-        if (type == CMARK_NODE_TEXT) part.text = unescape(raw.mid(start, end - start));
+        if (type == CMARK_NODE_TEXT) part.text = decodeInlineText(raw.mid(start, end - start));
         return index;
     };
     int cursor = 0;
@@ -159,15 +178,14 @@ void expandInlineText(ParsedArticle &article, cmark_node *node, int parent, cons
         const auto match = matches.next();
         const int start = int(match.capturedStart());
         int end = int(match.capturedEnd());
+        if (isEscapedAt(raw, start)) continue;
         if (cursor < start) append(parent, cursor, start, CMARK_NODE_TEXT);
         if (match.capturedStart(5) >= 0) {
             // cmark recognizes pixel dimensions, but leaves percentage sizes as text.
             const int index = append(parent, start, end, CMARK_NODE_IMAGE);
             article.nodes[index].url = match.captured(6);
             article.resources.append(index);
-            article.images.insert(index, {match.captured(5), match.captured(7), match.captured(8),
-                                          start == 0 && end == raw.size() && !cmark_node_previous(node)
-                                              && !cmark_node_next(node) && article.nodes.at(parent).type == CMARK_NODE_PARAGRAPH});
+            article.images.insert(index, {match.captured(5), match.captured(7), match.captured(8)});
             cursor = end;
             continue;
         }
@@ -188,7 +206,7 @@ void expandInlineText(ParsedArticle &article, cmark_node *node, int parent, cons
         }
         while (raw.at(end - 1) == '.') --end;
         const int index = append(parent, start, end, CMARK_NODE_LINK);
-        auto url = raw.mid(start, end - start);
+        auto url = decodeInlineText(raw.mid(start, end - start));
         if (!url.contains("://")) url.prepend("mailto:");
         article.nodes[index].url = url;
         article.resources.append(index);
@@ -205,23 +223,12 @@ struct MathSpan {
     QString tex;
 };
 
-bool isEscapedAt(const QString &src, int pos) {
-    int slashes = 0;
-    for (int i = pos - 1; i >= 0 && src.at(i) == '\\'; --i) ++slashes;
-    return (slashes % 2) == 1;
-}
-
 bool looksLikeBracketMath(const QString &inner) {
     if (inner.isEmpty() || !MathRenderer::validate(inner)) return false;
     static const QRegularExpression hanRe(QStringLiteral("[\\p{Han}]"));
     static const QRegularExpression mathTokenRe(QStringLiteral(R"([\\^_=+\-*/<>|{}])"));
     if (hanRe.match(inner).hasMatch() && !mathTokenRe.match(inner).hasMatch()) return false;
     return true;
-}
-
-QString unescapeMarkdownPunctuation(QString text) {
-    static const QRegularExpression escRe(QStringLiteral(R"(\\([!"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~]))"));
-    return text.replace(escRe, QStringLiteral("\\1"));
 }
 
 QList<MathSpan> scanMathSpans(const QString &source, int rangeStart, int rangeEnd,
@@ -369,12 +376,13 @@ void resolveMathInContainer(ParsedArticle &article, int containerIdx, const QStr
         }
     }
 
-    // Collect atomic non-math ranges (inline code, images, explicit markdown links, raw HTML)
+    // Keep already parsed formulas and other atomic inline nodes intact.
     QList<QPair<int, int>> forbidden;
     for (int i = containerIdx + 1; i < article.nodes.size(); ++i) {
         const auto &n = article.nodes.at(i);
         if (n.start < 0 || n.end <= n.start) continue;
         if (n.type == CMARK_NODE_CODE || n.type == CMARK_NODE_IMAGE || n.type == CMARK_NODE_HTML_INLINE
+            || n.type == CMARK_NODE_FORMULA_INLINE
             || (n.type == CMARK_NODE_LINK && (source.at(n.start) == '[' || source.at(n.start) == '<'))) {
             forbidden.append({n.start, n.end});
         }
@@ -444,7 +452,7 @@ void resolveMathInContainer(ParsedArticle &article, int containerIdx, const QStr
         n.type = CMARK_NODE_TEXT;
         n.start = s;
         n.end = e;
-        n.text = unescapeMarkdownPunctuation(source.mid(s, e - s));
+        n.text = decodeInlineText(source.mid(s, e - s));
         return idx;
     };
 
@@ -539,12 +547,47 @@ void resolveMathInContainer(ParsedArticle &article, int containerIdx, const QStr
     article.images = std::move(newImages);
 }
 
+void splitImageLines(ParsedArticle &article, int parent, int paragraph) {
+    const auto children = article.nodes.at(paragraph).children;
+    const int count = int(children.size());
+    int first = 0;
+    auto isBoundary = [&](int pos) {
+        if (pos < first || pos >= count) return true;
+        const auto type = article.nodes.at(children.at(pos)).type;
+        return type == CMARK_NODE_SOFTBREAK || type == CMARK_NODE_LINEBREAK;
+    };
+    // Reuse the break as the next paragraph so node indices and source ranges stay in order.
+    auto splitAt = [&](int pos) {
+        if (pos <= first || pos + 1 >= count) return;
+        auto &current = article.nodes[paragraph];
+        paragraph = children.at(pos);
+        auto &next = article.nodes[paragraph];
+        next.type = CMARK_NODE_PARAGRAPH;
+        next.start = article.nodes.at(children.at(pos + 1)).start;
+        next.end = current.end;
+        current.end = article.nodes.at(children.at(pos - 1)).end;
+        current.children = children.mid(first, pos - first);
+        article.nodes[parent].children.append(paragraph);
+        first = pos + 1;
+    };
+    for (int i = 0; i < count; ++i) {
+        int index = children.at(i);
+        const auto &child = article.nodes.at(index);
+        if (child.type == CMARK_NODE_LINK && child.children.size() == 1) index = child.children.first();
+        if (article.nodes.at(index).type != CMARK_NODE_IMAGE || !isBoundary(i - 1) || !isBoundary(i + 1)) continue;
+        article.images[index].figure = true;
+        splitAt(i - 1);
+        splitAt(i + 1);
+    }
+    if (first > 0) article.nodes[paragraph].children = children.mid(first);
+}
+
 void resolveFootnotes(ParsedArticle &article, const QHash<QString, int> &definitions, const QList<int> &references) {
     QHash<int, int> numbers;
     QHash<int, int> counts;
     for (int index : references) {
         auto &reference = article.nodes[index];
-        const int target = reference.type == CMARK_NODE_INLINE_FOOTNOTE ? index : definitions.value(reference.text, -1);
+        const int target = reference.type == CMARK_NODE_INLINE_FOOTNOTE ? index : definitions.value(reference.text.toCaseFolded(), -1);
         if (target < 0) continue;
         if (!numbers.contains(target)) {
             article.footnotes.append(target);
@@ -579,13 +622,29 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
         auto *node = cmark_iter_get_node(it);
         if (event == CMARK_EVENT_EXIT) {
             const auto type = cmark_node_get_type(node);
+            if (type == CMARK_NODE_IMAGE && indices.contains(node)) {
+                const int index = indices.value(node);
+                auto &label = article.images[index].label;
+                label.clear();
+                for (int i = index + 1; i < article.nodes.size(); ++i) {
+                    const auto &part = article.nodes.at(i);
+                    if (part.type == CMARK_NODE_SOFTBREAK || part.type == CMARK_NODE_LINEBREAK) label += ' ';
+                    else label += part.text;
+                }
+            }
             if ((type == CMARK_NODE_PARAGRAPH || type == CMARK_NODE_HEADING || type == CMARK_NODE_TABLE_CELL)
                 && indices.contains(node)) {
                 resolveMathInContainer(article, indices.value(node), source, references);
+                if (type == CMARK_NODE_PARAGRAPH && !article.images.isEmpty()) {
+                    splitImageLines(article, indices.value(cmark_node_parent(node)), indices.value(node));
+                }
             }
             continue;
         }
         if (event != CMARK_EVENT_ENTER) continue;
+        // cmark emits an empty text node for trailing spaces after an image.
+        if (cmark_node_get_type(node) == CMARK_NODE_TEXT && cmark_node_get_type(cmark_node_previous(node)) == CMARK_NODE_IMAGE
+            && !*cmark_node_get_literal(node)) continue;
         const int index = int(article.nodes.size());
         if (auto *parent = cmark_node_parent(node)) article.nodes[indices.value(parent)].children.append(index);
         if (cmark_node_first_child(node)) indices.insert(node, index);
@@ -600,8 +659,9 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
                 || cmark_node_previous(paragraph)) break;
             auto *entry = cmark_node_parent(paragraph);
             if (cmark_node_get_type(entry) != CMARK_NODE_ITEM) break;
-            const auto prefix = QStringView(source).mid(item.start, 4);
-            if (prefix == u"[ ] " || prefix == u"[x] " || prefix == u"[X] ") {
+            const auto prefix = QStringView(source).mid(item.start, 3);
+            if ((prefix == u"[ ]" || prefix == u"[x]" || prefix == u"[X]")
+                && (item.start + 3 == source.size() || source.at(item.start + 3).isSpace())) {
                 article.nodes[indices.value(entry)].checked = prefix.at(1) != ' ';
                 item.text.remove(0, 3);
                 item.start += 3;
@@ -657,15 +717,19 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
             break;
         }
         case CMARK_NODE_FORMULA_INLINE: {
-            const auto raw = source.mid(item.start, item.end - item.start);
-            const bool isDouble = raw.startsWith("$$") && raw.endsWith("$$") && raw.size() >= 4;
+            // cmark reports the formula body. Keep the delimiters in its source range
+            // so the fallback math scan leaves surrounding inline formatting intact.
+            const bool isDouble = cmark_node_get_formula_display(node);
+            const int fence = isDouble ? 2 : 1;
+            item.start = qMax(0, item.start - fence);
+            item.end = qMin(int(source.size()), item.end + fence);
             if (!isDouble) {
                 static const QRegularExpression shellVarRe(R"(^\{[A-Za-z_][A-Za-z0-9_]*\})");
                 const bool followedByDigit = (item.end < source.size() && source.at(item.end).isDigit());
                 const bool followedByShellVar = shellVarRe.match(source.mid(item.end, qMin(64, static_cast<int>(source.size()) - item.end))).hasMatch();
                 if (followedByDigit || followedByShellVar || !MathRenderer::validate(item.text)) {
                     item.type = CMARK_NODE_TEXT;
-                    item.text = raw;
+                    item.text = source.mid(item.start, item.end - item.start);
                     break;
                 }
             }
@@ -683,6 +747,10 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
                 }
             }
             break;
+        case CMARK_NODE_WIKILINK:
+            if (article.contents.contains(indices.value(cmark_node_parent(node)))) break;
+            item.type = CMARK_NODE_LINK;
+            [[fallthrough]];
         case CMARK_NODE_IMAGE:
         case CMARK_NODE_LINK:
             // cmark resolves reference definitions before the inline pass.
@@ -691,9 +759,6 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
             article.resources.append(index);
             if (item.type == CMARK_NODE_IMAGE) {
                 auto &image = article.images[index];
-                image.label = source.mid(item.start + 2, item.end - item.start - 2).section(']', 0, 0);
-                image.figure = !cmark_node_previous(node) && !cmark_node_next(node)
-                    && cmark_node_get_type(cmark_node_parent(node)) == CMARK_NODE_PARAGRAPH;
                 if (const int width = cmark_node_get_image_width(node)) image.width = QString::number(width);
                 if (const int height = cmark_node_get_image_height(node)) image.height = QString::number(height);
             }
@@ -701,7 +766,7 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
         case CMARK_NODE_FOOTNOTE_DEFINITION:
         case CMARK_NODE_FOOTNOTE_REFERENCE:
             item.text = source.mid(item.start + 2, item.end - item.start - 2).section(']', 0, 0);
-            if (item.type == CMARK_NODE_FOOTNOTE_DEFINITION) definitions.insert(item.text, index);
+            if (item.type == CMARK_NODE_FOOTNOTE_DEFINITION) definitions.insert(item.text.toCaseFolded(), index);
             else references.append(index);
             break;
         case CMARK_NODE_INLINE_FOOTNOTE:
@@ -725,7 +790,9 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
             if (child.type < CMARK_NODE_FIRST_INLINE) break;
             if (child.type == CMARK_NODE_IMAGE) imageEnd = child.end;
             if (child.start < imageEnd) continue;
-            if (child.type == CMARK_NODE_TEXT || child.type == CMARK_NODE_CODE || child.script != ArticleNode::Script::Normal) heading.text += child.text;
+            if (child.type == CMARK_NODE_TEXT || child.type == CMARK_NODE_CODE
+                || child.type == CMARK_NODE_CUSTOM_INLINE || child.type == CMARK_NODE_FORMULA_INLINE) heading.text += child.text;
+            if (child.type == CMARK_NODE_SOFTBREAK || child.type == CMARK_NODE_LINEBREAK) heading.text += ' ';
         }
         const auto base = heading.text.simplified().toLower().replace(' ', '-');
         heading.id = base;

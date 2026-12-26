@@ -74,6 +74,7 @@ private slots:
   void testTableElementEmptyAndRaggedRows();
   void testTableElementSurrogatePositions();
   void testTableElementNestedPrefixes();
+  void testTableOptionalOuterPipes();
   void testTableElementInvalid();
   void testImageCodeMathElements();
   void testHeadingElementsPublished();

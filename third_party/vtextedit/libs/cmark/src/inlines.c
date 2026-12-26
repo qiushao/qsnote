@@ -436,6 +436,10 @@ static bufsize_t scan_to_closing_dollar(subject *subj, bufsize_t fence_length) {
   size_t slash_cnt = 0;
   // Directly skip the escaped dollar.
   while ((c = peek_char(subj)) && (c != '$' || slash_cnt % 2 == 1)) {
+    // A literal price before a code span must not consume the code's dollar.
+    if (fence_length == 1 && c == '`' && slash_cnt % 2 == 0) {
+      break;
+    }
     if (c == '\\') {
       ++slash_cnt;
     } else {

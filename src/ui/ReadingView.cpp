@@ -482,6 +482,8 @@ void ReadingView::setSource(const QString &source, const QString &directory, boo
     scrollTimer_.stop();
     resizeTimer_.stop();
     pendingReflow_ = false;
+    // Footnotes are appended outside the incrementally patched body.
+    if (parsedArticle_ && !parsedArticle_->footnotes.isEmpty()) topBlocks_.clear();
     parsedArticle_ = parsed ? *parsed : parseArticleMarkdown(source_);
     const auto &article = *parsedArticle_;
     QSet<QString> queuedGraphviz;
@@ -1389,12 +1391,15 @@ static void layoutTable(const QTextBlock &first, const ParsedArticle &article, c
         int column = 0;
         for (auto it = block.begin(); !it.atEnd(); ++it) {
             const auto fragment = it.fragment();
-            const QFontMetricsF metrics(fragment.charFormat().font());
+            const auto fmt = fragment.charFormat();
+            const QFontMetricsF metrics(fmt.font());
             const auto parts = fragment.text().split('\t');
             for (int j = 0; j < parts.size(); ++j) {
                 if (j) ++column;
                 if (column >= markers.size()) break;
-                row[column] += metrics.horizontalAdvance(parts.at(j));
+                row[column] += fmt.objectType() == inlineMathObjectType
+                    ? fmt.property(InlineMathSize).toSizeF().width() * static_cast<qreal>(parts.at(j).size())
+                    : metrics.horizontalAdvance(parts.at(j));
                 widths[column] = qMax(widths[column], row[column]);
             }
         }
@@ -1550,13 +1555,22 @@ static QString topBlockFingerprint(const QString &source, const ParsedArticle &a
     } else {
         key = QString::number(top.type) + '\x1f' + top.text;
     }
+    if (article.contents.contains(nodeStart)) {
+        for (int index : article.headings) {
+            const auto &heading = article.nodes.at(index);
+            key += QStringLiteral("\x1fT:%1:%2:%3").arg(heading.level).arg(heading.id, heading.text);
+        }
+    }
     int diagIdx = diagramStart;
     int pyIdx = pyplotStart;
     for (int i = nodeStart; i < nodeEnd; ++i) {
         const auto &node = article.nodes.at(i);
         if (node.type == CMARK_NODE_HEADING) {
             key += QStringLiteral("\x1fH:%1:%2").arg(node.level).arg(node.id);
+        } else if (node.type == CMARK_NODE_LINK) {
+            key += QStringLiteral("\x1fL:") + node.url;
         } else if (node.type == CMARK_NODE_IMAGE) {
+            if (node.url.startsWith("data:image/")) continue;
             const auto path = directory.filePath(QUrl::fromPercentEncoding(node.url.toUtf8()));
             key += QStringLiteral("\x1fI:%1=%2").arg(node.url, localImageVersion(path));
         } else if (node.type == CMARK_NODE_CODE_BLOCK) {
@@ -1579,7 +1593,7 @@ static QString topBlockFingerprint(const QString &source, const ParsedArticle &a
 }
 
 static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCursor &cursor, int nodeStart, int nodeEnd,
-                                              int diagramStart, int pyplotStart, const QString &fingerprint) {
+                                              int diagramStart, int pyplotStart, const QString &fingerprint, bool footnote = false) {
     static const QRegularExpression pictograph(R"((?=\p{Extended_Pictographic})\X)");
     const auto &article = state.article;
     const int topStartLine = lineOfOffset(state.lineStarts, article.nodes.at(nodeStart).start);
@@ -1597,7 +1611,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
     QHash<int, QTextBlock> tables;
     int diagramIndex = diagramStart;
     int pyplotIndex = pyplotStart;
-    int baseCharPos = -1;
+    int baseCharPos = footnote ? cursor.block().position() : -1;
     auto recordFirstPos = [&] {
         if (baseCharPos < 0) baseCharPos = cursor.block().position();
     };
@@ -1623,6 +1637,11 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
 
     for (int i = nodeStart; i < nodeEnd; ++i) {
         const auto &node = article.nodes.at(i);
+        if (footnote && i == nodeStart) continue;
+        if (footnote && node.type == CMARK_NODE_PARAGRAPH) {
+            if (cursor.positionInBlock()) cursor.insertText(QString(QChar::LineSeparator), QTextCharFormat());
+            continue;
+        }
         auto format = formats.at(i - nodeStart);
         if (hasActiveHtml && node.type >= CMARK_NODE_FIRST_INLINE) format.merge(activeHtmlFormat);
         switch (node.type) {
@@ -1726,7 +1745,16 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
         }
         case CMARK_NODE_TABLE_CELL: {
             const int parentIdx = parents[i - nodeStart];
-            if (parentIdx >= 0 && article.nodes.at(parentIdx).children.first() != i) cursor.insertText("\t", format);
+            if (parentIdx < 0) break;
+            const auto &cells = article.nodes.at(parentIdx).children;
+            const auto &table = article.nodes.at(parents[parentIdx - nodeStart]);
+            const int columns = int(article.nodes.at(table.children.at(1)).children.size());
+            if (cells.size() > columns && cells.at(columns) == i) {
+                i = cells.last();
+                while (!article.nodes.at(i).children.isEmpty()) i = article.nodes.at(i).children.last();
+                continue;
+            }
+            if (cells.first() != i) cursor.insertText("\t", format);
             break;
         }
         case CMARK_NODE_THEMATIC_BREAK: {
@@ -2335,8 +2363,8 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
         }
         case CMARK_NODE_IMAGE: {
             const auto &imageInfo = article.images.value(i);
-            const auto path = state.directory.filePath(QUrl::fromPercentEncoding(node.url.toUtf8()));
-            const auto version = localImageVersion(path);
+            const bool embedded = node.url.startsWith("data:image/") && node.url.contains(";base64,");
+            const auto path = embedded ? QString() : state.directory.filePath(QUrl::fromPercentEncoding(node.url.toUtf8()));
             QByteArray svgBytes;
             QImage image;
             QSizeF natural;
@@ -2348,7 +2376,10 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                     if (!natural.isValid()) svgBytes.clear();
                 }
             }
-            if (svgBytes.isEmpty()) {
+            if (embedded) {
+                image = QImage::fromData(QByteArray::fromBase64(node.url.mid(node.url.indexOf(',') + 1).toLatin1()));
+            } else if (svgBytes.isEmpty()) {
+                const auto version = localImageVersion(path);
                 const auto cached = state.imageCache.constFind(path);
                 if (cached != state.imageCache.cend() && cached->first == version) {
                     image = cached->second;
@@ -2356,10 +2387,15 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                     image = QImage(path);
                     if (!image.isNull()) state.imageCache.insert(path, {version, image});
                 }
-                if (image.isNull()) break;
+            }
+            if (svgBytes.isEmpty()) {
+                if (image.isNull()) {
+                    if (node.children.isEmpty()) cursor.insertText(imageInfo.label.isEmpty() ? QFileInfo(path).fileName() : imageInfo.label, format);
+                    break;
+                }
                 natural = QSizeF(image.size());
             }
-            if (!imageInfo.figure) {
+            if (!imageInfo.figure || footnote) {
                 const qreal maxH = state.font.pixelSize() * 1.4;
                 const qreal ratio = natural.height() > 0 ? natural.width() / natural.height() : 1.0;
                 const qreal h = qMin(natural.height(), maxH);
@@ -2375,7 +2411,8 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 while (!article.nodes.at(i).children.isEmpty()) i = article.nodes.at(i).children.last();
                 break;
             }
-            const qreal available = state.viewportWidth - 2 * state.padding;
+            auto block = cursor.blockFormat();
+            const qreal available = qMax(1., state.viewportWidth - 2 * state.padding - block.leftMargin() - block.rightMargin());
             const qreal ratio = natural.width() / qMax(1.0, natural.height());
             qreal width = imageInfo.width.toDouble();
             if (imageInfo.width.endsWith('%')) width = imageInfo.width.chopped(1).toDouble() * available / 100;
@@ -2383,7 +2420,6 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
             width = qMin(width, available);
             const auto height = imageInfo.height.isEmpty() ? width / ratio : imageInfo.height.toDouble();
             // The Web selection includes the caption and a line break, without an object replacement character.
-            auto block = cursor.blockFormat();
             if (!svgBytes.isEmpty()) block.setProperty(FigureSvgData, svgBytes);
             else block.setProperty(FigureImage, image);
             if (format.isAnchor() && !format.anchorHref().isEmpty()) {
@@ -2396,11 +2432,15 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
             const auto baseline = qFloor((lineHeight * scale + qRound(metrics.ascent() * scale)
                                           - qCeil(metrics.descent() * scale)) / 2) / scale;
             const auto offset = qMax(0., baseline - height);
-            block.setProperty(FigureRect, QRectF(0, offset, width, height));
+            const bool hasCaption = !imageInfo.label.isEmpty() && !format.isAnchor();
+            const qreal left = block.leftMargin() + (hasCaption ? (available - width) / 2 : 0.);
+            block.setProperty(FigureRect, QRectF(left, offset, width, height));
             block.setLineHeight(offset + height + lineHeight - baseline, QTextBlockFormat::FixedHeight);
             cursor.setBlockFormat(block);
-            if (!imageInfo.label.isEmpty() && !format.isAnchor()) {
+            if (hasCaption) {
                 QTextBlockFormat caption;
+                caption.setLeftMargin(block.leftMargin());
+                caption.setRightMargin(block.rightMargin());
                 caption.setLineHeight(state.font.pixelSize() * state.spacing, QTextBlockFormat::FixedHeight);
                 caption.setAlignment(Qt::AlignHCenter);
                 format.setForeground(QColor(Theme::isDark() ? "#aab6c4" : "#656d76"));
@@ -2492,10 +2532,10 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
             if (!node.url.isEmpty()) {
                 const QString num = node.url.mid(3);
                 auto blkFmt = cursor.blockFormat();
-                if (!blkFmt.hasProperty(AnchorTarget)) {
-                    blkFmt.setProperty(AnchorTarget, QStringLiteral("fnref-") + num);
-                    cursor.setBlockFormat(blkFmt);
-                }
+                auto targets = blkFmt.property(AnchorTarget).toStringList();
+                targets.append(node.id);
+                blkFmt.setProperty(AnchorTarget, targets);
+                cursor.setBlockFormat(blkFmt);
                 auto fnFmt = format;
                 fnFmt.setVerticalAlignment(QTextCharFormat::AlignSuperScript);
                 fnFmt.setAnchor(true);
@@ -3001,6 +3041,7 @@ void ReadingView::reflow() {
                                  diagramCache_, lastDiagramBySource_, syntaxCache_, inlineMathCache_, &asyncJobs, imageCache, diagrams_, prevInteractive, interactivePlots_, diagramDrawCount_,
                                  frame, 0, false, false, true, -1};
 
+        QList<Decoration> footnoteDecorations;
         if (!article.nodes.isEmpty()) {
             const auto &roots = article.nodes.constFirst().children;
             const int n = static_cast<int>(roots.size());
@@ -3031,62 +3072,23 @@ void ReadingView::reflow() {
                     const int num = f + 1;
                     QTextBlockFormat fnBlock;
                     fnBlock.setProperty(ListNumber, num);
-                    fnBlock.setProperty(AnchorTarget, QStringLiteral("fn-%1").arg(num));
+                    fnBlock.setProperty(AnchorTarget, QStringList{QStringLiteral("fn%1").arg(num)});
                     fnBlock.setLeftMargin(32.0);
                     fnBlock.setTopMargin(f == 0 ? 8.0 : 4.0);
                     fnBlock.setLineHeight(font.pixelSize() * spacing, QTextBlockFormat::FixedHeight);
                     QTextCharFormat baseFmt;
                     cursor.insertBlock(fnBlock, baseFmt);
 
-                    // Collect subtree range for footnote definition or inline footnote.
-                    int subEnd = targetIdx + 1;
-                    while (subEnd < article.nodes.size()) {
-                        int cur = targetIdx;
-                        while (!article.nodes.at(cur).children.isEmpty()) cur = article.nodes.at(cur).children.last();
-                        subEnd = cur + 1;
-                        break;
-                    }
-                    QList<QTextCharFormat> fnFormats(subEnd - targetIdx, baseFmt);
-                    for (int idx = targetIdx; idx < subEnd; ++idx) {
-                        const auto &fnNode = article.nodes.at(idx);
-                        auto fmt = fnFormats.at(idx - targetIdx);
-                        switch (fnNode.type) {
-                        case CMARK_NODE_STRONG: fmt.setFontWeight(QFont::Bold); break;
-                        case CMARK_NODE_EMPH: fmt.setFontItalic(true); break;
-                        case CMARK_NODE_STRIKETHROUGH: fmt.setFontStrikeOut(true); break;
-                        case CMARK_NODE_LINK:
-                            fmt.setAnchor(true);
-                            fmt.setAnchorHref(fnNode.url);
-                            fmt.setForeground(QColor(Theme::isDark() ? "#8cb4ff" : "#3567c7"));
-                            break;
-                        case CMARK_NODE_CODE:
-                            fmt.setFontFamilies({"Liberation Mono", "monospace"});
-                            fmt.setForeground(QColor(Theme::isDark() ? "#d05a6e" : "#cb1b45"));
-                            cursor.insertText(fnNode.text, fmt);
-                            break;
-                        case CMARK_NODE_SOFTBREAK:
-                            cursor.insertText(QStringLiteral(" "), fmt);
-                            break;
-                        case CMARK_NODE_LINEBREAK:
-                            cursor.insertText(QString(QChar::LineSeparator), fmt);
-                            break;
-                        case CMARK_NODE_TEXT: {
-                            const int blkStart = cursor.position();
-                            cursor.insertText(fnNode.text, fmt);
-                            if (fmt.isAnchor()) {
-                                decorations.append({blkStart, cursor.position(), fmt.foreground().color(), false});
-                            }
-                            break;
-                        }
-                        default: break;
-                        }
-                        for (int ch : fnNode.children) {
-                            if (ch >= targetIdx && ch < subEnd) fnFormats[ch - targetIdx] = fmt;
-                        }
+                    int last = targetIdx;
+                    while (!article.nodes.at(last).children.isEmpty()) last = article.nodes.at(last).children.last();
+                    const int base = cursor.position();
+                    const auto note = renderTopSubtree(state, cursor, targetIdx, last + 1, diagRunning, pyRunning, {}, true);
+                    for (const auto &dec : note.localDecorations) {
+                        footnoteDecorations.append({base + dec.start, base + dec.end, dec.underline, dec.kbd, dec.mark});
                     }
                     QTextCharFormat backFmt;
                     backFmt.setAnchor(true);
-                    backFmt.setAnchorHref(QStringLiteral("#fnref-%1").arg(num));
+                    backFmt.setAnchorHref(QStringLiteral("#fnref%1").arg(num));
                     backFmt.setForeground(QColor(Theme::isDark() ? "#8cb4ff" : "#3567c7"));
                     cursor.insertText(QStringLiteral(" "), baseFmt);
                     cursor.insertText(QStringLiteral("\u21A9\uFE0E"), backFmt);
@@ -3136,18 +3138,7 @@ void ReadingView::reflow() {
             }
         }
         rebuildDecorations();
-        if (!article.footnotes.isEmpty()) {
-            for (auto block = document()->begin(); block.isValid(); block = block.next()) {
-                if (!block.blockFormat().stringProperty(AnchorTarget).startsWith(QLatin1String("fn-"))) continue;
-                for (auto it = block.begin(); !it.atEnd(); ++it) {
-                    const auto frag = it.fragment();
-                    if (frag.charFormat().isAnchor() && !frag.text().startsWith(QChar(0x21A9))) {
-                        decorations.append({frag.position(), frag.position() + frag.length(),
-                                            frag.charFormat().foreground().color(), false});
-                    }
-                }
-            }
-        }
+        decorations.append(footnoteDecorations);
         if (viewport()->width() == layoutWidth_) break;
     }
     for (auto it = imageCache.cbegin(); it != imageCache.cend(); ++it) {
@@ -3332,7 +3323,7 @@ void ReadingView::jumpToAnchor(const QString &id) {
         }
     }
     for (auto block = document()->begin(); block.isValid(); block = block.next()) {
-        if (block.blockFormat().stringProperty(AnchorTarget) == id) {
+        if (block.blockFormat().property(AnchorTarget).toStringList().contains(id)) {
             anchoredLine_ = -1;
             const auto rect = document()->documentLayout()->blockBoundingRect(block);
             verticalScrollBar()->setValue(qRound(rect.top()));

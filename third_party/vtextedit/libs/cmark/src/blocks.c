@@ -1014,21 +1014,17 @@ typedef struct {
 static int scan_table_row_helper(const unsigned char *data, bufsize_t len,
                                  table_row_scan_context *context,
                                  bool (*on_char)(table_row_scan_context *, bufsize_t, int, char)) {
-  bufsize_t offset = 0;
-
-  // Unlike GFM, the first and trailing '|' is necessary.
-  if (offset >= len || data[offset] != '|') {
-    return 0;
-  }
-
-  ++offset;
+  // The outer pipes are optional. Require at least one real pipe so that
+  // ordinary paragraphs and Setext headings cannot start a table.
+  const bool leading_pipe = len > 0 && data[0] == '|';
+  bufsize_t offset = leading_pipe ? 1 : 0;
   if (context) {
     context->cell_start_offset = offset;
   }
 
   bool is_escaped = false;
   bool nonspace_after_last_delimiter = false;
-  bool has_valid_delimiter = false;
+  bool has_valid_delimiter = leading_pipe;
   int cols = 0;
   while (offset < len) {
     const char c = data[offset];
@@ -1062,11 +1058,16 @@ static int scan_table_row_helper(const unsigned char *data, bufsize_t len,
     ++offset;
   }
 
-  if (nonspace_after_last_delimiter || !has_valid_delimiter) {
+  if (!has_valid_delimiter) {
     return 0;
-  } else {
-    return cols;
   }
+  if (nonspace_after_last_delimiter) {
+    if (on_char && !on_char(context, offset, cols, '|')) {
+      return 0;
+    }
+    ++cols;
+  }
+  return cols;
 }
 
 static int scan_table_header(const unsigned char *data, bufsize_t len) {
@@ -1358,10 +1359,9 @@ static bool parse_table_row_cells_scan_row_helper(table_row_scan_context *contex
     cell_node->end_column = context->container->start_column + offset - 1;
 
     const unsigned char *cell_content = context->data + context->cell_start_offset;
-    unsigned char *mutable_data = (unsigned char *)context->data;
-    mutable_data[offset] = '\0';
-    cmark_node_set_literal(cell_node, (char *)cell_content);
-    mutable_data[offset] = '|';
+    cell_node->len = offset - context->cell_start_offset;
+    cell_node->data = context->parser->mem->calloc(cell_node->len + 1, 1);
+    memcpy(cell_node->data, cell_content, cell_node->len);
 
     cell_node->as.table_cell.idx = cols;
     cell_node->as.table_cell.is_delimiter = false;
@@ -1374,10 +1374,6 @@ static bool parse_table_row_cells_scan_row_helper(table_row_scan_context *contex
 
 static bool parse_table_row_cells(cmark_parser *parser, cmark_node *container,
                                   const unsigned char *data, bufsize_t len) {
-  if (0 >= len || data[0] != '|') {
-    return false;
-  }
-
   table_row_scan_context context;
   memset(&context, 0, sizeof(context));
   context.parser = parser;
@@ -1773,7 +1769,7 @@ static void open_new_blocks(cmark_parser *parser, cmark_node **container,
                                CMARK_NODE_FOOTNOTE_DEFINITION,
                                parser->first_nonspace + 1);
         (*container)->as.footnote_def.marker_offset = parser->indent;
-        (*container)->as.footnote_def.padding = fn_matched;
+        (*container)->as.footnote_def.padding = CODE_INDENT;
 
         bufsize_t label_len = fn_label_end - fn_label_start;
         (*container)->data =

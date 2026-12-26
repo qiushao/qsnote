@@ -109,6 +109,11 @@ int test_formula_inline_literal_contexts_html() {
       CMARK_OPT_DEFAULT);
 }
 
+int test_price_before_inline_code() {
+  return test_html("Cost $10, then `$HOME`.",
+      "<p>Cost $10, then <code>$HOME</code>.</p>\n", CMARK_OPT_DEFAULT);
+}
+
 int test_formula_inline_display_xml() {
   return test_xml("$x$ and $$ y $$",
       "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
@@ -259,6 +264,7 @@ int main() {
   CASE(test_formula_inline_escaped_dollar_html);
   CASE(test_formula_inline_html_metacharacters);
   CASE(test_formula_inline_literal_contexts_html);
+  CASE(test_price_before_inline_code);
   CASE(test_formula_inline_display_xml);
   CASE(test_formula_inline_display_contexts_html);
   CASE(test_formula_inline_display_escapes_html);

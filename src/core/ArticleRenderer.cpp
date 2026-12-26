@@ -145,7 +145,7 @@ QByteArray ArticleRenderer::cacheKey(const QString &markdown) const {
     QByteArray style;
     QDataStream stream(&style, QIODevice::WriteOnly);
     stream.setVersion(QDataStream::Qt_6_0);
-    stream << QByteArrayLiteral("article-v9") << QByteArray(APP_VERSION) << rendererFingerprint()
+    stream << QByteArrayLiteral("article-v11") << QByteArray(APP_VERSION) << rendererFingerprint()
            << QGuiApplication::font() << foreground_ << strict_;
     QCryptographicHash hash(QCryptographicHash::Sha256);
     hash.addData(style);

@@ -2138,9 +2138,18 @@ void TestMarkdownParser::testTableElementNestedPrefixes() {
   }
 }
 
+void TestMarkdownParser::testTableOptionalOuterPipes() {
+  const auto result = parse(QStringLiteral("| a | b\n| --- | ---\nc | d\ne | f |\n"));
+  QCOMPARE(result.tableElements.size(), 1);
+  const auto &rows = result.tableElements.first().m_rows;
+  QCOMPARE(rows.size(), 4);
+  QCOMPARE(rows[0].m_cells, QVector<QString>({QStringLiteral("a"), QStringLiteral("b")}));
+  QCOMPARE(rows[2].m_cells, QVector<QString>({QStringLiteral("c"), QStringLiteral("d")}));
+  QCOMPARE(rows[2].m_cellOffsets, QVector<int>({0, 4}));
+  QCOMPARE(rows[3].m_cells, QVector<QString>({QStringLiteral("e"), QStringLiteral("f")}));
+}
+
 void TestMarkdownParser::testTableElementInvalid() {
-  // Missing trailing pipe: not a table in this dialect.
-  QCOMPARE(parse(QStringLiteral("| a | b\n| --- | ---\n")).tableElements.size(), 0);
   // Column count mismatch.
   QCOMPARE(parse(QStringLiteral("| a | b | c |\n| --- | --- |\n")).tableElements.size(), 0);
   // No delimiter row.

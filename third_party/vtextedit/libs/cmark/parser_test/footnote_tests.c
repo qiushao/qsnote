@@ -1,4 +1,5 @@
 #include <cmark.h>
+#include <string.h>
 
 #include "test_utils.h"
 
@@ -34,6 +35,16 @@ int test_footnote_def_multiline() {
       "  </paragraph>\n"
       "</document>\n",
       CMARK_OPT_DEFAULT);
+}
+
+int test_footnote_four_space_continuation() {
+  const char *source = "[^long-label]: First paragraph\n\n    Second paragraph";
+  cmark_node *doc = cmark_parse_document(source, strlen(source), CMARK_OPT_DEFAULT);
+  cmark_node *note = cmark_node_first_child(doc);
+  int ok = cmark_node_get_type(note) == CMARK_NODE_FOOTNOTE_DEFINITION &&
+           cmark_node_get_type(cmark_node_next(cmark_node_first_child(note))) == CMARK_NODE_PARAGRAPH;
+  cmark_node_free(doc);
+  return ok;
 }
 
 int test_footnote_def_empty_label() {
@@ -232,6 +243,7 @@ int test_footnote_interleaved() {
 int main() {
   CASE(test_footnote_def_simple);
   CASE(test_footnote_def_multiline);
+  CASE(test_footnote_four_space_continuation);
   CASE(test_footnote_def_empty_label);
   CASE(test_footnote_def_not_started_indented);
   CASE(test_footnote_ref_simple);

@@ -196,21 +196,12 @@ int test_table_invalid_delimiter() {
 }
 
 int test_table_no_leading_pipe() {
-  return test_xml(
+  return test_html(
     "foo | bar |\n"
     "--- | --- |\n"
     "baz | bim |",
-    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-    "<!DOCTYPE document SYSTEM \"CommonMark.dtd\">\n"
-    "<document xmlns=\"http://commonmark.org/xml/1.0\">\n"
-    "  <paragraph>\n"
-    "    <text xml:space=\"preserve\">foo | bar |</text>\n"
-    "    <softbreak />\n"
-    "    <text xml:space=\"preserve\">--- | --- |</text>\n"
-    "    <softbreak />\n"
-    "    <text xml:space=\"preserve\">baz | bim |</text>\n"
-    "  </paragraph>\n"
-    "</document>\n",
+    "<table>\n<thead>\n<tr>\n<th>foo</th>\n<th> bar</th>\n</tr>\n</thead>\n"
+    "<tbody>\n<tr>\n<td>baz</td>\n<td> bim</td>\n</tr>\n</tbody>\n</table>\n",
     CMARK_OPT_DEFAULT);
 }
 

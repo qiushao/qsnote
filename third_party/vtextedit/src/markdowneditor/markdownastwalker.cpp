@@ -1642,7 +1642,20 @@ bool splitTableRow(const QString &p_line, QString &p_prefix, QVector<QString> &p
     return false;
   }
 
-  p_prefix = p_line.left(firstPipe);
+  int start = 0;
+  while (start < firstPipe && (p_line.at(start).isSpace() || p_line.at(start) == QLatin1Char('>'))) {
+    ++start;
+  }
+  ListItemInfo marker;
+  if (scanListMarker(p_line, start, marker) && marker.m_contentStart <= firstPipe) {
+    start = marker.m_contentStart;
+  }
+  // Source formatting needs actual border positions. Preview also accepts
+  // rows without outer pipes, without rewriting their source.
+  if (p_cellBorders && start != firstPipe) {
+    return false;
+  }
+  p_prefix = p_line.left(start);
   if (p_cellBorders) {
     p_cellBorders->append(firstPipe);
   }
@@ -1657,7 +1670,7 @@ bool splitTableRow(const QString &p_line, QString &p_prefix, QVector<QString> &p
     return i;
   };
 
-  int cellStart = firstPipe + 1;
+  int cellStart = start == firstPipe ? firstPipe + 1 : start;
   bool escaped = false;
   bool closed = false;
   for (int i = cellStart; i < p_line.size(); ++i) {
@@ -1685,6 +1698,13 @@ bool splitTableRow(const QString &p_line, QString &p_prefix, QVector<QString> &p
     }
   }
 
+  if (!p_cellBorders && !p_line.mid(cellStart).trimmed().isEmpty()) {
+    p_cells.append(p_line.mid(cellStart).trimmed());
+    if (p_cellOffsets) {
+      p_cellOffsets->append(trimmedOffset(cellStart, p_line.size()));
+    }
+    return true;
+  }
   if (!closed) {
     return false;
   }
