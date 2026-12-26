@@ -764,7 +764,7 @@ QStringList buildTickLabels(const QJsonObject &section, const QString &key, int 
 
 // ---------- Bit-field register renderer (exact port of wavedrom.min.js module 35) ----------
 
-WaveDromRenderer::Result renderRegister(const QJsonArray &regArr, const QJsonObject &cfg, qreal scale, qreal zoom) {
+WaveDromRenderer::Result renderRegister(const QJsonArray &regArr, const QJsonObject &cfg, qreal scale, qreal zoom, bool encodePng) {
     WaveDromRenderer::Result out;
     auto optInt = [&](const QString &k, int minVal, int defVal) {
         if (cfg.contains(k) && cfg.value(k).isDouble()) {
@@ -962,14 +962,16 @@ WaveDromRenderer::Result renderRegister(const QJsonArray &regArr, const QJsonObj
     }
     painter.end();
 
-    QByteArray png;
-    QBuffer buffer(&png);
-    buffer.open(QIODevice::WriteOnly);
-    if (!image.save(&buffer, "PNG")) {
-        out.error = QStringLiteral("Failed to encode WaveDrom PNG");
-        return out;
+    if (encodePng) {
+        QByteArray png;
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        if (!image.save(&buffer, "PNG")) {
+            out.error = QStringLiteral("Failed to encode WaveDrom PNG");
+            return out;
+        }
+        out.png = png;
     }
-    out.png = png;
     out.image = image;
     out.logicalSize = logical;
     out.naturalSize = QSizeF(viewW, viewH);
@@ -978,7 +980,7 @@ WaveDromRenderer::Result renderRegister(const QJsonArray &regArr, const QJsonObj
 
 } // namespace
 
-WaveDromRenderer::Result WaveDromRenderer::render(const QString &source, qreal scale, qreal zoom) {
+WaveDromRenderer::Result WaveDromRenderer::render(const QString &source, qreal scale, qreal zoom, bool encodePng) {
     Result out;
     QJsonParseError jsonErr;
     const QJsonDocument doc = QJsonDocument::fromJson(source.toUtf8(), &jsonErr);
@@ -992,7 +994,7 @@ WaveDromRenderer::Result WaveDromRenderer::render(const QString &source, qreal s
     }
     const QJsonObject root = doc.object();
     if (root.contains(QLatin1String("reg")) && root.value(QLatin1String("reg")).isArray()) {
-        return renderRegister(root.value(QLatin1String("reg")).toArray(), root.value(QLatin1String("config")).toObject(), scale, zoom);
+        return renderRegister(root.value(QLatin1String("reg")).toArray(), root.value(QLatin1String("config")).toObject(), scale, zoom, encodePng);
     }
     if (!root.contains(QLatin1String("signal")) || !root.value(QLatin1String("signal")).isArray()) {
         out.error = QStringLiteral("wavedrom: expected signal or reg array");
@@ -1408,14 +1410,16 @@ WaveDromRenderer::Result WaveDromRenderer::render(const QString &source, qreal s
 
     painter.end();
 
-    QByteArray png;
-    QBuffer buffer(&png);
-    buffer.open(QIODevice::WriteOnly);
-    if (!image.save(&buffer, "PNG")) {
-        out.error = QStringLiteral("Failed to encode WaveDrom PNG");
-        return out;
+    if (encodePng) {
+        QByteArray png;
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        if (!image.save(&buffer, "PNG")) {
+            out.error = QStringLiteral("Failed to encode WaveDrom PNG");
+            return out;
+        }
+        out.png = png;
     }
-    out.png = png;
     out.image = image;
     out.logicalSize = logical;
     out.naturalSize = QSizeF(viewW, viewH);

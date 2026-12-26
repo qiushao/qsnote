@@ -281,7 +281,7 @@ void drawArrowBlock(QPainter &painter, const QPointF &prev, const QPointF &tip, 
 
 } // namespace
 
-FlowchartRenderer::Result FlowchartRenderer::render(const QString &source, qreal scale, qreal zoom) {
+FlowchartRenderer::Result FlowchartRenderer::render(const QString &source, qreal scale, qreal zoom, bool encodePng) {
     Result out;
     QString text = source;
     text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
@@ -1239,14 +1239,16 @@ FlowchartRenderer::Result FlowchartRenderer::render(const QString &source, qreal
 
     painter.end();
 
-    QByteArray png;
-    QBuffer buffer(&png);
-    buffer.open(QIODevice::WriteOnly);
-    if (!image.save(&buffer, "PNG")) {
-        out.error = QStringLiteral("Failed to encode flowchart PNG");
-        return out;
+    if (encodePng) {
+        QByteArray png;
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        if (!image.save(&buffer, "PNG")) {
+            out.error = QStringLiteral("Failed to encode flowchart PNG");
+            return out;
+        }
+        out.png = png;
     }
-    out.png = png;
     out.image = image;
     out.logicalSize = logical;
     out.naturalSize = QSizeF(viewW, viewH);

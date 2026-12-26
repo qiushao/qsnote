@@ -1706,7 +1706,8 @@ FunctionPlotRenderer::Result FunctionPlotRenderer::render(const QString &source,
                                                           bool interactive,
                                                           qreal scale,
                                                           qreal zoom,
-                                                          const InteractiveState *overrideState) {
+                                                          const InteractiveState *overrideState,
+                                                          bool encodePng) {
     Result out;
 
     // Strip optional trailing comma (matching plot.js: source.replace(/,\s*$/, '')).
@@ -2660,14 +2661,16 @@ FunctionPlotRenderer::Result FunctionPlotRenderer::render(const QString &source,
 
     painter.end();
 
-    QByteArray png;
-    QBuffer buffer(&png);
-    buffer.open(QIODevice::WriteOnly);
-    if (!image.save(&buffer, "PNG")) {
-        out.error = QStringLiteral("Failed to encode function-plot PNG");
-        return out;
+    if (encodePng) {
+        QByteArray png;
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        if (!image.save(&buffer, "PNG")) {
+            out.error = QStringLiteral("Failed to encode function-plot PNG");
+            return out;
+        }
+        out.png = png;
     }
-    out.png = png;
     out.image = image;
     out.logicalSize = logical;
     out.naturalSize = QSizeF(width, height);

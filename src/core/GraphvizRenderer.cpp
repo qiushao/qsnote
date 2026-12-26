@@ -1,14 +1,26 @@
 #include "GraphvizRenderer.h"
 #include "DiagramRuntime.h"
 #include <QBuffer>
+#include <QCache>
 #include <QCoreApplication>
 #include <QFontDatabase>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QPainter>
 #include <QRegularExpression>
 #include <QSvgRenderer>
 #include <QtMath>
 
 namespace {
+QMutex &graphvizCacheMutex() {
+    static QMutex mutex;
+    return mutex;
+}
+
+QCache<QString, QByteArray> &graphvizSvgCache() {
+    static QCache<QString, QByteArray> cache(2048);
+    return cache;
+}
 QString resolveFontFamily(const QString &value) {
     if (!value.contains(',')) return value;
     QString fallback;
@@ -59,6 +71,10 @@ GraphvizRenderer::GraphvizRenderer(QObject *parent) : QObject(parent) {
             emit finished({}, QCoreApplication::translate("InplacePreview", "Graphviz 渲染失败：")
                               + (details.isEmpty() ? QCoreApplication::translate("GraphvizRenderer", "未生成有效 SVG 图像。") : details));
         } else {
+            if (!cacheKey_.isEmpty()) {
+                const QMutexLocker lock(&graphvizCacheMutex());
+                graphvizSvgCache().insert(cacheKey_, new QByteArray(svg), qMax(1, static_cast<int>(svg.size() / 1024)));
+            }
             emit finished(svg, {});
         }
     });
@@ -73,6 +89,13 @@ bool GraphvizRenderer::isGraphvizLanguage(const QString &language) {
 QString GraphvizRenderer::engineForLanguage(const QString &language) {
     const auto lower = language.toLower();
     return lower == "graphviz" ? QStringLiteral("dot") : lower;
+}
+
+QByteArray GraphvizRenderer::cachedSvg(const QString &source, const QString &language) {
+    const QString key = engineForLanguage(language) + '\n' + source;
+    const QMutexLocker lock(&graphvizCacheMutex());
+    const auto *cached = graphvizSvgCache().object(key);
+    return cached ? *cached : QByteArray();
 }
 
 QByteArray GraphvizRenderer::normalizeSvg(const QByteArray &svg) {
@@ -96,7 +119,7 @@ QByteArray GraphvizRenderer::normalizeSvg(const QByteArray &svg) {
     return out.toUtf8();
 }
 
-GraphvizRenderer::Rasterized GraphvizRenderer::rasterizeSvg(const QByteArray &svg, qreal scale, qreal zoom) {
+GraphvizRenderer::Rasterized GraphvizRenderer::rasterizeSvg(const QByteArray &svg, qreal scale, qreal zoom, bool encodePng) {
     const auto normalized = normalizeSvg(svg);
     QSvgRenderer renderer(normalized);
     if (!renderer.isValid()) return {};
@@ -131,14 +154,23 @@ GraphvizRenderer::Rasterized GraphvizRenderer::rasterizeSvg(const QByteArray &sv
     painter.end();
 
     QByteArray png;
-    QBuffer buffer(&png);
-    buffer.open(QIODevice::WriteOnly);
-    if (!image.save(&buffer, "PNG")) return {};
+    if (encodePng) {
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        if (!image.save(&buffer, "PNG")) return {};
+    }
     return {png, image, logical, display};
 }
 
 void GraphvizRenderer::render(const QString &source, const QString &language, bool allowDownload) {
     cancelled_ = false;
+    cacheKey_ = engineForLanguage(language) + '\n' + source;
+    if (const auto cached = cachedSvg(source, language); !cached.isEmpty()) {
+        QTimer::singleShot(0, this, [this, cached] {
+            if (!cancelled_) emit finished(cached, {});
+        });
+        return;
+    }
 #ifdef Q_OS_WIN
     if (allowDownload && DiagramRuntime::graphviz().isEmpty()) {
         DiagramRuntime::ensureAvailable(false, true, this, [this, source, language](const QString &error) {

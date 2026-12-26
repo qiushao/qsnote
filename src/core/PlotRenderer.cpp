@@ -538,7 +538,7 @@ void gaussianBlur(QImage &img, qreal sigma) {
 }
 } // namespace
 
-PlotRenderer::Result PlotRenderer::renderSimplePlot(const QString &source, qreal availableWidth, qreal scale, qreal zoom) {
+PlotRenderer::Result PlotRenderer::renderSimplePlot(const QString &source, qreal availableWidth, qreal scale, qreal zoom, bool encodePng) {
     Result out;
     struct Curve {
         CompiledExpr expr;
@@ -880,14 +880,16 @@ PlotRenderer::Result PlotRenderer::renderSimplePlot(const QString &source, qreal
     }
     painter.end();
 
-    QByteArray png;
-    QBuffer buffer(&png);
-    buffer.open(QIODevice::WriteOnly);
-    if (!image.save(&buffer, "PNG")) {
-        out.error = QStringLiteral("Failed to encode plot PNG");
-        return out;
+    if (encodePng) {
+        QByteArray png;
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        if (!image.save(&buffer, "PNG")) {
+            out.error = QStringLiteral("Failed to encode plot PNG");
+            return out;
+        }
+        out.png = png;
     }
-    out.png = png;
     out.image = image;
     out.logicalSize = logical;
     out.naturalSize = QSizeF(width, totalHeight);

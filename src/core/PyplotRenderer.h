@@ -31,6 +31,7 @@ public:
     ~PyplotRenderer() override;
     void render(const QString &source, const QString &notebookRoot, const QString &directory, bool useCache = true);
     void cancel();
+    [[nodiscard]] static QByteArray cachedPng(const QString &source, const QString &notebookRoot, const QString &directory);
 signals:
     void finished(const QByteArray &png, const QString &error);
 private:

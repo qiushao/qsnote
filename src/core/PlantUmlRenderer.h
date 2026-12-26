@@ -23,7 +23,8 @@ public:
     void render(const QString &source);
     [[nodiscard]] bool isRunning() const { return process_.state() != QProcess::NotRunning; }
     void cancel() { cancelled_ = true; process_.kill(); }
-    [[nodiscard]] static Rasterized rasterizeSvg(const QByteArray &svg, qreal scale = 2.0, qreal zoom = 1.0);
+    [[nodiscard]] static QByteArray cachedSvg(const QString &source);
+    [[nodiscard]] static Rasterized rasterizeSvg(const QByteArray &svg, qreal scale = 2.0, qreal zoom = 1.0, bool encodePng = true);
 signals:
     void finished(const QByteArray &svg, const QString &error);
 private:
@@ -31,6 +32,7 @@ private:
 
     QProcess process_;
     QTimer timeout_;
+    QString cacheKey_;
     bool cancelled_ = false;
 };
 

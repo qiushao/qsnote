@@ -22,6 +22,6 @@ public:
     static void ensureFontsLoaded();
     [[nodiscard]] static bool validate(const QString &tex, QString *error = nullptr);
     [[nodiscard]] static Result render(const QString &tex, bool displayMode, qreal fontSizePx,
-                                       const QColor &foreground, qreal dpr = 2.0);
+                                       const QColor &foreground, qreal dpr = 2.0, bool encodePng = true);
     [[nodiscard]] static QString stripDelimiters(const QString &raw, bool *displayOut = nullptr);
 };

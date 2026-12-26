@@ -322,7 +322,7 @@ InplacePreview::Image InplacePreview::mathCard(const Request &request) const {
     const qreal fontSize = renderStyle_.value("fontSize").toDouble(16.0) * (request.display ? 1.15 : 1.0);
     const QColor fg(renderStyle_.value("color").toString());
     const qreal scale = renderStyle_.value("scale").toDouble(1.0) * 2.0;
-    const auto result = MathRenderer::render(tex, request.display, fontSize, fg, scale);
+    const auto result = MathRenderer::render(tex, request.display, fontSize, fg, scale, false);
     if (result.isValid()) {
         return {QPixmap::fromImage(result.image),
                 QSize(qCeil(result.logicalSize.width()), qCeil(result.logicalSize.height()))};
@@ -744,22 +744,22 @@ void InplacePreview::renderNext() {
         asyncWatcher_.setFuture(QtConcurrent::run([gen, idx, cancel, lang, text, available, scale, zoom]() -> AsyncCardResult {
             if (cancel->load(std::memory_order_relaxed)) return {gen, idx, {}, {}, {}};
             if (lang == "layer-arch") {
-                const auto r = LayerArchRenderer::render(text, available, scale * 2.0, zoom);
+                const auto r = LayerArchRenderer::render(text, available, scale * 2.0, zoom, false);
                 return {gen, idx, r.image, r.logicalSize, r.error};
             }
             if (lang == "plot") {
-                const auto r = PlotRenderer::renderSimplePlot(text, available, scale * 2.0, zoom);
+                const auto r = PlotRenderer::renderSimplePlot(text, available, scale * 2.0, zoom, false);
                 return {gen, idx, r.image, r.logicalSize, r.error};
             }
             if (lang == "function-plot") {
-                const auto r = FunctionPlotRenderer::render(text, available, false, scale * 2.0, zoom);
+                const auto r = FunctionPlotRenderer::render(text, available, false, scale * 2.0, zoom, nullptr, false);
                 return {gen, idx, r.image, r.logicalSize, r.error};
             }
             if (lang == "flow" || lang == "flowchart") {
-                const auto r = FlowchartRenderer::render(text, scale * 2.0, zoom);
+                const auto r = FlowchartRenderer::render(text, scale * 2.0, zoom, false);
                 return {gen, idx, r.image, r.logicalSize, r.error};
             }
-            const auto r = WaveDromRenderer::render(text, scale * 2.0, zoom);
+            const auto r = WaveDromRenderer::render(text, scale * 2.0, zoom, false);
             return {gen, idx, r.image, r.logicalSize, r.error};
         }));
         return;
@@ -784,12 +784,11 @@ void InplacePreview::renderNext() {
                     if (!error.isEmpty()) {
                         rendered(generation, index, {}, 0, 0, error);
                     } else {
-                        const auto raster = GraphvizRenderer::rasterizeSvg(svg, scale * 2.0, zoom);
-                        if (raster.png.isEmpty()) {
+                        const auto raster = GraphvizRenderer::rasterizeSvg(svg, scale * 2.0, zoom, false);
+                        if (raster.image.isNull()) {
                             rendered(generation, index, {}, 0, 0, QCoreApplication::translate("GraphvizRenderer", "未生成有效 SVG 图像。"));
                         } else {
-                            rendered(generation, index, QString::fromLatin1(raster.png.toBase64()),
-                                     raster.logicalSize.width(), raster.logicalSize.height(), {});
+                            renderedImage(generation, index, raster.image, raster.logicalSize, {});
                         }
                     }
                     renderer->deleteLater();
@@ -811,7 +810,7 @@ void InplacePreview::renderNext() {
                  scale = renderStyle_.value("scale").toDouble(1.0),
                  zoom = renderStyle_.value("zoom").toDouble(1.0)](const QByteArray &svg, const QString &error) {
                     if (error.isEmpty()) {
-                        const auto raster = PlantUmlRenderer::rasterizeSvg(svg, scale * 2.0, zoom);
+                        const auto raster = PlantUmlRenderer::rasterizeSvg(svg, scale * 2.0, zoom, false);
                         if (raster.image.isNull()) {
                             rendered(generation, index, {}, 0, 0, QCoreApplication::translate("PlantUmlRenderer", "未生成有效 SVG 图像。"));
                         } else {

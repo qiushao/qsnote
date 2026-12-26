@@ -36,6 +36,12 @@ enum BlockProperty {
     DiagramId,
     DiagramSize,
     DiagramLightBackdrop,
+    DiagramPending,
+    DiagramExternalKey,
+    DiagramAvailableWidth,
+    DiagramMaxWidth,
+    DiagramBaseLineHeight,
+    DiagramBaseline,
     RawCodeStart,
     TableGrid,
     TableHeader,
@@ -92,7 +98,7 @@ public:
         QByteArray svg;
     };
     struct AsyncDiagramJob {
-        enum class Kind { LayerArch, SimplePlot, FunctionPlot, MermaidGantt, MermaidXYChart };
+        enum class Kind { LayerArch, SimplePlot, FunctionPlot, Flowchart, WaveDrom, Mermaid };
         Kind kind = Kind::LayerArch;
         QString diagramId;
         QString cacheKey;
@@ -106,18 +112,16 @@ public:
         qreal dpr = 1.0;
     };
     struct AsyncDiagramOutput {
+        int generation = 0;
         QString diagramId;
         QString cacheKey;
         QString sourceKey;
+        QString mermaidSource;
         qreal available = 680.0;
         qreal maxDisplayWidth = 680.0;
         qreal lineHeight = 28.0;
         qreal baseline = 20.0;
         GraphicResult result;
-    };
-    struct AsyncDiagramBatch {
-        int generation = 0;
-        QList<AsyncDiagramOutput> items;
     };
     struct TopBlock {
         QString fingerprint;
@@ -212,7 +216,7 @@ private:
     QHash<QString, GraphicResult> lastDiagramBySource_;
     QHash<QString, QList<QList<CodeSyntaxHighlighter::Token>>> syntaxCache_;
     QHash<QString, MathRenderer::Result> inlineMathCache_;
-    QFutureWatcher<AsyncDiagramBatch> asyncDiagramWatcher_;
+    QFutureWatcher<AsyncDiagramOutput> asyncDiagramWatcher_;
     std::shared_ptr<std::atomic_bool> asyncCancel_;
     int asyncDiagramGen_ = 0;
     qreal maxBlockExtent_ = 200.0;
@@ -256,16 +260,24 @@ private:
     void rebuildPoints();
     QStringList plantUmlPending_;
     QList<QPair<QString, QString>> graphvizPending_;
-    QStringList pyplotPending_;
-    QPointer<PlantUmlRenderer> plantUmlRenderer_;
-    QPointer<GraphvizRenderer> graphvizRenderer_;
-    QPointer<PyplotRenderer> pyplotRenderer_;
+    QList<QPair<int, QString>> pyplotPending_;
+    QSet<QString> pendingPlantUmlKeys_;
+    QSet<QString> pendingGraphvizKeys_;
+    QSet<int> pendingPyplotIndices_;
+    QList<QPointer<PlantUmlRenderer>> plantUmlRenderers_;
+    QList<QPointer<GraphvizRenderer>> graphvizRenderers_;
+    QList<QPointer<PyplotRenderer>> pyplotRenderers_;
     std::optional<ParsedArticle> parsedArticle_;
     RenderStyleKey lastStyleKey_;
     bool folding_ = false;
     bool frontMatterExpanded_ = false;
     void reveal(int line);
-    void renderNextGraphic();
+    void startExternalGraphics();
+    void patchDiagramBlock(const QTextBlock &block, const GraphicResult &result, qreal available, qreal maxDisplayWidth,
+                           qreal lineHeight, qreal baseline, const QString &mermaidSource = {});
+    void patchDiagramById(const QString &diagramId, const GraphicResult &result, qreal available, qreal maxDisplayWidth,
+                          qreal lineHeight, qreal baseline, const QString &mermaidSource = {});
+    void patchDiagramByExternalKey(const QString &externalKey, const GraphicResult &result);
     void finishRender();
     [[nodiscard]] QRectF taskRect(const QTextBlock &block) const;
     [[nodiscard]] QRectF toggleRect(const QTextBlock &block) const;

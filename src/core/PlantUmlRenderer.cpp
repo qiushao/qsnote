@@ -1,14 +1,26 @@
 #include "PlantUmlRenderer.h"
 #include "DiagramRuntime.h"
 #include <QBuffer>
+#include <QCache>
 #include <QCoreApplication>
 #include <QImage>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QPainter>
 #include <QRegularExpression>
 #include <QSvgRenderer>
 #include <QtMath>
 
 namespace {
+QMutex &plantUmlCacheMutex() {
+    static QMutex mutex;
+    return mutex;
+}
+
+QCache<QString, QByteArray> &plantUmlSvgCache() {
+    static QCache<QString, QByteArray> cache(2048);
+    return cache;
+}
 QString injectDefaultTheme(QString text) {
     static const QRegularExpression startAnyRe(R"(^\s*@start(\w+)\b[^\n]*)", QRegularExpression::MultilineOption);
     static const QRegularExpression customThemeRe(R"(^\s*(?:!theme\b|skinparam\b))", QRegularExpression::MultilineOption | QRegularExpression::CaseInsensitiveOption);
@@ -68,12 +80,22 @@ PlantUmlRenderer::PlantUmlRenderer(QObject *parent) : QObject(parent) {
             const auto details = QString::fromUtf8(process_.readAllStandardError()).trimmed().right(2000);
             emit finished({}, QCoreApplication::translate("PlantUmlRenderer", "PlantUML 渲染失败：") + (details.isEmpty() ? QCoreApplication::translate("PlantUmlRenderer", "未生成有效 SVG 图像。") : details));
         } else {
+            if (!cacheKey_.isEmpty()) {
+                const QMutexLocker lock(&plantUmlCacheMutex());
+                plantUmlSvgCache().insert(cacheKey_, new QByteArray(svg), qMax(1, static_cast<int>(svg.size() / 1024)));
+            }
             emit finished(svg, {});
         }
     });
 }
 
-PlantUmlRenderer::Rasterized PlantUmlRenderer::rasterizeSvg(const QByteArray &svg, qreal scale, qreal zoom) {
+QByteArray PlantUmlRenderer::cachedSvg(const QString &source) {
+    const QMutexLocker lock(&plantUmlCacheMutex());
+    const auto *cached = plantUmlSvgCache().object(source);
+    return cached ? *cached : QByteArray();
+}
+
+PlantUmlRenderer::Rasterized PlantUmlRenderer::rasterizeSvg(const QByteArray &svg, qreal scale, qreal zoom, bool encodePng) {
     QSvgRenderer renderer(svg);
     if (!renderer.isValid()) return {};
     const QRectF vb = renderer.viewBoxF();
@@ -92,14 +114,23 @@ PlantUmlRenderer::Rasterized PlantUmlRenderer::rasterizeSvg(const QByteArray &sv
     painter.end();
 
     QByteArray png;
-    QBuffer buffer(&png);
-    buffer.open(QIODevice::WriteOnly);
-    if (!image.save(&buffer, "PNG")) return {};
+    if (encodePng) {
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        if (!image.save(&buffer, "PNG")) return {};
+    }
     return {png, image, logical, QSizeF(width, height)};
 }
 
 void PlantUmlRenderer::render(const QString &source) {
     cancelled_ = false;
+    cacheKey_ = source;
+    if (const auto cached = cachedSvg(source); !cached.isEmpty()) {
+        QTimer::singleShot(0, this, [this, cached] {
+            if (!cancelled_) emit finished(cached, {});
+        });
+        return;
+    }
 #ifdef Q_OS_WIN
     const auto command = DiagramRuntime::plantUml();
     if ((command.executable.isEmpty() && command.error.isEmpty()) || DiagramRuntime::graphviz().isEmpty()) {

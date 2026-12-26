@@ -110,6 +110,16 @@ void PyplotRenderer::cancel() {
     complete({}, tr("Python 绘图已取消。"));
 }
 
+QByteArray PyplotRenderer::cachedPng(const QString &source, const QString &notebookRoot, const QString &directory) {
+    if (!PyplotEnvironment::executionError(notebookRoot, directory).isEmpty()) return {};
+    const auto executable = PyplotEnvironment::interpreter();
+    if (executable.isEmpty()) return {};
+    const QJsonObject identity{{"source", source}, {"interpreter", executable}, {"directory", PyplotEnvironment::canonicalRoot(directory)}};
+    const QString key = QString::fromLatin1(QCryptographicHash::hash(QJsonDocument(identity).toJson(), QCryptographicHash::Sha256).toHex());
+    const auto *png = PyplotEnvironment::instance().cache.object(key);
+    return png ? *png : QByteArray();
+}
+
 void PyplotRenderer::render(const QString &source, const QString &notebookRoot, const QString &directory, bool useCache) {
     running_ = true;
     const auto error = PyplotEnvironment::executionError(notebookRoot, directory);

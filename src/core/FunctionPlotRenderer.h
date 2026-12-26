@@ -41,7 +41,8 @@ public:
                                        bool interactive = false,
                                        qreal scale = 2.0,
                                        qreal zoom = 1.0,
-                                       const InteractiveState *overrideState = nullptr);
+                                       const InteractiveState *overrideState = nullptr,
+                                       bool encodePng = true);
 };
 
 #endif

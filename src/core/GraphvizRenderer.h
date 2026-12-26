@@ -26,8 +26,9 @@ public:
 
     [[nodiscard]] static bool isGraphvizLanguage(const QString &language);
     [[nodiscard]] static QString engineForLanguage(const QString &language);
+    [[nodiscard]] static QByteArray cachedSvg(const QString &source, const QString &language);
     [[nodiscard]] static QByteArray normalizeSvg(const QByteArray &svg);
-    [[nodiscard]] static Rasterized rasterizeSvg(const QByteArray &svg, qreal scale = 2.0, qreal zoom = 1.0);
+    [[nodiscard]] static Rasterized rasterizeSvg(const QByteArray &svg, qreal scale = 2.0, qreal zoom = 1.0, bool encodePng = true);
 
 signals:
     void finished(const QByteArray &svg, const QString &error);
@@ -37,6 +38,7 @@ private:
 
     QProcess process_;
     QTimer timeout_;
+    QString cacheKey_;
     bool cancelled_ = false;
 };
 

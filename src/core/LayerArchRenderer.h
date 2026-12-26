@@ -17,7 +17,7 @@ public:
         QString error;
     };
 
-    [[nodiscard]] static Result render(const QString &source, qreal availableWidth = 680.0, qreal scale = 2.0, qreal zoom = 1.0);
+    [[nodiscard]] static Result render(const QString &source, qreal availableWidth = 680.0, qreal scale = 2.0, qreal zoom = 1.0, bool encodePng = true);
 };
 
 #endif

@@ -1831,7 +1831,7 @@ bool MathRenderer::validate(const QString &tex, QString *error) {
 }
 
 MathRenderer::Result MathRenderer::render(const QString &tex, bool displayMode, qreal fontSizePx,
-                                          const QColor &foreground, qreal dpr) {
+                                          const QColor &foreground, qreal dpr, bool encodePng) {
     ensureFontsLoaded();
     Result result;
     const auto trimmed = tex.trimmed();
@@ -1870,12 +1870,14 @@ MathRenderer::Result MathRenderer::render(const QString &tex, bool displayMode, 
     paintBox(painter, rootBox, padX, baseline);
     painter.end();
 
-    QBuffer buffer;
-    buffer.open(QIODevice::WriteOnly);
-    image.save(&buffer, "PNG");
+    if (encodePng) {
+        QBuffer buffer;
+        buffer.open(QIODevice::WriteOnly);
+        image.save(&buffer, "PNG");
+        result.png = buffer.data();
+    }
 
     result.image = std::move(image);
-    result.png = buffer.data();
     result.logicalSize = QSizeF(logicalW, logicalH);
     result.baseline = baseline;
     result.descent = descent;

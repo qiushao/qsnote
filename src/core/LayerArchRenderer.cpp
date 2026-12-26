@@ -326,7 +326,7 @@ QString kindName(NodeKind kind) {
 }
 } // namespace
 
-LayerArchRenderer::Result LayerArchRenderer::render(const QString &source, qreal availableWidth, qreal scale, qreal zoom) {
+LayerArchRenderer::Result LayerArchRenderer::render(const QString &source, qreal availableWidth, qreal scale, qreal zoom, bool encodePng) {
     Result out;
     QString theme = QStringLiteral("azure");
     QString globalColor;
@@ -757,14 +757,16 @@ LayerArchRenderer::Result LayerArchRenderer::render(const QString &source, qreal
     }
     painter.end();
 
-    QByteArray png;
-    QBuffer buffer(&png);
-    buffer.open(QIODevice::WriteOnly);
-    if (!image.save(&buffer, "PNG")) {
-        out.error = QStringLiteral("Failed to encode LayerArch PNG");
-        return out;
+    if (encodePng) {
+        QByteArray png;
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        if (!image.save(&buffer, "PNG")) {
+            out.error = QStringLiteral("Failed to encode LayerArch PNG");
+            return out;
+        }
+        out.png = png;
     }
-    out.png = png;
     out.image = image;
     out.logicalSize = logical;
     out.naturalSize = QSizeF(totalWidth, totalHeight);

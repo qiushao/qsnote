@@ -3843,5 +3843,9 @@ Waiting for transfer to finish; byte progress is unavailable with SCP.</translat
             <source>暂不支持此 Markmap 语法。</source>
             <translation>This Markmap syntax is not supported yet.</translation>
         </message>
+        <message>
+            <source>正在渲染图表…</source>
+            <translation>Rendering diagram…</translation>
+        </message>
     </context>
 </TS>
