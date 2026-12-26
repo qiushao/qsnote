@@ -25,10 +25,29 @@
     font-family: var(--font-serif); color: var(--color-text-body); background: transparent;
     --qsnote-code-background: var(--color-code-bg);
     --qsnote-code-foreground: var(--color-text-body);
+    --qsnote-code-border: var(--color-border-decorative);
+    --qsnote-code-divider: var(--color-border-decorative);
     --qsnote-inline-code-background: var(--color-bg-inset);
     --qsnote-inline-code-foreground: var(--color-seal);
+    --qsnote-inline-code-border: var(--color-border-decorative);
     --qsnote-code-header: var(--color-code-gutter);
     --qsnote-code-label: var(--color-text-chrome);
+    --qsnote-quote-background: var(--color-bg-inset);
+    --qsnote-quote-nested-background: var(--color-bg-inset);
+    --qsnote-quote-border: var(--color-border-strong);
+    --qsnote-quote-foreground: var(--color-text-chrome);
+    --qsnote-table-border: var(--color-border-decorative);
+    --qsnote-table-header: var(--color-bg-inset);
+    --qsnote-table-zebra: var(--color-bg-inset);
+    --qsnote-kbd-background: var(--color-bg-inset);
+    --qsnote-kbd-border: var(--color-border-strong);
+    --qsnote-kbd-foreground: var(--color-text-body);
+}
+html[data-theme="dark"] .prose-shiro .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article {
+    --qsnote-mark-background: rgba(180, 130, 10, .47);
+    --qsnote-diagram-bg: #f8fafc;
+    --qsnote-diagram-border: 1px solid var(--color-border-decorative);
+    --qsnote-diagram-padding: 8px;
 }
 .prose-shiro .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article a { color: var(--color-seal); }
 .prose-shiro .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article :is(h1, h2, th, td, blockquote) { border-color: var(--color-border-decorative); }

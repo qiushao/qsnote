@@ -4,6 +4,7 @@
 #include "GraphvizRenderer.h"
 #include "MathRenderer.h"
 
+#include <QColor>
 #include <QCoreApplication>
 #include <QHash>
 #include <QRegularExpression>
@@ -34,18 +35,95 @@ bool isSafeUrl(const QString &value, bool allowDataImage) {
     return false;
 }
 
-void appendSanitizedHtml(const QDomElement &parent, const QString &rawHtml) {
-    static const QSet<QString> allowedTags{
+const QSet<QString> &allowedHtmlTags() {
+    static const QSet<QString> tags{
         "a", "abbr", "b", "blockquote", "br", "caption", "code", "col", "colgroup",
         "dd", "del", "details", "div", "dl", "dt", "em", "figcaption", "figure",
         "font", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "i", "img", "ins", "kbd",
         "li", "mark", "ol", "p", "pre", "s", "small", "span", "strong", "sub",
         "summary", "sup", "table", "tbody", "td", "tfoot", "th", "thead", "tr", "u", "ul"
     };
+    return tags;
+}
+
+bool isVoidHtmlTag(const QString &tagName) {
+    static const QSet<QString> voidTags{"br", "col", "hr", "img", "input", "wbr"};
+    return voidTags.contains(tagName);
+}
+
+void copySafeHtmlAttributes(QDomElement &el, const QString &tagName, const GumboVector &attrs) {
     static const QSet<QString> safeAttrs{
         "alt", "title", "width", "height", "class", "id", "colspan", "rowspan", "align",
         "start", "open", "type", "checked", "disabled"
     };
+    for (unsigned int a = 0; a < attrs.length; ++a) {
+        const auto *attr = static_cast<const GumboAttribute *>(attrs.data[a]);
+        const QString name = QString::fromUtf8(attr->name).toLower();
+        const QString value = QString::fromUtf8(attr->value);
+        if (name.startsWith("on")) continue;
+        if (name == "href") {
+            if (isSafeUrl(value, false)) el.setAttribute("href", value);
+        } else if (name == "src") {
+            if (isSafeUrl(value, true)) el.setAttribute("src", value);
+        } else if (tagName == "font" && name == "color") {
+            const QString color = value.trimmed();
+            if (QColor(color).isValid()) {
+                el.setAttribute("color", color);
+                el.setAttribute("style", "color: " + color + ';');
+            }
+        } else if (safeAttrs.contains(name)) {
+            el.setAttribute(name, value);
+        }
+    }
+}
+
+QDomElement tryOpenSanitizedInlineTag(const QDomElement &parent, const QString &rawTag, QString &openedTag) {
+    static const QRegularExpression openTagRe(R"(^<([a-zA-Z][a-zA-Z0-9]*)(?:\s[^>]*)?>$)");
+    const QString trimmed = rawTag.trimmed();
+    if (trimmed.endsWith("/>")) return {};
+    const auto match = openTagRe.match(trimmed);
+    if (!match.hasMatch()) return {};
+    const QString tagName = match.captured(1).toLower();
+    if (isVoidHtmlTag(tagName) || !allowedHtmlTags().contains(tagName)) return {};
+
+    const QByteArray wrapped = QByteArray("<div>") + trimmed.toUtf8() + QByteArray("</div>");
+    GumboOutput *output = gumbo_parse_with_options(&kGumboDefaultOptions, wrapped.constData(), static_cast<size_t>(wrapped.size()));
+    if (!output || !output->root) {
+        if (output) gumbo_destroy_output(&kGumboDefaultOptions, output);
+        return {};
+    }
+    const GumboNode *wrapper = nullptr;
+    QList<const GumboNode *> findStack{output->root};
+    while (!findStack.isEmpty()) {
+        const GumboNode *n = findStack.takeLast();
+        if (!n || n->type != GUMBO_NODE_ELEMENT) continue;
+        if (n->v.element.tag == GUMBO_TAG_DIV) {
+            wrapper = n;
+            break;
+        }
+        const auto &kids = n->v.element.children;
+        for (unsigned int i = kids.length; i > 0; --i) {
+            findStack.append(static_cast<const GumboNode *>(kids.data[i - 1]));
+        }
+    }
+    QDomElement created;
+    if (wrapper && wrapper->v.element.children.length > 0) {
+        const auto *first = static_cast<const GumboNode *>(wrapper->v.element.children.data[0]);
+        if (first && first->type == GUMBO_NODE_ELEMENT) {
+            const QString parsedTag = QString::fromLatin1(gumbo_normalized_tagname(first->v.element.tag)).toLower();
+            if (parsedTag == tagName) {
+                created = add(parent, tagName);
+                copySafeHtmlAttributes(created, tagName, first->v.element.attributes);
+                openedTag = tagName;
+            }
+        }
+    }
+    gumbo_destroy_output(&kGumboDefaultOptions, output);
+    return created;
+}
+
+void appendSanitizedHtml(const QDomElement &parent, const QString &rawHtml) {
+    const auto &allowedTags = allowedHtmlTags();
 
     const QByteArray wrapped = QByteArray("<div>") + rawHtml.toUtf8() + QByteArray("</div>");
     GumboOutput *output = gumbo_parse_with_options(&kGumboDefaultOptions, wrapped.constData(), static_cast<size_t>(wrapped.size()));
@@ -100,23 +178,7 @@ void appendSanitizedHtml(const QDomElement &parent, const QString &rawHtml) {
         QDomElement targetParent = domParent;
         if (allowedTags.contains(tagName)) {
             auto el = add(domParent, tagName);
-            const auto &attrs = node->v.element.attributes;
-            for (unsigned int a = 0; a < attrs.length; ++a) {
-                const auto *attr = static_cast<const GumboAttribute *>(attrs.data[a]);
-                const QString name = QString::fromUtf8(attr->name).toLower();
-                const QString value = QString::fromUtf8(attr->value);
-                if (name.startsWith("on")) continue;
-                if (name == "href") {
-                    if (isSafeUrl(value, false)) el.setAttribute("href", value);
-                } else if (name == "src") {
-                    if (isSafeUrl(value, true)) el.setAttribute("src", value);
-                } else if (tagName == "font" && name == "color") {
-                    el.setAttribute("color", value);
-                    el.setAttribute("style", "color: " + value + ';');
-                } else if (safeAttrs.contains(name)) {
-                    el.setAttribute(name, value);
-                }
-            }
+            copySafeHtmlAttributes(el, tagName, node->v.element.attributes);
             targetParent = el;
         }
         const auto &kids = node->v.element.children;
@@ -190,7 +252,7 @@ void imageElement(const QDomElement &parent, const ArticleNode &node, const Arti
 }
 
 void tableCells(const ParsedArticle &article, const ArticleNode &table, const QDomElement &element,
-                QList<QDomElement> &parents) {
+                QList<QDomElement> &parents, QList<int> &owners) {
     const auto &nodes = article.nodes;
     if (table.children.size() < 2) return;
     const auto &divider = nodes.at(table.children.at(1));
@@ -215,7 +277,11 @@ void tableCells(const ParsedArticle &article, const ArticleNode &table, const QD
             const bool right = marker.endsWith(':');
             if (left || right) cell.setAttribute("style", left && right ? "text-align:center" : left ? "text-align:left" : "text-align:right");
             if (j < cells.size()) {
-                for (int child : nodes.at(cells.at(j)).children) parents[child] = cell;
+                const int cellIdx = cells.at(j);
+                for (int child : nodes.at(cellIdx).children) {
+                    parents[child] = cell;
+                    owners[child] = cellIdx;
+                }
             }
         }
     }
@@ -266,7 +332,6 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
     QList<int> owners(nodes.size(), 0);
     QSet<int> skipBlocks;
     QHash<int, int> containerStartBlock;
-    QHash<int, int> blockContainerIndex;
     QSet<int> stepItems;
     QSet<int> keyStepItems(article.keySteps.cbegin(), article.keySteps.cend());
     QSet<int> stripKeyStarNodes;
@@ -292,7 +357,6 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
         } else {
             containerStartBlock.insert(cont.blocks.first(), c);
         }
-        for (int bIdx : cont.blocks) blockContainerIndex.insert(bIdx, c);
         if (cont.kind == "steps") {
             for (int bIdx : cont.blocks) {
                 const auto &blk = nodes.at(bIdx);
@@ -317,33 +381,7 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
         }
     }
 
-    QList<QDomElement> containerElements(article.containers.size());
     for (int child : nodes.first().children) {
-        if (containerStartBlock.contains(child)) {
-            const int c = containerStartBlock.value(child);
-            const auto &cont = article.containers.at(c);
-            QDomElement box = (cont.kind == "steps") ? add(root, "div", "steps") : add(root, "aside", cont.kind);
-            if (!cont.title.isEmpty()) {
-                text(add(box, "p", "alert-title"), cont.title);
-                text(box, "\n");
-            }
-            containerElements[c] = box;
-            text(root, "\n");
-            if (skipBlocks.contains(child)) {
-                for (int bIdx : cont.blocks) {
-                    parents[bIdx] = box;
-                    owners[bIdx] = 0;
-                }
-                continue;
-            }
-        }
-        if (blockContainerIndex.contains(child)) {
-            const int c = blockContainerIndex.value(child);
-            if (!containerElements.at(c).isNull()) {
-                parents[child] = containerElements.at(c);
-                continue;
-            }
-        }
         parents[child] = root;
     }
 
@@ -371,12 +409,40 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
         image.setAttribute("src", "data:image/png;base64," + result.value("png").toString());
     };
 
+    static const QRegularExpression alertMarkerRe(R"(^\s*\[!(note|tip|important|warning|caution)\][ \t]*)", QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression closeTagRe(R"(^</([a-zA-Z][a-zA-Z0-9]*)\s*>$)");
+    QHash<int, QList<QPair<QString, QDomElement>>> inlineHtmlStacks;
+
     for (int i = 1; i < nodes.size(); ++i) {
+        if (containerStartBlock.contains(i)) {
+            const int c = containerStartBlock.value(i);
+            const auto &cont = article.containers.at(c);
+            QDomElement box = (cont.kind == "steps") ? add(root, "div", "steps") : add(root, "aside", cont.kind);
+            if (!cont.title.isEmpty()) {
+                text(add(box, "p", "alert-title"), cont.title);
+                text(box, "\n");
+            }
+            text(root, "\n");
+            const bool skipOuter = skipBlocks.contains(i);
+            for (int bIdx : cont.blocks) {
+                parents[bIdx] = box;
+                if (skipOuter) owners[bIdx] = 0;
+            }
+            if (skipOuter) continue;
+        }
         auto parent = parents.at(i);
         if (parent.isNull()) continue;
         const auto &node = nodes.at(i);
-        const auto &owner = nodes.at(owners.at(i));
+        const int ownerIdx = owners.at(i);
+        const auto &owner = nodes.at(ownerIdx);
         if (node.type == CMARK_NODE_FRONTMATTER || node.type == CMARK_NODE_FOOTNOTE_DEFINITION) continue;
+
+        if (node.type >= CMARK_NODE_FIRST_INLINE) {
+            const auto stackIt = inlineHtmlStacks.constFind(ownerIdx);
+            if (stackIt != inlineHtmlStacks.cend() && !stackIt->isEmpty()) {
+                parent = stackIt->constLast().second;
+            }
+        }
 
         QDomElement element;
         bool newline = node.type < CMARK_NODE_FIRST_INLINE;
@@ -410,6 +476,14 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
                 appendToc(parent, article);
                 break;
             }
+            if (node.children.size() == 1 && stripAlertMarkerNodes.contains(node.children.first())) {
+                QString remaining = nodes.at(node.children.first()).text;
+                remaining.remove(alertMarkerRe);
+                if (remaining.trimmed().isEmpty()) {
+                    newline = false;
+                    break;
+                }
+            }
             if (stepItems.contains(owners.at(i))) {
                 const bool isFirst = owner.children.first() == i;
                 element = add(parent, "p", isFirst ? "t" : "d");
@@ -420,7 +494,7 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
                 const bool figure = node.children.size() == 1 && article.images.value(node.children.first()).figure;
                 const bool standaloneMath = node.children.size() == 1
                     && nodes.at(node.children.first()).math == ArticleNode::MathKind::Display;
-                element = add(parent, figure ? "figure" : (standaloneMath ? "div" : "p"));
+                element = standaloneMath ? add(parent, "div", "math-block") : add(parent, figure ? "figure" : "p");
             }
             if (owner.checked && owner.children.first() == i) {
                 auto box = add(element, "input", "task-list-item-checkbox");
@@ -429,10 +503,10 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
                 if (*owner.checked) box.setAttribute("checked", "");
             }
             break;
-        case CMARK_NODE_TABLE: tableCells(article, node, add(parent, "table"), parents); break;
+        case CMARK_NODE_TABLE: tableCells(article, node, add(parent, "table"), parents, owners); break;
         case CMARK_NODE_THEMATIC_BREAK: add(parent, "hr"); break;
         case CMARK_NODE_FORMULA_BLOCK: {
-            auto wrap = add(parent, "div");
+            auto wrap = add(parent, "div", "math-block");
             renderMathImg(wrap, node.text, true, true);
             if (!node.mathTag.isEmpty()) text(add(wrap, "span", "math-tag"), node.mathTag);
             break;
@@ -468,7 +542,9 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
                     text(add(parent, "p", "render-error"), QCoreApplication::translate("Web", "图表渲染失败：")
                          + result.value("error").toString());
                 } else {
-                    auto diagram = add(parent, "div", "diagram");
+                    const bool lightBackdrop = node.isGraphviz() || node.isSimplePlot() || node.isFlowchart()
+                        || node.isWaveDrom() || node.isMarkmap() || node.isMermaid();
+                    auto diagram = add(parent, "div", lightBackdrop ? "diagram diagram-light" : "diagram");
                     diagram.setAttribute("id", "diagram-" + QString::number(diagramId_));
                     auto image = add(diagram, "img");
                     const int width = result.value("width").toInt();
@@ -477,14 +553,14 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
                     image.setAttribute("height", height);
                     image.setAttribute("style", QStringLiteral("width: %1px;").arg(width));
                     const auto label = QCoreApplication::translate("Web", "图表");
-                    image.setAttribute("alt", (node.isMermaid() ? QStringLiteral("Mermaid") : label) + ' ' + label);
+                    image.setAttribute("alt", node.isMermaid() ? QStringLiteral("Mermaid ") + label : label);
                     image.setAttribute("src", "data:image/png;base64," + result.value("png").toString());
                 }
                 break;
             }
             if (node.isMathJax()) {
                 const auto tex = MathRenderer::stripDelimiters(node.text);
-                auto wrap = add(parent, "div");
+                auto wrap = add(parent, "div", "math-block");
                 renderMathImg(wrap, tex, true, true);
                 break;
             }
@@ -493,20 +569,55 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
                 break;
             }
             const auto result = plantUml.value(node.text);
-            if (result.isObject()) {
+            const auto pumlObj = result.toObject();
+            if (result.isObject() && pumlObj.contains("error")) {
                 text(add(add(parent, "pre"), "code", "language-" + node.language), node.text);
                 text(add(parent, "p", "render-error"), QCoreApplication::translate("Web", "图表渲染失败：")
-                     + result.toObject().value("error").toString());
+                     + pumlObj.value("error").toString());
             } else {
-                auto diagram = add(parent, "div", "diagram");
+                auto diagram = add(parent, "div", "diagram diagram-light");
                 diagram.setAttribute("id", "diagram-" + QString::number(diagramId_));
                 auto image = add(diagram, "img");
+                const int width = pumlObj.value("width").toInt();
+                const int height = pumlObj.value("height").toInt();
+                if (width > 0 && height > 0) {
+                    image.setAttribute("width", width);
+                    image.setAttribute("height", height);
+                    image.setAttribute("style", QStringLiteral("width: %1px;").arg(width));
+                }
                 image.setAttribute("alt", QCoreApplication::translate("Web", "PlantUML 图表"));
-                image.setAttribute("src", "data:image/png;base64," + result.toString());
+                const auto png = result.isObject() ? pumlObj.value("png").toString() : result.toString();
+                image.setAttribute("src", "data:image/png;base64," + png);
             }
             break;
         }
-        case CMARK_NODE_HTML_INLINE:
+        case CMARK_NODE_HTML_INLINE: {
+            const QString trimmed = node.text.trimmed();
+            if (trimmed == "<!-- more -->") {
+                parent.appendChild(document.createComment(" more "));
+                newline = false;
+                break;
+            }
+            if (trimmed.startsWith("<!--")) break;
+            if (const auto closeMatch = closeTagRe.match(trimmed); closeMatch.hasMatch()) {
+                const QString closeName = closeMatch.captured(1).toLower();
+                auto &stack = inlineHtmlStacks[ownerIdx];
+                for (int k = static_cast<int>(stack.size()) - 1; k >= 0; --k) {
+                    if (stack.at(k).first == closeName) {
+                        stack.resize(k);
+                        break;
+                    }
+                }
+                break;
+            }
+            QString openedTag;
+            if (auto opened = tryOpenSanitizedInlineTag(parent, trimmed, openedTag); !opened.isNull()) {
+                inlineHtmlStacks[ownerIdx].append({openedTag, opened});
+            } else {
+                appendSanitizedHtml(parent, node.text);
+            }
+            break;
+        }
         case CMARK_NODE_HTML_BLOCK:
             if (node.text.trimmed() == "<!-- more -->") {
                 parent.appendChild(document.createComment(" more "));
@@ -518,8 +629,7 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
         case CMARK_NODE_TEXT: {
             QString val = node.text;
             if (stripAlertMarkerNodes.contains(i)) {
-                static const QRegularExpression markerRe(R"(^\s*\[!(note|tip|important|warning|caution)\][ \t]*)", QRegularExpression::CaseInsensitiveOption);
-                val.remove(markerRe);
+                val.remove(alertMarkerRe);
             }
             if (stripKeyStarNodes.contains(i) && val.startsWith(u'★')) val.remove(0, 1);
             text(parent, val);
@@ -594,15 +704,80 @@ QDomDocument ArticleRenderer::renderNative(const ParsedArticle &article, const Q
             auto li = add(ol, "li", "footnote-item");
             li.setAttribute("id", "fn" + num);
             auto p = add(li, "p");
-            // Collect inline text of footnote definition/inline footnote
-            QList<int> stack{target};
-            while (!stack.isEmpty()) {
-                const int cur = stack.takeLast();
+            // Render rich inline formatting inside footnote definition / inline footnote.
+            QHash<int, QDomElement> fnParents;
+            fnParents.insert(target, p);
+            QHash<int, int> fnOwners;
+            QHash<int, QList<QPair<QString, QDomElement>>> fnHtmlStacks;
+            int subEnd = target;
+            while (!nodes.at(subEnd).children.isEmpty()) subEnd = nodes.at(subEnd).children.last();
+            for (int cur = target; cur <= subEnd; ++cur) {
+                auto curParent = fnParents.value(cur);
+                if (curParent.isNull()) continue;
                 const auto &fn = nodes.at(cur);
-                if (fn.type == CMARK_NODE_TEXT) text(p, fn.text);
-                else if (fn.type == CMARK_NODE_CODE) text(add(p, "code"), fn.text);
-                else if (fn.type == CMARK_NODE_SOFTBREAK) text(p, " ");
-                for (auto it = fn.children.crbegin(); it != fn.children.crend(); ++it) stack.append(*it);
+                const int fnOwner = fnOwners.value(cur, target);
+                if (fn.type >= CMARK_NODE_FIRST_INLINE) {
+                    const auto sIt = fnHtmlStacks.constFind(fnOwner);
+                    if (sIt != fnHtmlStacks.cend() && !sIt->isEmpty()) curParent = sIt->constLast().second;
+                }
+                QDomElement fnEl;
+                switch (fn.type) {
+                case CMARK_NODE_FOOTNOTE_DEFINITION:
+                case CMARK_NODE_INLINE_FOOTNOTE:
+                case CMARK_NODE_PARAGRAPH:
+                    fnEl = curParent;
+                    break;
+                case CMARK_NODE_STRONG: fnEl = add(curParent, "strong"); break;
+                case CMARK_NODE_EMPH: fnEl = add(curParent, "em"); break;
+                case CMARK_NODE_STRIKETHROUGH: fnEl = add(curParent, "s"); break;
+                case CMARK_NODE_MARK: fnEl = add(curParent, "mark"); break;
+                case CMARK_NODE_LINK:
+                    fnEl = add(curParent, "a");
+                    fnEl.setAttribute("href", fn.url);
+                    if (!fn.title.isEmpty()) fnEl.setAttribute("title", fn.title);
+                    break;
+                case CMARK_NODE_CODE: text(add(curParent, "code"), fn.text); break;
+                case CMARK_NODE_LINEBREAK: add(curParent, "br"); break;
+                case CMARK_NODE_SOFTBREAK: text(curParent, " "); break;
+                case CMARK_NODE_TEXT: text(curParent, fn.text); break;
+                case CMARK_NODE_FORMULA_INLINE:
+                case CMARK_NODE_CUSTOM_INLINE:
+                    if (fn.math != ArticleNode::MathKind::None) {
+                        renderMathImg(curParent, fn.text, fn.math == ArticleNode::MathKind::Display, false);
+                    } else if (fn.script == ArticleNode::Script::Normal) {
+                        text(curParent, fn.text);
+                    } else {
+                        text(add(curParent, fn.script == ArticleNode::Script::Superscript ? "sup" : "sub"), fn.text);
+                    }
+                    break;
+                case CMARK_NODE_HTML_INLINE: {
+                    const QString trimmed = fn.text.trimmed();
+                    if (trimmed.startsWith("<!--")) break;
+                    if (const auto cm = closeTagRe.match(trimmed); cm.hasMatch()) {
+                        const QString closeName = cm.captured(1).toLower();
+                        auto &st = fnHtmlStacks[fnOwner];
+                        for (int k = static_cast<int>(st.size()) - 1; k >= 0; --k) {
+                            if (st.at(k).first == closeName) { st.resize(k); break; }
+                        }
+                    } else {
+                        QString openedTag;
+                        if (auto opened = tryOpenSanitizedInlineTag(curParent, trimmed, openedTag); !opened.isNull()) {
+                            fnHtmlStacks[fnOwner].append({openedTag, opened});
+                        } else {
+                            appendSanitizedHtml(curParent, fn.text);
+                        }
+                    }
+                    break;
+                }
+                default:
+                    break;
+                }
+                if (!fnEl.isNull()) {
+                    for (int ch : fn.children) {
+                        fnParents.insert(ch, fnEl);
+                        fnOwners.insert(ch, cur);
+                    }
+                }
             }
             text(p, " ");
             auto back = add(p, "a", "footnote-backref");

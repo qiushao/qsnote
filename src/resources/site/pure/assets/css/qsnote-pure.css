@@ -290,10 +290,30 @@ html[data-theme="dark"] {
   --qsnote-surface: var(--pure-bg);
   --qsnote-code-background: var(--pure-panel);
   --qsnote-code-foreground: var(--pure-text);
+  --qsnote-code-border: var(--pure-border);
+  --qsnote-code-divider: var(--pure-border);
   --qsnote-inline-code-background: var(--pure-panel);
   --qsnote-inline-code-foreground: #efabc3;
+  --qsnote-inline-code-border: var(--pure-border);
   --qsnote-code-header: #34313e;
   --qsnote-code-label: var(--pure-muted);
+  --qsnote-quote-background: #23212c;
+  --qsnote-quote-nested-background: #2b2936;
+  --qsnote-quote-border: #635c7a;
+  --qsnote-quote-foreground: var(--pure-muted);
+  --qsnote-table-border: var(--pure-border);
+  --qsnote-table-header: var(--pure-panel);
+  --qsnote-table-zebra: #22202a;
+  --qsnote-kbd-background: var(--pure-panel);
+  --qsnote-kbd-border: #524d63;
+  --qsnote-kbd-foreground: var(--pure-text);
+  --qsnote-mark-background: rgba(180, 130, 10, .47);
+  --qsnote-step-line: var(--pure-border);
+  --qsnote-step-accent: var(--pure-accent);
+  --qsnote-step-badge-bg: var(--pure-panel);
+  --qsnote-diagram-bg: #f8fafc;
+  --qsnote-diagram-border: 1px solid var(--pure-border);
+  --qsnote-diagram-padding: 8px;
 }
 
 [data-theme="dark"] #main .qsnote-article :is(h1, h2, th, td, blockquote) {
@@ -322,6 +342,7 @@ html[data-theme="dark"] {
   --pure-alert-background: #1c2d40;
   --pure-alert-accent: #79b8ff;
   background: var(--pure-alert-background);
+  border-color: var(--pure-border);
   border-left-color: var(--pure-alert-accent);
   color: var(--pure-text);
 }

@@ -211,6 +211,19 @@ bool isEscapedAt(const QString &src, int pos) {
     return (slashes % 2) == 1;
 }
 
+bool looksLikeBracketMath(const QString &inner) {
+    if (inner.isEmpty() || !MathRenderer::validate(inner)) return false;
+    static const QRegularExpression hanRe(QStringLiteral("[\\p{Han}]"));
+    static const QRegularExpression mathTokenRe(QStringLiteral(R"([\\^_=+\-*/<>|{}])"));
+    if (hanRe.match(inner).hasMatch() && !mathTokenRe.match(inner).hasMatch()) return false;
+    return true;
+}
+
+QString unescapeMarkdownPunctuation(QString text) {
+    static const QRegularExpression escRe(QStringLiteral(R"(\\([!"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~]))"));
+    return text.replace(escRe, QStringLiteral("\\1"));
+}
+
 QList<MathSpan> scanMathSpans(const QString &source, int rangeStart, int rangeEnd,
                               const QList<QPair<int, int>> &forbidden) {
     QList<MathSpan> spans;
@@ -270,7 +283,7 @@ QList<MathSpan> scanMathSpans(const QString &source, int rangeStart, int rangeEn
             }
             if (close > i + 2 && !overlapsForbidden(i, close + 2)) {
                 const auto inner = source.mid(i + 2, close - (i + 2)).trimmed();
-                if (!inner.isEmpty()) {
+                if (looksLikeBracketMath(inner)) {
                     spans.append({i, close + 2, ArticleNode::MathKind::Display, inner});
                     i = close + 2;
                     continue;
@@ -292,7 +305,7 @@ QList<MathSpan> scanMathSpans(const QString &source, int rangeStart, int rangeEn
             }
             if (close > i + 2 && !overlapsForbidden(i, close + 2)) {
                 const auto inner = source.mid(i + 2, close - (i + 2)).trimmed();
-                if (!inner.isEmpty()) {
+                if (looksLikeBracketMath(inner)) {
                     spans.append({i, close + 2, ArticleNode::MathKind::Inline, inner});
                     i = close + 2;
                     continue;
@@ -431,7 +444,7 @@ void resolveMathInContainer(ParsedArticle &article, int containerIdx, const QStr
         n.type = CMARK_NODE_TEXT;
         n.start = s;
         n.end = e;
-        n.text = source.mid(s, e - s);
+        n.text = unescapeMarkdownPunctuation(source.mid(s, e - s));
         return idx;
     };
 

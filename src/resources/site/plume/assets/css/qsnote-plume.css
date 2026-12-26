@@ -194,7 +194,7 @@ body.reading-mode .vp-layout { display: block; max-width: none; }
 body.reading-mode :is(.vp-navbar,.vp-left,.vp-outline,.vp-blog-sidebar,.vp-posts-extract) { display: none; }
 /* The shared article stylesheet deliberately has high specificity. Keep its
    Markdown structure while applying Plume's palette to the reading surface. */
-#main .qsnote-article { color: var(--vp-c-text-1); background: transparent; font-family: inherit; --qsnote-code-background: var(--vp-c-bg-soft); --qsnote-code-foreground: var(--vp-c-text-1); --qsnote-inline-code-background: var(--vp-c-gray-soft); --qsnote-inline-code-foreground: var(--vp-c-brand-1); --qsnote-code-header: var(--vp-c-bg-alt); --qsnote-code-label: var(--vp-c-text-2); }
+#main .qsnote-article { color: var(--vp-c-text-1); background: transparent; font-family: inherit; --qsnote-code-background: var(--vp-c-bg-soft); --qsnote-code-foreground: var(--vp-c-text-1); --qsnote-code-border: var(--vp-c-divider); --qsnote-code-divider: var(--vp-c-divider); --qsnote-inline-code-background: var(--vp-c-gray-soft); --qsnote-inline-code-foreground: var(--vp-c-brand-1); --qsnote-inline-code-border: var(--vp-c-divider); --qsnote-code-header: var(--vp-c-bg-alt); --qsnote-code-label: var(--vp-c-text-2); --qsnote-quote-background: var(--vp-c-bg-soft); --qsnote-quote-nested-background: var(--vp-c-bg-alt); --qsnote-quote-border: var(--vp-c-divider); --qsnote-quote-foreground: var(--vp-c-text-2); --qsnote-table-border: var(--vp-c-divider); --qsnote-table-header: var(--vp-c-bg-soft); --qsnote-table-zebra: var(--vp-c-bg-alt); --qsnote-kbd-background: var(--vp-c-bg-soft); --qsnote-kbd-border: var(--vp-c-divider); --qsnote-kbd-foreground: var(--vp-c-text-1); --qsnote-step-line: var(--vp-c-divider); --qsnote-step-accent: var(--vp-c-brand-1); --qsnote-step-badge-bg: var(--vp-c-bg-soft); }
 #main .qsnote-article :is(h1,h2,h3,h4,h5,h6,p,li,table,blockquote) { font-family: inherit; }
 #main .qsnote-article :is(h1,h2,th,td,blockquote) { border-color: var(--vp-c-divider); }
 #main .qsnote-article a { color: var(--vp-c-brand-1); }
@@ -202,5 +202,6 @@ body.reading-mode :is(.vp-navbar,.vp-left,.vp-outline,.vp-blog-sidebar,.vp-posts
 #main .qsnote-article th { background: var(--vp-c-bg-soft); }
 #main .qsnote-article aside { background: var(--vp-c-brand-soft); color: var(--vp-c-text-1); }
 #main .qsnote-article .code-block .code-copy { color: var(--vp-c-text-2); background: var(--vp-c-bg); border-color: var(--vp-c-divider); }
+[data-theme="dark"] #main .qsnote-article { --qsnote-mark-background: rgba(180, 130, 10, .47); --qsnote-diagram-bg: #f8fafc; --qsnote-diagram-border: 1px solid var(--vp-c-divider); --qsnote-diagram-padding: 8px; }
 [data-theme="dark"] #main .qsnote-article :is(.math-inline,.math-display) { filter: invert(1) hue-rotate(180deg); }
 .vp-nav-group:has([aria-current]) > summary { color: var(--vp-c-brand-1); }

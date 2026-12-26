@@ -135,7 +135,8 @@ QList<QDomElement> ArticleRenderer::elements(const QDomDocument &document) {
 QString ArticleRenderer::html(const QDomDocument &document) {
     auto markup = document.toString(-1);
     // XML empty non-void elements must also parse correctly as text/html.
-    static const QRegularExpression emptyTag(R"(<(div|article|span|a|p|section|aside|figure|figcaption|nav|ol|ul|li|pre|code|table|thead|tbody|tr|td|th)(\s[^<>]*?)?/>)");
+    static const QRegularExpression emptyTag(
+        R"(<(div|article|span|a|p|section|aside|figure|figcaption|nav|ol|ul|li|pre|code|table|thead|tbody|tfoot|tr|td|th|caption|kbd|font|b|i|u|s|del|ins|mark|strong|em|sub|sup|small|abbr|details|summary|dl|dt|dd)(\s[^<>]*?)?/>)");
     markup.replace(emptyTag, R"(<\1\2></\1>)");
     return markup;
 }
@@ -144,7 +145,7 @@ QByteArray ArticleRenderer::cacheKey(const QString &markdown) const {
     QByteArray style;
     QDataStream stream(&style, QIODevice::WriteOnly);
     stream.setVersion(QDataStream::Qt_6_0);
-    stream << QByteArrayLiteral("article-v8") << QByteArray(APP_VERSION) << rendererFingerprint()
+    stream << QByteArrayLiteral("article-v9") << QByteArray(APP_VERSION) << rendererFingerprint()
            << QGuiApplication::font() << foreground_ << strict_;
     QCryptographicHash hash(QCryptographicHash::Sha256);
     hash.addData(style);
@@ -311,7 +312,9 @@ bool ArticleRenderer::renderPlantUml(const QVariantList &sources, QJsonObject &p
             continue;
         }
         writeRenderLog(logFile_, "PlantUML completed: bytes=" + QString::number(rasterized.png.size()));
-        plantUml[source] = QString::fromLatin1(rasterized.png.toBase64());
+        plantUml[source] = QJsonObject{{"png", QString::fromLatin1(rasterized.png.toBase64())},
+                                       {"width", rasterized.logicalSize.width()},
+                                       {"height", rasterized.logicalSize.height()}};
     }
     return true;
 }
@@ -516,7 +519,7 @@ bool ArticleRenderer::renderMath(const QList<QPair<bool, QString>> &formulas, QJ
     for (const auto &[display, tex] : formulas) {
         const auto key = (display ? QStringLiteral("d\n") : QStringLiteral("i\n")) + tex;
         if (math.contains(key)) continue;
-        const auto result = MathRenderer::render(tex, display, 16.0, fg, 2.0);
+        const auto result = MathRenderer::render(tex, display, display ? 16.0 * 1.15 : 16.0, fg, 2.0);
         if (!result.isValid()) {
             *error = QCoreApplication::translate("Web", "公式渲染失败：") + result.error;
             return false;
