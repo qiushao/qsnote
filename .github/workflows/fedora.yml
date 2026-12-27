@@ -1,0 +1,89 @@
+name: fedora
+
+on:
+  push:
+    branches: [master, main]
+    tags: ['V*', 'v*']
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+  pull_request:
+    branches: [master, main]
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: registry.fedoraproject.org/fedora:45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install build dependencies
+        run: |
+          # The container filters out qtbase_zh_CN.qm by default.
+          echo '%_install_langs en_US:zh_CN' > /etc/rpm/macros.image-language-conf
+          dnf install -y --setopt=install_weak_deps=False \
+            git-core gcc-c++ cmake make rpm-build python3-pillow \
+            qt6-qtbase-devel qt6-qtbase-private-devel qt6-qt5compat-devel \
+            qt6-qtdeclarative-devel qt6-qtpdf-devel qt6-qtsvg-devel qt6-qttools-devel \
+            qt6-qttranslations plantuml graphviz java-headless dejavu-sans-fonts
+
+      - uses: actions/checkout@v6
+
+      - name: Build RPM
+        run: |
+          version=1.0.0
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            version="${GITHUB_REF_NAME#[Vv]}"
+          fi
+          ./scripts/linux-build.sh "$version" RPM
+
+      - name: Install, test and uninstall RPM
+        run: |
+          requires=$(rpm -qpR build-fedora/*.rpm)
+          for dependency in plantuml graphviz java-headless qt6-qtpdf qt6-qtdeclarative; do
+            grep -Fxq "$dependency" <<< "$requires"
+          done
+          dnf install -y --setopt=install_weak_deps=False ./build-fedora/*.rpm
+          rpm -V qsnote
+          test -f /usr/share/applications/qsnote.desktop
+          test -f /usr/share/icons/hicolor/128x128/apps/qsnote.png
+          test -f /usr/share/qsnote/docs/index.html
+          test -f /usr/share/licenses/qsnote/vtextedit/COPYING.LESSER
+          if readelf -d /usr/bin/qsnote | grep -E 'NEEDED.*Qt6(WebEngine|WebChannel)'; then
+            echo 'Unexpected WebEngine or WebChannel linkage'
+            exit 1
+          fi
+          QT_QPA_PLATFORM=offscreen python3 scripts/check-package.py /usr/bin/qsnote
+          rpm -e qsnote
+          test ! -e /usr/bin/qsnote
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qsnote-fedora
+          path: build-fedora/*.rpm
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: qsnote-fedora
+          path: packages
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: packages/*.rpm
+          fail_on_unmatched_files: true
+          generate_release_notes: true

@@ -12,6 +12,10 @@
   ```bash
   sudo apt install ./qsnote_<版本号>_amd64.deb
   ```
+- **Fedora 45（x86_64）**：下载 `.fc45.x86_64.rpm` 安装包，在下载目录运行以下命令（将文件名替换为实际版本）。DNF 会自动安装所需依赖。
+  ```bash
+  sudo dnf install ./qsnote-2.0.1-1.fc45.x86_64.rpm
+  ```
 - **Arch Linux（x86_64）**：下载 `.pkg.tar.zst` 安装包，在下载目录运行以下命令（将文件名替换为实际版本）。也可以使用 [AUR 打包文件从源码构建](../dev/build-and-install.md#25-arch-linux-与-aur-打包)。
   ```bash
   sudo pacman -U ./qsnote-2.0.1-1-x86_64.pkg.tar.zst

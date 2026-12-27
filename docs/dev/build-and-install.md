@@ -79,6 +79,27 @@ Arch 把 Qt PDF 和 Qt Quick PDF 放在 [`qt6-webengine` 软件包](https://arch
 
 向 AUR 提交时，解压对应版本的 `.src.tar.gz`，核对其中的 `PKGBUILD` 和 `.SRCINFO` 后，在独立的 AUR Git 仓库中按 [AUR 提交指南](https://wiki.archlinux.org/title/AUR_submission_guidelines) 发布。将 `PKGBUILD` 同步回本仓库的 `packaging/aur/` 后，在该目录执行 `makepkg --printsrcinfo > .SRCINFO`，避免把源包中的生成时间写入版本库。CI 不会自动推送到 AUR。
 
+### 2.6 Fedora 编译与 RPM 打包
+
+在 Fedora 45 x86_64 上安装构建依赖，从仓库根目录运行打包脚本。
+
+```bash
+sudo dnf install git-core gcc-c++ cmake make rpm-build python3-pillow \
+  qt6-qtbase-devel qt6-qtbase-private-devel qt6-qt5compat-devel \
+  qt6-qtdeclarative-devel qt6-qtpdf-devel qt6-qtsvg-devel qt6-qttools-devel \
+  qt6-qttranslations plantuml graphviz java-headless dejavu-sans-fonts
+./scripts/linux-build.sh 2.0.1 RPM
+sudo dnf install ./build-fedora/qsnote-2.0.1-1.fc45.x86_64.rpm
+```
+
+脚本的第二个参数默认为 `DEB`。指定 `RPM` 时使用独立目录 `build-fedora/`，关闭本次构建的 clang-tidy 检查，由 CPack 和 rpmbuild 生成安装包。Fedora 的 `qt6-qtpdf` 提供 Qt PDF 和 Qt Quick PDF，无需安装 Qt WebEngine。
+
+Fedora 官方容器默认只安装英文翻译。若在容器内构建，请在安装依赖前执行以下命令，确保 Qt 中文翻译文件 `qtbase_zh_CN.qm` 可用。
+
+```bash
+echo '%_install_langs en_US:zh_CN' > /etc/rpm/macros.image-language-conf
+```
+
 ---
 
 ## 3. macOS 编译与 DMG 打包
@@ -202,15 +223,15 @@ lupdate src/ui src/core -no-obsolete -locations relative -ts src/translations/qs
 
 ## 6. GitHub Actions 与版本发布
 
-`.github/workflows/` 提供四套独立工作流（`linux.yml`、`archlinux.yml`、`macos.yml`、`windows-msvc2022.yml`），复用上述本地打包脚本：
+`.github/workflows/` 提供五套独立工作流（`linux.yml`、`fedora.yml`、`archlinux.yml`、`macos.yml`、`windows-msvc2022.yml`），复用上述本地打包脚本：
 
-- **构建矩阵**：DEB 使用 Ubuntu 24.04 系统 Qt 包；Arch Linux 在 `archlinux:base-devel` 容器中用 `makepkg` 构建并安装测试；macOS 使用 `macos-15-intel` + `macos-15`（ARM64）并安装 Qt 6.4.2 附加组件；Windows 使用 `windows-2022` 与 Qt 6.4.2 MSVC。
+- **构建矩阵**：DEB 使用 Ubuntu 24.04 系统 Qt 包；RPM 在 Fedora 45 容器中构建，验证依赖、安装、离线渲染与卸载；Arch Linux 在 `archlinux:base-devel` 容器中用 `makepkg` 构建并安装测试；macOS 使用 `macos-15-intel` + `macos-15`（ARM64）并安装 Qt 6.4.2 附加组件；Windows 使用 `windows-2022` 与 Qt 6.4.2 MSVC。
 - **触发策略**：推送或 PR 到 `master` / `main` 时自动构建、校验产物并上传 Actions Artifact；仅修改 `docs/**` 或根目录 Markdown 文件时跳过构建。
 - **发布版本**：提交并推送代码后，推送 `V*` / `v*` 标签触发 Release 发布：
   ```bash
   git tag V1.2.3
   git push origin V1.2.3
   ```
-  各工作流校验通过后会将产物附加到对应的 GitHub Release，包括 `.deb`、Arch x86_64 `.pkg.tar.zst` 和 AUR `.src.tar.gz`、Intel/ARM64 `.dmg` 与 Windows x64 `.msi` 和 `.zip`。
+  各工作流校验通过后会将产物附加到对应的 GitHub Release，包括 `.deb`、Fedora x86_64 `.rpm`、Arch x86_64 `.pkg.tar.zst` 和 AUR `.src.tar.gz`、Intel/ARM64 `.dmg` 与 Windows x64 `.msi` 和 `.zip`。
 
 Windows 与 macOS 发布包保留高分屏资源、Windows `d3dcompiler_47.dll` 和 PDF 阅读器所需的 QML 组件，省去 QML 类型描述和未使用的样式、插件。离线用户文档中的图片在构建期无损转换为 WebP。调试时使用开发环境中的完整 Qt。Windows 工作流分别解压 ZIP 和安装 MSI，测试完成后卸载 MSI。两个工作流均调用 `scripts/check-package.py`，用发布目录内的程序渲染离线图表并检查 PNG 输出。

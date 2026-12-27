@@ -11,9 +11,22 @@ elif version="$(git -C "$projectDir" describe --tags --abbrev=0 2>/dev/null)"; t
 else
     version="1.0.0"
 fi
-echo "Building version: $version"
+generator="${2:-DEB}"
+buildDir="$projectDir/build"
+cmakeOptions=()
+case "$generator" in
+    DEB) ;;
+    RPM)
+        buildDir="$projectDir/build-fedora"
+        cmakeOptions=(-DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib64
+                      -DCMAKE_SKIP_INSTALL_RPATH=ON -DCPACK_PACKAGE_RELOCATABLE=OFF
+                      -DQSNOTE_CLANG_TIDY_ENABLE=OFF)
+        ;;
+    *) echo "Expected DEB or RPM" >&2; exit 1 ;;
+esac
+echo "Building $generator version: $version"
 
-cmake -S "${projectDir}" -B "${projectDir}/build" \
-    -DCMAKE_BUILD_TYPE=Release -DAPP_VERSION="$version"
-cmake --build "${projectDir}/build" --parallel --target qsnote qsnote_user_docs
-cpack --config "${projectDir}/build/CPackConfig.cmake" -B "${projectDir}/build"
+cmake -S "$projectDir" -B "$buildDir" \
+    -DCMAKE_BUILD_TYPE=Release -DAPP_VERSION="$version" "${cmakeOptions[@]}"
+cmake --build "$buildDir" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}" --target qsnote qsnote_user_docs
+cpack -G "$generator" --config "$buildDir/CPackConfig.cmake" -B "$buildDir"
