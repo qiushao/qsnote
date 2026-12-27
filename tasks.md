@@ -9,13 +9,13 @@
 3. 通过验收后把对应的 `[ ]` 改成 `[x]`，同步更新下方的当前进度，在文末记录环境、实际命令、结果和下一步。未运行的测试要注明，不得当成通过。失败时保留未勾选状态和最小复现。
 4. 允许分阶段保留尚未迁移的旧实现。最终产物不得依靠私有头文件、复制的 Qt 内部结构、运行时查找私有符号或关闭现有功能来通过检查。
 
-**当前进度**　已完成 A1、A2。EPUB 读写回归通过，A1 记录的滚动失败仍保留。下一步从 A3 开始。
+**当前进度**　A1–A3 基线已建立，A1 记录的滚动失败仍保留。下一步从 B1 开始。
 
 ## A. 固定迁移前的行为
 
 - [x] **A1　建立构建和符号基线。** 在未修改的代码上运行下方的主程序构建、VTextEdit 独立测试和符号检查。记录提交号、系统、编译器、Qt 版本、失败用例及原因。主程序应能追溯到 `QZipReader`、`QZipWriter`，编辑器应能追溯到 `QTextEngine`。另外检查头文件和内联调用，`QFontEngine` 不一定单独出现在符号表里。
 - [x] **A2　固定 EPUB 行为。** 为 `BookArchive::open/resource` 和 `EbookExporter::exportBook` 建立可重复的测试。使用独立生成的最小 EPUB 和 QSNote 导出文件，覆盖 EPUB 2 NCX、EPUB 3 导航、中文路径、图片、损坏数据、加密声明及超限条目。用 Python 标准库 `zipfile` 独立检查导出结构，避免读写双方犯同一错误。记录可复跑的命令。
-- [ ] **A3　固定编辑行为。** 复用 `test_markdownfolding` 的 `testConcealLayout`、`testConcealBoundaries`、`testConcealWrappingAndSelection`及 `test_markdowneditor` 的 `testConceal*` 用例。补齐 QSNote 即写即看场景，特别是光标进入和离开段落、选区跨越隐藏区、任务框点击和行内图片。固定字体、窗口宽度、缩放和样例，记录窄窗口换行、滚动位置、长文档打开及局部编辑的基线。
+- [x] **A3　固定编辑行为。** 复用 `test_markdownfolding` 的 `testConcealLayout`、`testConcealBoundaries`、`testConcealWrappingAndSelection`及 `test_markdowneditor` 的 `testConceal*` 用例。补齐 QSNote 即写即看场景，特别是光标进入和离开段落、选区跨越隐藏区、任务框点击和行内图片。固定字体、窗口宽度、缩放和样例，记录窄窗口换行、滚动位置、长文档打开及局部编辑的基线。
 
 **验收**　能在同一环境复现原有行为并区分原有失败与新增回归。根工程目前没有统一测试入口，不能用根目录的空 CTest 结果替代 VTextEdit 测试。
 
@@ -135,3 +135,22 @@ python3 tests/check-epub.py "$b/src/test_epub"
 ```
 
 下一步为 A3。
+
+### A3 验证记录（2026-12-28）
+
+在 A1 的 Linux Mint / Qt 6.4.2 环境中复用独立工程，并在 A2 的 Release 构建目录共享测试对象文件。VTextEdit 折叠 3 例、编辑器 4 例均通过。QSNote 即写即看测试连续 3 轮通过，覆盖光标进入和离开、跨隐藏区选取源码、任务框点击及撤销、行内图片绘制与恢复。修订号在首次异步隐藏生效后取样。共享构建调整后 A2 也通过。未重跑全部独立测试及其它平台。
+
+```bash
+vte=build-vte-baseline
+QT_QPA_PLATFORM=offscreen "$vte/tests/test_markdownfolding/test_markdownfolding" testConcealLayout testConcealBoundaries testConcealWrappingAndSelection
+QT_QPA_PLATFORM=offscreen "$vte/tests/test_markdowneditor/test_markdowneditor" testConcealMarkdownConfig testConcealHoverToolTip testConcealCaretAndViMotion testConcealEditingAndGeometry
+b=build-gui-regression
+cmake --build "$b" --parallel 8 --target test_livepreview > "$b/build-live.log" 2>&1
+for i in 1 2 3; do
+    QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 QT_FONT_DPI=96 "$b/src/test_livepreview" > "$b/live-$i.log" 2>&1 || exit 1
+done
+```
+
+样本见 `tests/livepreview.cpp`。Noto Sans CJK SC 12 pt，编辑器缩放增量 0，窗口 360×420。窄段落两行的 UTF-16 起点为 0、68，长度为 68、14。长文档 1000 段（2001 块），打开至高亮及隐藏生效 96/97/98 ms，中部插入一个字至高亮完成 185/186/187 ms（含等待高亮的时间）。编辑前后顶部源码行号均为 1000（从 0 开始），垂直滚动值均为 34457 px。
+
+下一步为 B1。
