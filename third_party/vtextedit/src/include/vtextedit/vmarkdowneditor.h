@@ -97,6 +97,7 @@ public:
   PreviewMgr *getPreviewMgr() const;
 
   void setConfig(const QSharedPointer<MarkdownEditorConfig> &p_config);
+  void setConfig(const QSharedPointer<MarkdownEditorConfig> &p_config, bool p_livePreview);
 
   void zoom(int p_delta) Q_DECL_OVERRIDE;
 

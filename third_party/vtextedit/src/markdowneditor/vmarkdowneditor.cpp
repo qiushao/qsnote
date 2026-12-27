@@ -2273,6 +2273,11 @@ MarkdownHighlighter *VMarkdownEditor::getHighlighter() const {
 PreviewMgr *VMarkdownEditor::getPreviewMgr() const { return m_previewMgr; }
 
 void VMarkdownEditor::setConfig(const QSharedPointer<MarkdownEditorConfig> &p_config) {
+  setConfig(p_config, isLivePreviewEnabled());
+}
+
+void VMarkdownEditor::setConfig(const QSharedPointer<MarkdownEditorConfig> &p_config,
+                                bool p_livePreview) {
   m_config = p_config;
   m_config->fillDefaultTheme();
 
@@ -2281,6 +2286,9 @@ void VMarkdownEditor::setConfig(const QSharedPointer<MarkdownEditorConfig> &p_co
   auto *layout = documentLayout();
   {
     QScopedValueRollback<bool> guard(layout->m_applyingConfig, true);
+    // Drop obsolete decorations before updating fonts, and build new ones only
+    // once the new syntax styles are ready.
+    if (!p_livePreview) setLivePreviewEnabled(false);
     VTextEditor::setConfig(p_config->m_textEditorConfig);
 
     // The base VTextEditor::updateFromConfig only re-applies the syntax theme to a
@@ -2296,6 +2304,7 @@ void VMarkdownEditor::setConfig(const QSharedPointer<MarkdownEditorConfig> &p_co
     }
 
     updateFromConfig();
+    if (p_livePreview) setLivePreviewEnabled(true);
   }
   layout->relayout();
 }

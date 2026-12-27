@@ -1099,6 +1099,7 @@ void TextDocumentLayout::drawConcealMarker(QPainter *p_painter, const ConcealPai
 }
 
 void TextDocumentLayout::queueConcealRelayout(const QTextBlock &p_block) {
+  if (m_applyingConfig) return; // The final layout includes every block.
   if (!m_pendingConcealBlocks.contains(p_block)) {
     m_pendingConcealBlocks.append(p_block);
   }

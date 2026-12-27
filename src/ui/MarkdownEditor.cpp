@@ -425,10 +425,9 @@ void MarkdownEditor::reloadSettings() {
     const QScopedValueRollback<bool> guard(applyingSettings_, true);
     VMarkdownEditor::zoom(0);
     config_ = editorConfig(livePreviewMode_);
-    setConfig(config_);
+    setConfig(config_, livePreviewMode_);
     setLivePreviewColors(Theme::color("accent"), Theme::color("textSecondary"),
                          Theme::color("hoverSoft"), Theme::color("border"));
-    setLivePreviewEnabled(livePreviewMode_);
     QSettings settings;
     setInplacePreviewEnabled(livePreviewMode_ || (!splitMode_ && settings.value("editor/inplacePreview", true).toBool()));
     setSpellCheckLanguage(settings.value("editor/spellLanguage", "en_US").toString());
