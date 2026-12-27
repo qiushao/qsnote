@@ -54,6 +54,8 @@
 #ifdef Q_OS_UNIX
     #include <unistd.h>
     #include <sys/types.h>
+    #include <sys/un.h>
+    #include <QtCore/QFile>
     #include <pwd.h>
 #endif
 
@@ -178,6 +180,16 @@ void SingleApplicationPrivate::genBlockServerName()
     // Replace the backslash in RFC 2045 Base64 [a-zA-Z0-9+/=] to comply with
     // server naming requirements.
     blockServerName = QString::fromUtf8(appData.result().toBase64().replace("/", "_"));
+    socketName = blockServerName;
+#ifdef Q_OS_UNIX
+    // QLocalServer expands relative names under TMPDIR. Keep the shared
+    // memory key and handshake unchanged when the expanded path cannot fit.
+    const auto path = QFile::encodeName(QDir::temp().filePath(blockServerName));
+    if (static_cast<size_t>(path.size()) >= sizeof(sockaddr_un::sun_path)) {
+        socketName = QStringLiteral("/tmp/singleapplication-")
+                     + QString::fromLatin1(QCryptographicHash::hash(path, QCryptographicHash::Sha256).toHex());
+    }
+#endif
 }
 
 void SingleApplicationPrivate::initializeMemoryBlock() const
@@ -202,7 +214,7 @@ void SingleApplicationPrivate::startPrimary()
     instanceNumber = 0;
     // Successful creation means that no main process exists
     // So we start a QLocalServer to listen for connections
-    QLocalServer::removeServer( blockServerName );
+    QLocalServer::removeServer( socketName );
     server = new QLocalServer();
 
     // Restrict access to the socket according to the
@@ -213,7 +225,9 @@ void SingleApplicationPrivate::startPrimary()
         server->setSocketOptions( QLocalServer::WorldAccessOption );
     }
 
-    server->listen( blockServerName );
+    if (!server->listen(socketName)) {
+        qWarning() << "SingleApplication: Cannot listen for secondary instances:" << server->errorString();
+    }
     QObject::connect(
         server,
         &QLocalServer::newConnection,
@@ -250,7 +264,7 @@ bool SingleApplicationPrivate::connectToPrimary( int msecs, ConnectionType conne
             randomSleep();
 
           if( socket->state() != QLocalSocket::ConnectingState )
-            socket->connectToServer( blockServerName );
+            socket->connectToServer( socketName );
 
           if( socket->state() == QLocalSocket::ConnectingState ){
               socket->waitForConnected( static_cast<int>(msecs - time.elapsed()) );

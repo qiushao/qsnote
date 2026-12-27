@@ -98,6 +98,7 @@ public:
     QLocalServer *server;
     quint32 instanceNumber;
     QString blockServerName;
+    QString socketName;
     SingleApplication::Options options;
     QMap<QLocalSocket*, ConnectionInfo> connectionMap;
     QStringList appDataList;

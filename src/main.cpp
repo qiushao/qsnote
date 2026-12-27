@@ -218,7 +218,12 @@ int main(int argc, char *argv[]) {
     QStringList paths;
     for (const auto &arg: parser.positionalArguments()) paths.append(QFileInfo(arg).absoluteFilePath());
     if (app.isSecondary()) {
-        app.sendMessage(paths.join(QLatin1Char('\n')).toUtf8());
+        // Even activation without files needs a nonempty frame for the acknowledgement.
+        const auto message = paths.isEmpty() ? QByteArrayLiteral("\n") : paths.join(QLatin1Char('\n')).toUtf8();
+        if (!app.sendMessage(message, 1000)) {
+            std::fprintf(stderr, "QSNote could not forward the request to the running instance.\n");
+            return 1;
+        }
         return 0;
     }
 
