@@ -15,9 +15,11 @@ PostPropertiesDialog::PostPropertiesDialog(const QString &title, const QJsonObje
     setWindowTitle(document ? (folder ? tr("文件夹属性") : tr("文档属性")) : editing ? tr("文章属性") : tr("新建文章"));
     auto *layout = new QFormLayout(this);
     layout->setContentsMargins(20, 20, 20, 20);
-    layout->setSpacing(12);
+    layout->setHorizontalSpacing(16);
+    layout->setVerticalSpacing(12);
     layout->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     layout->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    layout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     title_ = new QLineEdit(title, this);
     layout->addRow(tr("名称："), title_);
     category_ = new QComboBox(this);
@@ -55,7 +57,7 @@ PostPropertiesDialog::PostPropertiesDialog(const QString &title, const QJsonObje
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     layout->addRow(buttons);
-    if (!editing) resize(qMin(560, screen()->availableGeometry().width() * 92 / 100), sizeHint().height());
+    resize(qMin(540, screen()->availableGeometry().width() * 92 / 100), sizeHint().height());
 }
 
 QString PostPropertiesDialog::title() const { return title_->text().trimmed(); }

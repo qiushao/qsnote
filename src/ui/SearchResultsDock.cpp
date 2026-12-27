@@ -66,8 +66,9 @@ public:
         const auto rect = style->subElementRect(QStyle::SE_ItemViewItemText, &styled, styled.widget).adjusted(textMargin, 0, -textMargin, 0);
         QTextLayout layout(text, styled.font);
         QTextCharFormat highlight;
-        highlight.setForeground(QColor("#a00000"));
-        highlight.setBackground(QColor("#ffe680"));
+        const bool dark = Theme::isDark();
+        highlight.setForeground(QColor(dark ? "#fde68a" : "#92400e"));
+        highlight.setBackground(QColor(dark ? "#5c4514" : "#fef08a"));
         layout.setFormats({{index.data(HighlightStart).toInt(), index.data(HighlightLength).toInt(), highlight}});
         layout.beginLayout();
         auto line = layout.createLine();
@@ -89,7 +90,7 @@ SearchResultsDock::SearchResultsDock(QMainWindow *window) : QDockWidget(tr("搜�
     auto *titleBar = new QWidget(this);
     titleBar->setObjectName("searchResultsTitleBar");
     auto *titleLayout = new QHBoxLayout(titleBar);
-    titleLayout->setContentsMargins(8, 3, 4, 3);
+    titleLayout->setContentsMargins(12, 4, 8, 4);
     titleLayout->setSpacing(0);
     titleLabel_ = new QLabel(tr("搜索结果"), titleBar);
     titleLabel_->setObjectName("searchResultsTitle");
@@ -102,6 +103,7 @@ SearchResultsDock::SearchResultsDock(QMainWindow *window) : QDockWidget(tr("搜�
     close->setIcon(Theme::icon("close"));
     close->setIconSize(QSize(14, 14));
     close->setFixedSize(20, 20);
+    close->setCursor(Qt::PointingHandCursor);
     close->setFocusPolicy(Qt::NoFocus);
     close->setToolTip(QCoreApplication::translate("MainWindow", "关闭"));
     close->setAccessibleName(close->toolTip());
@@ -110,9 +112,10 @@ SearchResultsDock::SearchResultsDock(QMainWindow *window) : QDockWidget(tr("搜�
     setTitleBarWidget(titleBar);
     auto *body = new QWidget(this);
     auto *layout = new QVBoxLayout(body);
-    layout->setContentsMargins(4, 4, 4, 4);
+    layout->setContentsMargins(6, 6, 6, 6);
     tabs_ = new QTabWidget(body);
     tabs_->setObjectName("searchResultTabs");
+    tabs_->setDocumentMode(true);
     tabs_->setTabsClosable(true);
     tabs_->setUsesScrollButtons(true);
     tabs_->setMinimumHeight(120);
@@ -207,6 +210,7 @@ void SearchResultsDock::showResults(const QString &query, const QString &file, Q
     close->setIcon(Theme::icon("close"));
     close->setIconSize(QSize(12, 12));
     close->setFixedSize(20, 20);
+    close->setCursor(Qt::PointingHandCursor);
     close->setFocusPolicy(Qt::NoFocus);
     close->setToolTip(QCoreApplication::translate("MainWindow", "关闭标签"));
     close->setAccessibleName(close->toolTip());

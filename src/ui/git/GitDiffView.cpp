@@ -81,6 +81,7 @@ class DiffPane : public QPlainTextEdit {
 public:
     explicit DiffPane(QWidget *parent = nullptr)
         : QPlainTextEdit(parent), gutter_(new QWidget(this)) {
+        setObjectName("gitDiffPane");
         setReadOnly(true);
         setLineWrapMode(QPlainTextEdit::NoWrap);
         setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
@@ -126,8 +127,8 @@ protected:
             return QPlainTextEdit::eventFilter(watched, event);
         }
         QPainter painter(gutter_);
-        painter.fillRect(gutter_->rect(), palette().color(QPalette::AlternateBase));
-        painter.setPen(palette().color(QPalette::PlaceholderText));
+        painter.fillRect(gutter_->rect(), Theme::color("panel"));
+        painter.setPen(Theme::color("textDim"));
         painter.setFont(font());
         auto block = firstVisibleBlock();
         qreal top = blockBoundingGeometry(block).translated(contentOffset()).top();
@@ -144,6 +145,8 @@ protected:
             top += height;
             block = block.next();
         }
+        painter.setPen(Theme::color("border"));
+        painter.drawLine(gutter_->width() - 1, 0, gutter_->width() - 1, gutter_->height());
         return true;
     }
 
@@ -223,17 +226,21 @@ GitDiffView::GitDiffView(QWidget *parent) : QWidget(parent) {
     toolbar->setContentsMargins(0, 0, 0, 0);
     toolbar->setSpacing(8);
     summaryLabel_ = new QLabel(this);
+    summaryLabel_->setProperty("dim", true);
     toolbar->addWidget(summaryLabel_, 1);
     prevButton_ = new QPushButton(tr("上一处变更"), this);
     prevButton_->setAutoDefault(false);
+    prevButton_->setCursor(Qt::PointingHandCursor);
     nextButton_ = new QPushButton(tr("下一处变更"), this);
     nextButton_->setAutoDefault(false);
+    nextButton_->setCursor(Qt::PointingHandCursor);
     toolbar->addWidget(prevButton_);
     toolbar->addWidget(nextButton_);
     layout->addLayout(toolbar);
 
     stack_ = new QStackedWidget(this);
     messageLabel_ = new QLabel(this);
+    messageLabel_->setProperty("dim", true);
     messageLabel_->setTextFormat(Qt::PlainText);
     messageLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
     messageLabel_->setAlignment(Qt::AlignCenter);
@@ -241,12 +248,14 @@ GitDiffView::GitDiffView(QWidget *parent) : QWidget(parent) {
     stack_->addWidget(messageLabel_);
 
     auto *splitter = new QSplitter(Qt::Horizontal, this);
-    auto makeSide = [this](QLabel *&header, GitInternal::DiffPane *&pane) {
+    splitter->setHandleWidth(3);
+    auto makeSide = [this](QLabel *&header, GitInternal::DiffPane *&pane, int leftMargin, int rightMargin) {
         auto *container = new QWidget(this);
         auto *sideLayout = new QVBoxLayout(container);
-        sideLayout->setContentsMargins(0, 0, 0, 0);
-        sideLayout->setSpacing(4);
+        sideLayout->setContentsMargins(leftMargin, 0, rightMargin, 0);
+        sideLayout->setSpacing(6);
         header = new QLabel(container);
+        header->setObjectName("sectionTitle");
         header->setTextFormat(Qt::PlainText);
         header->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         header->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -255,8 +264,8 @@ GitDiffView::GitDiffView(QWidget *parent) : QWidget(parent) {
         sideLayout->addWidget(pane, 1);
         return container;
     };
-    splitter->addWidget(makeSide(leftHeader_, leftPane_));
-    splitter->addWidget(makeSide(rightHeader_, rightPane_));
+    splitter->addWidget(makeSide(leftHeader_, leftPane_, 0, 4));
+    splitter->addWidget(makeSide(rightHeader_, rightPane_, 4, 0));
     changeBar_ = new GitInternal::DiffScrollBar(rightPane_);
     rightPane_->setVerticalScrollBar(changeBar_);
     rightPane_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);

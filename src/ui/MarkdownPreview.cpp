@@ -1,6 +1,7 @@
 #include "MarkdownPreview.h"
 #include "FindReplaceDialog.h"
 #include "ReadingView.h"
+#include "Theme.h"
 #include "UiStyle.h"
 #include "core/ArticleParser.h"
 #include "core/PyplotRenderer.h"
@@ -77,11 +78,14 @@ void MarkdownPreview::showSettings() {
     QDialog dialog(this);
     dialog.setObjectName("readerSettings");
     dialog.setWindowTitle(tr("阅读设置（所有笔记）"));
+    dialog.setMinimumWidth(440);
     auto *layout = new QFormLayout(&dialog);
     layout->setContentsMargins(20, 20, 20, 20);
-    layout->setSpacing(12);
+    layout->setHorizontalSpacing(18);
+    layout->setVerticalSpacing(12);
     layout->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     layout->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    layout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     QSettings settings;
     settings.beginGroup("reader");
     auto *font = new QComboBox(&dialog);
@@ -95,17 +99,20 @@ void MarkdownPreview::showSettings() {
     auto *size = new QSpinBox(&dialog);
     size->setObjectName("readerFontSize");
     size->setRange(8, 72);
+    size->setMaximumWidth(140);
     size->setValue(settings.value("fontSize", 16).toInt());
     layout->addRow(tr("字号（px）"), size);
     auto *spacing = new QDoubleSpinBox(&dialog);
     spacing->setObjectName("readerLineHeight");
     spacing->setRange(1.0, 3.0);
     spacing->setSingleStep(0.05);
+    spacing->setMaximumWidth(140);
     spacing->setValue(settings.value("lineHeight", 1.75).toDouble());
     layout->addRow(tr("行距倍数"), spacing);
     auto *width = new QSpinBox(&dialog);
     width->setObjectName("readerContentWidth");
     width->setRange(0, 3000);
+    width->setMaximumWidth(140);
     width->setValue(settings.value("contentWidth", 0).toInt());
     layout->addRow(tr("最大正文宽度（px，0 为不限）"), width);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
@@ -141,6 +148,8 @@ void MarkdownPreview::showHeadingNavigation() {
     auto *query = new QLineEdit(dialog);
     query->setObjectName("readerHeadingFilter");
     query->setPlaceholderText(tr("搜索标题"));
+    query->setClearButtonEnabled(true);
+    Theme::addLeadingIcon(query, QStringLiteral("search"));
     layout->addWidget(query);
     auto *list = new QListWidget(dialog);
     list->setObjectName("readerHeadingList");

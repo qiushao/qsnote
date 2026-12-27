@@ -79,6 +79,7 @@ EbookExportDialog::EbookExportDialog(const Notebook &book, const QString &noteId
                       : !validDirectory       ? tr("请选择已有的保存目录。")
                       : book_.notes.isEmpty() ? (book_.type == "normal" ? tr("笔记本中还没有笔记。") : tr("电子书中还没有章节。"))
                                               : QString());
+        hint->setVisible(!hint->text().isEmpty());
         confirm->setEnabled(!missingCompiler && validDirectory && !book_.notes.isEmpty());
     };
     connect(format_, &QComboBox::currentIndexChanged, this, validate);

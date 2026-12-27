@@ -1,4 +1,5 @@
 #include "SiteNavigationIconPicker.h"
+#include "Theme.h"
 #include "UiStyle.h"
 #include "core/SiteNavigationIcons.h"
 #include "SettingsComboBox.h"
@@ -287,7 +288,7 @@ public:
             return false;
         }
         auto root = probe.documentElement();
-        resolveColorsAndLinks(root, palette().color(QPalette::Text).name());
+        resolveColorsAndLinks(root, Theme::color("text").name());
         animated_ = applySmilAtTime(root, 0.0);
         valid_ = true;
         if (animated_) timer_.start();
@@ -315,7 +316,11 @@ protected:
 
     void paintEvent(QPaintEvent *) override {
         QPainter painter(this);
-        painter.fillRect(rect(), palette().color(QPalette::Window));
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        const QRectF frame = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        painter.setBrush(Theme::color("panelAlt"));
+        painter.setPen(QPen(Theme::color("border"), 1.0));
+        painter.drawRoundedRect(frame, 7.0, 7.0);
         if (!valid_) return;
 
         QDomDocument doc;
@@ -323,7 +328,7 @@ protected:
         auto root = doc.documentElement();
         if (root.isNull() || root.tagName() != "svg") return;
 
-        resolveColorsAndLinks(root, palette().color(QPalette::Text).name());
+        resolveColorsAndLinks(root, Theme::color("text").name());
         const double t = manualTime_ ? manualSeconds_ : (animated_ ? static_cast<double>(elapsed_.elapsed()) / 1000.0 : 0.0);
         applySmilAtTime(root, t);
 
@@ -484,6 +489,7 @@ SiteNavigationIconPicker::SiteNavigationIconPicker(const QJsonObject &item, QWid
     name_->setAccessibleName(tr("Iconify 图标名称"));
     download_ = new QPushButton(tr("下载并预览"), entry);
     download_->setObjectName("downloadNavigationIcon");
+    download_->setCursor(Qt::PointingHandCursor);
     entryLayout->addWidget(name_, 1);
     entryLayout->addWidget(download_);
     detailsLayout_->addWidget(entry);

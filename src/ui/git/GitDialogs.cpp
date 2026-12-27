@@ -1,6 +1,7 @@
 #include "GitDialogs.h"
 #include "GitDiffView.h"
 #include "HistoryFileDelegate.h"
+#include "ui/Theme.h"
 #include "ui/UiStyle.h"
 #include <QFrame>
 #include <QHeaderView>
@@ -45,6 +46,7 @@ void addCloseFooter(QDialog *dialog, const QString &text) {
     footer->addStretch();
     auto *closeButton = new QPushButton(text, dialog);
     closeButton->setAutoDefault(false);
+    closeButton->setCursor(Qt::PointingHandCursor);
     QObject::connect(closeButton, &QPushButton::clicked, dialog, &QDialog::accept);
     footer->addWidget(closeButton);
 }
@@ -78,6 +80,7 @@ QString formatFileListLabel(const QString &badge, const QString &path, const QSt
 } // namespace
 
 GitDiffDialog::GitDiffDialog(QWidget *parent) : QDialog(parent, gitWindowFlags), view_(new GitDiffView(this)) {
+    setProperty("gitWindow", true);
     setAttribute(Qt::WA_DeleteOnClose);
     resize(1080, 680);
     view_->setLoading();
@@ -124,11 +127,13 @@ void GitDiffDialog::openCommit(QWidget *parent, const QString &root, const QStri
     dialog->setWindowTitle(tr("Git 提交 - %1").arg(commit.left(7)));
     auto *body = dialogBody(dialog);
     auto *header = new QLabel(tr("正在加载提交 %1…").arg(commit.left(7)), dialog);
+    header->setProperty("commitSummary", true);
     header->setTextFormat(Qt::PlainText);
     header->setWordWrap(true);
     header->setTextInteractionFlags(Qt::TextSelectableByMouse);
     body->addWidget(header);
     auto *splitter = new QSplitter(Qt::Horizontal, dialog);
+    splitter->setHandleWidth(3);
     auto *files = new QListWidget(splitter);
     files->setMinimumWidth(220);
     splitter->addWidget(dialog->view_);
@@ -144,6 +149,7 @@ void GitDiffDialog::openCommit(QWidget *parent, const QString &root, const QStri
         const auto entries = GitClient::parseLogOutput(data, false);
         if (entries.isEmpty()) {
             header->clear();
+            header->hide();
             dialog->view_->setMessage(error.isEmpty() ? tr("无法加载提交详情。") : error);
             return;
         }
@@ -183,13 +189,16 @@ GitHistoryDialog::GitHistoryDialog(QWidget *parent, QString root, QString path, 
     filterEdit_ = new QLineEdit(this);
     filterEdit_->setPlaceholderText(tr("按哈希、作者、提交说明或路径筛选…"));
     filterEdit_->setClearButtonEnabled(true);
+    Theme::addLeadingIcon(filterEdit_, QStringLiteral("search"));
     topBar->addWidget(filterEdit_, 1);
     auto *refreshButton = new QPushButton(tr("刷新"), this);
     refreshButton->setAutoDefault(false);
+    refreshButton->setCursor(Qt::PointingHandCursor);
     topBar->addWidget(refreshButton);
     body->addLayout(topBar);
 
     auto *vSplitter = new QSplitter(Qt::Vertical, this);
+    vSplitter->setHandleWidth(3);
     commitTree_ = new QTreeWidget(this);
     commitTree_->setRootIsDecorated(false);
     commitTree_->setAlternatingRowColors(true);
@@ -208,14 +217,17 @@ GitHistoryDialog::GitHistoryDialog(QWidget *parent, QString root, QString path, 
     detailLayout->setContentsMargins(0, 6, 0, 0);
     detailLayout->setSpacing(6);
     commitDetails_ = new QLabel(detailContainer);
+    commitDetails_->setProperty("commitSummary", true);
     commitDetails_->setTextFormat(Qt::PlainText);
     commitDetails_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     commitDetails_->setWordWrap(true);
     commitDetails_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    commitDetails_->hide();
     detailLayout->addWidget(commitDetails_);
 
     if (!selectionMode_) {
         filesHeader_ = new QLabel(detailContainer);
+        filesHeader_->setObjectName("sectionTitle");
         filesHeader_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         filesHeader_->setWordWrap(true);
         detailLayout->addWidget(filesHeader_);
@@ -256,6 +268,7 @@ GitHistoryDialog::GitHistoryDialog(QWidget *parent, QString root, QString path, 
 
 void GitHistoryDialog::showStatusMessage(const QString &message) {
     commitDetails_->clear();
+    commitDetails_->hide();
     if (selectionMode_) {
         diffView_->setMessage(message);
     } else {
@@ -356,6 +369,7 @@ void GitHistoryDialog::onCommitSelected() {
     const auto &entry = entries_.at(idx);
     const auto &commit = entry.commit;
     commitDetails_->setText(formatCommitSummaryHeader(commit));
+    commitDetails_->show();
     if (selectionMode_) {
         const QString leftTitle = QStringLiteral("%1~1: %2").arg(commit.shortHash, relativePath_);
         const QString rightTitle = QStringLiteral("%1: %2").arg(commit.shortHash, relativePath_);
@@ -382,10 +396,11 @@ GitCommitDialog::GitCommitDialog(QWidget *parent, QString root, QStringList pres
 
     auto *body = dialogBody(this);
     auto *splitter = new QSplitter(Qt::Horizontal, this);
+    splitter->setHandleWidth(3);
 
     auto *leftPanel = new QWidget(this);
     auto *leftLayout = new QVBoxLayout(leftPanel);
-    leftLayout->setContentsMargins(0, 0, 0, 0);
+    leftLayout->setContentsMargins(0, 0, 6, 0);
     leftLayout->setSpacing(6);
 
     auto *selectBar = new QHBoxLayout;
@@ -393,10 +408,13 @@ GitCommitDialog::GitCommitDialog(QWidget *parent, QString root, QStringList pres
     selectBar->setSpacing(6);
     auto *selectAllButton = new QPushButton(tr("全选"), leftPanel);
     selectAllButton->setAutoDefault(false);
+    selectAllButton->setCursor(Qt::PointingHandCursor);
     auto *selectNoneButton = new QPushButton(tr("全不选"), leftPanel);
     selectNoneButton->setAutoDefault(false);
+    selectNoneButton->setCursor(Qt::PointingHandCursor);
     refreshButton_ = new QPushButton(tr("刷新"), leftPanel);
     refreshButton_->setAutoDefault(false);
+    refreshButton_->setCursor(Qt::PointingHandCursor);
     selectBar->addWidget(selectAllButton);
     selectBar->addWidget(selectNoneButton);
     selectBar->addStretch();
@@ -408,14 +426,20 @@ GitCommitDialog::GitCommitDialog(QWidget *parent, QString root, QStringList pres
     leftLayout->addWidget(fileList_, 1);
 
     diffView_ = new GitDiffView(this);
+    auto *rightPanel = new QWidget(this);
+    auto *rightLayout = new QVBoxLayout(rightPanel);
+    rightLayout->setContentsMargins(6, 0, 0, 0);
+    rightLayout->setSpacing(0);
+    rightLayout->addWidget(diffView_);
     splitter->addWidget(leftPanel);
-    splitter->addWidget(diffView_);
+    splitter->addWidget(rightPanel);
     splitter->setStretchFactor(0, 0);
     splitter->setStretchFactor(1, 1);
     splitter->setSizes({320, 740});
     body->addWidget(splitter, 1);
 
     auto *messageLabel = new QLabel(tr("提交说明："), this);
+    messageLabel->setObjectName("sectionTitle");
     body->addWidget(messageLabel);
     messageEdit_ = new QPlainTextEdit(this);
     messageEdit_->setPlaceholderText(tr("请输入提交说明…"));
@@ -424,14 +448,17 @@ GitCommitDialog::GitCommitDialog(QWidget *parent, QString root, QStringList pres
 
     auto *footer = dialogFooter(this);
     statusLabel_ = new QLabel(tr("正在加载变更…"), this);
+    statusLabel_->setProperty("dim", true);
     statusLabel_->setTextFormat(Qt::PlainText);
     statusLabel_->setWordWrap(true);
     footer->addWidget(statusLabel_, 1);
     auto *cancelButton = new QPushButton(tr("取消"), this);
     cancelButton->setAutoDefault(false);
+    cancelButton->setCursor(Qt::PointingHandCursor);
     commitButton_ = new QPushButton(tr("提交"), this);
-    commitButton_->setProperty("primary", true);
+    setPrimaryButton(commitButton_);
     commitButton_->setAutoDefault(false);
+    commitButton_->setCursor(Qt::PointingHandCursor);
     commitButton_->setEnabled(false);
     footer->addWidget(cancelButton);
     footer->addWidget(commitButton_);

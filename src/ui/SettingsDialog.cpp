@@ -83,12 +83,16 @@ SettingsDialog::SettingsDialog(MarkdownEditor *editor, QWidget *parent) : Overla
     tray->setObjectName("minimizeToTray");
     tray->setChecked(settings.value("General/minimizeToTray", false).toBool());
     general->addWidget(tray);
-    general->addWidget(label(QCoreApplication::translate("MainWindow", "托盘菜单可恢复窗口或退出；系统没有可用托盘时正常退出。"), body, true));
+    auto *trayHint = label(QCoreApplication::translate("MainWindow", "托盘菜单可恢复窗口或退出；系统没有可用托盘时正常退出。"), body, true);
+    trayHint->setContentsMargins(21, 0, 0, 4);
+    general->addWidget(trayHint);
     auto *updates = new QCheckBox(QCoreApplication::translate("MainWindow", "启动时检查更新"), body);
     updates->setObjectName("checkUpdatesOnStartup");
     updates->setChecked(settings.value("General/checkUpdatesOnStartup", true).toBool());
     general->addWidget(updates);
-    general->addWidget(label(QCoreApplication::translate("MainWindow", "通过 GitHub 检查新版本，有更新时提示下载。"), body, true));
+    auto *updatesHint = label(QCoreApplication::translate("MainWindow", "通过 GitHub 检查新版本，有更新时提示下载。"), body, true);
+    updatesHint->setContentsMargins(21, 0, 0, 4);
+    general->addWidget(updatesHint);
     general->addWidget(label(QCoreApplication::translate("MainWindow", "设置保存后生效。语言设置在重启后生效。"), body, true));
 
     auto *appearance = SettingsPages::addGroup(pages->addPage(QCoreApplication::translate("MainWindow", "外观"), "palette"), "appearanceSettingsCard", QCoreApplication::translate("MainWindow", "界面"));
@@ -216,8 +220,12 @@ SettingsDialog::SettingsDialog(MarkdownEditor *editor, QWidget *parent) : Overla
     auto *updateStatus = label("", body, true);
     updateStatus->setObjectName("updateStatus");
     updateStatus->setTextFormat(Qt::PlainText);
+    updateStatus->hide();
     about->addWidget(updateStatus);
-    connect(check, &QPushButton::clicked, this, [this, updateStatus] { emit updateCheckRequested(updateStatus); });
+    connect(check, &QPushButton::clicked, this, [this, updateStatus] {
+        updateStatus->show();
+        emit updateCheckRequested(updateStatus);
+    });
     auto *project = label(QCoreApplication::translate("MainWindow", "<a href=\"https://github.com/qiushao/qsnote\">项目主页</a> · <a href=\"https://github.com/qiushao/qsnote/releases/latest\">版本下载</a>"), body);
     project->setOpenExternalLinks(true);
     about->addWidget(project);

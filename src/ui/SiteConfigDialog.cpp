@@ -1,4 +1,5 @@
 #include "SiteConfigDialog.h"
+#include "FlowLayout.h"
 #include "SettingsComboBox.h"
 #include "SettingsPages.h"
 #include "SiteContentSettings.h"
@@ -205,12 +206,13 @@ SiteConfigDialog::SiteConfigDialog(Notebook &notebook, QWidget *parent)
     auto *categoriesCard = SettingsPages::addGroup(pages->addPage(QCoreApplication::translate("MainWindow", "分类管理"), "tags"), "siteCategoriesCard");
     auto *categories = new QListWidget(pages);
     categories->setObjectName("siteCategories");
-    categories->setMinimumHeight(140);
-    categories->setMaximumHeight(220);
+    categories->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    categories->setFixedHeight(196);
     categories->addItems(NotebookCategories::site(*book));
     categoriesCard->addWidget(categories);
     auto *categoryActions = new QWidget(pages);
-    auto *categoryLayout = row(categoryActions, 0, 0, 8);
+    categoryActions->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    auto *categoryLayout = new FlowLayout(categoryActions, 0, 8);
     auto *addCategory = button(QCoreApplication::translate("MainWindow", "新建"), "addSiteCategory", categoryActions);
     auto *renameCategory = button(QCoreApplication::translate("MainWindow", "重命名"), "renameSiteCategory", categoryActions);
     auto *deleteCategory = button(QCoreApplication::translate("MainWindow", "删除"), "deleteSiteCategory", categoryActions);
@@ -223,7 +225,6 @@ SiteConfigDialog::SiteConfigDialog(Notebook &notebook, QWidget *parent)
     categoryLayout->addWidget(editCategorySlug);
     categoryLayout->addWidget(moveCategoryUp);
     categoryLayout->addWidget(moveCategoryDown);
-    categoryLayout->addStretch();
     categoriesCard->addWidget(categoryActions);
     categoriesCard->addWidget(label(QCoreApplication::translate("MainWindow", "使用上移、下移调整分类顺序，保存后生效。删除分类后，文章将移入 default；默认分类不可重命名或删除。"), pages, true));
     connect(categories, &QListWidget::currentRowChanged, &dialog, [categories, renameCategory, deleteCategory, moveCategoryUp, moveCategoryDown](int index) {

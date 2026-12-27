@@ -52,6 +52,7 @@ private:
     QHash<QUrl, int> outlineTargets_;
     QHash<QUrl, int> chapterTargets_;
     LiteHtmlWidget *view_ = nullptr;
+    QWidget *searchBar_ = nullptr;
     QLineEdit *query_ = nullptr;
     QListWidget *results_ = nullptr;
     QString search_;

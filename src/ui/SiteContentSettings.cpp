@@ -1,5 +1,7 @@
 #include "SiteContentSettings.h"
+#include "FlowLayout.h"
 #include "SiteNavigationIconPicker.h"
+#include "Theme.h"
 #include "UiStyle.h"
 #include "core/SiteDocuments.h"
 #include "core/SiteNavigationIcons.h"
@@ -22,7 +24,7 @@ namespace {
 QIcon navigationIcon(const QJsonObject &item) {
     const auto path = SiteNavigationIcons::resource(item["icon"].toString());
     if (!path.isEmpty()) return QIcon(path);
-    const auto svg = SiteNavigationIcons::markup(item, "tree-").replace("currentColor", "#6e6e7b");
+    const auto svg = SiteNavigationIcons::markup(item, "tree-").replace("currentColor", Theme::color("textSecondary").name());
     if (svg.isEmpty()) return {};
     QSvgRenderer renderer(svg.toUtf8());
     if (!renderer.isValid()) return {};
@@ -54,13 +56,20 @@ QString navigationTarget(const QJsonObject &item, const Notebook &book) {
 bool editCollection(QJsonObject &item, bool creating, QWidget *parent) {
     QDialog dialog(parent);
     dialog.setWindowTitle(QCoreApplication::translate("SiteContentSettings", "文档集合"));
+    dialog.setMinimumWidth(420);
     auto *form = new QFormLayout(&dialog);
+    form->setContentsMargins(20, 20, 20, 20);
+    form->setSpacing(12);
+    form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     auto *name = new QLineEdit(item["name"].toString(), &dialog);
     auto *slug = new QLineEdit(item["slug"].toString(), &dialog);
     slug->setReadOnly(!creating);
     form->addRow(QCoreApplication::translate("SiteContentSettings", "名称"), name);
     form->addRow("Slug", slug);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    setPrimaryButton(buttons->button(QDialogButtonBox::Ok));
     form->addRow(buttons);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
         if (name->text().trimmed().isEmpty() || !SiteDocuments::validSlug(slug->text().trimmed())) {
@@ -79,8 +88,13 @@ bool editCollection(QJsonObject &item, bool creating, QWidget *parent) {
 bool editNavigation(QJsonObject &item, const Notebook &book, QWidget *parent) {
     QDialog dialog(parent);
     dialog.setWindowTitle(QCoreApplication::translate("SiteContentSettings", "导航项"));
-    dialog.resize(640, 440);
+    dialog.resize(620, 440);
     auto *form = new QFormLayout(&dialog);
+    form->setContentsMargins(20, 20, 20, 20);
+    form->setSpacing(12);
+    form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     auto *title = new QLineEdit(item["title"].toString(), &dialog);
     form->addRow(QCoreApplication::translate("SiteContentSettings", "名称"), title);
     auto *icon = new SiteNavigationIconPicker(item, &dialog);
@@ -114,6 +128,7 @@ bool editNavigation(QJsonObject &item, const Notebook &book, QWidget *parent) {
     QObject::connect(target, &QComboBox::currentIndexChanged, &dialog, update);
     update();
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    setPrimaryButton(buttons->button(QDialogButtonBox::Ok));
     form->addRow(buttons);
     const auto updateAccept = [buttons, title, icon] { buttons->button(QDialogButtonBox::Ok)->setEnabled(!title->text().trimmed().isEmpty() && icon->isValid()); };
     QObject::connect(title, &QLineEdit::textChanged, &dialog, updateAccept);
@@ -150,9 +165,11 @@ QWidget *siteContentSettings(Notebook &book, QWidget *parent) {
         book.config["docCollections"] = items;
     };
     auto *collectionActions = new QWidget(widget);
-    auto *collectionRow = row(collectionActions, 0, 0);
+    collectionActions->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    auto *collectionRow = new FlowLayout(collectionActions, 0, 8);
     for (const auto &action: {QCoreApplication::translate("SiteContentSettings", "新增集合"), QCoreApplication::translate("SiteContentSettings", "改名"), QCoreApplication::translate("SiteContentSettings", "删除"), QCoreApplication::translate("SiteContentSettings", "上移"), QCoreApplication::translate("SiteContentSettings", "下移")}) {
         auto *control = new QPushButton(action, collectionActions);
+        control->setCursor(Qt::PointingHandCursor);
         collectionRow->addWidget(control);
         QObject::connect(control, &QPushButton::clicked, widget, [&, widget, collections, appendCollection, saveCollections, action] {
             auto *selected = collections->currentItem();
@@ -230,11 +247,18 @@ QWidget *siteContentSettings(Notebook &book, QWidget *parent) {
         }
         book.config["navigation"] = items;
     };
-    QObject::connect(custom, &QCheckBox::toggled, widget, [navigation, saveNavigation](bool checked) { navigation->setEnabled(checked); saveNavigation(); });
     auto *navigationActions = new QWidget(widget);
-    auto *navigationRow = row(navigationActions, 0, 0);
+    navigationActions->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    navigationActions->setEnabled(custom->isChecked());
+    QObject::connect(custom, &QCheckBox::toggled, widget, [navigation, navigationActions, saveNavigation](bool checked) {
+        navigation->setEnabled(checked);
+        navigationActions->setEnabled(checked);
+        saveNavigation();
+    });
+    auto *navigationRow = new FlowLayout(navigationActions, 0, 8);
     for (const auto &action: {QCoreApplication::translate("SiteContentSettings", "新增链接"), QCoreApplication::translate("SiteContentSettings", "新增分组"), QCoreApplication::translate("SiteContentSettings", "编辑"), QCoreApplication::translate("SiteContentSettings", "删除"), QCoreApplication::translate("SiteContentSettings", "上移"), QCoreApplication::translate("SiteContentSettings", "下移")}) {
         auto *control = new QPushButton(action, navigationActions);
+        control->setCursor(Qt::PointingHandCursor);
         navigationRow->addWidget(control);
         QObject::connect(control, &QPushButton::clicked, widget, [&, widget, navigation, custom, appendNavigation, saveNavigation, action] {
             if (!custom->isChecked()) return;

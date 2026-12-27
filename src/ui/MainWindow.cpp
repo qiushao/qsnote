@@ -249,7 +249,7 @@ public:
         adjusted.text = option.fontMetrics.elidedText(adjusted.text, Qt::ElideRight, qMax(0, option.rect.width() - typeWidth - 20));
         option.widget->style()->drawControl(QStyle::CE_ItemViewItem, &adjusted, painter, option.widget);
         painter->save();
-        painter->setPen(option.state & QStyle::State_Selected ? Theme::accentColor() : Theme::color("textDim"));
+        painter->setPen(option.state & QStyle::State_Selected ? Theme::color("accentStrong") : Theme::color("textDim"));
         auto font = option.font;
         font.setPixelSize(12);
         painter->setFont(font);
@@ -302,7 +302,7 @@ public:
                 offset = hit + query.size();
             }
         };
-        drawLine(index.data().toString(), rect.top(), option.state & QStyle::State_Selected ? Theme::accentColor() : Theme::color("text"), 14);
+        drawLine(index.data().toString(), rect.top(), option.state & QStyle::State_Selected ? Theme::color("accentStrong") : Theme::color("text"), 14);
         drawLine(index.data(Qt::UserRole + 3).toString(), rect.top() + 22, Theme::color("textDim"), 13);
         painter->restore();
     }
@@ -511,7 +511,8 @@ void MainWindow::buildUi() {
     headerLeftLayout->addWidget(title);
     auto *picker = new QWidget(headerLeft);
     picker->setObjectName("notebookPicker");
-    auto *pickerLayout = row(picker, 0, 0, 0);
+    auto *pickerLayout = row(picker, 0, 0, 2);
+    pickerLayout->setContentsMargins(0, 0, 4, 0);
     notebooks_ = new QComboBox(picker);
     notebooks_->setObjectName("notebooks");
     notebooks_->setItemDelegate(new NotebookDelegate(notebooks_));
@@ -1542,6 +1543,10 @@ void MainWindow::applyUiSettings() {
         offset = match.capturedEnd();
     }
     setStyleSheet(Theme::process(scaled + style.mid(offset)));
+    auto pal = QApplication::palette();
+    pal.setColor(QPalette::Link, Theme::color("accentStrong"));
+    pal.setColor(QPalette::LinkVisited, Theme::color("accent"));
+    QApplication::setPalette(pal);
     if (auto *title = findChild<QLabel *>("appTitle")) title->setMaximumWidth(title->sizeHint().width());
     // 编辑区与阅读区各自持有配色，需要跟着主题一起刷新。
     if (editorWorkspace_) editorWorkspace_->reloadSettings();
@@ -1606,25 +1611,28 @@ void MainWindow::showSettings() {
 
 void MainWindow::createNotebook() {
     OverlayDialog dialog(this, "newNotebookDialog");
-    auto *layout = column(&dialog, 20, 12);
-    auto *title = label(tr("新建笔记本"), &dialog);
+    auto *outer = column(&dialog);
+    auto *body = new QWidget(&dialog);
+    auto *layout = column(body, 20, 10);
+    auto *title = label(tr("新建笔记本"), body);
     title->setProperty("dialogTitle", true);
     layout->addWidget(title);
-    auto *name = new QLineEdit(&dialog);
+    layout->addSpacing(4);
+    auto *name = new QLineEdit(body);
     name->setObjectName("notebookName");
     name->setPlaceholderText(tr("笔记本名称"));
-    auto *type = new QComboBox(&dialog);
+    auto *type = new QComboBox(body);
     type->setObjectName("notebookType");
     type->addItem(tr("普通笔记本"), "normal");
     type->addItem(tr("静态站点"), "site");
     type->addItem(tr("电子书"), "ebook");
     type->addItem(tr("Todo List"), "todo");
     QString locationRoot = NotebookStore::defaultRoot();
-    auto *location = new QLineEdit(&dialog);
+    auto *location = new QLineEdit(body);
     location->setObjectName("notebookLocation");
     location->setReadOnly(true);
     location->setMinimumWidth(0);
-    auto *locationRow = new QWidget(&dialog);
+    auto *locationRow = new QWidget(body);
     auto *locationLayout = row(locationRow, 0, 0, 6);
     locationLayout->addWidget(location, 1);
     auto *browse = button(tr("浏览…"), "browseLocation", locationRow);
@@ -1643,22 +1651,25 @@ void MainWindow::createNotebook() {
         }
     });
     for (const auto &field: QList<QPair<QString, QWidget *>>{{tr("名称"), name}, {tr("类型"), type}, {tr("保存位置"), locationRow}}) {
-        auto *caption = label(field.first, &dialog, true);
+        auto *caption = label(field.first, body, true);
         caption->setBuddy(field.second);
         layout->addWidget(caption);
         layout->addWidget(field.second);
     }
-    layout->addStretch();
-    auto *actions = new QWidget(&dialog);
-    auto *actionsLayout = row(actions, 0, 0, 8);
+    outer->addWidget(body, 1);
+    auto *footer = new QWidget(&dialog);
+    footer->setObjectName("dialogFooter");
+    auto *actionsLayout = row(footer, 20, 12, 8);
     actionsLayout->addStretch();
-    auto *cancel = button(tr("取消"), "cancelNotebook", actions);
-    auto *create = button(tr("创建"), "confirmNotebook", actions);
+    auto *cancel = button(tr("取消"), "cancelNotebook", footer);
+    auto *create = button(tr("创建"), "confirmNotebook", footer);
     setPrimaryButton(create);
     create->setDefault(true);
     actionsLayout->addWidget(cancel);
     actionsLayout->addWidget(create);
-    layout->addWidget(actions);
+    outer->addWidget(footer);
+    dialog.ensurePolished();
+    dialog.resize(qMin(480, width() * 92 / 100), qMin(dialog.sizeHint().height(), height() * 80 / 100));
     connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
     connect(create, &QPushButton::clicked, &dialog, &QDialog::accept);
     name->setFocus();

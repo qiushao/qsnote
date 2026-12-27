@@ -1,18 +1,23 @@
 #include "EbookReader.h"
 #include "LiteHtmlWidget.h"
+#include "Theme.h"
+#include "UiStyle.h"
 #include "core/BookArchive.h"
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QHideEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPdfBookmarkModel>
+#include <QPushButton>
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickWidget>
 #include <QSet>
 #include <QSettings>
+#include <QShortcut>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -112,15 +117,38 @@ void EbookReader::buildArchiveView(const QVariantMap &state) {
     }
 
     auto *column = qobject_cast<QVBoxLayout *>(layout());
-    query_ = new QLineEdit(this);
+    searchBar_ = new QWidget(this);
+    searchBar_->setObjectName("readerSearchBar");
+    auto *searchLayout = row(searchBar_, 12, 6, 8);
+    query_ = new QLineEdit(searchBar_);
     query_->setPlaceholderText(tr("输入关键词，按回车搜索整本书"));
     query_->setClearButtonEnabled(true);
+    Theme::addLeadingIcon(query_, QStringLiteral("search"));
+    auto *closeSearch = button({}, "closeReaderSearch", searchBar_);
+    closeSearch->setProperty("iconButton", true);
+    closeSearch->setIcon(Theme::icon("close"));
+    closeSearch->setIconSize(QSize(14, 14));
+    closeSearch->setFixedSize(26, 26);
+    closeSearch->setToolTip(QCoreApplication::translate("MainWindow", "关闭"));
+    closeSearch->setAccessibleName(closeSearch->toolTip());
+    searchLayout->addWidget(query_, 1);
+    searchLayout->addWidget(closeSearch);
     results_ = new QListWidget(this);
+    results_->setObjectName("readerSearchResults");
     results_->setMaximumHeight(150);
-    column->addWidget(query_);
+    column->addWidget(searchBar_);
     column->addWidget(results_);
-    query_->hide();
+    searchBar_->hide();
     results_->hide();
+    const auto hideSearch = [this] {
+        searchBar_->hide();
+        query_->clear();
+        results_->hide();
+    };
+    connect(closeSearch, &QPushButton::clicked, this, hideSearch);
+    auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), query_);
+    escape->setContext(Qt::WidgetShortcut);
+    connect(escape, &QShortcut::activated, this, hideSearch);
 
     view_ = new LiteHtmlWidget(archive_, this);
     view_->setZoomFactor(state.value("zoom", 1.0).toDouble());
@@ -262,8 +290,8 @@ void EbookReader::showFind() {
     if (pdf_ && pdf_->rootObject()) {
         pdf_->setFocus();
         QMetaObject::invokeMethod(pdf_->rootObject(), "showFind");
-    } else if (query_) {
-        query_->show();
+    } else if (searchBar_ && query_) {
+        searchBar_->show();
         query_->setFocus();
         query_->selectAll();
     }

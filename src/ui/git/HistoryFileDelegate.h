@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GitClient.h"
+#include "ui/Theme.h"
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPainter>
@@ -42,7 +43,7 @@ public:
 
         QTextLayout layout(text, opt.font);
         QTextCharFormat red;
-        red.setForeground(Qt::red);
+        red.setForeground(QColor(Theme::isDark() ? "#f87171" : "#dc2626"));
         QList<QTextLayout::FormatRange> ranges;
         const int start = static_cast<int>(text.size() - file.path.size());
         if (path) ranges.append({start, static_cast<int>(file.path.size()), red});
@@ -57,7 +58,7 @@ public:
         layout.endLayout();
         painter->save();
         painter->setClipRect(rect, Qt::IntersectClip);
-        painter->setPen(opt.palette.color(opt.state & QStyle::State_Selected ? QPalette::HighlightedText : QPalette::Text));
+        painter->setPen(Theme::color(opt.state & QStyle::State_Selected ? QStringLiteral("accentStrong") : QStringLiteral("text")));
         layout.draw(painter, QPointF(rect.left() + 2, rect.top() + (rect.height() - line.height()) / 2));
         painter->restore();
     }

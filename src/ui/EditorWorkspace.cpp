@@ -231,6 +231,7 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
     pages_->addWidget(empty);
     editorSplitter_ = new QSplitter(Qt::Horizontal, pages_);
     editorSplitter_->setObjectName("editorSplitter");
+    editorSplitter_->setHandleWidth(1);
     editorSplitter_->setChildrenCollapsible(false);
     pages_->addWidget(editorSplitter_);
     editors_ = new QStackedWidget(editorSplitter_);
@@ -284,7 +285,7 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
     auto *rightLayout = column(outlinePanel_);
     auto *rightHeader = new QWidget(outlinePanel_);
     rightHeader->setObjectName("panelHeader");
-    auto *rightHeaderLayout = row(rightHeader, 18, 16, 6);
+    auto *rightHeaderLayout = row(rightHeader, 14, 12, 6);
     outlineTitle_ = label(QCoreApplication::translate("MainWindow", "大纲"), rightHeader, true);
     outlineTitle_->setObjectName("sectionTitle");
     rightHeaderLayout->addWidget(outlineTitle_);
@@ -295,11 +296,16 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
     pageNumber_->hide();
 
     zoomControls_ = new QWidget(rightHeader);
-    auto *zoomLayout = row(zoomControls_, 0, 0, 2);
+    auto *zoomLayout = row(zoomControls_, 0, 0, 4);
     zoomPercent_ = new QLabel(zoomControls_);
+    zoomPercent_->setProperty("dim", true);
+    zoomPercent_->setAlignment(Qt::AlignCenter);
+    zoomPercent_->setMinimumWidth(40);
     for (const bool increase: {false, true}) {
         auto *control = new QToolButton(zoomControls_);
         control->setAutoRaise(true);
+        control->setFixedSize(24, 24);
+        control->setCursor(Qt::PointingHandCursor);
         control->setText(increase ? "+" : "−");
         control->setToolTip(increase ? tr("放大") : tr("缩小"));
         control->setAccessibleName(control->toolTip());
@@ -317,7 +323,7 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
         if (auto *reader = readers_.value(currentNoteId())) reader->goToPage(value - 1);
     });
     auto *filterRow = new QWidget(outlinePanel_);
-    auto *filterLayout = row(filterRow, 18, 0, 0);
+    auto *filterLayout = row(filterRow, 14, 0, 0);
     outlineFilter_ = new QLineEdit(filterRow);
     outlineFilter_->setObjectName("outlineFilter");
     outlineFilter_->setPlaceholderText(QCoreApplication::translate("MainWindow", "筛选大纲"));
@@ -326,10 +332,10 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
     Theme::addLeadingIcon(outlineFilter_, QStringLiteral("search"));
     filterLayout->addWidget(outlineFilter_);
     rightLayout->addWidget(filterRow);
-    rightLayout->addSpacing(10);
+    rightLayout->addSpacing(8);
     connect(outlineFilter_, &QLineEdit::textChanged, this, &EditorWorkspace::applyOutlineFilter);
     outlineHint_ = label(QCoreApplication::translate("MainWindow", "打开一篇笔记后自动生成大纲"), outlinePanel_, true);
-    outlineHint_->setContentsMargins(18, 20, 18, 0);
+    outlineHint_->setContentsMargins(14, 16, 14, 0);
     rightLayout->addWidget(outlineHint_);
     outline_ = new RoundedTreeWidget(outlinePanel_);
     outline_->setObjectName("outline");
@@ -337,7 +343,7 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
     outline_->setUniformRowHeights(true);
     outline_->setRootIsDecorated(true);
     setTreeBranchWidth(outline_, 14);
-    outline_->setContentsMargins(10, 4, 10, 20);
+    outline_->setContentsMargins(8, 0, 8, 12);
     outline_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     outline_->setMinimumSize(0, 0);
     rightLayout->addWidget(outline_, 1);
@@ -469,9 +475,9 @@ void EditorWorkspace::buildToolbar() {
 
     const auto addSeparator = [&] {
         auto *separator = new QFrame(toolbar_);
-        separator->setFrameShape(QFrame::VLine);
-        separator->setStyleSheet("color: " + Theme::color("border").name() + "; margin: 6px 4px;");
-        separator->setFixedSize(11, 24);
+        separator->setFrameShape(QFrame::NoFrame);
+        separator->setProperty("toolbarSeparator", true);
+        separator->setFixedSize(1, 16);
         layout->addWidget(separator);
     };
 
@@ -1589,6 +1595,7 @@ void EditorWorkspace::showSourceOutline(const SourceOutline::Result &result) {
     outline_->clear();
     QVector<QTreeWidgetItem *> items;
     items.reserve(result.symbols.size());
+    const bool dark = Theme::isDark();
     for (const auto &symbol: result.symbols) {
         auto *item = new QTreeWidgetItem;
         const auto kind = SourceOutline::kindName(symbol.kind);
@@ -1596,22 +1603,22 @@ void EditorWorkspace::showSourceOutline(const SourceOutline::Result &result) {
         switch (symbol.kind) {
             case SourceOutline::Kind::Class:
             case SourceOutline::Kind::Type:
-                item->setForeground(0, QColor("#8656b8"));
+                item->setForeground(0, QColor(dark ? "#c084fc" : "#8656b8"));
                 break;
             case SourceOutline::Kind::Function:
             case SourceOutline::Kind::Method:
-                item->setForeground(0, QColor("#2563b5"));
+                item->setForeground(0, QColor(dark ? "#60a5fa" : "#2563b5"));
                 break;
             case SourceOutline::Kind::Variable:
             case SourceOutline::Kind::Field:
-                item->setForeground(0, QColor("#167863"));
+                item->setForeground(0, QColor(dark ? "#34d399" : "#167863"));
                 break;
             case SourceOutline::Kind::Section:
             case SourceOutline::Kind::Namespace:
-                item->setForeground(0, QColor("#63748b"));
+                item->setForeground(0, QColor(dark ? "#94a3b8" : "#63748b"));
                 break;
             case SourceOutline::Kind::Enum:
-                item->setForeground(0, QColor("#a25f1b"));
+                item->setForeground(0, QColor(dark ? "#fbbf24" : "#a25f1b"));
                 break;
         }
         item->setToolTip(0, symbol.name + '\n' + kind + " · " + tr("第 %1 行").arg(symbol.line + 1));
@@ -2056,6 +2063,7 @@ void EditorWorkspace::reloadSettings() {
     }
     if (emptyIcon_) emptyIcon_->setPixmap(icon("ebook").pixmap(QSize(48, 48)));
     if (preview_) preview_->applyReaderSettings();
+    refreshOutline();
 }
 
 void EditorWorkspace::showStatus(const QString &text) {

@@ -34,7 +34,7 @@ SitePreviewDialog::SitePreviewDialog(const Notebook &book, QWidget *parent)
     layout->addWidget(bar);
 
     auto *body = new QWidget(this);
-    auto *bodyLayout = column(body, 20, 14);
+    auto *bodyLayout = column(body, 20, 12);
     auto *hint = label(QCoreApplication::translate("MainWindow", "本地预览服务已启动，已在系统默认浏览器中打开。关闭此窗口后将停止服务。"), body, true);
     hint->setWordWrap(true);
     bodyLayout->addWidget(hint);
@@ -43,20 +43,22 @@ SitePreviewDialog::SitePreviewDialog(const Notebook &book, QWidget *parent)
     address_->setObjectName("sitePreviewUrl");
     address_->setReadOnly(true);
     bodyLayout->addWidget(address_);
+    bodyLayout->addStretch();
+    layout->addWidget(body, 1);
 
-    auto *actions = new QWidget(body);
-    auto *actionsLayout = row(actions, 0, 0, 8);
+    auto *footer = new QWidget(this);
+    footer->setObjectName("dialogFooter");
+    auto *actionsLayout = row(footer, 20, 12, 8);
     actionsLayout->addStretch();
-    auto *openBtn = button(QCoreApplication::translate("MainWindow", "在浏览器中打开"), "openSitePreview", actions);
+    auto *openBtn = button(QCoreApplication::translate("MainWindow", "在浏览器中打开"), "openSitePreview", footer);
     setPrimaryButton(openBtn);
-    auto *copyBtn = button(QCoreApplication::translate("MainWindow", "复制地址"), "copySitePreviewUrl", actions);
-    auto *closeBtn = button(QCoreApplication::translate("MainWindow", "停止并关闭"), "closeSitePreview", actions);
+    auto *copyBtn = button(QCoreApplication::translate("MainWindow", "复制地址"), "copySitePreviewUrl", footer);
+    auto *closeBtn = button(QCoreApplication::translate("MainWindow", "停止并关闭"), "closeSitePreview", footer);
     actionsLayout->addWidget(openBtn);
     actionsLayout->addWidget(copyBtn);
     actionsLayout->addWidget(closeBtn);
-    bodyLayout->addWidget(actions);
-    bodyLayout->addStretch();
-    layout->addWidget(body, 1);
+    layout->addWidget(footer);
+    resize(qMin(target.width(), parent->width()), qMin(qMax(target.height(), sizeHint().height()), parent->height()));
 
     connect(openBtn, &QPushButton::clicked, this, [this] {
         if (url_.isValid()) QDesktopServices::openUrl(url_);

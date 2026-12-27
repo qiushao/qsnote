@@ -1,6 +1,8 @@
 #include "FindReplaceDialog.h"
+#include "FlowLayout.h"
 #include "LargeTextEditor.h"
 #include "SearchResultsDock.h"
+#include "UiStyle.h"
 #include <QCheckBox>
 #include <QComboBox>
 #include <QEvent>
@@ -41,13 +43,21 @@ FindReplaceDialog::FindReplaceDialog(QWidget *editor, QTextDocument *document, s
     setObjectName("findReplace");
     setWindowTitle(tr("查找和替换"));
     setWindowFlag(Qt::Tool);
-    resize(640, 360);
+    setMinimumWidth(560);
     auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(20, 16, 20, 16);
+    layout->setSpacing(12);
     tabs_ = new QTabBar(this);
+    tabs_->setDrawBase(false);
     tabs_->addTab(tr("查找"));
     tabs_->addTab(tr("替换"));
     layout->addWidget(tabs_);
     auto *fields = new QFormLayout;
+    fields->setContentsMargins(0, 0, 0, 0);
+    fields->setHorizontalSpacing(14);
+    fields->setVerticalSpacing(10);
+    fields->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    fields->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     query_ = new QComboBox(this);
     replacement_ = new QComboBox(this);
     query_->setEditable(true);
@@ -57,19 +67,22 @@ FindReplaceDialog::FindReplaceDialog(QWidget *editor, QTextDocument *document, s
     fields->addRow(tr("查找内容"), query_);
     fields->addRow(tr("替换为"), replacement_);
     layout->addLayout(fields);
-    auto *optionsLayout = new QHBoxLayout;
-    case_ = new QCheckBox(tr("区分大小写"), this);
-    whole_ = new QCheckBox(tr("全词匹配"), this);
-    wrap_ = new QCheckBox(tr("循环查找"), this);
-    selectionOnly_ = new QCheckBox(tr("仅在选区内"), this);
+    auto *optionsRow = new QWidget(this);
+    auto *optionsLayout = new FlowLayout(optionsRow, 0, 12);
+    case_ = new QCheckBox(tr("区分大小写"), optionsRow);
+    whole_ = new QCheckBox(tr("全词匹配"), optionsRow);
+    wrap_ = new QCheckBox(tr("循环查找"), optionsRow);
+    selectionOnly_ = new QCheckBox(tr("仅在选区内"), optionsRow);
     case_->setObjectName("matchCase");
     whole_->setObjectName("wholeWord");
     wrap_->setObjectName("wrapAround");
     selectionOnly_->setObjectName("inSelection");
     wrap_->setChecked(true);
     for (auto *option: {case_, whole_, wrap_, selectionOnly_}) optionsLayout->addWidget(option);
-    layout->addLayout(optionsLayout);
+    layout->addWidget(optionsRow);
     auto *modes = new QHBoxLayout;
+    modes->setContentsMargins(0, 0, 0, 0);
+    modes->setSpacing(10);
     mode_ = new QComboBox(this);
     mode_->setObjectName("searchMode");
     mode_->addItems({tr("普通"), tr("扩展（\\n、\\r、\\t、\\0、\\\\）"), tr("正则表达式")});
@@ -80,18 +93,20 @@ FindReplaceDialog::FindReplaceDialog(QWidget *editor, QTextDocument *document, s
     dot_->setEnabled(false);
     modes->addWidget(dot_);
     layout->addLayout(modes);
-    auto *hint = new QLabel(tr("正则替换支持 $1、\\1、${name} 捕获组；扩展模式支持转义字符。"), this);
-    hint->setWordWrap(true);
+    auto *hint = label(tr("正则替换支持 $1、\\1、${name} 捕获组；扩展模式支持转义字符。"), this, true);
     layout->addWidget(hint);
-    auto *actions = new QHBoxLayout;
+    auto *actionsRow = new QWidget(this);
+    auto *actions = new FlowLayout(actionsRow, 0, 8);
     const QStringList labels = {tr("上一个"), tr("下一个"), tr("计数"), tr("在当前文档中查找全部"), tr("替换"), tr("全部替换")};
     QList<QPushButton *> buttons;
     for (int index = 0; index < labels.size(); ++index) {
-        auto *button = new QPushButton(labels[index], this);
-        button->setObjectName(QStringLiteral("findAction%1").arg(index));
-        button->setAutoDefault(false);
-        actions->addWidget(button);
-        buttons.append(button);
+        auto *actionButton = new QPushButton(labels[index], actionsRow);
+        actionButton->setObjectName(QStringLiteral("findAction%1").arg(index));
+        actionButton->setAutoDefault(false);
+        actionButton->setCursor(Qt::PointingHandCursor);
+        if (index == 1) setPrimaryButton(actionButton);
+        actions->addWidget(actionButton);
+        buttons.append(actionButton);
     }
     connect(buttons[0], &QPushButton::clicked, this, [this] { find(true); });
     connect(buttons[1], &QPushButton::clicked, this, [this] { find(false); });
@@ -107,15 +122,18 @@ FindReplaceDialog::FindReplaceDialog(QWidget *editor, QTextDocument *document, s
         fields->setRowVisible(replacement_, index == 1);
         buttons[4]->setVisible(index == 1);
         buttons[5]->setVisible(index == 1);
+        adjustSize();
     });
     fields->setRowVisible(replacement_, false);
     buttons[4]->hide();
     buttons[5]->hide();
-    layout->addLayout(actions);
-    status_ = new QLabel(this);
+    layout->addWidget(actionsRow);
+    status_ = label({}, this, true);
     status_->setObjectName("findResult");
-    status_->setWordWrap(true);
+    status_->setMinimumHeight(20);
     layout->addWidget(status_);
+    layout->addStretch();
+    resize(600, sizeHint().height());
     connect(query_, &QComboBox::editTextChanged, this, &FindReplaceDialog::invalidate);
     for (auto *option: {case_, whole_, selectionOnly_, dot_}) connect(option, &QCheckBox::toggled, this, &FindReplaceDialog::invalidate);
     connect(mode_, &QComboBox::currentIndexChanged, this, [this](int index) {

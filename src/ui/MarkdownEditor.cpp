@@ -324,11 +324,13 @@ void MarkdownEditor::type(vte::TypeAction action, const QVariant &data) {
     } else if (action == vte::TypeAction::TypeLink) {
         QDialog dialog(this);
         dialog.setWindowTitle(tr("插入链接"));
+        dialog.setMinimumWidth(420);
         auto *layout = new QFormLayout(&dialog);
         layout->setContentsMargins(20, 20, 20, 20);
         layout->setSpacing(12);
         layout->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
         layout->setRowWrapPolicy(QFormLayout::WrapLongRows);
+        layout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
         auto *text = new QLineEdit(getTextEdit()->textCursor().selectedText(), &dialog);
         auto *url = new QLineEdit(&dialog);
         text->setObjectName("linkText");
@@ -346,11 +348,13 @@ void MarkdownEditor::type(vte::TypeAction action, const QVariant &data) {
     } else if (action == vte::TypeAction::TypeTable) {
         QDialog dialog(this);
         dialog.setWindowTitle(tr("插入表格"));
+        dialog.setMinimumWidth(340);
         auto *layout = new QFormLayout(&dialog);
         layout->setContentsMargins(20, 20, 20, 20);
         layout->setSpacing(12);
         layout->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
         layout->setRowWrapPolicy(QFormLayout::WrapLongRows);
+        layout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
         auto *rows = new QSpinBox(&dialog);
         auto *columns = new QSpinBox(&dialog);
         rows->setRange(1, 100);
@@ -669,7 +673,8 @@ QWidget *MarkdownEditor::createSettingsPage(QWidget *parent, std::function<void(
         tabs->addTab(widget, title);
         auto *form = new QFormLayout(widget);
         form->setContentsMargins(0, 16, 0, 12);
-        form->setSpacing(12);
+        form->setHorizontalSpacing(20);
+        form->setVerticalSpacing(10);
         form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
         form->setRowWrapPolicy(QFormLayout::WrapLongRows);
         form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
@@ -701,6 +706,7 @@ QWidget *MarkdownEditor::createSettingsPage(QWidget *parent, std::function<void(
         auto *input = new QSpinBox(tabs);
         input->setObjectName(key);
         input->setRange(minimum, maximum);
+        input->setMaximumWidth(140);
         input->setValue(current);
         form->addRow(label, input);
         saveControls.append([key, input] { QSettings().setValue("editor/" + key, input->value()); });
@@ -724,6 +730,7 @@ QWidget *MarkdownEditor::createSettingsPage(QWidget *parent, std::function<void(
     spacing->setRange(1.0, 5.0);
     spacing->setSingleStep(0.1);
     spacing->setDecimals(1);
+    spacing->setMaximumWidth(140);
     spacing->setValue(config.m_lineSpacing);
     general->addRow(tr("行距倍数"), spacing);
     saveControls.append([spacing] { QSettings().setValue("editor/lineSpacing", spacing->value()); });
