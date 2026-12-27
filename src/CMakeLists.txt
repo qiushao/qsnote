@@ -172,7 +172,7 @@ if (WIN32)
 endif ()
 
 target_include_directories(qsnote PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(qsnote PRIVATE qsnote_chm litehtml Qt6::QuickWidgets Qt6::Pdf qsnote_i18n SingleApplication Qt6::Core Qt6::Core5Compat Qt6::Gui Qt6::GuiPrivate Qt6::Widgets Qt6::Svg Qt6::Network Qt6::Xml Qt6::Concurrent VTextEdit cmark VSyntaxHighlighting qsnote_tree_sitter)
+target_link_libraries(qsnote PRIVATE qsnote_miniz qsnote_chm litehtml Qt6::QuickWidgets Qt6::Pdf qsnote_i18n SingleApplication Qt6::Core Qt6::Core5Compat Qt6::Gui Qt6::GuiPrivate Qt6::Widgets Qt6::Svg Qt6::Network Qt6::Xml Qt6::Concurrent VTextEdit cmark VSyntaxHighlighting qsnote_tree_sitter)
 target_compile_definitions(qsnote PRIVATE APP_VERSION="${APP_VERSION}")
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)

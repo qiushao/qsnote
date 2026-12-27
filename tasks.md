@@ -9,7 +9,7 @@
 3. 通过验收后把对应的 `[ ]` 改成 `[x]`，同步更新下方的当前进度，在文末记录环境、实际命令、结果和下一步。未运行的测试要注明，不得当成通过。失败时保留未勾选状态和最小复现。
 4. 允许分阶段保留尚未迁移的旧实现。最终产物不得依靠私有头文件、复制的 Qt 内部结构、运行时查找私有符号或关闭现有功能来通过检查。
 
-**当前进度**　A1–A3 基线已建立，A1 记录的滚动失败仍保留。下一步从 B1 开始。
+**当前进度**　已完成 A1–B1。miniz 已接入，EPUB 仍使用 Qt 私有读写接口。下一步从 B2 开始。
 
 ## A. 固定迁移前的行为
 
@@ -23,7 +23,7 @@
 
 完成 A1、A2 后开展。优先沿用仓库内置依赖的方式集成 [miniz](https://github.com/richgel999/miniz)，不要引入构建期联网下载。
 
-- [ ] **B1　接入 ZIP 库。** 核实固定版本、来源、校验值和许可证。确认支持中文文件路径、按条目读取、存储和 Deflate 压缩、关闭时的错误报告。只引入需要的文件，在 `third_party/CMakeLists.txt` 中使用独立目标，私有链接到 `qsnote`。在 `third_party/README.md` 记录来源，并按现有方式安装许可证。验证 Linux、Windows 和 macOS 的路径处理方案。
+- [x] **B1　接入 ZIP 库。** 核实固定版本、来源、校验值和许可证。确认支持中文文件路径、按条目读取、存储和 Deflate 压缩、关闭时的错误报告。只引入需要的文件，在 `third_party/CMakeLists.txt` 中使用独立目标，私有链接到 `qsnote`。在 `third_party/README.md` 记录来源，并按现有方式安装许可证。验证 Linux、Windows 和 macOS 的路径处理方案。
 - [ ] **B2　替换读取。** 修改 `src/core/BookArchive.{h,cpp}`，删除 `QZipReader` 前置声明、私有头及对象。保留目录索引和按需读取，检查条目声明大小和实际输出上限，维持单资源 128 MiB 限制、路径检查及 DRM 提示。失败和正常关闭都应释放归档资源。运行 A2 的读取用例并确认 CHM 不受影响。
 - [ ] **B3　替换导出。** 修改 `src/core/EbookExporter.cpp` 的 EPUB 分支。保证首个本地文件条目为 `mimetype`，内容精确为 `application/epub+zip`，不压缩、无额外字段。保留容器、OPF、正文、导航、NCX 和图片路径。检查每次写入和最终关闭结果，失败时不发布残缺文件。运行 A2 全部用例，验证导出后重新打开及写入失败路径。
 - [ ] **B4　去掉主程序直接链接。** 从 `src/CMakeLists.txt` 移除 `Qt6::GuiPrivate`，保留 `Qt6::Gui`。根目录和 VTextEdit 自身的查找逻辑在 D 阶段统一清理。检查 `qsnote` 自身不再引用 ZIP 私有符号，记录此时 VTextEdit 仍有的私有依赖。
@@ -154,3 +154,11 @@ done
 样本见 `tests/livepreview.cpp`。Noto Sans CJK SC 12 pt，编辑器缩放增量 0，窗口 360×420。窄段落两行的 UTF-16 起点为 0、68，长度为 68、14。长文档 1000 段（2001 块），打开至高亮及隐藏生效 96/97/98 ms，中部插入一个字至高亮完成 185/186/187 ms（含等待高亮的时间）。编辑前后顶部源码行号均为 1000（从 0 开始），垂直滚动值均为 34457 px。
 
 下一步为 B1。
+
+### B1 验证记录（2026-12-28）
+
+沿用 A2 环境。上游 [3.1.2 发布包](https://github.com/richgel999/miniz/releases/tag/3.1.2) 的 SHA-256 与 GitHub Release API 的 digest 一致，`unzip -p` 和 `cmp` 逐字节核对提取的三份文件，许可证与标签源码一致（入库时 Git 将许可证的 CRLF 转为 LF）。重新执行 A2 的配置，运行 `cmake --build "$b" --parallel 10 --target qsnote qsnote_user_docs test_epub`、A1 包检查和 A2 脚本均通过。`cmake --install "$b" --prefix "$PWD/$b/stage"` 后比对安装的 miniz 许可证通过。
+
+Linux 上用临时探针 `build-miniz/smoke.cpp` 链接 `libqsnote_miniz.a` 和 Qt6Core。QFile 回调实测中文、Emoji、组合字符外部路径及中文条目，存储和 Deflate 方法分别为 0 和 8，按索引解压内容一致。模拟中央目录写入失败，`mz_zip_writer_finalize_archive` 返回失败并报告 `MZ_ZIP_FILE_WRITE_FAILED`。按 [QFile 平台说明](https://doc.qt.io/qt-6/qfile.html#platform-specific-issues) 核对三平台路径方案，统一用 QString 打开文件，miniz 禁用 stdio，不经过 Windows ANSI 编码，macOS 文件系统的名称规范化与包内 UTF-8 名称分开。未在 Windows 或 macOS 原生运行。
+
+下一步为 B2。

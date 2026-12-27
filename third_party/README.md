@@ -2,6 +2,10 @@
 
 本目录直接保存源码，不包含 Git 子模块；配置和构建不访问网络。
 
+## miniz
+
+EPUB 读写使用 [miniz 3.1.2](https://github.com/richgel999/miniz/releases/tag/3.1.2)（提交 `77d0dce8627735138c51770d1799a1ef48f2117d`，MIT）。从[官方发布包](https://github.com/richgel999/miniz/releases/download/3.1.2/miniz-3.1.2.zip)提取 `miniz.c`、`miniz.h` 和 `LICENSE`。发布包 SHA-256 为 `f0446d863f9c19926ad9483c523fdc42e42b8d4a6a431d27e09d49c79a140d9a`。静态目标 `qsnote_miniz` 关闭 stdio 和 zlib 兼容接口。各平台统一用 Qt 文件接口处理外部路径，ZIP 条目名使用 UTF-8。许可证随应用分发。
+
 ## CHMLib
 
 电子书阅读器使用 [CHMLib](https://github.com/jedwing/CHMLib/tree/2bef8d063ec7d88a8de6fd9f0513ea42ac0fa21f) 的归档读取和 LZX 解压源码。许可证和作者名单随应用分发。
