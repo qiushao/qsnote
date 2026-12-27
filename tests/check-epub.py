@@ -52,7 +52,7 @@ def check_export(path):
     with path.open("rb") as stream:
         header = stream.read(30)
         assert header[:4] == b"PK\x03\x04" and struct.unpack_from("<H", header, 8)[0] == ZIP_STORED
-        assert struct.unpack_from("<HH", header, 26) == (8, 0)
+        assert struct.unpack_from("<IIHH", header, 18) == (len(MIME), len(MIME), 8, 0)
         assert stream.read(8 + len(MIME)) == b"mimetype" + MIME
     with ZipFile(path) as book:
         assert book.testzip() is None and book.read("mimetype") == MIME

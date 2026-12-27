@@ -2,6 +2,10 @@
 #include "core/EbookExporter.h"
 #include <QImage>
 #include <QtTest>
+#ifdef Q_OS_UNIX
+#include <csignal>
+#include <sys/resource.h>
+#endif
 
 class EpubTest : public QObject {
     Q_OBJECT
@@ -81,6 +85,37 @@ private slots:
         QVERIFY(archive.resource(archive.home).bytes.contains("帮助正文"));
         QVERIFY(archive.resource(QUrl("qsbook://archive/%23SYSTEM")).bytes.isEmpty());
     }
+
+#ifdef Q_OS_UNIX
+    static void writeFailure() {
+        QTemporaryDir destination;
+        QVERIFY(destination.isValid());
+        Notebook book;
+        book.path = destination.path();
+        book.name = "失败";
+        book.type = "ebook";
+        Note note;
+        note.id = "one";
+        note.title = "章节";
+        note.content = "正文";
+        book.notes = {note};
+        QString error;
+        // Allow the first local header, then fail writes in the staging file.
+        rlimit original{};
+        QCOMPARE(getrlimit(RLIMIT_FSIZE, &original), 0);
+        auto limit = original;
+        limit.rlim_cur = 64;
+        const auto previous = std::signal(SIGXFSZ, SIG_IGN);
+        QCOMPARE(setrlimit(RLIMIT_FSIZE, &limit), 0);
+        const auto path = EbookExporter::exportBook(book, {}, EbookExporter::Format::Epub, book.path, &error);
+        const auto restored = setrlimit(RLIMIT_FSIZE, &original);
+        std::signal(SIGXFSZ, previous);
+        QCOMPARE(restored, 0);
+        QVERIFY(path.isEmpty());
+        QCOMPARE(error, QString("无法写入 EPUB 文件。"));
+        QVERIFY(QDir(book.path).isEmpty());
+    }
+#endif
 
     static void roundTrip() {
         Notebook book;

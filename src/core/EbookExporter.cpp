@@ -28,7 +28,9 @@
 #include <QTextLayout>
 #include <QTimer>
 #include <QUuid>
-#include <private/qzipwriter_p.h>
+#include <algorithm>
+#include <cstring>
+#include <miniz.h>
 
 namespace {
 // 电子书沿用阅读区样式表，配色与预览保持一致：主题底色、正文色以及深色模式下的代码块、
@@ -891,29 +893,53 @@ QString EbookExporter::exportBook(const Notebook &book, const QString &noteId, F
         for (auto it = assets.cbegin(); it != assets.cend(); ++it) html.replace("src=\"" + it.key() + "\"", "src=\"data:image/png;base64," + QString::fromLatin1(it.value().toBase64()) + "\"");
         if (!writeFile(output, html.toUtf8(), error)) return {};
     } else if (format == Format::Epub) {
-        QZipWriter zip(output);
-        zip.setCompressionPolicy(QZipWriter::NeverCompress);
-        zip.addFile("mimetype", QByteArray("application/epub+zip"));
-        zip.setCompressionPolicy(QZipWriter::AutoCompress);
-        zip.addFile("META-INF/container.xml", QByteArray(R"(<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>)"));
-        zip.addFile("book.xhtml", html.toUtf8());
+        QFile file(output);
+        mz_zip_archive zip{};
+        zip.m_pIO_opaque = &file;
+        zip.m_pWrite = [](void *opaque, mz_uint64 offset, const void *buffer, size_t size) -> size_t {
+            auto *out = static_cast<QFile *>(opaque);
+            const auto pos = static_cast<qint64>(offset);
+            if (out->pos() != pos && !out->seek(pos)) return 0;
+            const auto length = static_cast<qint64>(size);
+            return out->write(static_cast<const char *>(buffer), length) == length ? size : 0;
+        };
+        bool ok = file.open(QIODevice::WriteOnly) && mz_zip_writer_init(&zip, 0);
+        // Backfill local sizes and CRC, including for readers that inspect only the first header.
+        const auto addFile = [&](const QByteArray &name, QByteArray bytes, mz_uint level = MZ_DEFAULT_LEVEL) {
+            if (!ok) return;
+            const auto read = [](void *opaque, mz_uint64 offset, void *buffer, size_t size) -> size_t {
+                const auto *data = static_cast<const QByteArray *>(opaque);
+                const auto length = std::min(size, static_cast<size_t>(data->size()) - static_cast<size_t>(offset));
+                std::memcpy(buffer, data->constData() + offset, length);
+                return length;
+            };
+            ok = mz_zip_writer_add_read_buf_callback(&zip, name.constData(), read, &bytes, bytes.size(),
+                                                     nullptr, nullptr, 0, level | MZ_ZIP_FLAG_WRITE_HEADER_SET_SIZE,
+                                                     nullptr, 0, nullptr, 0);
+        };
+        addFile("mimetype", "application/epub+zip", MZ_NO_COMPRESSION);
+        addFile("META-INF/container.xml", QByteArray(R"(<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>)"));
+        addFile("book.xhtml", html.toUtf8());
         auto toc = contents(navigation, false);
         toc.replace("book.html#", "book.xhtml#");
-        zip.addFile("nav.xhtml", page(title, "<nav epub:type=\"toc\" id=\"toc\"><h1>目录</h1>" + toc + "</nav>").toUtf8());
+        addFile("nav.xhtml", page(title, "<nav epub:type=\"toc\" id=\"toc\"><h1>目录</h1>" + toc + "</nav>").toUtf8());
         const auto uid = "urn:uuid:" + QUuid::createUuid().toString(QUuid::WithoutBraces);
-        zip.addFile("toc.ncx", ncx(title, uid, navigation).toUtf8());
+        addFile("toc.ncx", ncx(title, uid, navigation).toUtf8());
         QString manifest = R"(<item id="book" href="book.xhtml" media-type="application/xhtml+xml"/><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>)";
         for (auto it = assets.cbegin(); it != assets.cend(); ++it) {
-            zip.addFile(it.key(), it.value());
+            addFile(it.key().toUtf8(), it.value());
             manifest += "<item id=\"" + it.key() + "\" href=\"" + it.key() + R"(" media-type="image/png"/>)";
         }
         const auto opf = R"(<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">)"
                 + uid + "</dc:identifier><dc:title>" + title.toHtmlEscaped()
                 + "</dc:title><dc:language>zh-CN</dc:language><meta property=\"dcterms:modified\">" + QDateTime::currentDateTimeUtc().toString("yyyy-MM-dd'T'HH:mm:ss'Z'")
                 + "</meta></metadata><manifest>" + manifest + R"(</manifest><spine toc="ncx"><itemref idref="book"/></spine></package>)";
-        zip.addFile("content.opf", opf.toUtf8());
-        zip.close();
-        if (zip.status() != QZipWriter::NoError) { *error = QCoreApplication::translate("EbookExporter", "无法写入 EPUB 文件。"); return {}; }
+        addFile("content.opf", opf.toUtf8());
+        if (ok) ok = mz_zip_writer_finalize_archive(&zip);
+        if (zip.m_pState && !mz_zip_writer_end(&zip)) ok = false;
+        if (ok) ok = file.flush();
+        file.close();
+        if (!ok || file.error() != QFileDevice::NoError) { *error = QCoreApplication::translate("EbookExporter", "无法写入 EPUB 文件。"); return {}; }
     } else {
         if (!writeFile(staging.filePath("book.html"), html.toUtf8(), error)) return {};
         for (auto it = assets.cbegin(); it != assets.cend(); ++it) {
