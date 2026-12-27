@@ -483,7 +483,9 @@ bool NotebookStore::syncNotebook(Notebook &book, QString *error) {
                 && QFileInfo(oldPath).path() != QFileInfo(expected).path();
             if (loadForMove) {
                 auto loaded = *note;
-                if (!readFile(loaded, oldAbsolute, error)) return false;
+                if (book.type == "ebook") {
+                    if (!readIndexedFile(loaded, oldAbsolute, error)) return false;
+                } else if (!readFile(loaded, oldAbsolute, error)) return false;
                 *note = std::move(loaded);
             }
             auto content = note->content;
@@ -540,6 +542,7 @@ bool NotebookStore::syncNotebook(Notebook &book, QString *error) {
                 return false;
             }
         } else if ((book.type != "normal" || note->kind == Note::Kind::Markdown || note->kind == Note::Kind::Text) && (book.type == "site" || note->contentDirty || !QFileInfo::exists(root.absoluteFilePath(expected)))) {
+            if (book.type == "ebook" && !note->contentLoaded && !readIndexedFile(*note, root.absoluteFilePath(expected), error)) return false;
             if (!writeNote(book, *note, root.absoluteFilePath(expected), error)) return false;
         }
         if (loadForMove) note->unloadText();
@@ -800,6 +803,25 @@ bool NotebookStore::loadAllFiles(Notebook &book, QString *error) {
     return true;
 }
 
+bool NotebookStore::readIndexedFile(Note &note, const QString &path, QString *error) {
+    QFile content(path);
+    if (!content.open(QIODevice::ReadOnly)) {
+        *error = content.fileName() + ": " + content.errorString();
+        return false;
+    }
+    const auto bytes = content.readAll();
+    if (content.error() != QFileDevice::NoError) {
+        *error = content.fileName() + ": " + content.errorString();
+        return false;
+    }
+    if (!TextEncoding::decode(bytes, note.content, note.format)) {
+        *error = QCoreApplication::translate("NotebookStore", "无法解码文本文件：%1").arg(content.fileName());
+        return false;
+    }
+    note.contentLoaded = true;
+    return true;
+}
+
 bool NotebookStore::loadNotebook(Notebook &book, QString *error) {
     if (book.path.isEmpty()) return true;
     if (book.type == "normal") {
@@ -837,20 +859,10 @@ bool NotebookStore::loadNotebook(Notebook &book, QString *error) {
         note.path = item["path"].toString();
         note.metadata = item["metadata"].toObject();
         if (!note.folder) {
-            QFile content(root.absoluteFilePath(note.path));
-            if (!content.open(QIODevice::ReadOnly)) {
-                *error = content.fileName() + ": " + content.errorString();
-                return false;
-            }
-            const auto bytes = content.readAll();
-            if (content.error() != QFileDevice::NoError) {
-                *error = content.fileName() + ": " + content.errorString();
-                return false;
-            }
-            if (!TextEncoding::decode(bytes, note.content, note.format)) {
-                *error = QCoreApplication::translate("NotebookStore", "无法解码文本文件：%1").arg(content.fileName());
-                return false;
-            }
+            const auto path = root.absoluteFilePath(note.path);
+            const QFileInfo file(path);
+            if (book.type == "ebook" && file.isFile() && file.isReadable()) note.contentLoaded = false;
+            else if (!readIndexedFile(note, path, error)) return false;
             if (book.type == "site") TextEncoding::updateText(note.content, StaticSite::postBody(note.content), note.format);
         }
         loaded.append(note);

@@ -824,7 +824,13 @@ void EditorWorkspace::openNote(const QString &id, bool edit) {
     auto *note = documentNote(id);
     if (!note || note->folder) return;
     const auto path = owner ? QDir(owner->path).filePath(note->path) : note->path;
-    if ((owner && owner->type == "normal") || externalFiles_.contains(id)) {
+    if (owner && owner->type == "ebook" && !note->contentLoaded) {
+        QString error;
+        if (!NotebookStore::readIndexedFile(*note, path, &error)) {
+            QMessageBox::warning(this, QCoreApplication::translate("MainWindow", "无法打开文件"), error);
+            return;
+        }
+    } else if ((owner && owner->type == "normal") || externalFiles_.contains(id)) {
         QString error;
         if (!note->contentDirty && !NotebookStore::readFile(*note, path, &error, {}, true)) {
             externalFiles_.remove(id);
@@ -1212,12 +1218,12 @@ void EditorWorkspace::activateEditor(const QString &id) {
 void EditorWorkspace::setSearchNotebook(const QString &id) {
     if (searchNotebookId_ == id) return;
     bool unloaded = false;
-    // Full-text search shares the loaded buffers while the query is active.
-    if (auto *book = store_.notebook(searchNotebookId_); book && book->type == "normal") {
+    // Keep buffers closed during a search available until its results are cleared.
+    if (auto *book = store_.notebook(searchNotebookId_); book && (book->type == "normal" || book->type == "ebook")) {
         QSet<QString> open;
         for (int i = 0; i < tabs_->count(); ++i) open.insert(tabs_->tabData(i).toString());
         for (auto &note: book->notes) {
-            if (note.contentLoaded && !open.contains(note.id)) {
+            if (note.contentLoaded && !note.path.isEmpty() && !open.contains(note.id)) {
                 note.unloadText();
                 unloaded = true;
             }
@@ -1246,8 +1252,8 @@ void EditorWorkspace::removeEditor(const QString &id) {
         sourceOutlineContent_.clear();
         sourceOutlineWatcher_->setFuture({});
     }
-    if (const auto *book = store_.owner(id); book && book->type == "normal" && book->id != searchNotebookId_) {
-        store_.note(id)->unloadText();
+    if (const auto *book = store_.owner(id); book && (book->type == "normal" || book->type == "ebook") && book->id != searchNotebookId_) {
+        if (auto *note = store_.note(id); !note->path.isEmpty()) note->unloadText();
     }
     externalFiles_.remove(id);
     if (!editorSessions_.contains(id)) return;

@@ -81,6 +81,7 @@ public:
     static bool loadAllDirectories(Notebook &book, QString *error);
     static bool loadAllFiles(Notebook &book, QString *error);
     static bool isEbook(const QString &path);
+    static bool readIndexedFile(Note &note, const QString &path, QString *error);
     static bool readFile(Note &note, const QString &path, QString *error, const QByteArray &encoding = {}, bool forEditor = false);
     static bool fileContents(const Note &note, QByteArray &bytes, QString *error);
     static bool readNotebook(const QString &path, Notebook &book, QString *error);

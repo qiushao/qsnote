@@ -776,9 +776,10 @@ QString EbookExporter::exportBook(const Notebook &book, const QString &noteId, F
     const int total = int(chapters.size()) + 1;
     int completed = 0;
     for (const auto &chapter: chapters) {
-        const auto &note = *chapter.note;
+        auto note = *chapter.note;
         if (progress) progress(completed, total, QCoreApplication::translate("EbookExporter", "正在处理章节（%1/%2）…\n%3").arg(completed + 1).arg(chapters.size()).arg(note.path.isEmpty() ? note.title : note.path));
         const auto source = QDir(book.path).absoluteFilePath(note.path.isEmpty() ? "document.md" : note.path);
+        if (!note.folder && !note.contentLoaded && book.type == "ebook" && !NotebookStore::readIndexedFile(note, source, error)) return {};
         const auto base = QUrl::fromLocalFile(source);
         QDomDocument document;
         if (!renderer.render(note.folder ? QString() : note.content, note.id, QFileInfo(source).absolutePath(), document, error)) {
@@ -794,7 +795,7 @@ QString EbookExporter::exportBook(const Notebook &book, const QString &noteId, F
                 const int level = tag[1].digitValue();
                 while (!headingLevels.isEmpty() && headingLevels.last() >= level) headingLevels.removeLast();
                 const auto anchor = "outline-" + QString::number(navigation.size() + 1);
-                navigation.append({&note, int(headingLevels.size()), anchor, node.text().trimmed()});
+                navigation.append({chapter.note, int(headingLevels.size()), anchor, node.text().trimmed()});
                 headingLevels.append(level);
                 // ASCII aliases also work as PDF destinations; keep existing heading links intact.
                 auto target = document.createElement("a");

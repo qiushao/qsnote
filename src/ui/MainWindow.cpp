@@ -721,23 +721,30 @@ void MainWindow::buildUi() {
     connect(searchTimer_, &QTimer::timeout, this, [this] {
         auto *book = store_.notebook(currentNotebookId_);
         const auto query = search_->text().trimmed();
-        const bool searchFiles = book && book->type == "normal" && !query.isEmpty();
+        const bool searchFiles = book && (book->type == "normal" || book->type == "ebook") && !query.isEmpty();
         editorWorkspace_->setSearchNotebook(searchFiles ? book->id : QString());
         if (searchFiles) {
             QString error;
-            if (!NotebookStore::loadAllDirectories(*book, &error)) editorWorkspace_->showStatus(error);
-            // Only pass paths to the worker. Open documents use their live buffers in refreshTree().
+            const bool ebook = book->type == "ebook";
+            if (!ebook && !NotebookStore::loadAllDirectories(*book, &error)) editorWorkspace_->showStatus(error);
+            // Only pass unloaded entries to the worker. Open documents use their live buffers in refreshTree().
             const QDir root(book->path);
-            QHash<QString, QString> files;
+            QList<Note> files;
             for (const auto &note: std::as_const(book->notes)) {
-                if (!note.folder && !note.contentLoaded) files.insert(note.id, root.filePath(note.path));
+                if (!note.folder && !note.contentLoaded) files.append(note);
             }
-            searchWatcher_.setFuture(QtConcurrent::run([files, query](QPromise<QHash<QString, QString>> &promise) {
+            searchWatcher_.setFuture(QtConcurrent::run([files, root, ebook, query](QPromise<QHash<QString, QString>> &promise) {
                 QHash<QString, QString> hits;
-                for (auto it = files.cbegin(); it != files.cend(); ++it) {
+                for (const auto &file: files) {
                     if (promise.isCanceled()) return;
-                    const auto snippet = searchFile(it.value(), query, promise);
-                    if (!snippet.isEmpty()) hits.insert(it.key(), snippet);
+                    const auto path = root.filePath(file.path);
+                    QString snippet;
+                    if (ebook) {
+                        auto chapter = file;
+                        QString readError;
+                        if (NotebookStore::readIndexedFile(chapter, path, &readError)) snippet = searchSnippet(chapter, query);
+                    } else snippet = searchFile(path, query, promise);
+                    if (!snippet.isEmpty()) hits.insert(file.id, snippet);
                 }
                 promise.addResult(std::move(hits));
             }));
