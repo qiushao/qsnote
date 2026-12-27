@@ -1,0 +1,101 @@
+# QSNote 移除 Qt GuiPrivate 依赖
+
+目标是让 QSNote、随附的 VTextEdit 和相关测试只使用 Qt 公开接口，在没有 Qt 私有开发头文件的环境中完成构建、测试和打包。保留 EPUB 读写和 Markdown 即写即看的现有行为，保持 Qt 6.4.2 可用。
+
+## Agent 接手方式
+
+1. 先读根目录 `AGENTS.md`，修改编辑器前再读 `third_party/vtextedit/AGENTS.md`。运行 `git status --short`，保留已有修改。
+2. 从第一个未完成的任务开始。每次只处理一个可验证的变更，先补回归用例，再实现，最后运行该项检查。构建输出重定向到日志，完成后看结果，失败时先定位第一个有效错误。
+3. 通过验收后把对应的 `[ ]` 改成 `[x]`，同步更新下方的当前进度，在文末记录环境、实际命令、结果和下一步。未运行的测试要注明，不得当成通过。失败时保留未勾选状态和最小复现。
+4. 允许分阶段保留尚未迁移的旧实现。最终产物不得依靠私有头文件、复制的 Qt 内部结构、运行时查找私有符号或关闭现有功能来通过检查。
+
+**当前进度**　仅完成依赖调查和任务拆分。下一步从 A1 开始。
+
+## A. 固定迁移前的行为
+
+- [ ] **A1　建立构建和符号基线。** 在未修改的代码上运行下方的主程序构建、VTextEdit 独立测试和符号检查。记录提交号、系统、编译器、Qt 版本、失败用例及原因。主程序应能追溯到 `QZipReader`、`QZipWriter`，编辑器应能追溯到 `QTextEngine`。另外检查头文件和内联调用，`QFontEngine` 不一定单独出现在符号表里。
+- [ ] **A2　固定 EPUB 行为。** 为 `BookArchive::open/resource` 和 `EbookExporter::exportBook` 建立可重复的测试。使用独立生成的最小 EPUB 和 QSNote 导出文件，覆盖 EPUB 2 NCX、EPUB 3 导航、中文路径、图片、损坏数据、加密声明及超限条目。用 Python 标准库 `zipfile` 独立检查导出结构，避免读写双方犯同一错误。记录可复跑的命令。
+- [ ] **A3　固定编辑行为。** 复用 `test_markdownfolding` 的 `testConcealLayout`、`testConcealBoundaries`、`testConcealWrappingAndSelection`及 `test_markdowneditor` 的 `testConceal*` 用例。补齐 QSNote 即写即看场景，特别是光标进入和离开段落、选区跨越隐藏区、任务框点击和行内图片。固定字体、窗口宽度、缩放和样例，记录窄窗口换行、滚动位置、长文档打开及局部编辑的基线。
+
+**验收**　能在同一环境复现原有行为并区分原有失败与新增回归。根工程目前没有统一测试入口，不能用根目录的空 CTest 结果替代 VTextEdit 测试。
+
+## B. 替换 EPUB 使用的 Qt 私有 ZIP 接口
+
+完成 A1、A2 后开展。优先沿用仓库内置依赖的方式集成 [miniz](https://github.com/richgel999/miniz)，不要引入构建期联网下载。
+
+- [ ] **B1　接入 ZIP 库。** 核实固定版本、来源、校验值和许可证。确认支持中文文件路径、按条目读取、存储和 Deflate 压缩、关闭时的错误报告。只引入需要的文件，在 `third_party/CMakeLists.txt` 中使用独立目标，私有链接到 `qsnote`。在 `third_party/README.md` 记录来源，并按现有方式安装许可证。验证 Linux、Windows 和 macOS 的路径处理方案。
+- [ ] **B2　替换读取。** 修改 `src/core/BookArchive.{h,cpp}`，删除 `QZipReader` 前置声明、私有头及对象。保留目录索引和按需读取，检查条目声明大小和实际输出上限，维持单资源 128 MiB 限制、路径检查及 DRM 提示。失败和正常关闭都应释放归档资源。运行 A2 的读取用例并确认 CHM 不受影响。
+- [ ] **B3　替换导出。** 修改 `src/core/EbookExporter.cpp` 的 EPUB 分支。保证首个本地文件条目为 `mimetype`，内容精确为 `application/epub+zip`，不压缩、无额外字段。保留容器、OPF、正文、导航、NCX 和图片路径。检查每次写入和最终关闭结果，失败时不发布残缺文件。运行 A2 全部用例，验证导出后重新打开及写入失败路径。
+- [ ] **B4　去掉主程序直接链接。** 从 `src/CMakeLists.txt` 移除 `Qt6::GuiPrivate`，保留 `Qt6::Gui`。根目录和 VTextEdit 自身的查找逻辑在 D 阶段统一清理。检查 `qsnote` 自身不再引用 ZIP 私有符号，记录此时 VTextEdit 仍有的私有依赖。
+
+**验收**　主程序 ZIP 私有符号归零，EPUB 回归通过。此时还不能宣称整个应用已移除私有依赖。
+
+## C. 用公开接口实现保留源码的编辑器排版
+
+完成 A1、A3 后开展。以下相对路径以 `third_party/vtextedit/` 为起点。优先验证最难的光标和换行问题，再扩展显示效果。
+
+- [ ] **C1　列出坐标使用方。** 阅读 `docs/markdown-editor-internals.md` 的 “Source-preserving inline concealment”、`src/markdowneditor/textdocumentlayout.cpp` 中的 `ConcealGlyphAdapter`、`layoutBlock`、`layoutLines`、`draw`、`hitTest`、`sourceTextRect`，`textdocumentlayoutdata.h` 中的 `BlockLayoutData` 和同目录 `vmarkdowneditor.cpp` 的 `applyLivePreviewData`。追踪 `src/textedit/vtextedit.cpp`、预览控件和 Qt 自带编辑动作对 `QTextBlock::layout()` 的直接使用。列出哪些位置读源码偏移，哪些位置读屏幕坐标。QSNote 设置的 `m_concealElements = {}` 只关闭常规自动缩短，不能据此删除即写即看的处理逻辑。
+- [ ] **C2　先做单段验证。** 选取包含 `**中文**`、长链接和普通尾部文字的一段。用公开 `QTextLayout`、`QTextLine` 试做显示排版，验证隐藏标记后不占宽度，尾部文字和窄窗口换行与直接排版可见文字一致。通过真实编辑器检查点击、左右和上下键、跨行选区、光标矩形及输入法候选位置。源码、修订号、修改状态和撤销栈不因显示变化而改变。
+
+**C2 决策点**　独立的显示布局是候选方案。Qt 原生导航和既有测试会直接读取文档绑定的布局，单独把画面画对还不够。若两套坐标不一致，先定位未接入的读取路径，验证能否通过公开接口统一处理。记录可行方案及证据后再进入 C3。若无法保持原有交互，留下失败用例和需要决定的取舍，不得放宽断言或以透明文字代替零宽隐藏。
+
+- [ ] **C3　实现段落级位置映射。** 按 C2 结果处理普通、隐藏、替换和占位区间，统一使用块内 UTF-16 偏移，明确区间两端的光标归属。可见位置应可往返，折叠区按点击方向落到对应源码边界。测试相邻区间、空段、组合字符、Emoji、混合左右书写方向、Tab 和软换行。普通段落沿用原路径，避免每次按键重排全文。
+- [ ] **C4　迁移显示与换行。** 依次迁移隐藏语法、长链接省略号、列表符号与引用缩进、任务框、实体和 Emoji 替换、行内图片。用公开的字体度量、文本布局和绘制接口处理字形回退、基线、行高、宽度和双向文本。每类都测窄宽度、不同缩放及进入编辑时恢复源码。避免在排版回调内对文档绑定的布局调用会触发递归更新的 `setFormats()`。
+- [ ] **C5　统一编辑交互。** 让绘制、命中测试、选区和搜索高亮、光标移动、滚动定位、链接悬停、复选框与预览控件使用同一套几何结果。覆盖复制、剪切、粘贴、撤销、重做、Vi 移动、中文输入法预编辑、段落折叠及源码/分屏/即写即看切换。保存文本和复制结果必须仍是原始 Markdown。
+- [ ] **C6　回归和性能。** 按 A3 的相同条件复测。检查文档编辑、字体/宽度/缩放变化、预览资源加载和光标跨块时缓存正确失效。运行折叠、表格、交互预览、滚动稳定性与编辑器测试，比较长文档基线。若布局分散到新源文件，记得同步直接编译该源码的 `tests/test_markdownfolding/CMakeLists.txt`。
+
+**验收**　无需旧字形修改路径即可通过 A3 的行为测试。不得把可见文本写回真实文档，不得用删除功能、屏蔽用例或只测截图的方法通过验收。
+
+## D. 删除私有实现及构建依赖
+
+- [ ] **D1　清理源码。** 在 C 阶段通过后删除旧适配器中的私有代码、`qfontengine_p.h`、`qtextengine_p.h`、`engine()` 访问和所有直接改写内部字形、断行属性及行度量的分支。特别复查折叠块、隐藏块和只显示预览的分支。删除因本次修改而失效的成员、缓存和注释。
+- [ ] **D2　清理 CMake。** 在 B、C 完成后移除根 `CMakeLists.txt` 的 `Qt6GuiPrivate` 查找，以及 `third_party/vtextedit/{src,tests/test_markdownfolding}/CMakeLists.txt` 的私有目标查找、报错和链接。保留公开的 Gui、Core5Compat、PDF 等模块，维持 VTextEdit 原有 Qt 版本分支。若修改了导出类布局，按该库现有规则评估 ABI 和 SOVERSION。
+- [ ] **D3　干净构建。** 使用全新构建目录，在未安装 `qt6-base-private-dev` 或 `qt6-qtbase-private-devel` 的 Linux 环境中构建主程序、离线文档和独立编辑器测试。检查实际安装的开发包，避免间接依赖掩盖问题。执行下方源码和符号检查，核实主程序及 VTextEdit 两者。
+
+**验收**　没有显式查找、包含或链接 Qt 私有接口，两个产物都没有未解析的 Qt 私有符号。只移除 CMake 的链接行不算完成。
+
+## E. CI、发行包和文档
+
+- [ ] **E1　更新依赖及防回归检查。** 从 `.github/workflows/linux.yml` 和 `fedora.yml` 移除私有开发包。对 Linux 构建产物中的 `qsnote` 和真实 `libVTextEdit.so.*` 检查私有符号，匹配时明确让 CI 失败。保留现有 WebEngine/WebChannel 检查。Arch 的 `qt6-base` 自带私有头，需靠源码和符号检查验证。Arch 的 `qt6-webengine` 提供 Qt PDF，与本任务独立。
+- [ ] **E2　检验发行包。** 验证 DEB、RPM、Arch 包、Windows ZIP/MSI、macOS DMG 的构建与部署。确认新库许可证随包安装，检查有无遗漏的动态库。对已安装版本重复 EPUB 往返、即写即看及离线渲染测试。Arch 普通分支用当前提交验证，稳定版 AUR 文件在正式标签发布后再同步版本和校验值。
+- [ ] **E3　更新说明。** 同步根目录 `AGENTS.md` 的依赖说明、`docs/dev/build-and-install.md`、`docs/dev/implementation/ebook-export-and-reader.md`、`docs/dev/implementation/markdown-and-preview.md` 和 VTextEdit 的内部设计文档。按需要追加变更记录，保留历史版本说明。注明实际通过的 Qt 和系统版本，不能据此承诺旧系统均可运行。
+
+**最终验收**　A 至 E 的结果均有记录。私有依赖归零，EPUB、即写即看、各平台构建和安装检查通过。Qt 公开符号最低版本、glibc 版本和发行版打包矩阵另行评估。
+
+## 可复用的检查命令
+
+在仓库根目录运行。首次基线和最终复测使用不同的空构建目录，避免复用 CMake 缓存。以下为 Linux 示例。
+
+```bash
+set -euo pipefail
+app=build-gui-baseline
+vte=build-vte-baseline
+# 最终复测改用 app=build-gui-public 和 vte=build-vte-public
+cmake -S . -B "$app" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$app" --parallel 4 --target qsnote qsnote_user_docs > "$app/build.log" 2>&1
+QT_QPA_PLATFORM=offscreen python3 scripts/check-package.py "$app/src/qsnote"
+
+cmake -S third_party/vtextedit -B "$vte" -DQT_DEFAULT_MAJOR_VERSION=6 -DCMAKE_BUILD_TYPE=Release
+cmake --build "$vte" --parallel 4 > "$vte/build.log" 2>&1
+(cd "$vte" && QT_QPA_PLATFORM=offscreen ctest --output-on-failure) > "$vte/ctest.log" 2>&1
+tail -n 8 "$vte/ctest.log"
+```
+
+VTextEdit 独立工程当前注册 16 个测试。先用 `ctest -N` 确认已发现目标，再按需用 `ctest -R 'test_(markdownfolding|markdowneditor)$' --output-on-failure` 复现。依赖真实窗口焦点、剪贴板或输入法的用例，在桌面环境补测并记录环境差异。
+
+迁移前记录命中，迁移后以下检查应无匹配。源码范围仅包括项目代码和构建配置，避免把任务说明、历史文档及 Qt 自己的库算入结果。
+
+```bash
+git grep -nE 'GuiPrivate|QZipReader|QZipWriter|private/q(zipreader|zipwriter|fontengine|textengine)_p\.h|\bQTextEngine\b|\bQFontEngine\b|->engine\(' \
+    -- CMakeLists.txt src/CMakeLists.txt src/core third_party/vtextedit/src third_party/vtextedit/tests/test_markdownfolding || test "$?" -eq 1
+nm -DCu "$app/src/qsnote" "$app/third_party/vtextedit/src/libVTextEdit.so" > "$app/imports.txt"
+grep -E '@Qt_[^ ]*PRIVATE_API' "$app/imports.txt" || test "$?" -eq 1
+```
+
+以上命令用于人工核查，允许 grep 无匹配时返回 1。接入 CI 时先确认输入文件存在且工具成功执行，再判断匹配结果。对最终 RPM 另用 `rpm -qpR build-fedora/*.rpm` 核对依赖；Windows 和 macOS 用各自工具检查导入符号，不可直接套用 Linux 符号版本规则。
+
+## 执行记录
+
+| 任务 | 状态 | 环境与验证证据 | 下一步或阻塞原因 |
+| --- | --- | --- | --- |
+| 计划 | 已整理 | 起点 `bb8fb99`。已核对源码、现有 Linux 产物和 VTextEdit 独立 CMake 配置，`ctest -N` 发现 16 项，尚未运行基线测试。 | A1 |
