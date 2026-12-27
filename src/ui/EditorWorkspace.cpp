@@ -1470,7 +1470,7 @@ void EditorWorkspace::applyOutlineFilter() {
         }
         const bool visible = matches(item->text(0)) || childVisible;
         item->setHidden(!visible);
-        item->setExpanded(query.isEmpty() ? !collapsed.contains(item->data(0, Qt::UserRole + 1).toString()) : childVisible);
+        if (item->childCount()) item->setExpanded(query.isEmpty() ? !collapsed.contains(item->data(0, Qt::UserRole + 1).toString()) : childVisible);
         return visible;
     };
     bool anyVisible = false;
@@ -1563,6 +1563,7 @@ void EditorWorkspace::showSourceOutline(const SourceOutline::Result &result) {
     outlineLines_.clear();
     outline_->clear();
     QVector<QTreeWidgetItem *> items;
+    items.reserve(result.symbols.size());
     for (const auto &symbol: result.symbols) {
         auto *item = new QTreeWidgetItem;
         const auto kind = SourceOutline::kindName(symbol.kind);
@@ -1595,12 +1596,14 @@ void EditorWorkspace::showSourceOutline(const SourceOutline::Result &result) {
         item->setData(0, Qt::UserRole + 1, QString::number(static_cast<int>(symbol.kind)) + ':' + scope.join("::"));
         items.append(item);
     }
+    QList<QTreeWidgetItem *> roots;
     for (int index = 0; index < items.size(); ++index) {
         const int parent = result.symbols[index].parent;
-        if (parent < 0) outline_->addTopLevelItem(items[index]);
+        if (parent < 0) roots.append(items[index]);
         else
             items[parent]->addChild(items[index]);
     }
+    outline_->addTopLevelItems(roots);
     // A synthesized scope and its first member can share a line. Prefer the last
     // entry in tree order, as in Markdown outlines.
     for (QTreeWidgetItemIterator it(outline_); *it; ++it) outlineLines_.insert((*it)->data(0, Qt::UserRole).toInt(), *it);
