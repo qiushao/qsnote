@@ -10,9 +10,9 @@
 
 - **CMake**：3.18+
 - **编译器**：支持 C11 / C++17（macOS 另需 Objective-C++）
-- **Qt 6 组件**：`Core`、`Core5Compat`、`Gui`（含与运行库版本匹配的 **`GuiPrivate`** 私有开发头文件）、`Widgets`、`Svg`、`Network`、`Xml`、`Concurrent`、`QuickWidgets`、`Pdf`、`LinguistTools`
+- **Qt 6 组件**：`Core`、`Core5Compat`、`Gui`、`Widgets`、`Svg`、`Network`、`Xml`、`Concurrent`、`QuickWidgets`、`Pdf`、`LinguistTools`
 - **代码静态检查**：Linux 平台默认开启 `clang-tidy`（将告警视为错误）
-- **离线构建**：`third_party/` 已直接包含 VTextEdit（含 cmark、hunspell、sonnet、syntax-highlighting、katevi）、Tree-sitter（运行库及 8 语言解析器）、CHMLib、SingleApplication 与 VNote Web 运行库，配置和编译本身**无需联网或初始化 Git 子模块**。
+- **离线构建**：`third_party/` 已直接包含 VTextEdit（含 cmark、hunspell、sonnet、syntax-highlighting、katevi）、Tree-sitter（运行库及 8 语言解析器）、miniz 3.1.2、CHMLib、SingleApplication 与 VNote Web 运行库，配置和编译本身**无需联网或初始化 Git 子模块**。
 - **离线文档生成**：构建阶段调用系统 `Python 3`（仅使用标准库，无需额外 pip 依赖）运行 `scripts/build-user-docs.py`，将 `docs/user/` 与 `docs/assets/` 编译为离线静态 HTML 使用文档并随三端安装包一并分发。
 
 ---
@@ -23,7 +23,7 @@
 
 ```bash
 sudo apt install build-essential cmake \
-  qt6-base-dev qt6-base-private-dev qt6-tools-dev qt6-tools-dev-tools \
+  qt6-base-dev qt6-tools-dev qt6-tools-dev-tools \
   qt6-l10n-tools qt6-svg-dev qt6-5compat-dev qt6-pdf-dev \
   qt6-declarative-dev qml6-module-qtquick-pdf qml6-module-qtqml-workerscript \
   qml6-module-qtquick-layouts \
@@ -85,7 +85,7 @@ Arch 把 Qt PDF 和 Qt Quick PDF 放在 [`qt6-webengine` 软件包](https://arch
 
 ```bash
 sudo dnf install git-core gcc-c++ cmake make rpm-build python3-pillow \
-  qt6-qtbase-devel qt6-qtbase-private-devel qt6-qt5compat-devel \
+  qt6-qtbase-devel qt6-qt5compat-devel \
   qt6-qtdeclarative-devel qt6-qtpdf-devel qt6-qtsvg-devel qt6-qttools-devel \
   qt6-qttranslations plantuml graphviz java-headless dejavu-sans-fonts
 ./scripts/linux-build.sh 2.0.1 RPM
@@ -199,6 +199,7 @@ $env:Qt6_DIR = "C:/Qt/6.8.3/msvc2022_64"
 | `APP_VERSION` | 自动读取 Git 标签 | 覆盖 `qsnote --version` 与安装包版本号（如 `-DAPP_VERSION=1.2.3`） |
 | `QSNOTE_CLANG_TIDY_ENABLE` | `ON`（仅 Linux） | 传入 `-DQSNOTE_CLANG_TIDY_ENABLE=OFF` 可临时关闭静态检查 |
 | `CMAKE_PREFIX_PATH` | 空 | 指定非系统安装的 Qt 6 安装前缀 |
+| `BUILD_TESTING` | 关闭 | 开启后需 Qt Test，显式构建 `test_epub` 和 `test_livepreview` |
 | `QSNOTE_UNCOMPRESSED_RESOURCES` | `OFF` | 开启后关闭 Qt RCC 内置逐文件压缩，提升外层 LZMA/Deflate 打包压缩率 |
 
 CLion 可直接打开仓库根目录 `CMakeLists.txt` 并选择对应 Qt 6 工具链。
@@ -219,6 +220,27 @@ lupdate src/ui src/core -no-obsolete -locations relative -ts src/translations/qs
 
 补齐译文后重新编译即可：CMake 会调用 Qt LinguistTools 编译 `.qm` 并连同 Qt 中文、VTextEdit 中文翻译一起编译进内嵌 QRC 资源，无需随包单独分发翻译文件。
 
+### 5.4 EPUB、即写即看和 Qt 接口检查
+
+主程序与 VTextEdit 只使用 Qt 公开接口。Linux 下从仓库根目录执行以下检查。即写即看基准使用 Noto Sans CJK SC 12 pt，安装该字体可复现相同条件。CHM 用例需要 `chmcmd`，缺少编译器时该例跳过。
+
+```bash
+cmake -S . -B build-check -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build build-check --parallel 4 --target qsnote qsnote_user_docs test_epub test_livepreview
+python3 tests/check-epub.py build-check/src/test_epub
+QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 QT_FONT_DPI=96 build-check/src/test_livepreview
+cmake --install build-check --prefix "$PWD/build-check/stage/usr"
+./scripts/check-qt-public.sh build-check/stage/usr
+
+cmake -S third_party/vtextedit -B build-vte -DQT_DEFAULT_MAJOR_VERSION=6 -DCMAKE_BUILD_TYPE=Release
+cmake --build build-vte --parallel 4
+(cd build-vte && ctest -N && QT_QPA_PLATFORM=offscreen ctest --output-on-failure)
+```
+
+`check-qt-public.sh` 复查源码和 CMake，并用 `nm -DCu` 检查安装目录的 `bin/qsnote` 和实际的 `libVTextEdit.so.*`。缺少产物、工具失败或命中 Qt 私有导入都会使检查失败。Arch 的 `qt6-base` 自带私有头，仍需执行这两类检查。
+
+本次迁移在 x86_64 上验证了 Linux Mint 22.2 / Qt 6.4.2 的 DEB、Fedora 45 / Qt 6.11.2 的 RPM 及 Arch Linux / Qt 6.12.1 的普通分支包。三个安装环境的 EPUB 往返、即写即看和离线渲染均通过。Mint 和 Fedora 构建时未安装 Qt 私有开发包。Mint 的独立 CTest 共 16 项，迁移前后均仅 `test_interactivepreview` 的 `testDocumentEditStillScrollsWhenTheEditorHasFocus` 失败。详细复现见仓库根目录 `tasks.md`。这些结果仅覆盖上述组合，旧版系统的 Qt 公开符号和 glibc 兼容性需单独验证。
+
 ---
 
 ## 6. GitHub Actions 与版本发布
@@ -234,4 +256,4 @@ lupdate src/ui src/core -no-obsolete -locations relative -ts src/translations/qs
   ```
   各工作流校验通过后会将产物附加到对应的 GitHub Release，包括 `.deb`、Fedora x86_64 `.rpm`、Arch x86_64 `.pkg.tar.zst` 和 AUR `.src.tar.gz`、Intel/ARM64 `.dmg` 与 Windows x64 `.msi` 和 `.zip`。
 
-Windows 与 macOS 发布包保留高分屏资源、Windows `d3dcompiler_47.dll` 和 PDF 阅读器所需的 QML 组件，省去 QML 类型描述和未使用的样式、插件。离线用户文档中的图片在构建期无损转换为 WebP。调试时使用开发环境中的完整 Qt。Windows 工作流分别解压 ZIP 和安装 MSI，测试完成后卸载 MSI。两个工作流均调用 `scripts/check-package.py`，用发布目录内的程序渲染离线图表并检查 PNG 输出。
+Windows 与 macOS 发布包保留高分屏资源、Windows `d3dcompiler_47.dll` 和 PDF 阅读器所需的 QML 组件，省去 QML 类型描述和未使用的样式、插件。离线用户文档中的图片在构建期无损转换为 WebP。调试时使用开发环境中的完整 Qt。Windows 工作流分别解压 ZIP 和安装 MSI，测试完成后卸载 MSI。macOS 工作流只读挂载 DMG。两个工作流均调用 `scripts/check-package.py` 检查 miniz 许可证、主程序和 VTextEdit 的导入符号，并运行包内程序验证离线图表与公式。Windows 使用 MSVC 的 `dumpbin.exe /imports`，macOS 使用 `nm -u`。本次迁移尚待这两个平台的原生验证。

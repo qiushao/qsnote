@@ -9,7 +9,7 @@ QSNote is a local-first Markdown desktop application using C++17 and Qt 6.
 - `scripts/`, `cmake/`, and `.github/workflows/` support builds and packaging. `examples/site-theme/` demonstrates custom themes.
 
 ## Build, Test, and Development Commands
-Install CMake 3.18+, a C++17 compiler, Qt 6 development components (including matching Gui private headers), and Linux clang-tidy. See `docs/dev/build-and-install.md` for platform dependencies.
+Install CMake 3.18+, a C++17 compiler, public Qt 6 development components, and Linux clang-tidy. See `docs/dev/build-and-install.md` for platform dependencies.
 
 Run from the repository root:
 ```bash
@@ -26,7 +26,9 @@ Use four spaces, no tabs, attached braces, and no fixed column limit. Use Pascal
 Linux builds enable `.clang-tidy` checks by default and treat warnings as errors. Update `src/translations/qsnote_en_US.ts` when changing UI text.
 
 ## Testing Guidelines
-The application currently has no configured automated test suite or coverage threshold. 
+Configure with `-DBUILD_TESTING=ON` and explicitly build `test_epub` and `test_livepreview`. On Linux run `python3 tests/check-epub.py build/src/test_epub` and `QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 QT_FONT_DPI=96 build/src/test_livepreview`. Run VTextEdit's CTest suite from its own build directory. See `docs/dev/build-and-install.md` for the commands and tested environments.
+
+Keep Qt dependencies public. Use the vendored miniz for EPUB archives. Run `./scripts/check-qt-public.sh <installed-usr-prefix>` from the repository root to check Linux package imports and source references.
 
 Build and manually verify affected workflows, such as editing, preview, notebook persistence, or export. For bug fixes, record reproduction steps and expected results. CI builds and packages Linux, macOS, and Windows releases and checks packaging artifacts.
 

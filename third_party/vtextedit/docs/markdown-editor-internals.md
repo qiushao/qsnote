@@ -341,19 +341,38 @@ block revision invalidates its local ranges. Targeted relayout preserves preview
 document offset chain; busy passes defer transitions, and `concealmentChanged()` fires only
 after the resulting geometry is complete and the outer pass is idle.
 
-The canonical document-attached `QTextLayout` remains the sole geometry source. An isolated
-Qt-private adapter changes cached glyph advances and clusters, never document text or source
-indexes. The marker is a single visual cluster, with temporary break suppression restored
-after line creation. Its advancing script item uses two blank glyphs in one cluster (zero
-advance first) to avoid Qt's literal soft-hyphen width branch. Ordinary script inheritance
-preserves font fallback; Qt's synthetic emoji classification does not apply to the dots.
+Live Preview submits its own spans through `VMarkdownEditor::applyLivePreviewData()`.
+An empty `m_concealElements` mask only disables automatic destination shortening.
+Entering the block reveals its live spans. IME composition also reveals the source.
 
-`Theme::ConcealedText` styles the whole compact range. Omitted custom-theme properties inherit
-source formatting; selection/search retain their normal precedence. Reveal restores syntax
-formats. Copy, cut, search, undo and Vi counts use original source. Configuration reapplication
-does not rewrite text; unchanged line spacing also avoids an otherwise redundant formatting
-undo command. Builds require the matching `Qt5::GuiPrivate` or `Qt6::GuiPrivate` development
-headers and runtime kit. The private dependency is not exposed through public headers.
+The document-attached `QTextLayout` supplies line and caret geometry to the editor and Qt.
+`prepareConcealment()` adds tagged format ranges over the syntax formats. The embedded
+`QS Blank` font has empty outlines and zero advances. Font merging is disabled for hidden
+text. The font ships in the resource bundle. To regenerate it, run
+`python3 src/data/conceal/blank.py` with fontTools installed.
+
+For a replacement, one source character reserves the measured width using absolute letter
+spacing. Separate text layouts shape and paint labels on the source line's baseline. The
+ellipsis measurement includes the retained graphemes to resolve font fallback. The layout
+accounts for tabs separately and adjusts wrapping when a break would split a marker.
+Images reserve space for their scaled width and height. Folded, collapsed and preview-only
+blocks clear the overlays before laying out their remaining content.
+
+`BlockLayoutData::m_positions` maps active spans between block-local UTF-16 source and
+display offsets. Adjacent hidden ranges share one visual boundary. Fuzzy hits choose the
+source edge using the local writing direction. Exact hits on a marker return its start for
+tooltip lookup. The same block-relative rectangles drive painting and hit testing.
+
+`applyLayoutFormats()` compares formats before changing the bound layout. During
+`documentChanged()` it queues affected blocks to avoid recursive layout notifications.
+The document's `contentsChanged` signal or the next idle pass flushes pending work.
+Outside the callback, `markContentsDirty()` consumes the pending format notification
+under a guard so it cannot expand the next edit's invalidation range.
+
+`Theme::ConcealedText` styles the compact range. Selection and search keep their normal
+precedence. Reveal restores syntax formats. Copy, cut, search, undo and Vi counts use the
+original source. The layout uses public Qt APIs and the display changes create no document
+revisions or undo commands.
 
 ### Inline previews
 

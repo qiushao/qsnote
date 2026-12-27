@@ -9,7 +9,7 @@
 3. 通过验收后把对应的 `[ ]` 改成 `[x]`，同步更新下方的当前进度，在文末记录环境、实际命令、结果和下一步。未运行的测试要注明，不得当成通过。失败时保留未勾选状态和最小复现。
 4. 允许分阶段保留尚未迁移的旧实现。最终产物不得依靠私有头文件、复制的 Qt 内部结构、运行时查找私有符号或关闭现有功能来通过检查。
 
-**当前进度**　已完成至 E1。E2 的 DEB、RPM 与 Arch 包通过验证，Windows 和 macOS 暂无原生环境，保持未勾选。先推进独立的 E3 文档。
+**当前进度**　A1 至 E1 和 E3 已完成。仅 E2 的 Windows ZIP/MSI 和 macOS DMG 原生构建、安装与回归尚未验证。下一步从 E2 开始。
 
 ## A. 固定迁移前的行为
 
@@ -58,7 +58,7 @@
 
 - [x] **E1　更新依赖及防回归检查。** 从 `.github/workflows/linux.yml` 和 `fedora.yml` 移除私有开发包。对 Linux 构建产物中的 `qsnote` 和真实 `libVTextEdit.so.*` 检查私有符号，匹配时明确让 CI 失败。保留现有 WebEngine/WebChannel 检查。Arch 的 `qt6-base` 自带私有头，需靠源码和符号检查验证。Arch 的 `qt6-webengine` 提供 Qt PDF，与本任务独立。
 - [ ] **E2　检验发行包。** 验证 DEB、RPM、Arch 包、Windows ZIP/MSI、macOS DMG 的构建与部署。确认新库许可证随包安装，检查有无遗漏的动态库。对已安装版本重复 EPUB 往返、即写即看及离线渲染测试。Arch 普通分支用当前提交验证，稳定版 AUR 文件在正式标签发布后再同步版本和校验值。
-- [ ] **E3　更新说明。** 同步根目录 `AGENTS.md` 的依赖说明、`docs/dev/build-and-install.md`、`docs/dev/implementation/ebook-export-and-reader.md`、`docs/dev/implementation/markdown-and-preview.md` 和 VTextEdit 的内部设计文档。按需要追加变更记录，保留历史版本说明。注明实际通过的 Qt 和系统版本，不能据此承诺旧系统均可运行。
+- [x] **E3　更新说明。** 同步根目录 `AGENTS.md` 的依赖说明、`docs/dev/build-and-install.md`、`docs/dev/implementation/ebook-export-and-reader.md`、`docs/dev/implementation/markdown-and-preview.md` 和 VTextEdit 的内部设计文档。按需要追加变更记录，保留历史版本说明。注明实际通过的 Qt 和系统版本，不能据此承诺旧系统均可运行。
 
 **最终验收**　A 至 E 的结果均有记录。私有依赖归零，EPUB、即写即看、各平台构建和安装检查通过。Qt 公开符号最低版本、glibc 版本和发行版打包矩阵另行评估。
 
@@ -291,3 +291,11 @@ Linux x86_64。DEB 用 D3 的干净构建，RPM 和 Arch 用 `e22acb2` 的独立
 三个环境均核对 `cmp third_party/miniz/LICENSE /usr/share/licenses/qsnote/miniz/LICENSE`、`ldd /usr/bin/qsnote`、`./scripts/check-qt-public.sh /usr`、`QT_QPA_PLATFORM=offscreen python3 scripts/check-package.py /usr/bin/qsnote`。未发现缺库、WebEngine/WebChannel 或私有导入。EPUB 与即写即看没有独立命令行入口，用同一源码的 `-DBUILD_TESTING=ON` 目标，指定 `LD_LIBRARY_PATH=/usr/lib`（Fedora 为 `/usr/lib64`），用 `ldd` 确认两个测试进程加载安装版 VTextEdit 后按 A2、A3 运行。三者独立 ZIP 检查和即写即看 11 项均通过。离线渲染直接调用安装的程序。
 
 **未完成**　当前机器无原生 Windows 和 macOS 构建环境。为现有 ZIP 解压、MSI 安装和 DMG 测试增加 miniz 许可证及 `dumpbin.exe /imports`、`nm -u` 检查，macOS 工作流改从只读挂载的 DMG 运行。仅检查了 YAML、Bash、Python 语法和模拟的正常、缺许可、私有导入分支，未运行远程工作流。还需原生构建、安装和验证 ZIP/MSI、两种架构 DMG，复测 EPUB、即写即看与离线渲染。此项保持未勾选，下一步先同步 E3 的已验证事实。
+
+### E3 验证记录（2026-12-28）
+
+已更新根 `AGENTS.md`、编译安装指南、电子书读写与 Markdown 预览实现文档、VTextEdit 内部设计。记录实测系统与 Qt 组合、已知失败和未验证平台。用 Python 检查五个文件的新增链接及锚点、代码围栏和退役接口引用，`bash -n` 检查新增命令，`git diff --check` 通过。
+
+在 D3 的 Linux Mint / Qt 6.4.2 隔离环境执行编译指南 5.4 的主工程命令，仅将构建目录替换为 `build-gui-public`。程序、离线文档、测试、暂存安装和 `scripts/check-qt-public.sh` 均通过，EPUB 9 项、独立 ZIP 检查及即写即看 11 项通过。独立目录 `ctest -N` 发现 16 项，`QT_QPA_PLATFORM=offscreen ctest -R 'test_(markdownfolding|previewscrollstability)$' --output-on-failure` 两项通过。本次文档变更未重跑独立全量，完整结果见 D3。未运行 Windows 和 macOS 原生测试。
+
+下一步为 E2。

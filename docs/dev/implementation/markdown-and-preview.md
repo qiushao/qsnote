@@ -1,8 +1,8 @@
-# Markdown 编辑器、QWebChannel 预览与离线图表/绘图管线
+# Markdown 编辑器、即写即看与离线图表/绘图管线
 
 [实现方案索引](./README.md) · [总体架构设计](../architecture.md)
 
-本文剖析 QSNote 的 Markdown 写作与全离线渲染体系，包括 VTextEdit 深度定制、实时预览与就地预览的 `QWebChannel` 双向桥接、10+ 种图表与函数绘图引擎、外部 PlantUML / Pyplot 子进程管理，以及供电子书导出和静态站点复用的无头渲染器 `ArticleRenderer`。
+当前版本的即写即看使用 VTextEdit 绑定的文本布局。分屏预览由 `MarkdownPreview` 内的 `ReadingView` 显示，编辑区的 `InplacePreview` 将渲染结果交给 VTextEdit。下文涉及 QWebChannel、QWebEngine 和网页脚本的内容保留为旧版实现记录。当前构建依赖见[编译与安装](../build-and-install.md)。
 
 ---
 
@@ -12,7 +12,9 @@
 
 - **VTextEdit 封装**：`MarkdownEditor` 继承 `vte::VMarkdownEditor`，将 `QSettings` 下的 `editor/*` 映射为 `vte::TextEditorConfig` 与 `vte::MarkdownEditorConfig`（普通/Vim/VS Code 输入模式、行号、换行策略、光标居中、文本折叠、Tab 展开、行距、最大内容宽度、Hunspell 拼写检查、表格自动对齐与列表自动编号）。
 - **深色语法主题适配**：切换深色外观时，`adaptSyntaxToDark()` 动态调整内置 `default.theme` 的前景色 HSL 亮度（提升至 `≥ 0.7`）并将 H1–H6 标题统一着色为 `@textStrong`，保证对比度清晰。
-- **即写即看模式（Live Preview）**：`EditorWorkspace` 在 `ViewMode::LivePreview` 下启用 `MarkdownEditor::setLivePreviewEnabled(true)`，底层由 VTextEdit 的 `LivePreviewData` 与 `ConcealGlyphAdapter` 协同驱动——对非活动行以零宽字形隐藏 Markdown 标记与受控 HTML 标签，绘制标题底线、引用竖条、分割线、高亮/徽章、任务复选框（支持点击直接回写源码）及行内缩略图/公式；对多行块级元素（代码块、公式块、表格、图片、GitHub Alerts、`::: alert-*`、`::: steps`、`[[toc]]`、Front Matter 与各类图表）在光标离开时折叠源码并就地展示渲染卡片，点击或方向键进入时自动展开编辑；同时自动启用默认居中正文宽度，并在 `VTextEdit::event()` 中转发视口左右留白区域的滚轮与 `Ctrl+滚轮` 缩放事件。
+- **即写即看模式（Live Preview）** 通过 `EditorWorkspace` 调用 `MarkdownEditor::setViewModes` 切换。`VMarkdownEditor::applyLivePreviewData` 将解析结果换算为块内 UTF-16 区间。QSNote 的 `m_concealElements = {}` 只关闭常规的链接自动缩短，即写即看仍会隐藏语法、替换实体和 Emoji、绘制列表与引用标记、任务框及行内图片。点击任务框会改写 Markdown 中的勾选字符。
+- **排版与交互** 共用段落绑定的 `QTextLayout`。非活动段落用内置的零宽字体隐藏标记，替换文字和图片按实际尺寸占位。光标进入段落或输入法开始预编辑时恢复源码。光标矩形、换行、点击、搜索高亮与滚动位置取自同一组行坐标，保存、复制、撤销和 Vi 移动仍使用原始 Markdown。详见 [VTextEdit 排版实现](../../../third_party/vtextedit/docs/markdown-editor-internals.md#source-preserving-inline-concealment)。
+- **块级预览** 在光标离开时将代码块、公式、表格、图片、提示块、目录和图表等折叠为就地预览，进入时展开。正文默认居中，左右留白区域支持滚轮滚动和 Ctrl+滚轮缩放。
 - **本地适配改动**：`third_party/vtextedit` 仅做最小必要补丁，例如即写即看隐显与布局扩展，以及将行距设置改为虚函数，避免切换行距时向正文撤销栈注入虚假格式操作。
 - **图片落地策略**：插入、粘贴或拖入图片时优先写入 `<文档目录>/resources/images/`（或通过 `imageDirectoryRequested` 指定的目录），仅在无磁盘目录时回退为 `data:image/png;base64`。
 
