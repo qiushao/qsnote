@@ -31,7 +31,7 @@ jobs:
           echo '%_install_langs en_US:zh_CN' > /etc/rpm/macros.image-language-conf
           dnf install -y --setopt=install_weak_deps=False \
             git-core gcc-c++ cmake make rpm-build python3-pillow \
-            qt6-qtbase-devel qt6-qtbase-private-devel qt6-qt5compat-devel \
+            qt6-qtbase-devel qt6-qt5compat-devel \
             qt6-qtdeclarative-devel qt6-qtpdf-devel qt6-qtsvg-devel qt6-qttools-devel \
             qt6-qttranslations plantuml graphviz java-headless dejavu-sans-fonts
 
@@ -57,6 +57,8 @@ jobs:
           test -f /usr/share/icons/hicolor/128x128/apps/qsnote.png
           test -f /usr/share/qsnote/docs/index.html
           test -f /usr/share/licenses/qsnote/vtextedit/COPYING.LESSER
+          test -f /usr/share/licenses/qsnote/miniz/LICENSE
+          ./scripts/check-qt-public.sh /usr
           if readelf -d /usr/bin/qsnote | grep -E 'NEEDED.*Qt6(WebEngine|WebChannel)'; then
             echo 'Unexpected WebEngine or WebChannel linkage'
             exit 1

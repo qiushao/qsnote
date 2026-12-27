@@ -56,6 +56,8 @@ jobs:
           test -f /usr/share/icons/hicolor/128x128/apps/qsnote.png
           test -f /usr/share/qsnote/docs/index.html
           test -f /usr/share/licenses/qsnote/vtextedit/COPYING.LESSER
+          test -f /usr/share/licenses/qsnote/miniz/LICENSE
+          ./scripts/check-qt-public.sh /usr
           if readelf -d /usr/bin/qsnote | grep -E 'NEEDED.*Qt6(WebEngine|WebChannel)'; then
             echo 'Unexpected WebEngine or WebChannel linkage'
             exit 1

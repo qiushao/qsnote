@@ -9,7 +9,7 @@
 3. 通过验收后把对应的 `[ ]` 改成 `[x]`，同步更新下方的当前进度，在文末记录环境、实际命令、结果和下一步。未运行的测试要注明，不得当成通过。失败时保留未勾选状态和最小复现。
 4. 允许分阶段保留尚未迁移的旧实现。最终产物不得依靠私有头文件、复制的 Qt 内部结构、运行时查找私有符号或关闭现有功能来通过检查。
 
-**当前进度**　已完成至 D3。无私有开发包的 Linux 干净构建和符号检查通过，独立测试仍有 A1 原有失败。下一步从 E1 开始。
+**当前进度**　已完成至 E1。Linux 三套工作流已加源码和二进制检查，待验证发行包。下一步从 E2 开始。
 
 ## A. 固定迁移前的行为
 
@@ -56,7 +56,7 @@
 
 ## E. CI、发行包和文档
 
-- [ ] **E1　更新依赖及防回归检查。** 从 `.github/workflows/linux.yml` 和 `fedora.yml` 移除私有开发包。对 Linux 构建产物中的 `qsnote` 和真实 `libVTextEdit.so.*` 检查私有符号，匹配时明确让 CI 失败。保留现有 WebEngine/WebChannel 检查。Arch 的 `qt6-base` 自带私有头，需靠源码和符号检查验证。Arch 的 `qt6-webengine` 提供 Qt PDF，与本任务独立。
+- [x] **E1　更新依赖及防回归检查。** 从 `.github/workflows/linux.yml` 和 `fedora.yml` 移除私有开发包。对 Linux 构建产物中的 `qsnote` 和真实 `libVTextEdit.so.*` 检查私有符号，匹配时明确让 CI 失败。保留现有 WebEngine/WebChannel 检查。Arch 的 `qt6-base` 自带私有头，需靠源码和符号检查验证。Arch 的 `qt6-webengine` 提供 Qt PDF，与本任务独立。
 - [ ] **E2　检验发行包。** 验证 DEB、RPM、Arch 包、Windows ZIP/MSI、macOS DMG 的构建与部署。确认新库许可证随包安装，检查有无遗漏的动态库。对已安装版本重复 EPUB 往返、即写即看及离线渲染测试。Arch 普通分支用当前提交验证，稳定版 AUR 文件在正式标签发布后再同步版本和校验值。
 - [ ] **E3　更新说明。** 同步根目录 `AGENTS.md` 的依赖说明、`docs/dev/build-and-install.md`、`docs/dev/implementation/ebook-export-and-reader.md`、`docs/dev/implementation/markdown-and-preview.md` 和 VTextEdit 的内部设计文档。按需要追加变更记录，保留历史版本说明。注明实际通过的 Qt 和系统版本，不能据此承诺旧系统均可运行。
 
@@ -269,3 +269,11 @@ QSNote 即写即看 offscreen 和独立 X11 各 10 项通过。新增验证搜�
 独立工程并行度 8，`ctest -N` 发现 16 项，`QT_QPA_PLATFORM=offscreen ctest -j 3 --output-on-failure` 初跑 14 项通过。除 A1 原有失败外，`test_benchmark` 无法在只读源码目录写证据。将 `third_party/vtextedit/.sisyphus/evidence` 单独挂为可写临时目录，`QT_QPA_PLATFORM=offscreen ctest --rerun-failed --output-on-failure` 后基准通过，仅余 A1 记录的同一断言（退出码 8）。未更改或禁用测试。未测其它系统。
 
 下一步为 E1。
+
+### E1 验证记录（2026-12-28）
+
+Linux Mint / Qt 6.4.2。本地用 PyYAML 解析 Linux、Fedora、Arch 工作流，对各构建步骤和 `scripts/check-qt-public.sh` 运行 `bash -n`，均通过。去掉 Ubuntu、Fedora 私有开发包，保留 Arch 提供 PDF 的 qt6-webengine 和三处 WebEngine/WebChannel 检查，新增 miniz 许可证检查。Ubuntu 对禁止的动态依赖显式退出失败。
+
+`cmake --install build-gui-public --prefix "$PWD/build-gui-public/ci-stage/usr"` 后 `./scripts/check-qt-public.sh build-gui-public/ci-stage/usr` 通过。临时目录下实测 lib 和 lib64 两种布局，跳过符号链接并核查真实文件。分别换入 A1 的旧程序和旧库、缺程序、只有库软链接、非 ELF 库及含 `Qt6GuiPrivate` 的 CMake 样本均返回非零。未推送或运行远程 CI。
+
+下一步为 E2。
