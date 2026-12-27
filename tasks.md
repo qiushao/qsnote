@@ -9,7 +9,7 @@
 3. 通过验收后把对应的 `[ ]` 改成 `[x]`，同步更新下方的当前进度，在文末记录环境、实际命令、结果和下一步。未运行的测试要注明，不得当成通过。失败时保留未勾选状态和最小复现。
 4. 允许分阶段保留尚未迁移的旧实现。最终产物不得依靠私有头文件、复制的 Qt 内部结构、运行时查找私有符号或关闭现有功能来通过检查。
 
-**当前进度**　已完成 A、B。主程序私有符号归零，VTextEdit 仍有 10 个 QTextEngine 私有导入。下一步从 C1 开始。
+**当前进度**　已完成 A、B 和 C1。已定位原生导航及输入法直接读取文档布局的路径。下一步从 C2 开始。
 
 ## A. 固定迁移前的行为
 
@@ -34,7 +34,7 @@
 
 完成 A1、A3 后开展。以下相对路径以 `third_party/vtextedit/` 为起点。优先验证最难的光标和换行问题，再扩展显示效果。
 
-- [ ] **C1　列出坐标使用方。** 阅读 `docs/markdown-editor-internals.md` 的 “Source-preserving inline concealment”、`src/markdowneditor/textdocumentlayout.cpp` 中的 `ConcealGlyphAdapter`、`layoutBlock`、`layoutLines`、`draw`、`hitTest`、`sourceTextRect`，`textdocumentlayoutdata.h` 中的 `BlockLayoutData` 和同目录 `vmarkdowneditor.cpp` 的 `applyLivePreviewData`。追踪 `src/textedit/vtextedit.cpp`、预览控件和 Qt 自带编辑动作对 `QTextBlock::layout()` 的直接使用。列出哪些位置读源码偏移，哪些位置读屏幕坐标。QSNote 设置的 `m_concealElements = {}` 只关闭常规自动缩短，不能据此删除即写即看的处理逻辑。
+- [x] **C1　列出坐标使用方。** 阅读 `docs/markdown-editor-internals.md` 的 “Source-preserving inline concealment”、`src/markdowneditor/textdocumentlayout.cpp` 中的 `ConcealGlyphAdapter`、`layoutBlock`、`layoutLines`、`draw`、`hitTest`、`sourceTextRect`，`textdocumentlayoutdata.h` 中的 `BlockLayoutData` 和同目录 `vmarkdowneditor.cpp` 的 `applyLivePreviewData`。追踪 `src/textedit/vtextedit.cpp`、预览控件和 Qt 自带编辑动作对 `QTextBlock::layout()` 的直接使用。列出哪些位置读源码偏移，哪些位置读屏幕坐标。QSNote 设置的 `m_concealElements = {}` 只关闭常规自动缩短，不能据此删除即写即看的处理逻辑。
 - [ ] **C2　先做单段验证。** 选取包含 `**中文**`、长链接和普通尾部文字的一段。用公开 `QTextLayout`、`QTextLine` 试做显示排版，验证隐藏标记后不占宽度，尾部文字和窄窗口换行与直接排版可见文字一致。通过真实编辑器检查点击、左右和上下键、跨行选区、光标矩形及输入法候选位置。源码、修订号、修改状态和撤销栈不因显示变化而改变。
 
 **C2 决策点**　独立的显示布局是候选方案。Qt 原生导航和既有测试会直接读取文档绑定的布局，单独把画面画对还不够。若两套坐标不一致，先定位未接入的读取路径，验证能否通过公开接口统一处理。记录可行方案及证据后再进入 C3。若无法保持原有交互，留下失败用例和需要决定的取舍，不得放宽断言或以透明文字代替零宽隐藏。
@@ -180,3 +180,22 @@ Linux 上用临时探针 `build-miniz/smoke.cpp` 链接 `libqsnote_miniz.a` 和 
 沿用 A2 环境。`cmake --build "$b" --parallel 10 --target qsnote qsnote_user_docs test_epub test_livepreview` 通过，A1 包检查、A2 脚本（QtTest 9 项和包结构）、A3 的 QSNote 测试（5 项）通过。A1 源码检查在 `src/CMakeLists.txt` 与 `src/core` 无命中，主程序编译参数没有带版本号的 QtGui/QtCore 私有目录。分别运行 `nm -DCu` 检查，qsnote 无 Qt 私有导入，libVTextEdit 仍有 10 个 QTextEngine 私有导入。按计划保留根目录和 VTextEdit 的私有目标查找。未跑其它平台和独立编辑器全套测试。
 
 下一步为 C1。
+
+### C1 验证记录（2026-12-28）
+
+在 `cea57a9` 上阅读 VTextEdit 的 `docs/markdown-editor-internals.md` 中 “Source-preserving inline concealment” 和下表实现。在 `third_party/vtextedit` 运行 `rg -n '\.layout\(\)|cursorToX|xToCursor|lineForTextPosition|cursorRect\(|cursorForPosition\(|sourceTextRect\(|hitTest\(|inputMethodQuery\(' src tests/test_markdown{folding,editor}`，并对照 Qt 6.4.2 源码核对间接调用。此次只做静态追踪，未改代码或重跑构建。下表 VTextEdit 路径从 `src/` 起算。
+
+| 位置 | 源码坐标 | 几何坐标与用途 |
+| --- | --- | --- |
+| QSNote `src/ui/MarkdownEditor.cpp:194,432,468,506` | 普通自动缩短关闭，即写即看单独传入配置。滚动锚点为源码块号 | 用块矩形、预览范围和滚动条在文档 Y 与源码行间换算 |
+| `markdowneditor/vmarkdowneditor.cpp:2378–2496` | 普通链接按字素保留两端，即写即看由 `applyLivePreviewData` 将绝对 UTF-16 半开区间减去块起点。复选框字符仍用绝对位置 | 普通缩短在光标进入区间时恢复，即写即看在光标进入块时恢复。预编辑期间整块恢复 |
+| `markdowneditor/textdocumentlayoutdata.h:102` | `BlockLayoutData` 按块修订号保存隐藏区间，重置几何时保留 | 标记、图片、控件为块内矩形。加 `m_offset` 得文档 Y，再减滚动偏移到视口 |
+| `markdowneditor/textdocumentlayout.cpp:139,2090,2288` | `layoutBlock` 直接取绑定布局。折叠、隐藏、仅预览分支各自清理格式和行。普通段落由 `layoutLines` 汇合语法、图片及额外格式 | `ConcealGlyphAdapter` 在断行前改字形簇、宽高和断行属性，断行后还原属性并计算标记矩形。绑定行数、块高、预览带和后续块偏移共同决定滚动 |
+| 同文件 `draw:1584`、`hitTest:1784`、`taskCheckboxAt:885` | 选区、搜索和光标从文档位置换成块内位置，预编辑光标另行换算。任务框点击改写原始状态字符 | 绑定布局负责文本和光标绘制。精确命中用字符，模糊命中用字符间隙，标记命中返回隐藏起点。现有任务框通过标记矩形单独判断 |
+| 同文件 `sourceTextRect:3384`、`lineClaimsRange:3433`、`interactivepreviewhost.cpp:3212` | 跟踪锚点选区及每行相交区间 | 逐行用 `cursorToX` 合并文档矩形。控件按锚点和预留区域缓存。图片、列表引导线、链接悬停也直接读绑定行，换行变化时必须同步更新 |
+| `textedit/vtextedit.cpp:450,577,800`、`texteditor/vtexteditor.cpp:820,983,1380,1496`、`inputmode/texteditinputmode.cpp:404` | 文本、撤销、复制及 Vi 计数用源码。标题编号、表格编辑还检查预编辑状态 | 块光标宽度用相邻位置 X 差。居中、补全、搜索和鼠标定位用原生矩形或命中测试。Vi 视觉行移动调用 QTextCursor |
+| Qt 6.4.2 [QTextEdit](https://github.com/qt/qtbase/blob/v6.4.2/src/widgets/widgets/qtextedit.cpp#L1964)、[QWidgetTextControl](https://github.com/qt/qtbase/blob/v6.4.2/src/widgets/widgets/qwidgettextcontrol.cpp#L1391)、[QTextCursor](https://github.com/qt/qtbase/blob/v6.4.2/src/gui/text/qtextcursor.cpp#L304) | 左右键按逻辑字符或视觉顺序移动，Shift 保留源码锚点 | 点击经过文档 `hitTest`。光标和输入法矩形直接查绑定行及 `cursorToX`，上下键、行首尾也直接查绑定行，垂直移动用 `xToCursor` |
+
+C2 必须同时比较绘制布局与绑定布局。`test_markdownfolding.cpp:1957,2102` 直接比较绑定行数及宽度，`test_markdowneditor.cpp:5496,5513` 还比较原生光标矩形。仅替换绘制与点击路径会遗漏这些读取方。
+
+下一步为 C2。
