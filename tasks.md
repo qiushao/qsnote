@@ -9,7 +9,7 @@
 3. 通过验收后把对应的 `[ ]` 改成 `[x]`，同步更新下方的当前进度，在文末记录环境、实际命令、结果和下一步。未运行的测试要注明，不得当成通过。失败时保留未勾选状态和最小复现。
 4. 允许分阶段保留尚未迁移的旧实现。最终产物不得依靠私有头文件、复制的 Qt 内部结构、运行时查找私有符号或关闭现有功能来通过检查。
 
-**当前进度**　已完成至 D1。编辑器私有源码及旧缓存已清理，待移除构建配置中的私有目标。下一步从 D2 开始。
+**当前进度**　已完成至 D2。Qt 私有查找、头文件、链接及符号检查已清零，待在无私有开发包环境干净构建。下一步从 D3 开始。
 
 ## A. 固定迁移前的行为
 
@@ -49,7 +49,7 @@
 ## D. 删除私有实现及构建依赖
 
 - [x] **D1　清理源码。** 在 C 阶段通过后删除旧适配器中的私有代码、`qfontengine_p.h`、`qtextengine_p.h`、`engine()` 访问和所有直接改写内部字形、断行属性及行度量的分支。特别复查折叠块、隐藏块和只显示预览的分支。删除因本次修改而失效的成员、缓存和注释。
-- [ ] **D2　清理 CMake。** 在 B、C 完成后移除根 `CMakeLists.txt` 的 `Qt6GuiPrivate` 查找，以及 `third_party/vtextedit/{src,tests/test_markdownfolding}/CMakeLists.txt` 的私有目标查找、报错和链接。保留公开的 Gui、Core5Compat、PDF 等模块，维持 VTextEdit 原有 Qt 版本分支。若修改了导出类布局，按该库现有规则评估 ABI 和 SOVERSION。
+- [x] **D2　清理 CMake。** 在 B、C 完成后移除根 `CMakeLists.txt` 的 `Qt6GuiPrivate` 查找，以及 `third_party/vtextedit/{src,tests/test_markdownfolding}/CMakeLists.txt` 的私有目标查找、报错和链接。保留公开的 Gui、Core5Compat、PDF 等模块，维持 VTextEdit 原有 Qt 版本分支。若修改了导出类布局，按该库现有规则评估 ABI 和 SOVERSION。
 - [ ] **D3　干净构建。** 使用全新构建目录，在未安装 `qt6-base-private-dev` 或 `qt6-qtbase-private-devel` 的 Linux 环境中构建主程序、离线文档和独立编辑器测试。检查实际安装的开发包，避免间接依赖掩盖问题。执行下方源码和符号检查，核实主程序及 VTextEdit 两者。
 
 **验收**　没有显式查找、包含或链接 Qt 私有接口，两个产物都没有未解析的 Qt 私有符号。只移除 CMake 的链接行不算完成。
@@ -251,3 +251,11 @@ QSNote 即写即看 offscreen 和独立 X11 各 10 项通过。新增验证搜�
 `git grep -nE 'ConcealGlyphAdapter|QZipReader|QZipWriter|private/q.*_p\.h|\bQTextEngine\b|\bQFontEngine\b|->engine\(|m_concealOwnsCache|m_sourceCacheEnabled|qguiapplication_p' -- src/core third_party/vtextedit/src third_party/vtextedit/tests/test_markdownfolding` 无匹配。按 A1 用 `nm -DCu` 检查独立库、折叠测试及随附库，无 Qt 私有导入。未重跑全量 CTest 和其它平台。
 
 下一步为 D2。
+
+### D2 验证记录（2026-12-28）
+
+在 Linux Mint / Qt 6.4.2 上移除三处 CMake 中的私有目标查找、报错和链接，保留公开模块和 Qt 版本分支。沿用 A1、A2、C4 的构建及测试命令，主程序、离线文档、包检查、EPUB 9 项及 Python 结构检查、即写即看 11 项、独立折叠 74 项和编辑器 4 例通过。上方源码、符号检查均无匹配，另查独立库与折叠测试，未见私有符号或版本化 QtGui/QtCore 私有包含路径。
+
+`git diff --exit-code dfb995a -- third_party/vtextedit/src/include/` 无变化。布局类和块数据在内部实现中分配，调用方分配的导出类及配置结构布局未变，保留 SOVERSION 8，`readelf -d "$b/third_party/vtextedit/src/libVTextEdit.so"` 确认 SONAME 为 `libVTextEdit.so.8`。本机仍装有私有开发包，未测试 Qt 5、其它平台或重跑独立全量。
+
+下一步为 D3。

@@ -11,14 +11,6 @@ set(QT_DEFAULT_MAJOR_VERSION 6 CACHE STRING "Qt version to use (5 or 6), default
 find_package(Qt${QT_DEFAULT_MAJOR_VERSION} REQUIRED COMPONENTS Core Gui Network Svg Widgets LinguistTools)
 find_package(Qt${QT_DEFAULT_MAJOR_VERSION} OPTIONAL_COMPONENTS Core5Compat)
 
-# The source-indexed concealment adapter requires version-matched private headers.
-if(QT_DEFAULT_MAJOR_VERSION GREATER 5 AND NOT TARGET Qt6::GuiPrivate)
-    find_package(Qt6GuiPrivate QUIET)
-endif()
-if(NOT TARGET Qt${QT_DEFAULT_MAJOR_VERSION}::GuiPrivate)
-    message(FATAL_ERROR "VTextEdit requires matching Qt Gui private development headers for inline concealment.")
-endif()
-
 if ((QT_DEFAULT_MAJOR_VERSION GREATER 5))
     qt_standard_project_setup()
 else()
@@ -203,7 +195,6 @@ target_link_libraries(VTextEdit PUBLIC
     sonnet-hunspell
     Hunspell
 )
-target_link_libraries(VTextEdit PRIVATE Qt${QT_DEFAULT_MAJOR_VERSION}::GuiPrivate)
 
 if((QT_DEFAULT_MAJOR_VERSION GREATER 5))
     target_link_libraries(VTextEdit PUBLIC

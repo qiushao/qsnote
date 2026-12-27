@@ -53,9 +53,6 @@ if (DEFINED ENV{Qt6_DIR})
 endif ()
 
 find_package(Qt6 REQUIRED COMPONENTS Core Core5Compat Gui Widgets Svg Network Xml Concurrent QuickWidgets Pdf)
-if (NOT TARGET Qt6::GuiPrivate)
-    find_package(Qt6GuiPrivate REQUIRED)
-endif ()
 
 option(QSNOTE_CLANG_TIDY_ENABLE "Run clang-tidy" ON)
 if (QSNOTE_CLANG_TIDY_ENABLE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
