@@ -625,7 +625,7 @@ bool NotebookStore::readFile(Note &note, const QString &path, QString *error, co
     const bool markdown = info.suffix().compare("md", Qt::CaseInsensitive) == 0 || info.suffix().compare("markdown", Qt::CaseInsensitive) == 0;
     if (!markdown && info.size() != 0 && !mime.inherits("text/plain")) return true;
     // Keep an open windowed editor on the same model type across disk reloads.
-    if (note.largeText || (forEditor && info.size() >= 32 * 1024 * 1024 && info.suffix().compare("txt", Qt::CaseInsensitive) == 0)) {
+    if (note.largeText || (forEditor && info.size() >= 8 * 1024 * 1024 && info.suffix().compare("txt", Qt::CaseInsensitive) == 0)) {
         auto buffer = std::make_shared<LargeTextBuffer>();
         TextEncoding::Format format;
         if (!buffer->load(path, format, error, encoding)) return false;

@@ -224,29 +224,52 @@ bool FindReplaceDialog::collect() {
     }
     remember(query_);
     saveHistory();
-    const auto text = large_ ? large_->buffer().text(0, large_->buffer().size()) : document_->toPlainText();
-    const int start = selectionOnly_->isChecked() ? (large_ ? scopeStart_ : scope_.selectionStart()) : 0;
-    const auto end = selectionOnly_->isChecked() ? (large_ ? scopeEnd_ : scope_.selectionEnd()) : text.size();
     const auto settings = options();
-    // Keep PCRE's Unicode folding and word boundary semantics for non-ASCII searches.
+    const bool chunked = large_ && settings.mode == TextSearch::Mode::Normal;
+    const auto text = chunked ? QString() : large_ ? large_->buffer().text(0, large_->buffer().size()) : document_->toPlainText();
+    const qsizetype size = chunked ? large_->buffer().size() : text.size();
+    qsizetype start = selectionOnly_->isChecked() ? (large_ ? scopeStart_ : scope_.selectionStart()) : 0;
+    const auto end = selectionOnly_->isChecked() ? (large_ ? scopeEnd_ : scope_.selectionEnd()) : size;
     const auto ascii = [](QChar c) { return c.unicode() < 128; };
-    if (settings.mode == TextSearch::Mode::Normal && !settings.wholeWord &&
-        (settings.caseSensitive || (std::all_of(query.cbegin(), query.cend(), ascii) && std::all_of(text.cbegin(), text.cend(), ascii)))) {
-        const auto cs = settings.caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
-        qsizetype offset = start;
-        while ((offset = text.indexOf(query, offset, cs)) >= 0 && offset + query.size() <= end) {
-            matches_.append({static_cast<int>(offset), static_cast<int>(offset + query.size()), std::nullopt});
-            offset += query.size();
+    const bool plain = settings.mode == TextSearch::Mode::Normal && !settings.wholeWord;
+    const auto cs = settings.caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
+    do {
+        // Own matches starting in this chunk. Include context for word boundaries
+        // and a literal crossing the right edge, keeping surrogate pairs intact.
+        const auto limit = chunked ? qMin(end, start + 1024 * 1024) : end;
+        qsizetype base = chunked ? qMax<qsizetype>(0, start - 2) : 0;
+        const auto stop = chunked ? qMin(size, limit + query.size() + 2) : size;
+        auto part = chunked ? large_->buffer().text(base, stop - base) : text;
+        if (part.size() != stop - base) {
+            matches_.clear();
+            status_->setText(large_->buffer().errorString());
+            return false;
         }
-    } else {
-        auto iterator = regex.globalMatch(text, start);
-        while (iterator.hasNext()) {
-            const auto match = iterator.next();
-            if (match.capturedStart() > end) break;
-            if (match.capturedEnd() <= end)
-                matches_.append({static_cast<int>(match.capturedStart()), static_cast<int>(match.capturedEnd()), match});
+        if (base && part.front().isLowSurrogate()) {
+            part.remove(0, 1);
+            ++base;
         }
-    }
+        if (stop < size && part.back().isHighSurrogate()) part.chop(1);
+        qsizetype offset = start - base;
+        if (chunked && offset < part.size() && part.at(offset).isLowSurrogate()) ++offset;
+        // Keep PCRE's Unicode folding and word boundary semantics for non-ASCII searches.
+        if (plain && (settings.caseSensitive || (std::all_of(query.cbegin(), query.cend(), ascii) && std::all_of(part.cbegin(), part.cend(), ascii)))) {
+            while ((offset = part.indexOf(query, offset, cs)) >= 0 && base + offset < limit && base + offset + query.size() <= end) {
+                matches_.append({static_cast<int>(base + offset), static_cast<int>(base + offset + query.size()), std::nullopt});
+                offset += query.size();
+            }
+        } else {
+            auto iterator = regex.globalMatch(part, offset);
+            while (iterator.hasNext()) {
+                const auto match = iterator.next();
+                if (base + match.capturedStart() > limit || (chunked && base + match.capturedStart() == limit)) break;
+                if (base + match.capturedEnd() <= end)
+                    matches_.append({static_cast<int>(base + match.capturedStart()), static_cast<int>(base + match.capturedEnd()),
+                                     chunked ? std::nullopt : std::optional(match)});
+            }
+        }
+        start = matches_.isEmpty() ? limit : qMax<qsizetype>(limit, matches_.last().end);
+    } while (start < end);
     matchesValid_ = true;
     return true;
 }
