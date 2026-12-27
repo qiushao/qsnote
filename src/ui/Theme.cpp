@@ -171,6 +171,15 @@ QHash<QString, QString> buildTokens(const QString &resolved) {
     return tokens;
 }
 
+const QHash<QString, QString> &themeTokens(const QString &resolved) {
+    static const auto light = buildTokens(QStringLiteral("light"));
+    static const auto dark = buildTokens(QStringLiteral("dark"));
+    static const auto warm = buildTokens(QStringLiteral("warm"));
+    if (resolved == QLatin1String("dark")) return dark;
+    if (resolved == QLatin1String("warm")) return warm;
+    return light;
+}
+
 class ThemedSvgIconEngine final : public QIconEngine {
 public:
     ThemedSvgIconEngine(QByteArray svgTemplate, QString colorToken)
@@ -259,7 +268,9 @@ private:
 }// namespace
 
 QString mode() {
-    return normalizeMode(QSettings().value("Appearance/mode", "system").toString());
+    // Reuse the settings handle, but observe changes made by the settings dialog.
+    thread_local const QSettings settings;
+    return normalizeMode(settings.value("Appearance/mode", "system").toString());
 }
 
 bool isDark() {
@@ -271,7 +282,7 @@ QColor accentColor() {
 }
 
 QColor color(const QString &token) {
-    return {buildTokens(resolvedMode()).value("@" + token)};
+    return {themeTokens(resolvedMode()).value("@" + token)};
 }
 
 QIcon icon(const QString &name) {
@@ -298,7 +309,7 @@ void addLeadingIcon(QLineEdit *edit, const QString &name) {
 
 QString process(const QString &stylesheet) {
     const QString resolved = resolvedMode();
-    const auto tokens = buildTokens(resolved);
+    const auto &tokens = themeTokens(resolved);
     auto keys = tokens.keys();
     std::sort(keys.begin(), keys.end(), [](const QString &a, const QString &b) { return a.length() > b.length(); });
     QString result = stylesheet;
