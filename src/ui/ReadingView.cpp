@@ -2524,7 +2524,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                     break;
                 }
             }
-            const QString plain = stripHtmlToPlainText(rawTag);
+            const QString plain = stripHtmlToPlainText(node.text);
             if (!plain.isEmpty()) cursor.insertText(plain, format);
             break;
         }

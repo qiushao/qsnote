@@ -678,6 +678,12 @@ ParsedArticle parseArticleMarkdown(const QString &source) {
         }
         case CMARK_NODE_HTML_BLOCK:
         case CMARK_NODE_HTML_INLINE:
+            // HTML parsers treat CDATA outside foreign elements as a comment.
+            // Preserve its literal text without interpreting embedded markup.
+            if (item.text.startsWith("<![CDATA[")) {
+                const auto end = item.text.indexOf("]]>", 9);
+                if (end >= 0) item.text = item.text.mid(9, end - 9).toHtmlEscaped() + item.text.mid(end + 3);
+            }
             if (item.text.trimmed() == "<!-- more -->") {
                 article.markers.append(index);
                 if (article.excerptEnd < 0 && cmark_node_parent(node) == root) article.excerptEnd = index;
