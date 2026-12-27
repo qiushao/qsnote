@@ -1366,14 +1366,16 @@ void EditorWorkspace::setViewMode(ViewMode mode) {
     if (showsPreview && !preview_) createPreview();
     if (preview_) preview_->setVisible(showsPreview);
     pages_->setCurrentIndex(1);
+    if (mode == ViewMode::Split && oldMode != ViewMode::Split) {
+        // Include the newly visible splitter handle before laying out the preview.
+        editorSplitter_->refresh();
+        editorSplitter_->setSizes({editorSplitter_->width() / 2, editorSplitter_->width() / 2});
+    }
     if (showsPreview) {
         preview_->setMarkdown(note->content, note->id, noteDirectory(note->id), pyplotRoot(note->id));
         syncPreviewHeadings(activeEditorId_);
     } else {
         previewTimer_->stop();
-    }
-    if (mode == ViewMode::Split && oldMode != ViewMode::Split) {
-        editorSplitter_->setSizes({editorSplitter_->width() / 2, editorSplitter_->width() / 2});
     }
     if (modeChanged) {
         editorSessions_[activeEditorId_].previewLine = line;
