@@ -38,12 +38,15 @@ private:
         }
     };
     void updateSymbols();
+    void applyPendingFormats();
     using Spans = QHash<int, QVector<Span>>;
     static Spans parseSymbols(const TSTree *tree, const TSQuery *query, bool dark);
     static QColor colorFor(const QByteArray &capture, bool dark);
 
     bool dark_;
     QTimer timer_;
+    QTimer formatTimer_;
+    QVector<int> pendingLines_;
     Spans spans_;
     struct Analysis {
         Spans spans;

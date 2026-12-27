@@ -5,6 +5,7 @@
 #include <Definition>
 #include <Format>
 #include <QDebug>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QTextBlock>
 #include <QTextDocument>
@@ -55,27 +56,31 @@ SourceHighlighter::SourceHighlighter(QTextDocument *document, const QString &fil
         spans_ = std::move(analysis.spans);
         outline_ = std::move(analysis.outline);
         const int count = document->blockCount();
-        if (!blockCount_ || (firstDirty_ == 0 && lastDirty_ >= count - 1)) {
-            rehighlight();
-        } else {
-            // The lexical highlighter already followed state changes during editing.
-            // Reapply semantic formatting only where edits or query captures changed.
-            for (int line = 0; line < count; ++line) {
-                if ((line >= firstDirty_ && line <= lastDirty_) || previous.value(line) != spans_.value(line)) {
-                    rehighlightBlock(document->findBlockByNumber(line));
-                }
-            }
+        // Apply from the top down to preserve lexical state across lines.
+        for (int line = count - 1; line >= 0; --line) {
+            if (!blockCount_ || (line >= firstDirty_ && line <= lastDirty_) || previous.value(line) != spans_.value(line))
+                pendingLines_.append(line);
         }
         blockCount_ = count;
         firstDirty_ = count;
         lastDirty_ = -1;
+        applyPendingFormats();
         emit outlineReady();
     });
+    formatTimer_.setSingleShot(true);
+    connect(&formatTimer_, &QTimer::timeout, this, &SourceHighlighter::applyPendingFormats);
     timer_.setSingleShot(true);
     timer_.setInterval(100);
     connect(&timer_, &QTimer::timeout, this, &SourceHighlighter::updateSymbols);
     connect(document, &QTextDocument::contentsChange, this, [this, document](int position, int removed, int added) {
         if (removed == 0 && added == 0) return;
+        if (!pendingLines_.isEmpty()) {
+            // Queued block numbers can shift. Include unfinished lines in the next parse.
+            firstDirty_ = qMin(firstDirty_, pendingLines_.last());
+            lastDirty_ = document->blockCount() - 1;
+            pendingLines_.clear();
+            formatTimer_.stop();
+        }
         const int first = document->findBlock(position).blockNumber();
         firstDirty_ = qMin(firstDirty_, qMax(0, first));
         const int last = document->findBlock(position + added).blockNumber();
@@ -87,10 +92,24 @@ SourceHighlighter::SourceHighlighter(QTextDocument *document, const QString &fil
     timer_.start();
 }
 
+void SourceHighlighter::applyPendingFormats() {
+    QElapsedTimer slice;
+    slice.start();
+    while (!pendingLines_.isEmpty()) {
+        rehighlightBlock(document()->findBlockByNumber(pendingLines_.takeLast()));
+        if (slice.hasExpired(6)) {
+            formatTimer_.start(1);
+            break;
+        }
+    }
+}
+
 void SourceHighlighter::setDark(bool dark) {
     if (dark_ == dark || !document()) return;
     dark_ = dark;
     setTheme(CodeSyntaxHighlighter::repository().defaultTheme(dark ? KSyntaxHighlighting::Repository::DarkTheme : KSyntaxHighlighting::Repository::LightTheme));
+    formatTimer_.stop();
+    pendingLines_.clear();
     spans_.clear();
     if (tree_) {
         blockCount_ = 0;
@@ -146,6 +165,9 @@ SourceHighlighter::Spans SourceHighlighter::parseSymbols(const TSTree *tree, con
 }
 
 void SourceHighlighter::highlightBlock(const QString &text) {
+    // For large sources, color the first screen immediately and combine the
+    // remaining lexical work with the first semantic pass.
+    if (tree_ && !blockCount_ && document()->blockCount() > 1000 && currentBlock().blockNumber() >= 128) return;
     if (definition().isValid()) KSyntaxHighlighting::SyntaxHighlighter::highlightBlock(text);
     const auto spans = spans_.constFind(currentBlock().blockNumber());
     if (spans == spans_.cend()) return;
