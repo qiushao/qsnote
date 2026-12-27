@@ -1,5 +1,6 @@
 #include "ui/MarkdownEditor.h"
 #include <QAbstractTextDocumentLayout>
+#include <QClipboard>
 #include <QScrollBar>
 #include <QTextDocumentFragment>
 #include <QtTest>
@@ -232,6 +233,98 @@ private slots:
         QTRY_VERIFY(width() > image.width() + 4);
         edit->moveCursor(QTextCursor::Start);
         QTRY_COMPARE(width(), image.width() + 4);
+    }
+
+    static void editingAndModes() {
+        MarkdownEditor editor;
+        showEditor(editor);
+        auto *edit = editor.getTextEdit();
+        const QString paragraph = "**中文** &amp; [链接](https://example.org/long/path)\n";
+        const QString source = "开始\n\n" + paragraph + "\n结束";
+        editor.setText(source);
+        const int start = static_cast<int>(source.indexOf("**"));
+        const auto width = [=] { return caret(edit, start + 2).x() - caret(edit, start).x(); };
+        QTRY_COMPARE(width(), 0);
+        for (bool split: {false, true}) {
+            editor.setViewModes(split, false);
+            QTRY_VERIFY(width() > 0);
+            QCOMPARE(editor.getText(), source);
+        }
+        editor.setViewModes(false, true);
+        QTRY_COMPARE(width(), 0);
+        QVERIFY(!editor.document()->isUndoAvailable());
+        QVERIFY(!editor.document()->isModified());
+
+        const auto match = editor.document()->find("amp");
+        QCOMPARE(match.selectedText(), QString("amp"));
+        const QColor color("#f809a1");
+        QTextCharFormat format;
+        format.setBackground(color);
+        edit->setExtraSelections({{match, format}});
+        const auto rect = caret(edit, match.selectionStart() - 1).united(caret(edit, match.selectionEnd() + 1));
+        const auto rendered = edit->viewport()->grab(rect).toImage();
+        bool highlighted = false;
+        for (int y = 0; y < rendered.height(); ++y) {
+            for (int x = 0; x < rendered.width(); ++x) {
+                highlighted |= rendered.pixelColor(x, y) == color;
+            }
+        }
+        QVERIFY(highlighted);
+        edit->setExtraSelections({});
+
+        QTextCursor selection(editor.document());
+        selection.setPosition(start);
+        selection.setPosition(start + static_cast<int>(paragraph.size()), QTextCursor::KeepAnchor);
+        edit->setTextCursor(selection);
+        QTRY_COMPARE(width(), 0);
+        auto *clipboard = QApplication::clipboard();
+        auto *saved = new QMimeData;
+        if (const auto *mime = clipboard->mimeData()) {
+            for (const auto &type: mime->formats()) saved->setData(type, mime->data(type));
+        }
+        const auto restore = qScopeGuard([=] { clipboard->setMimeData(saved); });
+        QTest::keyClick(edit, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(clipboard->text(), paragraph);
+        QTest::keyClick(edit, Qt::Key_X, Qt::ControlModifier);
+        QCOMPARE(clipboard->text(), paragraph);
+        QCOMPARE(editor.getText(), QString(source).remove(paragraph));
+        QTest::keyClick(edit, Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(editor.getText(), source);
+        edit->undo();
+        QCOMPARE(editor.getText(), QString(source).remove(paragraph));
+        edit->redo();
+        QCOMPARE(editor.getText(), source);
+        QTRY_COMPARE(width(), 0);
+    }
+
+    static void composition() {
+        MarkdownEditor editor;
+        showEditor(editor);
+        auto *edit = editor.getTextEdit();
+        const QString source = "开始\n\n**中文** &amp; 尾部";
+        editor.setText(source);
+        const int start = static_cast<int>(source.indexOf("**"));
+        QTRY_COMPARE(caret(edit, start).x(), caret(edit, start + 2).x());
+        QTextCursor cursor(editor.document());
+        cursor.setPosition(start + 3);
+        edit->setTextCursor(cursor);
+        QTRY_VERIFY(caret(edit, start).x() < caret(edit, start + 2).x());
+        QInputMethodEvent preedit("拼音", {});
+        QApplication::sendEvent(edit, &preedit);
+        QCOMPARE(cursor.block().layout()->preeditAreaText(), QString("拼音"));
+        QCOMPARE(editor.getText(), source);
+        QInputMethodQueryEvent query(Qt::ImCursorRectangle);
+        QApplication::sendEvent(edit, &query);
+        QCOMPARE(query.value(Qt::ImCursorRectangle).toRect(), edit->cursorRect());
+        QInputMethodEvent commit;
+        commit.setCommitString("拼音");
+        QApplication::sendEvent(edit, &commit);
+        QCOMPARE(editor.getText(), QString(source).insert(start + 3, "拼音"));
+        QVERIFY(cursor.block().layout()->preeditAreaText().isEmpty());
+        edit->undo();
+        edit->moveCursor(QTextCursor::Start);
+        QTRY_COMPARE(caret(edit, start).x(), caret(edit, start + 2).x());
+        QCOMPARE(editor.getText(), source);
     }
 
     static void longDocument() {

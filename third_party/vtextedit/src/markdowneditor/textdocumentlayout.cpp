@@ -1611,10 +1611,10 @@ int TextDocumentLayout::hitTest(const QPointF &p_point, Qt::HitTestAccuracy p_ac
       if (marker.m_rect.contains(pos) &&
           layout->lineForTextPosition(marker.m_hiddenStart).lineNumber() == p_line) {
         if (p_accuracy == Qt::FuzzyHit) {
-          const auto direction = marker.m_layout ? marker.m_layout->textOption().textDirection()
-                                                 : block.textDirection();
+          const auto line = layout->lineAt(p_line);
+          const bool rtl = line.cursorToX(marker.m_hiddenStart) > line.cursorToX(marker.m_hiddenEnd);
           const qreal dx = pos.x() - marker.m_rect.center().x();
-          if (direction == Qt::RightToLeft ? dx < 0 : dx > 0) {
+          if (rtl ? dx < 0 : dx > 0) {
             return block.position() + marker.m_hiddenEnd;
           }
         }

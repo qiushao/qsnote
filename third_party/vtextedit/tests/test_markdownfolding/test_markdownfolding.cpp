@@ -1694,6 +1694,15 @@ void TestMarkdownFolding::testConcealPositionMap() {
   QCOMPARE(mixed->hitTest(point - QPointF(1, 0), Qt::FuzzyHit), 8);
   mixed->setConcealCursorPosition(7);
   QVERIFY(BlockLayoutData::get(block)->m_positions.isEmpty());
+
+  QTextDocument link(QStringLiteral("abc אבגדהוזחטיכל tail"));
+  auto *linkLayout = makeConcealLayout(link, resources, device);
+  QVERIFY(linkLayout->conceal(link.firstBlock(), 4, 16));
+  const auto right = concealCursorPoint(linkLayout, link.firstBlock(), 7);
+  const auto left = concealCursorPoint(linkLayout, link.firstBlock(), 13);
+  QVERIFY(right.x() > left.x());
+  QCOMPARE(linkLayout->hitTest(right - QPointF(1, 0), Qt::FuzzyHit), 7);
+  QCOMPARE(linkLayout->hitTest(left + QPointF(1, 0), Qt::FuzzyHit), 13);
 }
 
 void TestMarkdownFolding::testConcealLayout() {
