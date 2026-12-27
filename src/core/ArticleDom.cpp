@@ -125,30 +125,13 @@ QDomElement tryOpenSanitizedInlineTag(const QDomElement &parent, const QString &
 void appendSanitizedHtml(const QDomElement &parent, const QString &rawHtml) {
     const auto &allowedTags = allowedHtmlTags();
 
-    const QByteArray wrapped = QByteArray("<div>") + rawHtml.toUtf8() + QByteArray("</div>");
-    GumboOutput *output = gumbo_parse_with_options(&kGumboDefaultOptions, wrapped.constData(), static_cast<size_t>(wrapped.size()));
+    // A literal wrapper can be closed by an unmatched end tag in the input.
+    auto options = kGumboDefaultOptions;
+    options.fragment_context = GUMBO_TAG_DIV;
+    const auto bytes = rawHtml.toUtf8();
+    auto *output = gumbo_parse_with_options(&options, bytes.constData(), static_cast<size_t>(bytes.size()));
     if (!output || !output->root) {
-        if (output) gumbo_destroy_output(&kGumboDefaultOptions, output);
-        return;
-    }
-
-    // Locate the wrapper <div> inside <html><body><div>...</div></body></html>
-    const GumboNode *wrapper = nullptr;
-    QList<const GumboNode *> findStack{output->root};
-    while (!findStack.isEmpty()) {
-        const GumboNode *n = findStack.takeLast();
-        if (!n || n->type != GUMBO_NODE_ELEMENT) continue;
-        if (n->v.element.tag == GUMBO_TAG_DIV) {
-            wrapper = n;
-            break;
-        }
-        const auto &kids = n->v.element.children;
-        for (unsigned int i = kids.length; i > 0; --i) {
-            findStack.append(static_cast<const GumboNode *>(kids.data[i - 1]));
-        }
-    }
-    if (!wrapper) {
-        gumbo_destroy_output(&kGumboDefaultOptions, output);
+        if (output) gumbo_destroy_output(&options, output);
         return;
     }
 
@@ -157,7 +140,7 @@ void appendSanitizedHtml(const QDomElement &parent, const QString &rawHtml) {
         QDomElement domParent;
     };
     QList<Frame> stack;
-    const auto &topKids = wrapper->v.element.children;
+    const auto &topKids = output->root->v.element.children;
     for (unsigned int i = topKids.length; i > 0; --i) {
         stack.append({static_cast<const GumboNode *>(topKids.data[i - 1]), parent});
     }
@@ -186,7 +169,7 @@ void appendSanitizedHtml(const QDomElement &parent, const QString &rawHtml) {
             stack.append({static_cast<const GumboNode *>(kids.data[i - 1]), targetParent});
         }
     }
-    gumbo_destroy_output(&kGumboDefaultOptions, output);
+    gumbo_destroy_output(&options, output);
 }
 
 void codeBlock(QDomElement parent, const ArticleNode &node, const QString &languageOverride = {}) {
