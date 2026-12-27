@@ -58,7 +58,8 @@ enum InlineMathProperty {
     InlineMathSvgData,
     InlineMathSize,
     InlineMathDescent,
-    InlineMathTex
+    InlineMathTex,
+    InlineImageSize
 };
 constexpr int inlineMathObjectType = QTextFormat::UserObject + 1;
 
@@ -957,6 +958,7 @@ void ReadingView::paintEvent(QPaintEvent *event) {
         startBlock = document()->findBlockByNumber(qMax(0, lo - 1));
     }
     int lastPaintedQuoteGroup = -1;
+    int lastPaintedTableRow = -1;
     for (auto block = startBlock; block.isValid(); block = block.next()) {
         if (!block.isVisible()) continue;
         const auto style = block.blockFormat();
@@ -985,9 +987,8 @@ void ReadingView::paintEvent(QPaintEvent *event) {
             painter.restore();
         }
         if (style.hasProperty(TableGrid)) {
-            const bool prevTable = block.previous().isValid() && block.previous().blockFormat().hasProperty(TableGrid)
-                && !style.boolProperty(TableHeader);
-            if (!prevTable) {
+            // A tall image row can still be visible after its header has scrolled out.
+            if (block.blockNumber() > lastPaintedTableRow) {
                 const auto grid = style.property(TableGrid).toList();
                 const auto tableW = grid.last().toDouble();
                 const bool dark = Theme::isDark();
@@ -999,9 +1000,10 @@ void ReadingView::paintEvent(QPaintEvent *event) {
                 qreal tableBottom = rect.y() + height;
                 for (auto nb = block.next(); nb.isValid(); nb = nb.next()) {
                     const auto nf = nb.blockFormat();
-                    if (!nf.hasProperty(TableGrid) || nf.boolProperty(TableHeader)) break;
+                    if (!nf.hasProperty(TableGrid) || nf.intProperty(TableRowIndex) == 0) break;
                     const auto nRect = document()->documentLayout()->blockBoundingRect(nb);
                     const qreal nH = nb.layout()->lineCount() * nf.lineHeight();
+                    lastPaintedTableRow = nb.blockNumber();
                     rowSpans.append({nRect.y(), nH});
                     tableBottom = nRect.y() + nH;
                 }
@@ -1015,13 +1017,14 @@ void ReadingView::paintEvent(QPaintEvent *event) {
                 painter.fillRect(tableRect, QColor(dark ? "#161b22" : "#ffffff"));
                 for (int ri = 0; ri < rowSpans.size(); ++ri) {
                     const auto [ry, rh] = rowSpans.at(ri);
-                    if (ri == 0 && style.boolProperty(TableHeader)) {
+                    const int row = style.intProperty(TableRowIndex) + ri;
+                    if (row == 0) {
                         painter.fillRect(QRectF(tableRect.left(), ry, tableW, rh), headerBg);
-                    } else if (ri % 2 == 0) {
+                    } else if (row % 2 == 0) {
                         painter.fillRect(QRectF(tableRect.left(), ry, tableW, rh), zebraBg);
                     }
                     if (ri > 0) {
-                        painter.setPen(QPen(ri == 1 ? rule.darker(dark ? 85 : 108) : rule, ri == 1 ? 1.2 : 0.9));
+                        painter.setPen(QPen(row == 1 ? rule.darker(dark ? 85 : 108) : rule, row == 1 ? 1.2 : 0.9));
                         painter.drawLine(QPointF(tableRect.left(), ry), QPointF(tableRect.right(), ry));
                     }
                 }
@@ -1382,13 +1385,20 @@ void ReadingView::paintEvent(QPaintEvent *event) {
 }
 
 // One selectable block per row preserves WebEngine's plain-text column and row separators.
-static void layoutTable(const QTextBlock &first, const ParsedArticle &article, const ArticleNode &table) {
+static void layoutTable(const QTextBlock &first, const ParsedArticle &article, const ArticleNode &table, qreal available) {
     const auto &markers = article.nodes.at(table.children.at(1)).children;
+    struct Cell {
+        qreal text = 0;
+        qreal imageWidth = 0;
+        QList<QTextFragment> images;
+    };
     QList<qreal> widths(markers.size(), 0);
-    QList<QList<qreal>> rows;
+    QList<qreal> minimums(markers.size(), 0);
+    QList<QList<Cell>> rows;
+    bool hasImages = false;
     auto block = first;
     for (int i = 0; i < table.children.size() - 1 && block.isValid(); ++i, block = block.next()) {
-        QList<qreal> row(markers.size(), 0);
+        QList<Cell> row(markers.size());
         int column = 0;
         for (auto it = block.begin(); !it.atEnd(); ++it) {
             const auto fragment = it.fragment();
@@ -1398,21 +1408,58 @@ static void layoutTable(const QTextBlock &first, const ParsedArticle &article, c
             for (int j = 0; j < parts.size(); ++j) {
                 if (j) ++column;
                 if (column >= markers.size()) break;
-                row[column] += fmt.objectType() == inlineMathObjectType
-                    ? fmt.property(InlineMathSize).toSizeF().width() * static_cast<qreal>(parts.at(j).size())
-                    : metrics.horizontalAdvance(parts.at(j));
-                widths[column] = qMax(widths[column], row[column]);
+                auto &cell = row[column];
+                if (fmt.hasProperty(InlineImageSize)) {
+                    const auto size = fmt.property(InlineImageSize).toSizeF();
+                    hasImages = true;
+                    cell.images.append(fragment);
+                    cell.imageWidth += size.width() * fragment.length();
+                } else if (fmt.objectType() == inlineMathObjectType) {
+                    cell.text += fmt.property(InlineMathSize).toSizeF().width() * static_cast<qreal>(parts.at(j).size());
+                } else cell.text += metrics.horizontalAdvance(parts.at(j));
+                minimums[column] = qMax(minimums[column], cell.text + qMin(cell.imageWidth, 16.));
+                widths[column] = qMax(widths[column], cell.text + cell.imageWidth);
             }
         }
         rows.append(row);
+    }
+    // Reserve text and a small image fallback before distributing the spare width.
+    qreal textScale = 1;
+    if (hasImages) {
+        const qreal budget = qMax(1., available - 25 * static_cast<qreal>(widths.size()));
+        qreal minimum = 0;
+        qreal preferred = 0;
+        for (int j = 0; j < widths.size(); ++j) {
+            minimum += minimums.at(j);
+            preferred += widths.at(j);
+        }
+        if (preferred > budget) {
+            qreal extra = 0;
+            for (int j = 0; j < widths.size(); ++j) {
+                widths[j] = qMax(0., widths.at(j) * budget / preferred - minimums.at(j));
+                extra += widths.at(j);
+            }
+            if (minimum > budget) textScale = budget / minimum;
+            const auto share = extra > 0 ? qMax(0., budget - minimum) / extra : 0.;
+            for (int j = 0; j < widths.size(); ++j) widths[j] = minimums.at(j) * textScale + widths.at(j) * share;
+        }
     }
     QVariantList grid{0};
     for (auto width : widths) grid.append(grid.last().toDouble() + width + 25);
     block = first;
     for (int i = 0; i < rows.size() && block.isValid(); ++i, block = block.next()) {
         auto style = block.blockFormat();
+        qreal height = style.lineHeight();
+        if (textScale < 1) {
+            QTextCharFormat smaller;
+            const auto fontSize = first.document()->defaultFont().pixelSize();
+            smaller.setProperty(QTextFormat::FontPixelSize, qMin(fontSize, qMax(11, qFloor(fontSize * textScale))));
+            QTextCursor cursor(block);
+            cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+            cursor.mergeCharFormat(smaller);
+        }
         style.setProperty(TableGrid, grid);
-        style.setProperty(TableHeader, i == 0);
+        style.setProperty(TableRowIndex, i);
         QList<QTextOption::Tab> tabs;
         for (int j = 0; j < markers.size(); ++j) {
             const auto marker = article.nodes.at(markers.at(j)).text.trimmed();
@@ -1420,10 +1467,26 @@ static void layoutTable(const QTextBlock &first, const ParsedArticle &article, c
             const bool right = marker.endsWith(':');
             const bool centered = (left && right) || (!left && !right && i == 0);
             const auto align = centered ? .5 : (right ? 1. : 0.);
-            const auto x = grid.at(j).toDouble() + 13 + align * (widths[j] - rows[i][j]);
+            const auto &cell = rows.at(i).at(j);
+            const auto space = qMax(0., widths.at(j) - cell.text * textScale);
+            const auto scale = cell.imageWidth > 0 ? qMin(1., space / cell.imageWidth) : 1.;
+            for (const auto &image : cell.images) {
+                auto fmt = image.charFormat();
+                const auto size = fmt.property(InlineImageSize).toSizeF() * scale;
+                height = qMax(height, size.height() + 13);
+                fmt.setProperty(InlineMathSize, size);
+                fmt.setVerticalAlignment(QTextCharFormat::AlignMiddle);
+                fmt.setProperty(InlineMathDescent, -QFontMetricsF(fmt.font()).xHeight() / 2);
+                QTextCursor cursor(block);
+                cursor.setPosition(image.position());
+                cursor.setPosition(image.position() + image.length(), QTextCursor::KeepAnchor);
+                cursor.setCharFormat(fmt);
+            }
+            const auto x = grid.at(j).toDouble() + 13 + align * (space - cell.imageWidth * scale);
             if (!j) style.setLeftMargin(x);
             else tabs.append(QTextOption::Tab(x - style.leftMargin(), QTextOption::LeftTab));
         }
+        style.setLineHeight(height, QTextBlockFormat::FixedHeight);
         style.setTabPositions(tabs);
         QTextCursor(block).setBlockFormat(style);
     }
@@ -2408,6 +2471,12 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 objFmt.setProperty(InlineMathSize, QSizeF(w, h));
                 objFmt.setProperty(InlineMathDescent, 2.0);
                 objFmt.setProperty(InlineMathTex, imageInfo.label);
+                if (!tables.isEmpty()) {
+                    const auto width = imageInfo.width.toDouble();
+                    const auto height = imageInfo.height.toDouble();
+                    const auto preferred = width > 0 ? width : (height > 0 ? height * ratio : natural.width());
+                    objFmt.setProperty(InlineImageSize, QSizeF(preferred, height > 0 ? height : preferred / ratio));
+                }
                 cursor.insertText(QString(QChar::ObjectReplacementCharacter), objFmt);
                 while (!article.nodes.at(i).children.isEmpty()) i = article.nodes.at(i).children.last();
                 break;
@@ -2675,7 +2744,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
             }
         }
     }
-    for (auto it = tables.cbegin(); it != tables.cend(); ++it) layoutTable(it.value(), article, article.nodes.at(it.key()));
+    for (auto it = tables.cbegin(); it != tables.cend(); ++it) layoutTable(it.value(), article, article.nodes.at(it.key()), state.viewportWidth - 2 * state.padding);
     info.blockCount = (baseCharPos < 0) ? 0 : (cursor.blockNumber() - startDocBlock + 1);
     info.endMargin = state.previousMargin;
     info.endHeading = state.previousHeading;
@@ -2722,6 +2791,11 @@ static qreal positionLines(const QTextBlock &block, bool folding) {
                 if (localPos < lineStart || localPos >= lineEnd) continue;
                 const auto sz = frag.charFormat().property(InlineMathSize).toSizeF();
                 const qreal desc = frag.charFormat().doubleProperty(InlineMathDescent);
+                if (frag.charFormat().hasProperty(InlineImageSize) && block.blockFormat().hasProperty(TableGrid)) {
+                    above = height / 2 - desc;
+                    below = height - above;
+                    break;
+                }
                 above = qMax(above, sz.height() - desc + 2.0);
                 below = qMax(below, desc + 2.0);
             }

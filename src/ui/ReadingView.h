@@ -44,7 +44,7 @@ enum BlockProperty {
     DiagramBaseline,
     RawCodeStart,
     TableGrid,
-    TableHeader,
+    TableRowIndex,
     CodeLanguage,
     CodeText,
     CodeLastLineOffset,
