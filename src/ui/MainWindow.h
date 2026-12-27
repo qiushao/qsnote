@@ -5,6 +5,7 @@
 #include <QMainWindow>
 #include <QPointer>
 #include <QHash>
+#include <QFutureWatcher>
 #include <QSet>
 #include <QStringList>
 
@@ -90,6 +91,9 @@ private:
     QComboBox *groupBy_ = nullptr;
     TodoWorkspace *todoWorkspace_ = nullptr;
     QLineEdit *search_ = nullptr;
+    QTimer *searchTimer_ = nullptr;
+    QFutureWatcher<QHash<QString, QString>> searchWatcher_;
+    QHash<QString, QString> searchSnippets_;
     QTreeWidget *tree_ = nullptr;
     QFileSystemWatcher *fileWatcher_ = nullptr;
     QSet<QString> changedDirectories_;

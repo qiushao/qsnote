@@ -35,7 +35,8 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
-#include <QElapsedTimer>
+#include <QtConcurrentRun>
+#include <QStringDecoder>
 #include <QFileDialog>
 #include <QFileIconProvider>
 #include <QFileInfo>
@@ -80,6 +81,70 @@
 #include <functional>
 
 namespace {
+QString searchSnippet(const Note &note, const QString &query) {
+    qsizetype hit = -1;
+    if (note.largeText) {
+        constexpr qsizetype chunk = 1024 * 1024;
+        for (qsizetype pos = 0; pos < note.largeText->size(); pos += chunk) {
+            const auto part = note.largeText->text(pos, qMin(chunk + query.size() - 1, note.largeText->size() - pos));
+            const auto offset = part.indexOf(query, 0, Qt::CaseInsensitive);
+            if (offset < 0) continue;
+            hit = pos + offset;
+            break;
+        }
+    } else hit = note.content.indexOf(query, 0, Qt::CaseInsensitive);
+    if (hit < 0 && !note.title.contains(query, Qt::CaseInsensitive)) return {};
+    const auto start = qMax<qsizetype>(0, hit - 20);
+    auto snippet = note.largeText ? note.largeText->text(start, qMin<qsizetype>(90, note.largeText->size() - start))
+                                  : note.content.mid(start, 90);
+    return snippet.replace('\n', ' ');
+}
+
+// Scan large UTF-8 files without creating the editor's temporary snapshot.
+// Fall back to the normal decoder for other encodings and file types.
+QString searchFile(const QString &path, const QString &query, const QPromise<QHash<QString, QString>> &promise) {
+    const QFileInfo info(path);
+    const auto ext = info.suffix().toLower();
+    Note note;
+    note.title = info.fileName();
+    QFile file(path);
+    constexpr qsizetype chunk = 1024 * 1024;
+    if ((ext == "txt" || ext == "md" || ext == "markdown") && info.size() > chunk &&
+        !info.isSymLink() && info.isFile() && file.open(QIODevice::ReadOnly)) {
+        QStringDecoder decoder(QStringConverter::Utf8);
+        QString snippet;
+        QString titleSnippet;
+        bool pendingCR = false;
+        while (!file.atEnd()) {
+            if (promise.isCanceled()) return {};
+            const auto bytes = file.read(chunk);
+            if (bytes.isEmpty()) break;
+            QString part = decoder(bytes);
+            if (file.atEnd()) {
+                part += decoder(QByteArrayView(" ", 1));
+                part.chop(1);
+            }
+            if (decoder.hasError() || part.contains(QChar::Null)) break;
+            if (snippet.isEmpty()) {
+                if (pendingCR) part.prepend('\r');
+                pendingCR = !file.atEnd() && part.endsWith('\r');
+                if (pendingCR) part.chop(1);
+                if (part.contains('\r')) part.replace("\r\n", "\n").replace('\r', '\n');
+                note.content += part;
+                const auto hit = note.content.indexOf(query, 0, Qt::CaseInsensitive);
+                if (hit >= 0 && (file.atEnd() || hit + 90 <= note.content.size()))
+                    snippet = note.content.mid(qMax<qsizetype>(0, hit - 20), 90).replace('\n', ' ');
+                if (titleSnippet.isEmpty() && note.title.contains(query, Qt::CaseInsensitive))
+                    titleSnippet = note.content.left(90).replace('\n', ' ');
+                note.content = note.content.right(query.size() + 110);
+            }
+            if (file.atEnd()) return snippet.isEmpty() ? titleSnippet : snippet;
+        }
+    }
+    QString error;
+    return NotebookStore::readFile(note, path, &error, {}, true) ? searchSnippet(note, query) : QString();
+}
+
 #ifndef Q_OS_MACOS
 // Keep the editor and WebEngine at a fixed size while the scene graph scales one texture.
 class WindowSnapshot : public QQuickItem {
@@ -641,31 +706,41 @@ void MainWindow::buildUi() {
         search_->clear();
         refreshNotebooks();
     });
-    auto *searchTimer = new QTimer(this);
-    searchTimer->setSingleShot(true);
-    connect(search_, &QLineEdit::textChanged, searchTimer, [searchTimer] { searchTimer->start(200); });
-    connect(searchTimer, &QTimer::timeout, this, [this, searchTimer] {
+    searchTimer_ = new QTimer(this);
+    searchTimer_->setSingleShot(true);
+    connect(search_, &QLineEdit::textChanged, this, [this] {
+        searchWatcher_.cancel();
+        searchSnippets_.clear();
+        searchTimer_->start(200);
+    });
+    connect(&searchWatcher_, &QFutureWatcherBase::finished, this, [this] {
+        if (searchWatcher_.isCanceled() || searchTimer_->isActive()) return;
+        searchSnippets_ = searchWatcher_.result();
+        refreshTree();
+    });
+    connect(searchTimer_, &QTimer::timeout, this, [this] {
         auto *book = store_.notebook(currentNotebookId_);
-        const bool searchFiles = book && book->type == "normal" && !search_->text().trimmed().isEmpty();
+        const auto query = search_->text().trimmed();
+        const bool searchFiles = book && book->type == "normal" && !query.isEmpty();
         editorWorkspace_->setSearchNotebook(searchFiles ? book->id : QString());
         if (searchFiles) {
             QString error;
-            const bool first = searchTimer->interval() != 0;
-            if (first && !NotebookStore::loadAllDirectories(*book, &error)) editorWorkspace_->showStatus(error);
-            // Yield between batches. Typing a new query restarts the same timer, and
-            // rescanning the loaded flags also tolerates moves during the search.
-            QElapsedTimer batch;
-            batch.start();
+            if (!NotebookStore::loadAllDirectories(*book, &error)) editorWorkspace_->showStatus(error);
+            // Only pass paths to the worker. Open documents use their live buffers in refreshTree().
             const QDir root(book->path);
-            for (auto &note: book->notes) {
-                if (note.folder || note.contentLoaded) continue;
-                NotebookStore::readFile(note, root.filePath(note.path), &error);
-                if (batch.hasExpired(5)) {
-                    if (first) refreshTree();
-                    searchTimer->start(0);
-                    return;
-                }
+            QHash<QString, QString> files;
+            for (const auto &note: std::as_const(book->notes)) {
+                if (!note.folder && !note.contentLoaded) files.insert(note.id, root.filePath(note.path));
             }
+            searchWatcher_.setFuture(QtConcurrent::run([files, query](QPromise<QHash<QString, QString>> &promise) {
+                QHash<QString, QString> hits;
+                for (auto it = files.cbegin(); it != files.cend(); ++it) {
+                    if (promise.isCanceled()) return;
+                    const auto snippet = searchFile(it.value(), query, promise);
+                    if (!snippet.isEmpty()) hits.insert(it.key(), snippet);
+                }
+                promise.addResult(std::move(hits));
+            }));
         }
         refreshTree();
     });
@@ -829,20 +904,11 @@ void MainWindow::refreshTree() {
         }
     }
     for (const auto &note: book->notes) {
-        qsizetype hit = -1;
+        QString snippet;
         if (!query.isEmpty()) {
             if (note.folder) continue;
-            if (note.largeText) {
-                constexpr qsizetype chunk = 1024 * 1024;
-                for (qsizetype pos = 0; pos < note.largeText->size(); pos += chunk) {
-                    const auto part = note.largeText->text(pos, qMin(chunk + query.size() - 1, note.largeText->size() - pos));
-                    const auto offset = part.indexOf(query, 0, Qt::CaseInsensitive);
-                    if (offset < 0) continue;
-                    hit = pos + offset;
-                    break;
-                }
-            } else hit = note.content.indexOf(query, 0, Qt::CaseInsensitive);
-            if (hit < 0 && !note.title.contains(query, Qt::CaseInsensitive)) continue;
+            snippet = note.contentLoaded ? searchSnippet(note, query) : searchSnippets_.value(note.id);
+            if (snippet.isEmpty() && !note.title.contains(query, Qt::CaseInsensitive)) continue;
         }
         if (book->type == "normal" && !QFileInfo::exists(root.filePath(note.path)) && !QFileInfo(root.filePath(note.path)).isSymLink()) continue;
         QStringList groups{QString()};
@@ -870,10 +936,6 @@ void MainWindow::refreshTree() {
             item->setData(0, Qt::UserRole, note.id);
             item->setToolTip(0, note.title);
             if (!query.isEmpty()) {
-                const auto start = qMax<qsizetype>(0, hit - 20);
-                auto snippet = note.largeText ? note.largeText->text(start, qMin<qsizetype>(90, note.largeText->size() - start))
-                                              : note.content.mid(start, 90);
-                snippet.replace('\n', ' ');
                 item->setData(0, Qt::UserRole + 2, query);
                 item->setData(0, Qt::UserRole + 3, snippet);
                 item->setToolTip(0, note.title + "\n" + snippet);
@@ -957,19 +1019,19 @@ void MainWindow::watchDirectories() {
     QSet<QString> paths;
     for (const auto &book: store_.notebooks) {
         if (book.type != "normal") continue;
+        const bool searching = book.id == currentNotebookId_ && !search_->text().trimmed().isEmpty();
         paths.insert(book.path);
         const QDir root(book.path);
         for (const auto &note: book.notes) {
-            if (note.folder ? !book.loadedDirectories.contains(note.path) : !note.contentLoaded) continue;
+            if (note.folder ? !book.loadedDirectories.contains(note.path) : !searching && !note.contentLoaded) continue;
             const auto path = root.filePath(note.path);
             if (!QFileInfo(path).isSymLink()) paths.insert(path);
         }
     }
     auto watched = fileWatcher_->directories();
     watched.append(fileWatcher_->files());
-    for (const auto &path: watched) {
-        if (!paths.remove(path)) fileWatcher_->removePath(path);
-    }
+    watched.removeIf([&paths](const QString &path) { return paths.remove(path); });
+    if (!watched.isEmpty()) fileWatcher_->removePaths(watched);
     if (!paths.isEmpty()) fileWatcher_->addPaths(paths.values());
 }
 
@@ -1004,6 +1066,10 @@ void MainWindow::refreshDirectories() {
     changedFiles_.clear();
     editorWorkspace_->removeDocuments(removed);
     editorWorkspace_->saveExternalFilesAndSync();
+    if (!search_->text().trimmed().isEmpty()) {
+        searchWatcher_.cancel();
+        searchTimer_->start(200);
+    }
     rebuild = rebuild || !removed.isEmpty() || !search_->text().isEmpty();
     if (!rebuild) watchDirectories();
     refreshEditor(rebuild);
