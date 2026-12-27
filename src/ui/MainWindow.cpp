@@ -314,6 +314,22 @@ public:
 };
 
 
+// Native file icon lookup may read the file. Let the view request it on demand.
+class FileTreeItem : public QTreeWidgetItem {
+public:
+    explicit FileTreeItem(QString path) : path_(std::move(path)) {}
+
+    QVariant data(int column, int role) const override {
+        if (column != 0 || role != Qt::DecorationRole) return QTreeWidgetItem::data(column, role);
+        if (!icon_.isValid()) icon_ = QFileIconProvider().icon(QFileInfo(path_));
+        return icon_;
+    }
+
+private:
+    QString path_;
+    mutable QVariant icon_;
+};
+
 class NoteTree : public RoundedTreeWidget {
 public:
     using RoundedTreeWidget::RoundedTreeWidget;
@@ -886,7 +902,6 @@ void MainWindow::refreshTree() {
     const QDir root(book->path);
     const auto folderIcon = icon("folder");
     const auto fileIcon = icon(book->type == "normal" ? "site" : book->type);
-    QFileIconProvider fileIcons;
     int matches = 0;
     QTreeWidgetItem *blogRoot = nullptr;
     QTreeWidgetItem *docsRoot = nullptr;
@@ -936,16 +951,17 @@ void MainWindow::refreshTree() {
                 groups = {note.metadata["date"].toString().left(7)};
         }
         for (const auto &group: groups) {
-            auto *item = new QTreeWidgetItem;
+            QTreeWidgetItem *item = nullptr;
+            if (book->type == "normal" && !note.folder && !note.path.endsWith(".md", Qt::CaseInsensitive)
+                && !note.path.endsWith(".markdown", Qt::CaseInsensitive)) {
+                item = new FileTreeItem(root.filePath(note.path));
+            } else {
+                item = new QTreeWidgetItem;
+                if (book->type != "ebook") item->setIcon(0, note.folder ? folderIcon : fileIcon);
+            }
             item->setText(0, titles.value(note.id, note.title));
             if (!note.folder) item->setFlags(item->flags() & ~Qt::ItemIsDropEnabled);
             if (book->type == "normal" && note.folder && !book->loadedDirectories.contains(note.path)) item->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
-            if (book->type == "normal") {
-                const QFileInfo file(root.filePath(note.path));
-                const bool markdown = file.suffix().compare("md", Qt::CaseInsensitive) == 0 || file.suffix().compare("markdown", Qt::CaseInsensitive) == 0;
-                item->setIcon(0, note.folder ? folderIcon : markdown ? fileIcon : fileIcons.icon(file));
-            } else if (book->type != "ebook")
-                item->setIcon(0, note.folder ? folderIcon : fileIcon);
             item->setData(0, Qt::UserRole, note.id);
             item->setToolTip(0, note.title);
             if (!query.isEmpty()) {
