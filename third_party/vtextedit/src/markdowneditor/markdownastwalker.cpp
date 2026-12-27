@@ -325,14 +325,25 @@ static bool walkListPrefix(const ListStructure &p_structure, const char *p_line,
           return false;
         }
       } else {
-        // Footnote padding stores opener BYTES, including its trailing spaces.
-        // Consume those bytes on the opening line; continuation consumes columns.
-        if (container.m_padding < 6 || first.m_byte + container.m_padding > p_length ||
-            p_line[first.m_byte] != '[' || p_line[first.m_byte + 1] != '^' ||
-            !listSpaceOrTab(p_line[first.m_byte + container.m_padding - 1])) {
+        // cmark stores continuation indentation, not the byte length of [^label]:.
+        // Match the opening line consumed by blocks.c:scan_footnote_def_start.
+        if (p_length - first.m_byte < 6 || p_line[first.m_byte] != '[' ||
+            p_line[first.m_byte + 1] != '^') {
           return false;
         }
-        if (!advanceListPrefix(p_line, p_length, p_end, container.m_padding, false)) {
+        int end = first.m_byte + 2;
+        while (end < p_length && p_line[end] != ']') {
+          ++end;
+        }
+        if (end == first.m_byte + 2 || p_length - end < 3 || p_line[end + 1] != ':' ||
+            !listSpaceOrTab(p_line[end + 2])) {
+          return false;
+        }
+        end += 3;
+        while (end < p_length && listSpaceOrTab(p_line[end])) {
+          ++end;
+        }
+        if (!advanceListPrefix(p_line, p_length, p_end, end - first.m_byte, false)) {
           return false;
         }
         segment.m_kind = ListPrefixSegment::Kind::OpeningIndent;
@@ -887,7 +898,7 @@ static bool buildListNumberLine(const QString &p_source, const ListStructure &p_
         return false;
       }
       if (segment.m_kind == ListPrefixSegment::Kind::OpeningIndent) {
-        // cmark's footnote padding counts opener bytes, not rendered columns.
+        // Preserve the complete footnote opener, including its original whitespace.
         auto end = segment.m_markerBegin;
         end.m_column = column;
         if (!advanceListPrefix(line, length, end,
