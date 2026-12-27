@@ -9,6 +9,7 @@ $packageDir = Join-Path $buildDir 'package'
 
 if ($env:Qt6_DIR) { $env:PATH = "$env:Qt6_DIR/bin;$env:PATH" }
 $null = Get-Command windeployqt.exe -ErrorAction Stop
+$null = Get-Command wix.exe -ErrorAction Stop
 
 # Prepare PlantUML + Graphviz only for build-time offline docs rendering;
 # the Windows release package downloads them on demand on first use.
@@ -108,27 +109,13 @@ foreach ($file in @(
 
 Copy-Item "$projectDir/docs/dev/build-and-install.md" "$binDir/BUILD.md"
 $base = "$buildDir/qsnote-$Version-windows-x64"
-$sevenZip = (Get-Command 7z.exe -ErrorAction SilentlyContinue).Source
-if (!$sevenZip) { $sevenZip = "$env:ProgramFiles/7-Zip/7z.exe" }
-if (!(Test-Path $sevenZip)) {
-    Write-Warning '7-Zip unavailable. Building the standard ZIP only.'
-    Compress-Archive -Path "$binDir/*" -DestinationPath "$base.zip" -Force
-    return
-}
-Push-Location $binDir
-try {
-    foreach ($format in 'zip', '7z') {
-        $archive = "$base.$format"
-        if (Test-Path $archive) { Remove-Item -LiteralPath $archive }
-        [string[]]$options = if ($format -eq 'zip') { '-mm=Deflate' } else {
-            '-ms=on', '-md=128m', '-mfb=273', '-mmt=2', '-mqs=on'
-        }
-        & $sevenZip a "-t$format" -mx=9 @options -bso0 $archive '*'
-        if ($LASTEXITCODE -ne 0) { throw "Failed to compress $archive" }
-        & $sevenZip t -bso0 $archive
-        if ($LASTEXITCODE -ne 0) { throw "Archive check failed: $archive" }
-        Write-Output "$archive $((Get-Item $archive).Length) bytes"
-    }
-} finally {
-    Pop-Location
-}
+Compress-Archive -Path "$binDir/*" -DestinationPath "$base.zip" -Force
+
+$icon = Join-Path $buildDir 'qsnote.ico'
+python -c "import sys; from PIL import Image; Image.open(sys.argv[1]).convert('RGBA').save(sys.argv[2])" `
+    "$projectDir/src/resources/icons/qsnote.png" $icon
+if ($LASTEXITCODE -ne 0) { throw 'Installer icon generation failed' }
+
+wix.exe build "$projectDir/packaging/qsnote.wxs" -arch x64 -pdbtype none `
+    -d "Version=$Version" -d "BinDir=$binDir" -d "Icon=$icon" -out "$base.msi"
+if ($LASTEXITCODE -ne 0) { throw 'MSI build failed' }

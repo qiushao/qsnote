@@ -18,7 +18,7 @@
   brew install --cask qiushao/qsnote/qsnote
   ```
   也可直接下载对应架构的 `.dmg` 镜像，将 `qsnote.app` 拖入「应用程序」文件夹。
-- **Windows（x64）**：任选一个压缩包下载。支持 7z 的解压工具可选较小的 `.7z`，也可以用系统自带工具解压 `.zip`。两者内容相同。完整解压后运行 `qsnote.exe`（保留同目录的 DLL 与资源文件）；首次渲染 PlantUML 或 Graphviz (`sfdp`) 图表时会提示按需下载运行时（校验后本地缓存，之后永久离线可用）。
+- **Windows（x64）**：双击 `.msi` 安装包。首次安装默认勾选“关联 Markdown 文件 (.md)”，将 QSNote 添加到“打开方式”，可按需取消。如需双击 `.md` 文件时自动使用 QSNote，请在 Windows 的“设置 → 应用 → 默认应用”中搜索 `.md` 并选择 QSNote。安装完成后可从开始菜单启动。如需免安装，可下载 `.zip` 便携包，完整解压后运行 `qsnote.exe`（保留同目录的 DLL 与资源文件）。首次渲染 PlantUML 或 Graphviz (`sfdp`) 图表时会提示按需下载运行时（校验后本地缓存，之后永久离线可用）。
 
 > 如需从源码编译或自行打包，请查看 [源码编译、翻译与打包安装](../dev/build-and-install.md)。
 

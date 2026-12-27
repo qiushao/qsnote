@@ -43,7 +43,7 @@
 - **三端文件关联**：统一关联 `.md`、`.pdf`、`.epub`、`.chm`：
   - Linux：`src/resources/qsnote.desktop` 声明 `MimeType`。
   - macOS：`src/resources/Info.plist.in` 声明 `CFBundleDocumentTypes` 与 `UTImportedTypeDeclarations`。
-  - Windows：启动时幂等写入 `HKCU\Software\Classes` 下的 `QSNote.Markdown` / `QSNote.Ebook` ProgID，仅在键值变更时调用 `SHChangeNotify`。
+  - Windows：MSI 按安装选项为所有用户注册 `.md` 的打开方式和默认应用候选项。应用启动时通过 `HKLM\Software\qiushao\QSNote` 的 `InstalledExe` 识别安装版，仅便携版在 `HKCU\Software\Classes` 注册 `QSNote.Markdown`。两种版本均在启动时注册 `QSNote.Ebook`，仅在键值变更时调用 `SHChangeNotify`。
 - **异步更新检查**：`UpdateChecker` 在启动 1.5 s 后（若配置启用）异步请求 `https://api.github.com/repos/qiushao/qsnote/releases/latest`（15 s 超时），忽略 draft/prerelease，使用 `QVersionNumber` 对比语义版本。
 
 ---

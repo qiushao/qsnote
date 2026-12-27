@@ -1,0 +1,66 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+    <Package Name="QSNote" Manufacturer="qiushao" Version="$(Version)"
+             UpgradeCode="7FE09DE1-3C72-48DB-B9BB-692D0659183F" Scope="perMachine" Language="2052" Codepage="936">
+        <MediaTemplate EmbedCab="yes" />
+        <Icon Id="QSNote.exe" SourceFile="$(Icon)" />
+        <Property Id="ARPPRODUCTICON" Value="QSNote.exe" />
+
+        <StandardDirectory Id="ProgramFiles64Folder">
+            <Directory Id="INSTALLFOLDER" Name="QSNote" />
+        </StandardDirectory>
+        <Files Directory="INSTALLFOLDER" Include="$(BinDir)\**">
+            <Exclude Files="$(BinDir)\qsnote.exe" />
+        </Files>
+        <Component Directory="INSTALLFOLDER">
+            <File Id="QSNoteExe" KeyPath="yes" Source="$(BinDir)\qsnote.exe">
+                <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="QSNote"
+                          WorkingDirectory="INSTALLFOLDER" Icon="QSNote.exe" Advertise="yes" />
+            </File>
+            <RegistryValue Root="HKLM" Key="Software\qiushao\QSNote" Name="InstalledExe"
+                           Type="string" Value="[#QSNoteExe]" />
+        </Component>
+
+        <Property Id="ASSOCIATE_MD" Secure="yes" />
+        <Property Id="PREVIOUS_MARKDOWN">
+            <RegistrySearch Root="HKLM" Key="Software\qiushao\QSNote\Capabilities\FileAssociations" Name=".md" Type="raw" />
+        </Property>
+        <SetProperty Id="ASSOCIATE_MD" Value="1" After="AppSearch" Sequence="first"
+                     Condition="NOT ASSOCIATE_MD AND (PREVIOUS_MARKDOWN OR (NOT Installed AND NOT WIX_UPGRADE_DETECTED))" />
+        <Component Directory="INSTALLFOLDER" Condition="ASSOCIATE_MD = 1">
+            <File Id="MarkdownIcon" KeyPath="yes" Source="$(Icon)" />
+            <RegistryKey Root="HKLM" Key="Software\Classes\QSNote.Markdown">
+                <RegistryValue Type="string" Value="Markdown Document" />
+                <RegistryValue Key="DefaultIcon" Type="string" Value="&quot;[#MarkdownIcon]&quot;,0" />
+                <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[#QSNoteExe]&quot; -- &quot;%1&quot;" />
+            </RegistryKey>
+            <RegistryValue Root="HKLM" Key="Software\Classes\.md\OpenWithProgids" Name="QSNote.Markdown" Type="string" Value="" />
+            <RegistryValue Root="HKLM" Key="Software\RegisteredApplications" Name="QSNote"
+                           Type="string" Value="Software\qiushao\QSNote\Capabilities" />
+            <RegistryKey Root="HKLM" Key="Software\qiushao\QSNote\Capabilities">
+                <RegistryValue Name="ApplicationDescription" Type="string" Value="QSNote Markdown 编辑器" />
+                <RegistryValue Key="FileAssociations" Name=".md" Type="string" Value="QSNote.Markdown" />
+            </RegistryKey>
+        </Component>
+
+        <UI>
+            <TextStyle Id="Normal" FaceName="Microsoft YaHei UI" Size="9" />
+            <Property Id="DefaultUIFont" Value="Normal" />
+            <Dialog Id="InstallOptions" Width="320" Height="134" Title="安装 QSNote">
+                <Control Id="Heading" Type="Text" X="16" Y="14" Width="288" Height="18" Text="即将为所有用户安装 QSNote [ProductVersion]。" />
+                <Control Id="Markdown" Type="CheckBox" X="16" Y="40" Width="288" Height="16" Property="ASSOCIATE_MD"
+                         CheckBoxValue="1" Text="关联 Markdown 文件 (.md)，将 QSNote 添加到“打开方式”" />
+                <Control Id="Hint" Type="Text" X="28" Y="60" Width="276" Height="28"
+                         Text="保留现有默认应用。如需双击 .md 文件时使用 QSNote，请在 Windows 设置的“默认应用”中选择 QSNote。" />
+                <Control Id="Install" Type="PushButton" X="178" Y="100" Width="60" Height="20" Default="yes" ElevationShield="yes" Text="安装">
+                    <Publish Event="EndDialog" Value="Return" />
+                </Control>
+                <Control Id="Cancel" Type="PushButton" X="244" Y="100" Width="60" Height="20" Cancel="yes" Text="取消">
+                    <Publish Event="EndDialog" Value="Exit" />
+                </Control>
+            </Dialog>
+            <InstallUISequence>
+                <Show Dialog="InstallOptions" Before="CostFinalize" Condition="NOT Installed" />
+            </InstallUISequence>
+        </UI>
+    </Package>
+</Wix>

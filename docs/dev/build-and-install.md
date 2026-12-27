@@ -133,12 +133,24 @@ cmake --build build --config Release --parallel
 
 ### 4.3 一键打包 Windows x64
 
+安装 .NET SDK，并在 PowerShell 中安装 WiX 5 和 Pillow（用于生成安装图标）。首次安装后若找不到 `wix.exe`，请重新打开 PowerShell。
+
+```powershell
+dotnet tool install --global wix --version 5.0.2
+python -m pip install pillow
+```
+
+使用三段数字版本号打包，例如 `1.2.3`。
+
 ```powershell
 $env:Qt6_DIR = "C:/Qt/6.8.3/msvc2022_64"
 ./scripts/windows-build.ps1 -Version 1.2.3
 ```
 
-脚本在 `build-windows/` 生成 `qsnote-1.2.3-windows-x64.zip`。安装 7-Zip 并将 `7z.exe` 加入 PATH 或使用默认安装位置，可同时生成更小的 `.7z`。ZIP 使用标准 Deflate，7z 使用固实压缩，脚本会用 7-Zip 校验两个文件。没有 7-Zip 时仍可用 PowerShell 构建 ZIP。
+脚本在 `build-windows/` 生成两个文件。
+
+- `qsnote-1.2.3-windows-x64.msi` 安装到 `Program Files\QSNote`，为所有用户添加开始菜单快捷方式。首次安装时默认勾选 `.md` 文件关联，升级时沿用上次选择。静默安装时可在 `msiexec /i` 命令中指定 `ASSOCIATE_MD=1` 启用关联，或指定 `ASSOCIATE_MD=0` 跳过。卸载时会清除 MSI 注册的关联。
+- `qsnote-1.2.3-windows-x64.zip` 为便携包，完整解压后即可运行。
 
 两个包共用同一个发布目录，包含主程序、VTextEdit、Qt/WebEngine/PDF、离线文档和第三方许可证。CMake 从 Visual Studio 的可再发行目录安装 x64 CRT DLL 到主程序旁，无需另行运行 `vc_redist.x64.exe`。打包脚本会剔除 `opengl32sw.dll` 及未使用的 QML 模块、插件和无引用 DLL，保留全部 Chromium 语言包与 `d3dcompiler_47.dll`。本地部署的 DLL 随应用更新，制作发布包前应更新 Visual Studio 工具链。
 
@@ -186,6 +198,6 @@ lupdate src/ui src/core -no-obsolete -locations relative -ts src/translations/qs
   git tag V1.2.3
   git push origin V1.2.3
   ```
-  三端工作流全部校验通过后，对应 GitHub Release 将自动附带 `.deb`、Intel/ARM64 `.dmg` 与 Windows x64 `.7z` 和 `.zip`。
+  三端工作流全部校验通过后，对应 GitHub Release 将自动附带 `.deb`、Intel/ARM64 `.dmg` 与 Windows x64 `.msi` 和 `.zip`。
 
-Windows 与 macOS 发布包保留全部 Chromium 语言包、高分屏资源、Windows `d3dcompiler_47.dll` 和 PDF 阅读器所需的 QML 组件，省去 QML 类型描述、未使用样式/插件及 WebEngine 远程调试前端。离线用户文档中的图片在构建期无损转换为 WebP。调试时使用开发环境中的完整 Qt。两个工作流均调用 `scripts/check-package.py`，用发布目录内的程序渲染离线图表并检查 PNG 输出。
+Windows 与 macOS 发布包保留全部 Chromium 语言包、高分屏资源、Windows `d3dcompiler_47.dll` 和 PDF 阅读器所需的 QML 组件，省去 QML 类型描述、未使用样式/插件及 WebEngine 远程调试前端。离线用户文档中的图片在构建期无损转换为 WebP。调试时使用开发环境中的完整 Qt。Windows 工作流分别解压 ZIP 和安装 MSI，测试完成后卸载 MSI。两个工作流均调用 `scripts/check-package.py`，用发布目录内的程序渲染离线图表并检查 PNG 输出。

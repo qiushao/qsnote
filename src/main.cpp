@@ -90,13 +90,17 @@ void registerMarkdownFiles() {
     const auto command = QStringLiteral("\"%1\" -- \"%2\"").arg(executable, QStringLiteral("%1"));
     QSettings classes(QStringLiteral("HKEY_CURRENT_USER\\Software\\Classes"), QSettings::NativeFormat);
     QHash<QString, QString> entries = {
-            {"QSNote.Markdown/.", "Markdown Document"},
-            {"QSNote.Markdown/DefaultIcon/.", QStringLiteral("\"%1\",0").arg(executable)},
-            {"QSNote.Markdown/shell/open/command/.", command},
-            {".md/OpenWithProgids/QSNote.Markdown", QString()},
             {"Applications/qsnote.exe/FriendlyAppName", "QSNote"},
-            {"Applications/qsnote.exe/SupportedTypes/.md", QString()},
             {"Applications/qsnote.exe/shell/open/command/.", command}};
+    // MSI owns the optional Markdown association. Only portable copies register it at startup.
+    const QSettings installation(QStringLiteral("HKEY_LOCAL_MACHINE\\Software\\qiushao\\QSNote"), QSettings::NativeFormat);
+    if (installation.value("InstalledExe").toString().compare(executable, Qt::CaseInsensitive) != 0) {
+        entries.insert("QSNote.Markdown/.", "Markdown Document");
+        entries.insert("QSNote.Markdown/DefaultIcon/.", QStringLiteral("\"%1\",0").arg(executable));
+        entries.insert("QSNote.Markdown/shell/open/command/.", command);
+        entries.insert(".md/OpenWithProgids/QSNote.Markdown", {});
+        entries.insert("Applications/qsnote.exe/SupportedTypes/.md", {});
+    }
     entries.insert("QSNote.Ebook/.", "Ebook");
     entries.insert("QSNote.Ebook/shell/open/command/.", command);
     for (const auto *extension: {".pdf", ".epub", ".chm"}) {

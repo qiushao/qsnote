@@ -41,10 +41,13 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Install Pillow for offline docs
-        run: python -m pip install pillow
+      - name: Install packaging tools
+        run: |
+          python -m pip install pillow
+          dotnet tool install wix --version 5.0.2 --tool-path "$env:RUNNER_TEMP/wix"
+          "$env:RUNNER_TEMP/wix" >> $env:GITHUB_PATH
 
-      - name: Build and package
+      - name: Build and test portable ZIP
         shell: pwsh
         run: |
           $version = '1.0.0'
@@ -52,17 +55,35 @@ jobs:
             $version = $env:GITHUB_REF_NAME -replace '^[Vv]', ''
           }
           ./scripts/windows-build.ps1 -Version $version
-          if (!(Test-Path "build-windows/qsnote-$version-windows-x64.7z")) { throw 'Missing compact archive' }
+          $base = "build-windows/qsnote-$version-windows-x64"
+          "MSI_PATH=$((Resolve-Path "$base.msi").Path)" >> $env:GITHUB_ENV
+          Expand-Archive -LiteralPath "$base.zip" -DestinationPath build-windows/portable
+          python scripts/check-package.py build-windows/portable/qsnote.exe
 
-      - name: Test packaged binary
-        run: python scripts/check-package.py build-windows/package/bin/qsnote.exe
+      - name: Install, test and uninstall MSI
+        shell: pwsh
+        run: |
+          $install = Start-Process msiexec.exe -ArgumentList "/i `"$env:MSI_PATH`" /qn /norestart" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "MSI install failed: $($install.ExitCode)" }
+          $openKey = 'HKLM:\Software\Classes\QSNote.Markdown\shell\open\command'
+          try {
+            $exe = "$env:ProgramFiles\QSNote\qsnote.exe"
+            if ((Get-Item $openKey).GetValue('') -ne "`"$exe`" -- `"%1`"") { throw 'Invalid Markdown open command' }
+            $handlers = Get-Item 'HKLM:\Software\Classes\.md\OpenWithProgids'
+            if ($handlers.GetValueNames() -notcontains 'QSNote.Markdown') { throw 'Missing Markdown association' }
+            python scripts/check-package.py $exe
+          } finally {
+            $uninstall = Start-Process msiexec.exe -ArgumentList "/x `"$env:MSI_PATH`" /qn /norestart" -Wait -PassThru
+            if ($uninstall.ExitCode -ne 0) { throw "MSI uninstall failed: $($uninstall.ExitCode)" }
+            if (Test-Path $openKey) { throw 'Markdown open command left after uninstall' }
+          }
 
       - uses: actions/upload-artifact@v4
         with:
           name: qsnote-windows
           path: |
             build-windows/*.zip
-            build-windows/*.7z
+            build-windows/*.msi
           if-no-files-found: error
 
   release:
@@ -80,6 +101,6 @@ jobs:
         with:
           files: |
             packages/*.zip
-            packages/*.7z
+            packages/*.msi
           fail_on_unmatched_files: true
           generate_release_notes: true
