@@ -7,17 +7,37 @@ import sys
 import tempfile
 
 executable = Path(sys.argv[1]).resolve()
+
+
+def check_imports(binary, *command):
+    imports = subprocess.check_output([*command, binary])
+    for name in (b"QZipReader", b"QZipWriter", b"QTextEngine", b"QFontEngine"):
+        if name in imports:
+            raise SystemExit(f"Private Qt import in {binary}: {name.decode()}")
+
+
 env = os.environ.copy()
 for name in ("QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "QML_IMPORT_PATH",
              "QSNOTE_DIAGRAM_RUNTIME_DIR"):
     env.pop(name, None)
 if sys.platform == "darwin":
+    contents = executable.parent.parent
+    license_path = contents / "Resources/licenses/miniz/LICENSE"
+    check_imports(executable, "nm", "-u")
+    library = (contents / "Frameworks/libVTextEdit.dylib").resolve(strict=True)
+    check_imports(library, "nm", "-u")
     env["QT_QPA_PLATFORM"] = "offscreen"
 elif sys.platform == "win32":
+    license_path = executable.parent / "licenses/miniz/LICENSE"
+    for binary in (executable, executable.parent / "VTextEdit.dll"):
+        check_imports(binary, "dumpbin.exe", "/nologo", "/imports")
     # Do not accidentally load a missing DLL from the development kit.
     env["PATH"] = os.pathsep.join([os.environ["SystemRoot"], os.path.join(os.environ["SystemRoot"], "System32")])
     if (executable.parent / "runtime").exists():
         raise SystemExit("Unexpected bundled runtime directory in Windows package")
+
+if sys.platform in ("darwin", "win32") and not license_path.is_file():
+    raise SystemExit(f"Missing miniz license: {license_path}")
 
 with tempfile.TemporaryDirectory() as temp:
     root = Path(temp)

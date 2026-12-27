@@ -9,7 +9,7 @@
 3. 通过验收后把对应的 `[ ]` 改成 `[x]`，同步更新下方的当前进度，在文末记录环境、实际命令、结果和下一步。未运行的测试要注明，不得当成通过。失败时保留未勾选状态和最小复现。
 4. 允许分阶段保留尚未迁移的旧实现。最终产物不得依靠私有头文件、复制的 Qt 内部结构、运行时查找私有符号或关闭现有功能来通过检查。
 
-**当前进度**　已完成至 E1。Linux 三套工作流已加源码和二进制检查，待验证发行包。下一步从 E2 开始。
+**当前进度**　已完成至 E1。E2 的 DEB、RPM 与 Arch 包通过验证，Windows 和 macOS 暂无原生环境，保持未勾选。先推进独立的 E3 文档。
 
 ## A. 固定迁移前的行为
 
@@ -277,3 +277,17 @@ Linux Mint / Qt 6.4.2。本地用 PyYAML 解析 Linux、Fedora、Arch 工作流�
 `cmake --install build-gui-public --prefix "$PWD/build-gui-public/ci-stage/usr"` 后 `./scripts/check-qt-public.sh build-gui-public/ci-stage/usr` 通过。临时目录下实测 lib 和 lib64 两种布局，跳过符号链接并核查真实文件。分别换入 A1 的旧程序和旧库、缺程序、只有库软链接、非 ELF 库及含 `Qt6GuiPrivate` 的 CMake 样本均返回非零。未推送或运行远程 CI。
 
 下一步为 E2。
+
+### E2 分平台验证记录（2026-12-28）
+
+Linux x86_64。DEB 用 D3 的干净构建，RPM 和 Arch 用 `e22acb2` 的独立检出。三种包均在隔离环境安装、检查文件和依赖、执行离线渲染、验证后卸载。包留在本机 `build-gui-public/`，未发布。
+
+| 环境 | 构建和安装 | 结果 |
+| --- | --- | --- |
+| Linux Mint 22.2 / Qt 6.4.2 | `cpack -G DEB --config build-gui-public/CPackConfig.cmake -B build-gui-public`，隔离 dpkg 数据库及可写安装目录中 `dpkg --no-triggers -i build-gui-public/*.deb`、`dpkg -V qsnote` | 通过，含 CHM 的 QtTest 9 项通过 |
+| Fedora 45 / Qt 6.11.2 | 官方 Fedora 容器，按工作流安装依赖，无 qt6-qtbase-private-devel。`CMAKE_BUILD_PARALLEL_LEVEL=8 ./scripts/linux-build.sh 1.0.0 RPM`、`rpm -qpR build-fedora/*.rpm`、`dnf install -y --disablerepo='*' --setopt=install_weak_deps=False ./build-fedora/*.rpm`、`rpm -V qsnote` | 通过，RPM 无 Qt 私有依赖，QtTest 8 项通过，缺 CHM 编译器跳过 1 项 |
+| Arch Linux / Qt 6.12.1 | 官方 bootstrap 容器，普通用户核对 `.SRCINFO` 后 `MAKEFLAGS=-j8 CMAKE_BUILD_PARALLEL_LEVEL=8 ./scripts/archlinux-build.sh`、`pacman -U --noconfirm build-archlinux/qsnote-[0-9]*.pkg.tar.zst`、`pacman -Qk qsnote` | 120 个文件齐全，QtTest 8 项通过，缺 CHM 编译器跳过 1 项。使用当前提交，未改稳定版 AUR 元数据 |
+
+三个环境均核对 `cmp third_party/miniz/LICENSE /usr/share/licenses/qsnote/miniz/LICENSE`、`ldd /usr/bin/qsnote`、`./scripts/check-qt-public.sh /usr`、`QT_QPA_PLATFORM=offscreen python3 scripts/check-package.py /usr/bin/qsnote`。未发现缺库、WebEngine/WebChannel 或私有导入。EPUB 与即写即看没有独立命令行入口，用同一源码的 `-DBUILD_TESTING=ON` 目标，指定 `LD_LIBRARY_PATH=/usr/lib`（Fedora 为 `/usr/lib64`），用 `ldd` 确认两个测试进程加载安装版 VTextEdit 后按 A2、A3 运行。三者独立 ZIP 检查和即写即看 11 项均通过。离线渲染直接调用安装的程序。
+
+**未完成**　当前机器无原生 Windows 和 macOS 构建环境。为现有 ZIP 解压、MSI 安装和 DMG 测试增加 miniz 许可证及 `dumpbin.exe /imports`、`nm -u` 检查，macOS 工作流改从只读挂载的 DMG 运行。仅检查了 YAML、Bash、Python 语法和模拟的正常、缺许可、私有导入分支，未运行远程工作流。还需原生构建、安装和验证 ZIP/MSI、两种架构 DMG，复测 EPUB、即写即看与离线渲染。此项保持未勾选，下一步先同步 E3 的已验证事实。

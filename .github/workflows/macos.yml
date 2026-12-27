@@ -50,8 +50,12 @@ jobs:
           fi
           ./scripts/macos-build.sh "$version"
 
-      - name: Test packaged binary
-        run: python3 scripts/check-package.py build-macos/package/qsnote.app/Contents/MacOS/qsnote
+      - name: Test packaged binary from DMG
+        run: |
+          mountpoint="$(mktemp -d)"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mountpoint" build-macos/qsnote-macos-${{ matrix.arch }}.dmg
+          trap 'hdiutil detach "$mountpoint"' EXIT
+          python3 scripts/check-package.py "$mountpoint/qsnote.app/Contents/MacOS/qsnote"
 
       - name: Verify Homebrew Cask
         run: |
