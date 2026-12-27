@@ -1,4 +1,5 @@
 #include "ui/MarkdownEditor.h"
+#include <QAbstractTextDocumentLayout>
 #include <QScrollBar>
 #include <QTextDocumentFragment>
 #include <QtTest>
@@ -62,6 +63,95 @@ private slots:
         QTRY_COMPARE(markerWidth(), 0);
         QCOMPARE(edit->textCursor().selection().toPlainText(), source.mid(start));
         QCOMPARE(block.layout()->lineCount(), lines);
+        QCOMPARE(doc->toPlainText(), source);
+        QCOMPARE(doc->revision(), revision);
+        QVERIFY(!doc->isModified());
+        QVERIFY(!doc->isUndoAvailable());
+    }
+
+    static void singleParagraph() {
+        const int fontId = QFontDatabase::addApplicationFont(QFINDTESTDATA("fixtures/blank.ttf"));
+        QVERIFY(fontId >= 0);
+        const auto cleanup = qScopeGuard([fontId] { QFontDatabase::removeApplicationFont(fontId); });
+        const QString tail = " 普通尾部文字重复以触发窄窗口换行，换行后还应显示这段中文。";
+        const QString source = "**中文** [链接](https://example.org/long/long/long/path)" + tail;
+        const QString visible = "中文 链接" + tail;
+        const int removed = static_cast<int>(source.size() - visible.size());
+        const int suffix = static_cast<int>(source.size() - tail.size());
+
+        MarkdownEditor editor;
+        editor.resize(360, 420);
+        editor.show();
+        auto *edit = editor.getTextEdit();
+        edit->setFocus();
+        QSignalSpy highlighted(editor.getHighlighter(), &vte::MarkdownHighlighter::highlightCompleted);
+        editor.setText(source);
+        QVERIFY(!highlighted.isEmpty() || highlighted.wait());
+        auto *doc = editor.document();
+        const auto block = doc->firstBlock();
+        auto *bound = block.layout();
+        const int revision = doc->revision();
+        const auto original = bound->formats();
+        const auto rawWidth = caret(edit, 2).x() - caret(edit, 0).x();
+        QVERIFY(rawWidth > 0);
+
+        // Isolate the geometry from syntax highlighting. Apply only outside layout callbacks.
+        QTextCharFormat blank;
+        blank.setFontFamilies(QFontDatabase::applicationFontFamilies(fontId));
+        blank.setFontStyleStrategy(QFont::NoFontMerging);
+        bound->setFormats({{0, 2, blank}, {4, 2, blank}, {7, 1, blank}, {10, suffix - 10, blank}});
+        doc->markContentsDirty(0, block.length());
+        QTextLayout reference(visible, doc->defaultFont(), doc->documentLayout()->paintDevice());
+        reference.setTextOption(bound->textOption());
+        reference.beginLayout();
+        while (true) {
+            auto line = reference.createLine();
+            if (!line.isValid()) break;
+            line.setLineWidth(bound->lineAt(0).width());
+        }
+        reference.endLayout();
+        QVERIFY(reference.lineCount() > 1);
+        QCOMPARE(bound->lineCount(), reference.lineCount());
+        for (int i = 0; i < reference.lineCount(); ++i) {
+            const auto line = bound->lineAt(i);
+            const auto expected = reference.lineAt(i);
+            QCOMPARE(line.naturalTextWidth(), expected.naturalTextWidth());
+            QCOMPARE(line.textStart(), expected.textStart() + (i ? removed : 0));
+        }
+        const auto first = bound->lineAt(0);
+        QCOMPARE(first.cursorToX(0), first.cursorToX(2));
+        QCOMPARE(first.cursorToX(4), first.cursorToX(6));
+        QCOMPARE(first.cursorToX(7), first.cursorToX(8));
+        QCOMPARE(first.cursorToX(10), first.cursorToX(suffix));
+        for (int pos = suffix; pos <= source.size(); ++pos) {
+            const auto line = bound->lineForTextPosition(pos);
+            const auto expected = reference.lineForTextPosition(pos - removed);
+            QCOMPARE(line.cursorToX(pos) - line.x(), expected.cursorToX(pos - removed));
+        }
+
+        const int target = suffix + 2;
+        const auto point = caret(edit, target).center();
+        QTest::mouseClick(edit->viewport(), Qt::LeftButton, Qt::NoModifier, point);
+        QCOMPARE(edit->textCursor().position(), target);
+        QTest::keyClick(edit, Qt::Key_Right);
+        QCOMPARE(edit->textCursor().position(), target + 1);
+        QTest::keyClick(edit, Qt::Key_Left);
+        QCOMPARE(edit->textCursor().position(), target);
+        QTest::keyClick(edit, Qt::Key_Down, Qt::ShiftModifier);
+        const auto second = reference.lineAt(1);
+        const int down = second.xToCursor(reference.lineAt(0).cursorToX(target - removed)) + removed;
+        QCOMPARE(edit->textCursor().position(), down);
+        QCOMPARE(edit->textCursor().selectedText(), source.mid(target, down - target));
+        QCOMPARE(edit->cursorRect(), caret(edit, down));
+        QInputMethodQueryEvent query(Qt::ImCursorRectangle);
+        QApplication::sendEvent(edit, &query);
+        QCOMPARE(query.value(Qt::ImCursorRectangle).toRect(), edit->cursorRect());
+        QTest::keyClick(edit, Qt::Key_Up, Qt::ShiftModifier);
+        QCOMPARE(edit->textCursor().position(), target);
+        QVERIFY(!edit->textCursor().hasSelection());
+        bound->setFormats(original);
+        doc->markContentsDirty(0, block.length());
+        QCOMPARE(caret(edit, 2).x() - caret(edit, 0).x(), rawWidth);
         QCOMPARE(doc->toPlainText(), source);
         QCOMPARE(doc->revision(), revision);
         QVERIFY(!doc->isModified());

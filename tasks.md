@@ -9,7 +9,7 @@
 3. 通过验收后把对应的 `[ ]` 改成 `[x]`，同步更新下方的当前进度，在文末记录环境、实际命令、结果和下一步。未运行的测试要注明，不得当成通过。失败时保留未勾选状态和最小复现。
 4. 允许分阶段保留尚未迁移的旧实现。最终产物不得依靠私有头文件、复制的 Qt 内部结构、运行时查找私有符号或关闭现有功能来通过检查。
 
-**当前进度**　已完成 A、B 和 C1。已定位原生导航及输入法直接读取文档布局的路径。下一步从 C2 开始。
+**当前进度**　已完成至 C2。单段验证保留绑定布局作为原生导航的几何来源，尚未改动生产排版。下一步从 C3 开始。
 
 ## A. 固定迁移前的行为
 
@@ -35,7 +35,7 @@
 完成 A1、A3 后开展。以下相对路径以 `third_party/vtextedit/` 为起点。优先验证最难的光标和换行问题，再扩展显示效果。
 
 - [x] **C1　列出坐标使用方。** 阅读 `docs/markdown-editor-internals.md` 的 “Source-preserving inline concealment”、`src/markdowneditor/textdocumentlayout.cpp` 中的 `ConcealGlyphAdapter`、`layoutBlock`、`layoutLines`、`draw`、`hitTest`、`sourceTextRect`，`textdocumentlayoutdata.h` 中的 `BlockLayoutData` 和同目录 `vmarkdowneditor.cpp` 的 `applyLivePreviewData`。追踪 `src/textedit/vtextedit.cpp`、预览控件和 Qt 自带编辑动作对 `QTextBlock::layout()` 的直接使用。列出哪些位置读源码偏移，哪些位置读屏幕坐标。QSNote 设置的 `m_concealElements = {}` 只关闭常规自动缩短，不能据此删除即写即看的处理逻辑。
-- [ ] **C2　先做单段验证。** 选取包含 `**中文**`、长链接和普通尾部文字的一段。用公开 `QTextLayout`、`QTextLine` 试做显示排版，验证隐藏标记后不占宽度，尾部文字和窄窗口换行与直接排版可见文字一致。通过真实编辑器检查点击、左右和上下键、跨行选区、光标矩形及输入法候选位置。源码、修订号、修改状态和撤销栈不因显示变化而改变。
+- [x] **C2　先做单段验证。** 选取包含 `**中文**`、长链接和普通尾部文字的一段。用公开 `QTextLayout`、`QTextLine` 试做显示排版，验证隐藏标记后不占宽度，尾部文字和窄窗口换行与直接排版可见文字一致。通过真实编辑器检查点击、左右和上下键、跨行选区、光标矩形及输入法候选位置。源码、修订号、修改状态和撤销栈不因显示变化而改变。
 
 **C2 决策点**　独立的显示布局是候选方案。Qt 原生导航和既有测试会直接读取文档绑定的布局，单独把画面画对还不够。若两套坐标不一致，先定位未接入的读取路径，验证能否通过公开接口统一处理。记录可行方案及证据后再进入 C3。若无法保持原有交互，留下失败用例和需要决定的取舍，不得放宽断言或以透明文字代替零宽隐藏。
 
@@ -199,3 +199,13 @@ Linux 上用临时探针 `build-miniz/smoke.cpp` 链接 `libqsnote_miniz.a` 和 
 C2 必须同时比较绘制布局与绑定布局。`test_markdownfolding.cpp:1957,2102` 直接比较绑定行数及宽度，`test_markdowneditor.cpp:5496,5513` 还比较原生光标矩形。仅替换绘制与点击路径会遗漏这些读取方。
 
 下一步为 C2。
+
+### C2 验证记录（2026-12-28）
+
+沿用 A3 环境。`cmake --build "$b" --parallel 8 --target test_livepreview` 后按 A3 运行 offscreen 全套，6 项通过。Xephyr + Metacity 下 `QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1 QT_FONT_DPI=96 "$b/src/test_livepreview" singleParagraph` 也通过。`python3 tests/fixtures/blank.py` 用 fontTools 4.46.0 可逐字节重建测试字体。未测其它平台和独立全套，输入法验证覆盖 Qt 候选矩形查询，未使用真实输入法选词。
+
+**决策**　单独绘制可见字符串无法接管 C1 的原生读取路径。保留绑定布局，先在排版回调外应用公开的 `QTextLayout::setFormats`，用无轮廓、零前进量字形表示隐藏源码。测试在真实 QSNote 编辑器的源码模式中隔离语法样式，另用可见文本的独立 `QTextLayout` 逐行对照。四处标记宽度严格为零，窄窗行数、行宽、行首及全部尾部光标 X 一致，点击、左右键、Shift 上下跨行选区、光标及输入法矩形通过，恢复后源码、修订号、修改状态和撤销栈不变。缩小字距的对照试验仍有残余宽度，已排除。
+
+测试字体只覆盖 ASCII。C3 需单独定义隐藏和替换区间的双向边界。C4 仍需验证与高亮格式合并、非 ASCII 字形回退、不同断行机会及占位宽高，不能由此推断所有段落已适用。
+
+下一步为 C3。
