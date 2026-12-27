@@ -1,0 +1,27 @@
+pkgbase = qsnote
+	pkgdesc = Local-first Markdown notebook with offline diagram and math rendering
+	pkgver = 2.0.1
+	pkgrel = 1
+	url = https://github.com/qiushao/qsnote
+	arch = x86_64
+	license = LicenseRef-Unknown
+	makedepends = cmake
+	makedepends = python-pillow
+	makedepends = qt6-tools
+	makedepends = qt6-translations
+	depends = glibc
+	depends = libgcc
+	depends = libstdc++
+	depends = graphviz
+	depends = hicolor-icon-theme
+	depends = plantuml
+	depends = qt6-base
+	depends = qt6-5compat
+	depends = qt6-declarative
+	depends = qt6-svg
+	depends = qt6-webengine
+	optdepends = python-matplotlib: Python plotting in notebooks
+	source = qsnote-2.0.1.tar.gz::https://github.com/qiushao/qsnote/archive/refs/tags/V2.0.1.tar.gz
+	sha256sums = c843b0dc8bf5b53cfc46fb928865f219bda10788aae76a6e3670efc30d747abb
+
+pkgname = qsnote

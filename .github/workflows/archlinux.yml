@@ -1,0 +1,90 @@
+name: archlinux
+
+on:
+  push:
+    branches: [master, main]
+    tags: ['V*', 'v*']
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+  pull_request:
+    branches: [master, main]
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Prepare Arch build environment
+        run: |
+          # Docker can block Landlock for the pacman downloader.
+          pacman --disable-sandbox-filesystem -Syu --noconfirm --needed git
+          useradd -m builder
+
+      - uses: actions/checkout@v6
+
+      - name: Verify AUR metadata and install dependencies
+        working-directory: packaging/aur
+        run: |
+          chown builder .
+          runuser -u builder -- makepkg --printsrcinfo | diff -u .SRCINFO -
+          mapfile -t deps < <(awk '$1 == "depends" || $1 == "makedepends" {print $3}' .SRCINFO)
+          pacman --disable-sandbox-filesystem -S --noconfirm --needed "${deps[@]}"
+
+      - name: Build Arch package
+        run: |
+          install -d -o builder build-archlinux
+          runuser -u builder -- git config --global --add safe.directory "$PWD"
+          tag=''
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then tag="$GITHUB_REF_NAME"; fi
+          runuser -u builder -- env MAKEFLAGS="-j$(nproc)" ./scripts/archlinux-build.sh "$tag"
+
+      - name: Verify installed package
+        run: |
+          pacman -U --noconfirm build-archlinux/qsnote-[0-9]*.pkg.tar.zst
+          test -f /usr/share/applications/qsnote.desktop
+          test -f /usr/share/icons/hicolor/128x128/apps/qsnote.png
+          test -f /usr/share/qsnote/docs/index.html
+          test -f /usr/share/licenses/qsnote/vtextedit/COPYING.LESSER
+          if readelf -d /usr/bin/qsnote | grep -E 'NEEDED.*Qt6(WebEngine|WebChannel)'; then
+            echo 'Unexpected WebEngine or WebChannel linkage'
+            exit 1
+          fi
+          runuser -u builder -- env QT_QPA_PLATFORM=offscreen python scripts/check-package.py /usr/bin/qsnote
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qsnote-archlinux
+          path: |
+            build-archlinux/qsnote-[0-9]*.pkg.tar.zst
+            build-archlinux/*.src.tar.gz
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: qsnote-archlinux
+          path: packages
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: |
+            packages/*.pkg.tar.zst
+            packages/*.src.tar.gz
+          fail_on_unmatched_files: true
+          generate_release_notes: true

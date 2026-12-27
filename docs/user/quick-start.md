@@ -12,6 +12,10 @@
   ```bash
   sudo apt install ./qsnote_<版本号>_amd64.deb
   ```
+- **Arch Linux（x86_64）**：下载 `.pkg.tar.zst` 安装包，在下载目录运行以下命令（将文件名替换为实际版本）。也可以使用 [AUR 打包文件从源码构建](../dev/build-and-install.md#25-arch-linux-与-aur-打包)。
+  ```bash
+  sudo pacman -U ./qsnote-2.0.1-1-x86_64.pkg.tar.zst
+  ```
 - **macOS（Intel / Apple Silicon）**：推荐使用 Homebrew Cask 安装（自动配置 `plantuml` 与 `graphviz`）：
   ```bash
   brew tap qiushao/qsnote https://github.com/qiushao/qsnote.git

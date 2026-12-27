@@ -10,14 +10,14 @@
 
 - **CMake**：3.18+
 - **编译器**：支持 C11 / C++17（macOS 另需 Objective-C++）
-- **Qt 6 组件**：`Core`、`Core5Compat`、`Gui`（含与运行库版本匹配的 **`GuiPrivate`** 私有开发头文件）、`Widgets`、`Svg`、`Network`、`WebEngineWidgets`、`WebChannel`、`Xml`、`Concurrent`、`QuickWidgets`、`Pdf`、`LinguistTools`
+- **Qt 6 组件**：`Core`、`Core5Compat`、`Gui`（含与运行库版本匹配的 **`GuiPrivate`** 私有开发头文件）、`Widgets`、`Svg`、`Network`、`Xml`、`Concurrent`、`QuickWidgets`、`Pdf`、`LinguistTools`
 - **代码静态检查**：Linux 平台默认开启 `clang-tidy`（将告警视为错误）
 - **离线构建**：`third_party/` 已直接包含 VTextEdit（含 cmark、hunspell、sonnet、syntax-highlighting、katevi）、Tree-sitter（运行库及 8 语言解析器）、CHMLib、SingleApplication 与 VNote Web 运行库，配置和编译本身**无需联网或初始化 Git 子模块**。
 - **离线文档生成**：构建阶段调用系统 `Python 3`（仅使用标准库，无需额外 pip 依赖）运行 `scripts/build-user-docs.py`，将 `docs/user/` 与 `docs/assets/` 编译为离线静态 HTML 使用文档并随三端安装包一并分发。
 
 ---
 
-## 2. Linux 编译与 DEB 打包
+## 2. Linux 编译与打包
 
 ### 2.1 安装依赖（Ubuntu / Debian）
 
@@ -26,7 +26,7 @@ sudo apt install build-essential cmake \
   qt6-base-dev qt6-base-private-dev qt6-tools-dev qt6-tools-dev-tools \
   qt6-l10n-tools qt6-svg-dev qt6-5compat-dev qt6-pdf-dev \
   qt6-declarative-dev qml6-module-qtquick-pdf qml6-module-qtqml-workerscript \
-  qml6-module-qtquick-layouts qt6-webengine-dev qt6-webchannel-dev \
+  qml6-module-qtquick-layouts \
   libgl1-mesa-dev clang-tidy dpkg-dev plantuml graphviz default-jre-headless
 ```
 
@@ -63,6 +63,22 @@ cmake --install build --prefix "$HOME/.local"
   sudo apt install ./qsnote_1.0.0_amd64.deb
   ```
 
+### 2.5 Arch Linux 与 AUR 打包
+
+在 Arch Linux x86_64 上安装 `base-devel`，用普通用户从仓库根目录执行以下命令。`makepkg` 会按 `packaging/aur/PKGBUILD` 中的版本号下载稳定版源码、校验 SHA-256、编译并安装。
+
+```bash
+sudo pacman -Syu --needed base-devel
+cd packaging/aur
+makepkg -si
+```
+
+Arch 把 Qt PDF 和 Qt Quick PDF 放在 [`qt6-webengine` 软件包](https://archlinux.org/packages/extra/x86_64/qt6-webengine/files/) 中，因此安装 QSNote 会一并安装该包。QSNote 本身不链接 Qt WebEngine 或 WebChannel。构建时会生成离线文档，并通过 `scripts/check-package.py` 在无显示器环境下测试公式与图表渲染。
+
+安装 Git 和上述构建依赖后，可在仓库根目录运行 `./scripts/archlinux-build.sh` 编译当前 Git 提交，产物在 `build-archlinux/`。发布时在对应提交上运行 `./scripts/archlinux-build.sh V2.0.1`（替换为已推送的实际标签），脚本会校验 GitHub 源码归档的提交号，同时生成 `.pkg.tar.zst` 安装包和 `.src.tar.gz` 源包。
+
+向 AUR 提交时，解压对应版本的 `.src.tar.gz`，核对其中的 `PKGBUILD` 和 `.SRCINFO` 后，在独立的 AUR Git 仓库中按 [AUR 提交指南](https://wiki.archlinux.org/title/AUR_submission_guidelines) 发布。将 `PKGBUILD` 同步回本仓库的 `packaging/aur/` 后，在该目录执行 `makepkg --printsrcinfo > .SRCINFO`，避免把源包中的生成时间写入版本库。CI 不会自动推送到 AUR。
+
 ---
 
 ## 3. macOS 编译与 DMG 打包
@@ -85,7 +101,7 @@ export Qt6_DIR="$(brew --prefix qt)"
 ./scripts/macos-build.sh 1.2.3
 ```
 
-- 脚本在独立目录 `build-macos/` 中构建（启用 `-DQSNOTE_UNCOMPRESSED_RESOURCES=ON` 以提升外层 LZMA 压缩率），生成 `qsnote.icns` 图标，通过 `macdeployqt` 收集 Qt、WebEngine、QML PDF 与 VTextEdit 动态库，并附带第三方许可证文件。
+- 脚本在独立目录 `build-macos/` 中构建（启用 `-DQSNOTE_UNCOMPRESSED_RESOURCES=ON` 以提升外层 LZMA 压缩率），生成 `qsnote.icns` 图标，通过 `macdeployqt` 收集 Qt、QML PDF 与 VTextEdit 动态库，并附带第三方许可证文件。
 - 签名前，移除未使用的 QML 模块和无引用 Framework，用 `lipo` 将包内的通用二进制文件裁剪到目标架构，对自编二进制执行 `strip -x`，检查架构与动态库依赖并完成本地签名后，以 HFS+ + ULMO（LZMA）压缩生成 `build-macos/qsnote-macos-x86_64.dmg`（Intel）或 `build-macos/qsnote-macos-arm64.dmg`（Apple Silicon）。macOS 包目前未进行 Apple 签名或公证。
 
 ### 3.3 Homebrew Cask 分发
@@ -110,9 +126,6 @@ brew upgrade --cask --greedy qiushao/qsnote/qsnote
 安装 CMake、Visual Studio 2022 C++ 工具链及 Qt 6 MSVC 套件。通过 Qt MaintenanceTool 为同一 Qt 版本与 MSVC 架构补装以下附加组件（仅装基础桌面套件不足以编译）：
 
 - `Qt PDF`
-- `Qt WebEngine`
-- `Qt WebChannel`
-- `Qt Positioning`
 - `Qt 5 Compatibility Module`
 
 ### 4.2 编译与运行
@@ -152,7 +165,7 @@ $env:Qt6_DIR = "C:/Qt/6.8.3/msvc2022_64"
 - `qsnote-1.2.3-windows-x64.msi` 安装到 `Program Files\QSNote`，为所有用户添加开始菜单快捷方式。首次安装时默认勾选 `.md` 文件关联，升级时沿用上次选择。静默安装时可在 `msiexec /i` 命令中指定 `ASSOCIATE_MD=1` 启用关联，或指定 `ASSOCIATE_MD=0` 跳过。卸载时会清除 MSI 注册的关联。
 - `qsnote-1.2.3-windows-x64.zip` 为便携包，完整解压后即可运行。
 
-两个包共用同一个发布目录，包含主程序、VTextEdit、Qt/WebEngine/PDF、离线文档和第三方许可证。CMake 从 Visual Studio 的可再发行目录安装 x64 CRT DLL 到主程序旁，无需另行运行 `vc_redist.x64.exe`。打包脚本会剔除 `opengl32sw.dll` 及未使用的 QML 模块、插件和无引用 DLL，保留全部 Chromium 语言包与 `d3dcompiler_47.dll`。本地部署的 DLL 随应用更新，制作发布包前应更新 Visual Studio 工具链。
+两个包共用同一个发布目录，包含主程序、VTextEdit、Qt 和 Qt PDF、离线文档和第三方许可证。CMake 从 Visual Studio 的可再发行目录安装 x64 CRT DLL 到主程序旁，无需另行运行 `vc_redist.x64.exe`。打包脚本会剔除 `opengl32sw.dll` 及未使用的 QML 模块、插件和无引用 DLL，保留 `d3dcompiler_47.dll`。本地部署的 DLL 随应用更新，制作发布包前应更新 Visual Studio 工具链。
 
 ---
 
@@ -189,15 +202,15 @@ lupdate src/ui src/core -no-obsolete -locations relative -ts src/translations/qs
 
 ## 6. GitHub Actions 与版本发布
 
-`.github/workflows/` 提供三套独立工作流（`linux.yml`、`macos.yml`、`windows-msvc2022.yml`），复用上述本地打包脚本：
+`.github/workflows/` 提供四套独立工作流（`linux.yml`、`archlinux.yml`、`macos.yml`、`windows-msvc2022.yml`），复用上述本地打包脚本：
 
-- **构建矩阵**：Linux 使用 Ubuntu 24.04 系统 Qt 包；macOS 使用 `macos-15-intel` + `macos-15`（ARM64）并安装 Qt 6.4.2 附加组件；Windows 使用 `windows-2022` 与 Qt 6.4.2 MSVC。
+- **构建矩阵**：DEB 使用 Ubuntu 24.04 系统 Qt 包；Arch Linux 在 `archlinux:base-devel` 容器中用 `makepkg` 构建并安装测试；macOS 使用 `macos-15-intel` + `macos-15`（ARM64）并安装 Qt 6.4.2 附加组件；Windows 使用 `windows-2022` 与 Qt 6.4.2 MSVC。
 - **触发策略**：推送或 PR 到 `master` / `main` 时自动构建、校验产物并上传 Actions Artifact；仅修改 `docs/**` 或根目录 Markdown 文件时跳过构建。
 - **发布版本**：提交并推送代码后，推送 `V*` / `v*` 标签触发 Release 发布：
   ```bash
   git tag V1.2.3
   git push origin V1.2.3
   ```
-  三端工作流全部校验通过后，对应 GitHub Release 将自动附带 `.deb`、Intel/ARM64 `.dmg` 与 Windows x64 `.msi` 和 `.zip`。
+  各工作流校验通过后会将产物附加到对应的 GitHub Release，包括 `.deb`、Arch x86_64 `.pkg.tar.zst` 和 AUR `.src.tar.gz`、Intel/ARM64 `.dmg` 与 Windows x64 `.msi` 和 `.zip`。
 
-Windows 与 macOS 发布包保留全部 Chromium 语言包、高分屏资源、Windows `d3dcompiler_47.dll` 和 PDF 阅读器所需的 QML 组件，省去 QML 类型描述、未使用样式/插件及 WebEngine 远程调试前端。离线用户文档中的图片在构建期无损转换为 WebP。调试时使用开发环境中的完整 Qt。Windows 工作流分别解压 ZIP 和安装 MSI，测试完成后卸载 MSI。两个工作流均调用 `scripts/check-package.py`，用发布目录内的程序渲染离线图表并检查 PNG 输出。
+Windows 与 macOS 发布包保留高分屏资源、Windows `d3dcompiler_47.dll` 和 PDF 阅读器所需的 QML 组件，省去 QML 类型描述和未使用的样式、插件。离线用户文档中的图片在构建期无损转换为 WebP。调试时使用开发环境中的完整 Qt。Windows 工作流分别解压 ZIP 和安装 MSI，测试完成后卸载 MSI。两个工作流均调用 `scripts/check-package.py`，用发布目录内的程序渲染离线图表并检查 PNG 输出。

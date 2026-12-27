@@ -1,0 +1,33 @@
+# Maintainer: qiushao
+
+pkgname=qsnote
+pkgver=2.0.1
+pkgrel=1
+pkgdesc='Local-first Markdown notebook with offline diagram and math rendering'
+arch=('x86_64')
+url='https://github.com/qiushao/qsnote'
+license=('LicenseRef-Unknown')
+# Arch ships Qt PDF and the QtQuick.Pdf QML module in qt6-webengine.
+depends=('glibc' 'libgcc' 'libstdc++' 'graphviz' 'hicolor-icon-theme' 'plantuml'
+         'qt6-base' 'qt6-5compat' 'qt6-declarative' 'qt6-svg' 'qt6-webengine')
+makedepends=('cmake' 'python-pillow' 'qt6-tools' 'qt6-translations')
+optdepends=('python-matplotlib: Python plotting in notebooks')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/V$pkgver.tar.gz")
+sha256sums=('c843b0dc8bf5b53cfc46fb928865f219bda10788aae76a6e3670efc30d747abb')
+
+build() {
+    cmake -S "$pkgname-$pkgver" -B build \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DAPP_VERSION="$pkgver" \
+        -DQSNOTE_CLANG_TIDY_ENABLE=OFF
+    cmake --build build
+}
+
+check() {
+    QT_QPA_PLATFORM=offscreen python "$pkgname-$pkgver/scripts/check-package.py" build/src/qsnote
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+}
