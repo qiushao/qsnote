@@ -9,12 +9,12 @@
 3. 通过验收后把对应的 `[ ]` 改成 `[x]`，同步更新下方的当前进度，在文末记录环境、实际命令、结果和下一步。未运行的测试要注明，不得当成通过。失败时保留未勾选状态和最小复现。
 4. 允许分阶段保留尚未迁移的旧实现。最终产物不得依靠私有头文件、复制的 Qt 内部结构、运行时查找私有符号或关闭现有功能来通过检查。
 
-**当前进度**　A1 已建立迁移前基线。独立测试 15/16 通过，原有的编辑器滚动失败在 offscreen 和 X11 下均可复现。下一步从 A2 开始。
+**当前进度**　已完成 A1、A2。EPUB 读写回归通过，A1 记录的滚动失败仍保留。下一步从 A3 开始。
 
 ## A. 固定迁移前的行为
 
 - [x] **A1　建立构建和符号基线。** 在未修改的代码上运行下方的主程序构建、VTextEdit 独立测试和符号检查。记录提交号、系统、编译器、Qt 版本、失败用例及原因。主程序应能追溯到 `QZipReader`、`QZipWriter`，编辑器应能追溯到 `QTextEngine`。另外检查头文件和内联调用，`QFontEngine` 不一定单独出现在符号表里。
-- [ ] **A2　固定 EPUB 行为。** 为 `BookArchive::open/resource` 和 `EbookExporter::exportBook` 建立可重复的测试。使用独立生成的最小 EPUB 和 QSNote 导出文件，覆盖 EPUB 2 NCX、EPUB 3 导航、中文路径、图片、损坏数据、加密声明及超限条目。用 Python 标准库 `zipfile` 独立检查导出结构，避免读写双方犯同一错误。记录可复跑的命令。
+- [x] **A2　固定 EPUB 行为。** 为 `BookArchive::open/resource` 和 `EbookExporter::exportBook` 建立可重复的测试。使用独立生成的最小 EPUB 和 QSNote 导出文件，覆盖 EPUB 2 NCX、EPUB 3 导航、中文路径、图片、损坏数据、加密声明及超限条目。用 Python 标准库 `zipfile` 独立检查导出结构，避免读写双方犯同一错误。记录可复跑的命令。
 - [ ] **A3　固定编辑行为。** 复用 `test_markdownfolding` 的 `testConcealLayout`、`testConcealBoundaries`、`testConcealWrappingAndSelection`及 `test_markdowneditor` 的 `testConceal*` 用例。补齐 QSNote 即写即看场景，特别是光标进入和离开段落、选区跨越隐藏区、任务框点击和行内图片。固定字体、窗口宽度、缩放和样例，记录窄窗口换行、滚动位置、长文档打开及局部编辑的基线。
 
 **验收**　能在同一环境复现原有行为并区分原有失败与新增回归。根工程目前没有统一测试入口，不能用根目录的空 CTest 结果替代 VTextEdit 测试。
@@ -122,3 +122,16 @@ done
 
 - `qsnote` 的 `QZipReader` 4 个、`QZipWriter` 6 个，分别对应 `BookArchive.cpp:14` 和 `EbookExporter.cpp:31` 引入的私有头。
 - 随附的 `libVTextEdit.so.8.0.0`、独立库和独立 `test_markdownfolding` 各有 10 个 `QTextEngine` 导入。`textdocumentlayout.cpp:16–17` 引入 `qfontengine_p.h` 和 `qtextengine_p.h`，第 145 行通过内联的 `QTextLayout::engine()` 取得引擎，第 355、467 行通过 `fontEngine(...)->glyphIndex(...)` 调用虚函数。符号表中没有独立的 `QFontEngine` 导入。
+
+### A2 验证记录（2026-12-28）
+
+Linux Mint 22.2、GCC 13.3、Qt 6.4.2，沿用原有 Qt ZIP 接口。独立生成的 EPUB 2 NCX、EPUB 3 导航、中文文件名与条目、嵌套目录、图片、无效路径、损坏归档、允许的字体混淆与不支持的 DRM、128 MiB 加 1 字节的资源和首页均符合预期。QtTest 5 项通过（含初始化和清理），导出重读和 Python `zipfile` 独立检查通过。损坏样本出现预期的 ZIP 目录缺失警告。未跑其它平台和 VTextEdit 全套测试。
+
+```bash
+b=build-gui-regression
+cmake -S . -B "$b" -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build "$b" --parallel 10 --target test_epub > "$b/build.log" 2>&1
+python3 tests/check-epub.py "$b/src/test_epub"
+```
+
+下一步为 A3。
