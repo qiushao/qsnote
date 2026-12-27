@@ -81,6 +81,8 @@
 #include <functional>
 
 namespace {
+constexpr qsizetype searchWatchBatch = 256;
+
 QString searchSnippet(const Note &note, const QString &query) {
     qsizetype hit = -1;
     if (note.largeText) {
@@ -712,6 +714,10 @@ void MainWindow::buildUi() {
         searchWatcher_.cancel();
         searchSnippets_.clear();
         searchTimer_->start(200);
+        if (!searchFileWatcher_ && !search_->text().trimmed().isEmpty()) {
+            const auto *book = store_.notebook(currentNotebookId_);
+            if (book && book->type == "normal" && book->notes.size() > searchWatchBatch) watchDirectories();
+        }
     });
     connect(&searchWatcher_, &QFutureWatcherBase::finished, this, [this] {
         if (searchWatcher_.isCanceled() || searchTimer_->isActive()) return;
@@ -1054,6 +1060,23 @@ void MainWindow::watchDirectories() {
         if (!searchFileWatcher_) {
             searchFileWatcher_ = new QFileSystemWatcher(this);
             connect(searchFileWatcher_, &QFileSystemWatcher::fileChanged, fileWatcher_, &QFileSystemWatcher::fileChanged);
+            // Use the debounce interval for small batches. The refresh at search
+            // start registers any remaining files and newly loaded subdirectories.
+            if (searchTimer_->isActive() && searchPaths.size() > searchWatchBatch) {
+                auto *timer = new QTimer(searchFileWatcher_);
+                connect(timer, &QTimer::timeout, this, [this, timer, pending = searchPaths.values()]() mutable {
+                    if (!searchTimer_->isActive() || search_->text().trimmed().isEmpty()) {
+                        timer->deleteLater();
+                        return;
+                    }
+                    const auto count = qMin(searchWatchBatch, pending.size());
+                    searchFileWatcher_->addPaths(pending.mid(0, count));
+                    pending.remove(0, count);
+                    if (pending.isEmpty()) timer->deleteLater();
+                });
+                timer->start(0);
+                return;
+            }
         }
         updatePaths(searchFileWatcher_, searchPaths);
     }
