@@ -402,7 +402,9 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
     exitFullScreen->setEnabled(false);
     connect(exitFullScreen, &QShortcut::activated, this, [this] { setFullScreenPreview(false); });
     connect(this, &EditorWorkspace::fullScreenPreviewChanged, exitFullScreen, &QShortcut::setEnabled);
-    connect(tabs_, &QTabBar::currentChanged, this, [this] { emit currentDocumentChanged(false); });
+    connect(tabs_, &QTabBar::currentChanged, this, [this] {
+        emit currentDocumentChanged(deferredTabs_.contains(currentNoteId()));
+    });
     connect(tabs_, &QTabBar::tabCloseRequested, this, &EditorWorkspace::closeTab);
     connect(tabs_, &QTabBar::customContextMenuRequested, this, &EditorWorkspace::showTabMenu);
 }
@@ -823,19 +825,37 @@ void EditorWorkspace::openNote(const QString &id, bool edit) {
     }
     auto *note = documentNote(id);
     if (!note || note->folder) return;
+    if (restoringSession_ && !NotebookStore::isEbook(note->path)) {
+        deferredTabs_.insert(id);
+    } else if (!prepareDocument(id)) return;
+    {
+        const QSignalBlocker blocker(tabs_);
+        const int index = tabs_->addTab(note->title);
+        tabs_->setTabData(index, id);
+        tabs_->setTabToolTip(index, note->title);
+        tabs_->setCurrentIndex(index);
+    }
+    emit currentDocumentChanged();
+    if (edit) ensureEditable();
+}
+
+bool EditorWorkspace::prepareDocument(const QString &id) {
+    const auto *owner = store_.owner(id);
+    auto *note = documentNote(id);
+    if (!note) return false;
     const auto path = owner ? QDir(owner->path).filePath(note->path) : note->path;
     if (owner && owner->type == "ebook" && !note->contentLoaded) {
         QString error;
         if (!NotebookStore::readIndexedFile(*note, path, &error)) {
             QMessageBox::warning(this, QCoreApplication::translate("MainWindow", "无法打开文件"), error);
-            return;
+            return false;
         }
     } else if ((owner && owner->type == "normal") || externalFiles_.contains(id)) {
         QString error;
         if (!note->contentDirty && !NotebookStore::readFile(*note, path, &error, {}, true)) {
             externalFiles_.remove(id);
             QMessageBox::warning(this, QCoreApplication::translate("MainWindow", "无法打开文件"), error);
-            return;
+            return false;
         }
     }
     if (note->kind == Note::Kind::Ebook) {
@@ -844,7 +864,7 @@ void EditorWorkspace::openNote(const QString &id, bool edit) {
             auto *reader = readers_.value(tabs_->tabData(index).toString());
             if (reader && reader->filePath() == canonical) {
                 tabs_->setCurrentIndex(index);
-                return;
+                return false;
             }
         }
         auto *reader = new EbookReader(canonical, pages_);
@@ -860,17 +880,9 @@ void EditorWorkspace::openNote(const QString &id, bool edit) {
     if (note->kind == Note::Kind::Unsupported || (note->kind == Note::Kind::Image && !QImageReader(path).canRead())) {
         QMessageBox::warning(this, QCoreApplication::translate("MainWindow", "无法打开文件"),
                              QCoreApplication::translate("MainWindow", "无法打开此类型的文件：%1").arg(note->title));
-        return;
+        return false;
     }
-    {
-        const QSignalBlocker blocker(tabs_);
-        const int index = tabs_->addTab(note->title);
-        tabs_->setTabData(index, id);
-        tabs_->setTabToolTip(index, note->title);
-        tabs_->setCurrentIndex(index);
-    }
-    emit currentDocumentChanged();
-    if (edit) ensureEditable();
+    return true;
 }
 
 void EditorWorkspace::showTabMenu(const QPoint &position) {
@@ -1234,6 +1246,7 @@ void EditorWorkspace::setSearchNotebook(const QString &id) {
 }
 
 void EditorWorkspace::removeEditor(const QString &id) {
+    deferredTabs_.remove(id);
     delete readers_.take(id);
     collapsedOutlineItems_.remove(id);
     if (imageId_ == id) {
@@ -1917,6 +1930,11 @@ void EditorWorkspace::refresh(bool suspended) {
         return;
     }
     const auto id = currentNoteId();
+    if (deferredTabs_.remove(id) && !prepareDocument(id)) {
+        removeDocuments({id});
+        emit currentDocumentChanged();
+        return;
+    }
     const auto *note = documentNote(id);
     toolbar_->setVisible(!fullScreenPreview_ && note && note->kind == Note::Kind::Markdown);
     if (note && note->kind == Note::Kind::Markdown) {
@@ -1953,6 +1971,7 @@ void EditorWorkspace::refresh(bool suspended) {
 
 void EditorWorkspace::restoreSession(const QStringList &ids, const QString &currentId) {
     QSignalBlocker blocker(this);
+    restoringSession_ = true;
     for (const auto &id: ids) {
         const QUrl url(id);
         if (url.isLocalFile() && QFileInfo::exists(url.toLocalFile())) openExternalFile(url.toLocalFile());
@@ -1967,6 +1986,7 @@ void EditorWorkspace::restoreSession(const QStringList &ids, const QString &curr
             break;
         }
     }
+    restoringSession_ = false;
     blocker.unblock();
     if (tabs_->count()) emit currentDocumentChanged();
 }

@@ -87,6 +87,7 @@ private:
     };
     void buildToolbar();
     Note *documentNote(const QString &id);
+    bool prepareDocument(const QString &id);
     QString noteDirectory(const QString &id);
     void openLocalLink(const QUrl &url);
     void showTabMenu(const QPoint &position);
@@ -123,6 +124,8 @@ private:
     std::function<bool()> save_;
     QHash<QString, Note> externalFiles_;
     QString searchNotebookId_;
+    QSet<QString> deferredTabs_;
+    bool restoringSession_ = false;
     bool suspended_ = false;
     bool syncingDocument_ = false;
     QWidget *outlinePanel_ = nullptr;
