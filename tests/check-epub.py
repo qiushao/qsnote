@@ -86,6 +86,15 @@ with TemporaryDirectory() as directory:
     fixture(root / "中文路径/三.epub", 3, "http://www.idpf.org/2008/embedding")
     fixture(root / "加密.epub", 3, "urn:unsupported")
     fixture(root / "超限.epub", 3, oversized_home=True)
+    # Change only the central directory. The stored image has a bad CRC and
+    # the actual Deflate output is larger than its declared destination.
+    data = bytearray((root / "中文路径/二.epub").read_bytes())
+    with ZipFile(root / "中文路径/二.epub") as book:
+        for name, field in [("内容/图.png", 16), ("内容/第二章.xhtml", 24)]:
+            header = data.index(name.encode(), book.start_dir) - 46
+            assert data[header:header + 4] == b"PK\x01\x02"
+            struct.pack_into("<I", data, header + field, 1)
+    (root / "条目损坏.epub").write_bytes(data)
     (root / "损坏.epub").write_bytes(b"PK\x03\x04")
     subprocess.run([Path(sys.argv[1]).resolve()], cwd=root, check=True, env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
     check_export(root / "导出.epub")

@@ -11,7 +11,7 @@
 #include <qt_windows.h>
 #endif
 #include <chm_lib.h>
-#include <private/qzipreader_p.h>
+#include <miniz.h>
 
 namespace {
 bool isArchiveUrl(const QUrl &url) {
@@ -49,18 +49,45 @@ QUrl resolve(const QUrl &base, QString href) {
 }
 }
 
+struct BookArchive::Epub {
+    QFile file;
+    mz_zip_archive zip{};
+    QHash<QString, mz_uint> entries;
+
+    ~Epub() {
+        if (zip.m_pState) mz_zip_reader_end(&zip);
+    }
+};
+
 BookArchive::BookArchive() = default;
 
 BookArchive::~BookArchive() {
+    close();
+}
+
+void BookArchive::close() {
+    epub_.reset();
     if (chm_) chm_close(chm_);
+    chm_ = nullptr;
+    chmNames_.clear();
+    chapters.clear();
+    contents.clear();
+    home.clear();
 }
 
 QString BookArchive::open(const QString &path) {
+    close();
     QString error;
     const bool ok = path.endsWith(".epub", Qt::CaseInsensitive) ? readEpub(path, error) : readChm(path);
-    if (!ok || chapters.isEmpty()) return error.isEmpty() ? tr("电子书已损坏或缺少可阅读的章节。") : error;
+    if (!ok || chapters.isEmpty()) {
+        close();
+        return error.isEmpty() ? tr("电子书已损坏或缺少可阅读的章节。") : error;
+    }
     if (home.isEmpty()) home = chapters.first();
-    if (data(home).isEmpty()) return tr("无法读取电子书首页。");
+    if (data(home).isEmpty()) {
+        close();
+        return tr("无法读取电子书首页。");
+    }
     if (contents.isEmpty()) {
         for (const auto &chapter: chapters) contents.append({chapter.fileName(), chapter, 0});
     }
@@ -68,9 +95,25 @@ QString BookArchive::open(const QString &path) {
 }
 
 bool BookArchive::readEpub(const QString &path, QString &error) {
-    zip_ = std::make_unique<QZipReader>(path);
-    for (const auto &info: zip_->fileInfoList()) {
-        if (info.isFile) sizes_.insert('/' + info.filePath, info.size);
+    epub_ = std::make_unique<Epub>();
+    epub_->file.setFileName(path);
+    if (!epub_->file.open(QIODevice::ReadOnly)) return false;
+    auto *zip = &epub_->zip;
+    zip->m_pIO_opaque = &epub_->file;
+    zip->m_pRead = [](void *opaque, mz_uint64 offset, void *buffer, size_t size) -> size_t {
+        auto *file = static_cast<QFile *>(opaque);
+        if (offset > static_cast<mz_uint64>(file->size()) || !file->seek(static_cast<qint64>(offset))) return 0;
+        return file->read(static_cast<char *>(buffer), static_cast<qint64>(size)) == static_cast<qint64>(size) ? size : 0;
+    };
+    if (!mz_zip_reader_init(zip, epub_->file.size(), MZ_ZIP_FLAG_DO_NOT_SORT_CENTRAL_DIRECTORY)) return false;
+    for (mz_uint i = 0; i < mz_zip_reader_get_num_files(zip); ++i) {
+        if (mz_zip_reader_is_file_a_directory(zip, i)) continue;
+        const auto length = mz_zip_reader_get_filename(zip, i, nullptr, 0);
+        if (length <= 1) continue;
+        QByteArray name(length, Qt::Uninitialized);
+        mz_zip_reader_get_filename(zip, i, name.data(), length);
+        name.chop(1);
+        if (name.isValidUtf8()) epub_->entries.insert('/' + QString::fromUtf8(name), i);
     }
     const auto encryption = xml(data(entryUrl("META-INF/encryption.xml"))).elementsByTagName("EncryptionMethod");
     for (int i = 0; i < encryption.size(); ++i) {
@@ -97,7 +140,7 @@ bool BookArchive::readEpub(const QString &path, QString &error) {
     const auto refs = doc.elementsByTagName("itemref");
     for (int i = 0; i < refs.size(); ++i) {
         const auto target = manifest.value(refs.at(i).toElement().attribute("idref"));
-        if (!isArchiveUrl(target) || !sizes_.contains(target.path())) return false;
+        if (!isArchiveUrl(target) || !epub_->entries.contains(target.path())) return false;
         chapters.append(target);
     }
     const auto navs = xml(data(nav)).elementsByTagName("nav");
@@ -193,10 +236,17 @@ QByteArray BookArchive::data(const QUrl &url) const {
     const auto path = url.path();
     if (path.contains(QChar::Null) || path.contains('\\') || path.split('/').contains("..")) return {};
     constexpr qint64 maxSize = 128 * 1024 * 1024;
-    if (zip_) {
-        const auto size = sizes_.value(path, -1);
-        if (size <= 0 || size > maxSize) return {};
-        return zip_->fileData(path.mid(1));
+    if (epub_) {
+        const auto entry = epub_->entries.constFind(path);
+        if (entry == epub_->entries.cend()) return {};
+        auto *zip = &epub_->zip;
+        mz_zip_archive_file_stat info{};
+        if (!mz_zip_reader_file_stat(zip, *entry, &info) || !info.m_comp_size ||
+            !info.m_uncomp_size || info.m_uncomp_size > maxSize) return {};
+        // The fixed output buffer bounds actual inflation. miniz also checks size and CRC.
+        QByteArray bytes(static_cast<qsizetype>(info.m_uncomp_size), Qt::Uninitialized);
+        if (!mz_zip_reader_extract_to_mem(zip, *entry, bytes.data(), bytes.size(), 0)) return {};
+        return bytes;
     }
     chmUnitInfo info{};
     const auto name = chmNames_.value(path.toCaseFolded(), path.toUtf8());

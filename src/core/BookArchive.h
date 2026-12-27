@@ -5,7 +5,6 @@
 #include <QUrl>
 #include <memory>
 
-class QZipReader;
 struct chmFile;
 
 class BookArchive : public QObject {
@@ -29,11 +28,12 @@ public:
     QUrl home;
 
 private:
+    void close();
     bool readEpub(const QString &path, QString &error);
     bool readChm(const QString &path);
     QByteArray data(const QUrl &url) const;
-    std::unique_ptr<QZipReader> zip_;
-    QHash<QString, qint64> sizes_;
+    struct Epub;
+    std::unique_ptr<Epub> epub_;
     chmFile *chm_ = nullptr;
     QHash<QString, QByteArray> chmNames_;
 };

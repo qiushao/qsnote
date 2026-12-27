@@ -41,6 +41,47 @@ private slots:
         QCOMPARE(BookArchive().open("超限.epub"), QString("无法读取电子书首页。"));
     }
 
+    static void damagedEntries() {
+        BookArchive archive;
+        QCOMPARE(archive.open("条目损坏.epub"), QString());
+        QVERIFY(archive.resource(archive.home.resolved(QUrl("图.png"))).bytes.isEmpty());
+        QVERIFY(archive.resource(archive.chapters.last()).bytes.isEmpty());
+        QVERIFY(!archive.resource(archive.home).bytes.isEmpty());
+    }
+
+    static void reopen() {
+        BookArchive archive;
+        QCOMPARE(archive.open("中文路径/二.epub"), QString());
+        const auto first = archive.home;
+        QVERIFY(!archive.open("加密.epub").isEmpty());
+        QVERIFY(archive.resource(first).bytes.isEmpty());
+        QVERIFY(archive.chapters.isEmpty());
+        QVERIFY(archive.contents.isEmpty());
+        QVERIFY(archive.home.isEmpty());
+        QCOMPARE(archive.open("中文路径/三.epub"), QString());
+        QCOMPARE(archive.chapters.size(), 2);
+    }
+
+    static void chm() {
+        if (EbookExporter::chmCompiler().isEmpty()) QSKIP("CHM compiler unavailable");
+        Notebook book;
+        book.name = "帮助";
+        book.path = QDir::currentPath();
+        book.type = "ebook";
+        Note note;
+        note.id = "chapter";
+        note.title = "章节";
+        note.content = "帮助正文";
+        book.notes = {note};
+        QString error;
+        const auto path = EbookExporter::exportBook(book, {}, EbookExporter::Format::Chm, book.path, &error);
+        QVERIFY2(!path.isEmpty(), qPrintable(error));
+        BookArchive archive;
+        QCOMPARE(archive.open(path), QString());
+        QVERIFY(archive.resource(archive.home).bytes.contains("帮助正文"));
+        QVERIFY(archive.resource(QUrl("qsbook://archive/%23SYSTEM")).bytes.isEmpty());
+    }
+
     static void roundTrip() {
         Notebook book;
         book.name = "导出";
