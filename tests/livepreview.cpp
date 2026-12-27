@@ -70,7 +70,7 @@ private slots:
     }
 
     static void singleParagraph() {
-        const int fontId = QFontDatabase::addApplicationFont(QFINDTESTDATA("fixtures/blank.ttf"));
+        const int fontId = QFontDatabase::addApplicationFont(QStringLiteral(":/vtextedit/editor/data/conceal/blank.ttf"));
         QVERIFY(fontId >= 0);
         const auto cleanup = qScopeGuard([fontId] { QFontDatabase::removeApplicationFont(fontId); });
         const QString tail = " 普通尾部文字重复以触发窄窗口换行，换行后还应显示这段中文。";
@@ -158,12 +158,58 @@ private slots:
         QVERIFY(!doc->isUndoAvailable());
     }
 
+    static void liveMarkers() {
+        const QString source = "开始\n\n> 引用 &amp; :smile: 后文\n\n- 列表\n\n- [x] 完成\n\n[中文](https://例子.测试/路径) 尾部文字";
+        MarkdownEditor editor;
+        showEditor(editor);
+        editor.resize(280, 420);
+        auto *edit = editor.getTextEdit();
+        editor.setText(source);
+        for (int zoom: {0, 4}) {
+            editor.zoom(zoom);
+            for (const auto &syntax: {QString("> "), QString("&amp;"), QString(":smile:"), QString("-"),
+                                      QString("- [x]"), QString("(https://例子.测试/路径)")}) {
+                const int start = static_cast<int>(source.indexOf(syntax));
+                const int end = start + static_cast<int>(syntax.size());
+                const auto width = [=] { return caret(edit, end).x() - caret(edit, start).x(); };
+                if (syntax.startsWith('(')) {
+                    QTRY_COMPARE(width(), 0);
+                } else if (syntax.startsWith('>')) {
+                    QTRY_COMPARE(width(), 14);
+                } else if (syntax == "- [x]") {
+                    QTRY_VERIFY(width() >= 17 && width() <= 26);
+                } else {
+                    const auto text = syntax == "-" ? "•" : syntax == "&amp;" ? "&" : "😄";
+                    const QFontMetricsF metrics(edit->document()->defaultFont());
+                    QTRY_VERIFY(qAbs(width() - metrics.horizontalAdvance(text)) <= 1);
+                }
+                const int compact = width();
+                QTextCursor cursor(editor.document());
+                cursor.setPosition(start);
+                edit->setTextCursor(cursor);
+                QTRY_VERIFY(width() != compact);
+                edit->moveCursor(QTextCursor::Start);
+                QTRY_COMPARE(width(), compact);
+                QCOMPARE(edit->toPlainText(), source);
+            }
+        }
+    }
+
+    static void taskAndImage_data() { // NOLINT(readability-identifier-naming) QtTest data slot
+        QTest::addColumn<int>("zoom");
+        QTest::newRow("default") << 0;
+        QTest::newRow("zoomed") << 4;
+    }
+
     void taskAndImage() {
+        QFETCH(int, zoom);
         QImage image(48, 36, QImage::Format_RGB32);
         image.fill(QColor("#fa067b"));
         QVERIFY(image.save(directory_.filePath("test.png")));
         MarkdownEditor editor;
         showEditor(editor);
+        editor.resize(280, 420);
+        editor.zoom(zoom);
         editor.setBasePath(directory_.path());
         auto *edit = editor.getTextEdit();
         const QString source = "开始\n\n- [ ] 任务\n\n前 ![示例](test.png) 后";

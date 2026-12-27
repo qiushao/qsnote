@@ -286,6 +286,7 @@ private:
   // Layout one block.
   // Only update the rect of the block. Offset is not updated yet.
   void layoutBlock(const QTextBlock &p_block);
+  void applyLayoutFormats(const QTextBlock &p_block, const QVector<QTextLayout::FormatRange> &p_formats);
 
   // Update the offset of @p_block.
   // @p_block has a valid layout.
@@ -545,6 +546,8 @@ private:
 
   // Nesting depth of the running layout passes. See isBusy().
   int m_passDepth = 0;
+  bool m_inDocumentChange = false;
+  bool m_settingFormats = false;
 
   // Whether becameIdle() is owed when the outermost pass unwinds.
   bool m_idleNotificationOwed = false;

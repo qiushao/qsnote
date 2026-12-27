@@ -2136,6 +2136,22 @@ void TestMarkdownFolding::testConcealWrappingAndSelection() {
     QCOMPARE(concealCursorStops(doc, QTextCursor::NextWord), nextWords);
   }
 
+  // Only the internal Tab belongs to the marker. A Tab before or after the
+  // range must still reach the document's ordinary tab stops.
+  {
+    const QString source = QStringLiteral("a\tabchidden\twordsxyz\tb");
+    QTextDocument doc(source);
+    QTextDocument reference(QStringLiteral("a\tabc") + dots + QStringLiteral("xyz\tb"));
+    auto *layout = makeConcealLayout(doc, resources, device);
+    auto *referenceLayout = makeConcealLayout(reference, resources, device);
+    QVERIFY(layout->conceal(doc.firstBlock(), 2, source.size() - 2));
+    QCOMPARE(layout->sourceTextRect(2, 5), referenceLayout->sourceTextRect(2, 5));
+    QCOMPARE(layout->sourceTextRect(source.size() - 5, source.size() - 2),
+             referenceLayout->sourceTextRect(8, 11));
+    QCOMPARE(layout->sourceTextRect(source.size() - 1, source.size()),
+             referenceLayout->sourceTextRect(12, 13));
+  }
+
   // Qt has a separate literal-soft-hyphen path. Exercise each edge of the
   // synthetic source span, not just an interior character-attribute boundary.
   for (const QString &middle :

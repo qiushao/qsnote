@@ -1,0 +1,5 @@
+<RCC>
+ <qresource prefix="/vtextedit/editor/data/conceal">
+  <file>blank.ttf</file>
+ </qresource>
+</RCC>

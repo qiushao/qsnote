@@ -1,4 +1,4 @@
-"""Regenerate the test-only zero-advance ASCII font with fontTools."""
+"""Regenerate the zero-advance font used for source-preserving inline layout with fontTools."""
 from pathlib import Path
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen

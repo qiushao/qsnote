@@ -2,6 +2,9 @@
 
 #include <QDebug>
 #include <QFont>
+#include <QFontDatabase>
+#include <QScopedValueRollback>
+#include <QtMath>
 #include <QFontMetrics>
 #include <QLoggingCategory>
 #include <QPainter>
@@ -12,9 +15,6 @@
 #include <QTextFrame>
 #include <QTextLayout>
 #include <QTimer>
-
-#include <private/qfontengine_p.h>
-#include <private/qtextengine_p.h>
 
 #include <algorithm>
 #include <cmath>
@@ -121,386 +121,183 @@ QVector<QTextLayout::FormatRange> sourceFormats(QTextLayout *p_layout) {
   return formats;
 }
 
-void setConcealCachePolicy(QTextLayout *p_layout, BlockLayoutData &p_data, bool p_enabled) {
-  if (p_enabled) {
-    if (!p_data.m_concealOwnsCache) {
-      p_data.m_sourceCacheEnabled = p_layout->cacheEnabled();
-      p_data.m_concealOwnsCache = true;
-    }
-    p_layout->setCacheEnabled(true);
-  } else if (p_data.m_concealOwnsCache) {
-    p_layout->setCacheEnabled(p_data.m_sourceCacheEnabled);
-    p_data.m_concealOwnsCache = false;
-  }
+// A font with empty outlines and zero advances preserves the source offsets in
+// the document's own layout. One cluster reserves the measured replacement width.
+QString blankFontFamily() {
+  static const QString family = [] {
+    const int id = QFontDatabase::addApplicationFont(
+        QStringLiteral(":/vtextedit/editor/data/conceal/blank.ttf"));
+    return QFontDatabase::applicationFontFamilies(id).value(0);
+  }();
+  return family;
 }
 
-// Only cached glyphs and temporary line-breaking attributes change. The engine's
-// document block, source string, bidi analysis and UTF-16 coordinates stay intact.
-class ConcealGlyphAdapter {
-public:
-  ConcealGlyphAdapter(QTextLayout *p_layout, QVector<ConcealedRange> p_ranges,
-                      const QTextCharFormat &p_format, QPaintDevice *p_device,
-                      BlockLayoutData &p_data, qreal p_availableWidth,
-                      const QVector<QTextLayout::FormatRange> &p_extraFormats = {})
-      : m_engine(p_layout->engine()), m_availableWidth(p_availableWidth) {
-    const auto formats = sourceFormats(p_layout);
-    // A failed preflight removes just that range and rebuilds source itemization
-    // without its overlays. No glyph storage is changed until all survivors are
-    // ready; the retry strictly decreases the candidate set.
-    for (;;) {
-      auto combined = formats;
-      for (auto extra : p_extraFormats) {
-        extra.format.setProperty(c_concealFormatProperty, 1);
-        combined.append(extra);
-      }
-      int propId = 2;
-      for (const auto &range : p_ranges) {
-        QTextLayout::FormatRange overlay;
-        if (range.m_kind == ConcealKind::Ellipsis) {
-          overlay.start = range.m_start;
-          overlay.length = range.m_end - range.m_start;
-          overlay.format = p_format;
-          overlay.format.setProperty(c_concealFormatProperty, 1);
-          combined.append(overlay);
-          overlay.start = range.m_hiddenStart;
-          overlay.length = range.m_hiddenEnd - range.m_hiddenStart;
-          overlay.format.setProperty(c_concealFormatProperty, propId++);
-          combined.append(overlay);
-        } else {
-          overlay.start = range.m_hiddenStart;
-          overlay.length = range.m_hiddenEnd - range.m_hiddenStart;
-          overlay.format.setProperty(c_concealFormatProperty, propId++);
-          combined.append(overlay);
-        }
-      }
-      // QTextLayout::setFormats() would notify QTextDocument recursively here.
-      if (combined != p_layout->formats()) {
-        m_engine->setFormats(combined);
-      }
-      p_layout->beginLayout();
-      if (p_ranges.isEmpty()) {
-        setConcealCachePolicy(p_layout, p_data, false);
-        return;
-      }
-      const bool haveAttributes = m_engine->attributes() != nullptr;
-      QVector<ConcealedRange> accepted;
-      int glyphCount = 0;
-      for (const auto &range : p_ranges) {
-        Patch patch;
-        if (!haveAttributes || !prepare(range, p_device, patch)) {
-          continue;
-        }
-        glyphCount += patch.m_blankGlyphs.size() + (patch.m_width > QFixed() ? 1 : 0);
-        accepted.append(range);
-        m_patches.append(std::move(patch));
-      }
-      if (accepted.size() != p_ranges.size() || !m_engine->ensureSpace(glyphCount)) {
-        if (accepted.size() == p_ranges.size()) {
-          accepted.clear(); // Allocation failed: keep the source revealed.
-        }
-        m_patches.clear();
-        p_layout->endLayout();
-        p_ranges = std::move(accepted);
-        continue;
-      }
-      setConcealCachePolicy(p_layout, p_data, true);
-      for (auto &patch : m_patches) {
-        const auto &range = patch.m_range;
-        p_data.m_positions.append(range);
-        const auto *attributes = m_engine->attributes();
-        patch.m_sourceAttributes.reserve(range.m_hiddenEnd - range.m_hiddenStart);
-        for (int pos = range.m_hiddenStart; pos < range.m_hiddenEnd; ++pos) {
-          patch.m_sourceAttributes.append(attributes[pos]);
-        }
-        const bool hasAdvance = patch.m_width > QFixed();
-        for (int item = patch.m_firstItem; item <= patch.m_lastItem; ++item) {
-          auto &si = m_engine->layoutData->items[item];
-          const bool first = item == patch.m_firstItem;
-          si.glyph_data_offset = m_engine->layoutData->used;
-          si.num_glyphs = (first && hasAdvance) ? 2 : 1;
-          m_engine->layoutData->used += si.num_glyphs;
-          si.analysis.flags = QScriptAnalysis::None;
-          si.width = first ? patch.m_width : QFixed();
-          si.ascent = first ? patch.m_ascent : QFixed();
-          si.descent = first ? patch.m_descent : QFixed();
-          si.leading = first ? patch.m_leading : QFixed();
-          auto glyphs = m_engine->shapedGlyphs(&si);
-          glyphs.clear();
-          glyphs.glyphs[0] = patch.m_blankGlyphs.at(item - patch.m_firstItem);
-          glyphs.attributes[0].clusterStart = true;
-          if (first && hasAdvance) {
-            // One cluster, two blanks. Qt's line breaker tests the literal
-            // source SoftHyphen even when its break attribute is suppressed;
-            // it reads advances[logClusters[position]] as the discretionary
-            // hyphen width. Keep that leading advance zero and reserve the
-            // marker width on a continuation glyph of the very same cluster.
-            glyphs.glyphs[1] = glyphs.glyphs[0];
-            glyphs.advances[1] = si.width;
-          }
-          // dontPrint must stay false: it would also suppress the advance.
-          auto *clusters = m_engine->logClusters(&si);
-          std::fill(clusters, clusters + m_engine->length(item), 0);
-        }
-      }
-      suppressBreaks();
-      return;
+using Formats = QVector<QTextLayout::FormatRange>;
+
+void addOverlay(Formats &p_formats, int p_start, int p_length, QTextCharFormat p_format) {
+  p_format.setProperty(c_concealFormatProperty, p_formats.size() + 1);
+  p_formats.append({p_start, p_length, p_format});
+}
+
+void prepareConcealment(const QTextBlock &p_block, const QVector<ConcealedRange> &p_ranges,
+                        const QTextCharFormat &p_format, QPaintDevice *p_device,
+                        qreal p_availableWidth, Formats &p_formats, BlockLayoutData &p_data) {
+  if (p_ranges.isEmpty() || blankFontFamily().isEmpty()) return;
+  const QString text = p_block.text();
+  QTextCharFormat zeroWidth;
+  zeroWidth.setFontFamilies({blankFontFamily()});
+  zeroWidth.setFontStyleStrategy(QFont::NoFontMerging);
+  zeroWidth.setFontLetterSpacingType(QFont::AbsoluteSpacing);
+  zeroWidth.setFontLetterSpacing(0);
+  zeroWidth.setFontWordSpacing(0);
+  QVector<int> hiddenTabs;
+  for (const auto &range : p_ranges) {
+    const int start = range.m_hiddenStart;
+    const int end = range.m_hiddenEnd;
+    if (range.m_kind == ConcealKind::Syntax) {
+      addOverlay(p_formats, start, end - start, zeroWidth);
+      p_data.m_positions.append(range);
+      continue;
     }
-  }
-
-  ~ConcealGlyphAdapter() { restoreAttributes(); }
-
-  void restoreAttributes() {
-    if (m_restored || m_patches.isEmpty()) {
-      return;
+    if (range.m_kind == ConcealKind::Ellipsis) {
+      addOverlay(p_formats, range.m_start, range.m_end - range.m_start, p_format);
     }
-    // Shaping ordinary items can have reallocated the engine buffer.
-    auto *attributes = const_cast<QCharAttributes *>(m_engine->attributes());
-    for (const auto &patch : m_patches) {
-      std::copy(patch.m_sourceAttributes.cbegin(), patch.m_sourceAttributes.cend(),
-                attributes + patch.m_range.m_hiddenStart);
+    QTextCharFormat format;
+    const auto &formats = p_formats;
+    for (const auto &item : formats) {
+      if (item.start <= start && start < item.start + item.length) format.merge(item.format);
     }
-    m_restored = true;
-  }
-
-  QVector<ConcealPaintData> paintData(QTextLayout *p_layout) {
-    QVector<ConcealPaintData> result;
-    result.reserve(m_patches.size());
-    for (auto &patch : m_patches) {
-      if (!patch.m_hasPaint) {
-        continue;
-      }
-      const auto line = p_layout->lineForTextPosition(patch.m_range.m_hiddenStart);
-      if (!line.isValid()) {
-        continue;
-      }
-      // Reproduce the engine's visual item walk, not cursorToX() at a bidi
-      // boundary (which deliberately prefers the paragraph-direction neighbor).
-      const auto &sl = m_engine->lines.at(line.lineNumber());
-      m_engine->shapeLine(sl);
-      const int first = m_engine->findItem(sl.from);
-      const int end = sl.from + sl.length + sl.trailingSpaces;
-      const int last = m_engine->findItem(end - 1, first);
-      QVector<int> order(last - first + 1);
-      QVector<quint8> levels(order.size());
-      for (int i = 0; i < order.size(); ++i) {
-        levels[i] = m_engine->layoutData->items.at(first + i).analysis.bidiLevel;
-      }
-      QTextEngine::bidiReorder(order.size(), levels.constData(), order.data());
-      QFixed x = sl.x + m_engine->alignLine(sl);
-      for (int visual : order) {
-        const int item = first + visual;
-        const auto &si = m_engine->layoutData->items.at(item);
-        if (item == patch.m_firstItem) {
-          patch.m_paint.m_rect = QRectF(x.toReal(), line.y(), si.width.toReal(), line.height());
-          if (patch.m_paint.m_layout) {
-            // Give marker selections the whole reserved line-height rectangle.
-            // The marker glyphs retain their own font and share the source baseline.
-            auto *markerEngine = patch.m_paint.m_layout->engine();
-            markerEngine->lines[0].ascent = sl.ascent;
-            markerEngine->lines[0].descent = sl.descent;
-            markerEngine->lines[0].leading = sl.leading;
-          }
-          result.append(std::move(patch.m_paint));
-          break;
-        }
-        if (si.analysis.flags >= QScriptAnalysis::TabOrObject) {
-          x += si.width;
-          continue;
-        }
-        const int length = m_engine->length(item);
-        const int from = qMax(sl.from, si.position) - si.position;
-        const int to = qMin(end - si.position, length);
-        const auto *clusters = m_engine->logClusters(&si);
-        const auto glyphs = m_engine->shapedGlyphs(&si);
-        const int glyphEnd = to == length ? si.num_glyphs : clusters[to];
-        for (int glyph = clusters[from]; glyph < glyphEnd; ++glyph) {
-          x += glyphs.effectiveAdvance(glyph);
-        }
-      }
-    }
-    return result;
-  }
-
-private:
-  struct Patch {
-    ConcealedRange m_range;
-    ConcealPaintData m_paint;
-    int m_firstItem = -1;
-    int m_lastItem = -1;
-    QFixed m_width;
-    QFixed m_ascent;
-    QFixed m_descent;
-    QFixed m_leading;
-    bool m_hasPaint = false;
-    QVector<glyph_t> m_blankGlyphs;
-    QVector<QCharAttributes> m_sourceAttributes;
-  };
-
-  bool prepare(const ConcealedRange &p_range, QPaintDevice *p_device, Patch &p_patch) {
-    p_patch.m_range = p_range;
-    p_patch.m_firstItem = m_engine->findItem(p_range.m_hiddenStart);
-    p_patch.m_lastItem = m_engine->findItem(p_range.m_hiddenEnd - 1, p_patch.m_firstItem);
-    if (p_patch.m_firstItem < 0 || p_patch.m_lastItem < p_patch.m_firstItem ||
-        m_engine->layoutData->items.at(p_patch.m_firstItem).position != p_range.m_hiddenStart ||
-        m_engine->layoutData->items.at(p_patch.m_lastItem).position +
-                m_engine->length(p_patch.m_lastItem) !=
-            p_range.m_hiddenEnd) {
-      return false;
-    }
-    for (int item = p_patch.m_firstItem; item <= p_patch.m_lastItem; ++item) {
-      auto &si = m_engine->layoutData->items[item];
-      // Use the engine which will paint the synthetic item, not a SmallCaps
-      // scaled engine or the source tab/object branch. Keep bidi levels intact.
-      const auto flags = si.analysis.flags;
-      si.analysis.flags = QScriptAnalysis::None;
-      const auto glyph = m_engine->fontEngine(si)->glyphIndex(0x20);
-      si.analysis.flags = flags;
-      if (!glyph) {
-        return false;
-      }
-      p_patch.m_blankGlyphs.append(glyph);
-    }
-
-    const auto &first = m_engine->layoutData->items.at(p_patch.m_firstItem);
-    const QFont font = m_engine->font(first);
-    const QFontMetricsF fm(font, p_device);
-
-    p_patch.m_paint.m_kind = p_range.m_kind;
-    p_patch.m_paint.m_hiddenStart = p_range.m_hiddenStart;
-    p_patch.m_paint.m_hiddenEnd = p_range.m_hiddenEnd;
-    p_patch.m_paint.m_checkboxCharPos = p_range.m_checkboxCharPos;
-
-    if (p_range.m_kind == ConcealKind::Syntax) {
-      p_patch.m_width = QFixed();
-      p_patch.m_ascent = QFixed::fromReal(fm.ascent());
-      p_patch.m_descent = QFixed::fromReal(fm.descent());
-      p_patch.m_leading = QFixed::fromReal(qMax<qreal>(0, fm.leading()));
-      p_patch.m_hasPaint = false;
-      return true;
-    }
-
-    if (p_range.m_kind == ConcealKind::QuotePrefix) {
-      p_patch.m_width = QFixed::fromReal(c_liveQuoteIndent);
-      p_patch.m_ascent = QFixed::fromReal(fm.ascent());
-      p_patch.m_descent = QFixed::fromReal(fm.descent());
-      p_patch.m_leading = QFixed::fromReal(qMax<qreal>(0, fm.leading()));
-      p_patch.m_hasPaint = false;
-      return true;
-    }
-
-    if (p_range.m_kind == ConcealKind::TaskUnchecked ||
-        p_range.m_kind == ConcealKind::TaskChecked) {
-      const qreal boxSize = qBound(13.0, fm.height() * 0.78, 22.0);
-      p_patch.m_width = QFixed::fromReal(boxSize + 4.0);
-      p_patch.m_ascent = QFixed::fromReal(fm.ascent());
-      p_patch.m_descent = QFixed::fromReal(fm.descent());
-      p_patch.m_leading = QFixed::fromReal(qMax<qreal>(0, fm.leading()));
-      p_patch.m_hasPaint = true;
-      return true;
-    }
-
-    if (p_range.m_kind == ConcealKind::InlineImage) {
-      QSize size = p_range.m_imageSize;
-      if (size.width() <= 0 || size.height() <= 0 || p_range.m_imageName.isEmpty()) {
-        return false;
-      }
-      const qreal maxW = m_availableWidth > 20.0 ? m_availableWidth - 8.0 : 800.0;
-      const qreal maxH = 400.0;
-      if (size.width() > maxW || size.height() > maxH) {
-        size.scale(qMax(1, static_cast<int>(maxW)), qMax(1, static_cast<int>(maxH)),
-                   Qt::KeepAspectRatio);
-      }
-      const qreal lineH = fm.ascent() + fm.descent();
-      qreal ascent = fm.ascent();
-      qreal descent = fm.descent();
-      if (size.height() > lineH) {
-        const qreal extra = size.height() - lineH;
-        ascent += extra * 0.75;
-        descent += extra * 0.25;
-      }
-      p_patch.m_width = QFixed::fromReal(size.width() + 4.0);
-      p_patch.m_ascent = QFixed::fromReal(ascent);
-      p_patch.m_descent = QFixed::fromReal(descent);
-      p_patch.m_leading = QFixed::fromReal(qMax<qreal>(0, fm.leading()));
-      p_patch.m_paint.m_imageName = p_range.m_imageName;
-      p_patch.m_paint.m_backgroundColor = p_range.m_backgroundColor;
-      p_patch.m_hasPaint = true;
-      return true;
-    }
-
-    // Ellipsis (`···`), Bullet (`•`), or ReplaceText (HTML entity / emoji).
-    const QString markerText =
-        p_range.m_kind == ConcealKind::ReplaceText
-            ? p_range.m_replacement
-            : (p_range.m_kind == ConcealKind::Bullet ? QString(1, QChar(0x2022))
-                                                     : QString(3, QChar(0x00b7)));
-    QTextCharFormat format = m_engine->format(&first);
     format.clearProperty(c_concealFormatProperty);
-    format.setFont(font);
-    format.setVerticalAlignment(QTextCharFormat::AlignNormal);
-    auto marker = QSharedPointer<QTextLayout>::create(markerText, font, p_device);
-    QTextOption option;
-    option.setWrapMode(QTextOption::NoWrap);
-    option.setTextDirection(first.analysis.bidiLevel % 2 ? Qt::RightToLeft : Qt::LeftToRight);
-    marker->setTextOption(option);
-    marker->setFormats({{0, static_cast<int>(markerText.size()), format}});
-    marker->setCacheEnabled(true);
-    marker->beginLayout();
-    if (p_range.m_kind != ConcealKind::ReplaceText && first.analysis.script < QChar::ScriptCount) {
-      for (auto &item : marker->engine()->layoutData->items) {
-        item.analysis.script = first.analysis.script;
+    auto font = format.font().resolve(p_block.document()->defaultFont());
+    const QFontMetricsF fm(font, p_device);
+    qreal width = 0;
+    int height = 0;
+    ConcealPaintData marker;
+    marker.m_kind = range.m_kind;
+    marker.m_hiddenStart = start;
+    marker.m_hiddenEnd = end;
+    marker.m_checkboxCharPos = range.m_checkboxCharPos;
+    switch (range.m_kind) {
+    case ConcealKind::QuotePrefix:
+      width = c_liveQuoteIndent;
+      break;
+    case ConcealKind::TaskUnchecked:
+    case ConcealKind::TaskChecked:
+      width = qBound(13.0, fm.height() * 0.78, 22.0) + 4.0;
+      break;
+    case ConcealKind::InlineImage: {
+      auto size = range.m_imageSize;
+      const int maxWidth = p_availableWidth > 20 ? int(p_availableWidth - 8) : 800;
+      if (size.width() > maxWidth || size.height() > 400) {
+        size.scale(maxWidth, 400, Qt::KeepAspectRatio);
+      }
+      width = size.width() + 4;
+      height = size.height();
+      marker.m_imageName = range.m_imageName;
+      marker.m_backgroundColor = range.m_backgroundColor;
+      break;
+    }
+    default: {
+      const auto label = range.m_kind == ConcealKind::ReplaceText ? range.m_replacement
+                         : range.m_kind == ConcealKind::Bullet ? QString(1, QChar(0x2022))
+                                                              : QString(3, QChar(0x00b7));
+      // Neutral dots inherit the surrounding script. Resolve fallback with
+      // the retained graphemes before measuring a stand-alone marker.
+      if (range.m_kind == ConcealKind::Ellipsis) {
+        const auto prefix = text.mid(range.m_start, start - range.m_start);
+        QTextLayout context(prefix + label + text.mid(end, range.m_end - end), font, p_device);
+        context.beginLayout();
+        auto line = context.createLine();
+        line.setNumColumns(context.text().size());
+        context.endLayout();
+        const auto runs = line.glyphRuns(prefix.size(), label.size());
+        if (!runs.isEmpty()) font.setFamily(runs.first().rawFont().familyName());
+      }
+      auto layout = QSharedPointer<QTextLayout>::create(label, font, p_device);
+      QTextOption option;
+      option.setWrapMode(QTextOption::NoWrap);
+      option.setTextDirection(p_block.textDirection());
+      layout->setTextOption(option);
+      format.setFont(font);
+      format.setVerticalAlignment(QTextCharFormat::AlignNormal);
+      layout->setFormats({{0, int(label.size()), format}});
+      layout->setCacheEnabled(true);
+      layout->beginLayout();
+      auto line = layout->createLine();
+      if (line.isValid()) line.setNumColumns(label.size());
+      layout->endLayout();
+      if (!line.isValid() || line.horizontalAdvance() <= 0) continue;
+      width = line.horizontalAdvance();
+      marker.m_layout = layout;
+      break;
+    }
+    }
+
+    auto blank = zeroWidth;
+    if (height > fm.height()) blank.setProperty(QTextFormat::FontPixelSize, qCeil(height / 0.9));
+    addOverlay(p_formats, start, end - start, blank);
+    if (width > 0) {
+      int carrier = start;
+      while (carrier + 1 < end &&
+             (text.at(carrier).isSpace() || text.at(carrier) == QChar::SoftHyphen)) ++carrier;
+      const int previous = hiddenTabs.size();
+      for (int i = start; i < end; ++i) {
+        if (text.at(i) == QLatin1Char('\t')) hiddenTabs.append(i);
+      }
+      blank.setFontLetterSpacing(width - (hiddenTabs.size() - previous));
+      addOverlay(p_formats, carrier, 1, blank);
+      if (range.m_kind != ConcealKind::QuotePrefix) {
+        marker.m_rect.setWidth(width);
+        p_data.m_concealMarkers.append(marker);
       }
     }
-    auto line = marker->createLine();
-    if (line.isValid()) {
-      line.setNumColumns(markerText.size());
-    }
-    marker->endLayout();
-    if (!line.isValid() || !qIsFinite(line.horizontalAdvance()) || line.horizontalAdvance() <= 0 ||
-        line.horizontalAdvance() >= INT_MAX / 128 || !qIsFinite(line.height()) ||
-        line.height() <= 0 || line.height() >= INT_MAX / 128) {
-      return false;
-    }
-    if (p_range.m_kind != ConcealKind::ReplaceText) {
-      auto *markerEngine = marker->engine();
-      const uint glyphCode = markerText.at(0).unicode();
-      for (const auto &item : markerEngine->layoutData->items) {
-        if (!markerEngine->fontEngine(item)->glyphIndex(glyphCode)) {
-          return false;
-        }
-      }
-    }
-    p_patch.m_width = QFixed::fromReal(line.horizontalAdvance());
-    p_patch.m_ascent = QFixed::fromReal(line.ascent());
-    p_patch.m_descent = QFixed::fromReal(line.descent());
-    p_patch.m_leading = QFixed::fromReal(qMax<qreal>(0, line.leading()));
-    p_patch.m_paint.m_layout = std::move(marker);
-    p_patch.m_hasPaint = true;
-    return true;
+    p_data.m_positions.append(range);
   }
 
-  void suppressBreaks() {
-    auto *attributes = const_cast<QCharAttributes *>(m_engine->attributes());
-    for (const auto &patch : m_patches) {
-      const auto &range = patch.m_range;
-      for (int pos = range.m_hiddenStart; pos < range.m_hiddenEnd; ++pos) {
-        // A space at the first hidden position also belongs to the marker,
-        // not to Qt's separately accumulated/trimmable whitespace run.
-        attributes[pos].whiteSpace = false;
-        if (pos > range.m_hiddenStart) {
-          attributes[pos].graphemeBoundary = false;
-          attributes[pos].lineBreak = false;
-          attributes[pos].mandatoryBreak = false;
-        }
-      }
+  if (hiddenTabs.isEmpty()) return;
+  // Tabs ignore font advances. Measure ordinary stops without the hidden tabs,
+  // then give each hidden tab one pixel already deducted from its marker.
+  auto option = p_block.layout()->textOption();
+  auto probeText = text;
+  for (int tab : hiddenTabs) probeText[tab] = QLatin1Char(' ');
+  QTextLayout probe(probeText, p_block.document()->defaultFont(), p_device);
+  probe.setTextOption(option);
+  probe.setFormats(p_formats);
+  probe.beginLayout();
+  while (true) {
+    auto line = probe.createLine();
+    if (!line.isValid()) break;
+    line.setLineWidth(p_availableWidth);
+  }
+  probe.endLayout();
+  QList<qreal> stops;
+  for (int i = text.indexOf(QLatin1Char('\t')); i >= 0; i = text.indexOf(QLatin1Char('\t'), i + 1)) {
+    const auto line = probe.lineForTextPosition(i);
+    if (!line.isValid()) continue;
+    qreal stop = line.cursorToX(i + 1);
+    if (probeText.at(i) != QLatin1Char('\t')) {
+      stop += 1;
+      while (stops.contains(stop)) ++stop;
+    }
+    stops.append(stop);
+  }
+  std::sort(stops.begin(), stops.end());
+  option.setTabArray(stops);
+  p_block.layout()->setTextOption(option);
+}
+
+void positionMarkers(QTextLayout *p_layout, BlockLayoutData &p_data) {
+  for (auto &marker : p_data.m_concealMarkers) {
+    const auto line = p_layout->lineForTextPosition(marker.m_hiddenStart);
+    if (!line.isValid()) continue;
+    const qreal x = qMin(line.cursorToX(marker.m_hiddenStart), line.cursorToX(marker.m_hiddenEnd));
+    marker.m_rect = QRectF(x, line.y(), marker.m_rect.width(), line.height());
+    if (marker.m_layout) {
+      auto label = marker.m_layout->lineAt(0);
+      label.setPosition(QPointF(0, line.ascent() - label.ascent()));
     }
   }
-
-  QTextEngine *m_engine = nullptr;
-  qreal m_availableWidth = 0;
-  QVector<Patch> m_patches;
-  bool m_restored = false;
-};
+}
 } // namespace
 
 const int TextDocumentLayout::c_markerThickness = 2;
@@ -536,6 +333,18 @@ TextDocumentLayout::PassGuard::~PassGuard() {
 TextDocumentLayout::TextDocumentLayout(QTextDocument *p_doc, DocumentResourceMgr *p_resourceMgr)
     : QAbstractTextDocumentLayout(p_doc), m_margin(p_doc->documentMargin()),
       m_resourceMgr(p_resourceMgr) {
+  // IME cancellation and rehighlighting replace the block formats. Reapply
+  // overlays synchronously after Qt finishes its documentChanged() callback.
+  connect(p_doc, &QTextDocument::contentsChanged, this, &TextDocumentLayout::flushConcealRelayout);
+  connect(p_doc, &QTextDocument::contentsChange, this, [this](int p_from, int, int p_added) {
+    for (auto block = document()->findBlock(p_from);
+         block.isValid() && block.position() <= p_from + p_added; block = block.next()) {
+      const auto data = BlockLayoutData::get(block);
+      if (data->m_concealRevision != block.revision() && !data->m_positions.isEmpty()) {
+        applyLayoutFormats(block, sourceFormats(block.layout()));
+      }
+    }
+  });
   connect(this, &TextDocumentLayout::becameIdle, this, [this]() {
     if (m_pendingConcealBlocks.isEmpty() || m_concealTimerPending) {
       return;
@@ -1940,7 +1749,24 @@ QRectF TextDocumentLayout::blockBoundingRect(const QTextBlock &p_block) const {
   return geo;
 }
 
+void TextDocumentLayout::applyLayoutFormats(const QTextBlock &p_block, const Formats &p_formats) {
+  auto *layout = p_block.layout();
+  if (layout->formats() == p_formats) return;
+  if (m_inDocumentChange) {
+    queueConcealRelayout(p_block);
+    return;
+  }
+  // Consume Qt's pending format notification now, so it cannot be folded into
+  // the next text edit and invalidate unrelated blocks. This pass lays out the
+  // formatted block itself.
+  QScopedValueRollback<bool> setting(m_settingFormats, true);
+  layout->setFormats(p_formats);
+  document()->markContentsDirty(p_block.position(), p_block.length());
+}
+
 void TextDocumentLayout::documentChanged(int p_from, int p_charsRemoved, int p_charsAdded) {
+  if (m_settingFormats) return;
+  QScopedValueRollback<bool> changing(m_inDocumentChange, true);
   if (m_applyingConfig && p_charsRemoved == p_charsAdded && document()->blockCount() == m_blockCount) {
     return;
   }
@@ -2119,11 +1945,7 @@ void TextDocumentLayout::layoutBlock(const QTextBlock &p_block) {
     // Invisible (folded) blocks get zero height but non-null rect to preserve
     // BlockLayoutData sentinel semantics (isNull() checks width AND height).
     QTextLayout *tl = p_block.layout();
-    const auto formats = sourceFormats(tl);
-    if (formats != tl->formats()) {
-      tl->engine()->setFormats(formats);
-    }
-    setConcealCachePolicy(tl, *BlockLayoutData::get(p_block), false);
+    applyLayoutFormats(p_block, sourceFormats(tl));
     tl->beginLayout();
     tl->endLayout();
     const_cast<QTextBlock &>(p_block).setLineCount(0);
@@ -2189,11 +2011,7 @@ void TextDocumentLayout::layoutBlock(const QTextBlock &p_block) {
       }
     }
     if (collapseBlock) {
-      const auto formats = sourceFormats(tl);
-      if (formats != tl->formats()) {
-        tl->engine()->setFormats(formats);
-      }
-      setConcealCachePolicy(tl, *BlockLayoutData::get(p_block), false);
+      applyLayoutFormats(p_block, sourceFormats(tl));
       tl->beginLayout();
       QTextLine line = tl->createLine();
       if (line.isValid()) {
@@ -2217,11 +2035,7 @@ void TextDocumentLayout::layoutBlock(const QTextBlock &p_block) {
   QVector<Marker> widgetMarkers;
 
   if (previewOnly) {
-    const auto formats = sourceFormats(tl);
-    if (formats != tl->formats()) {
-      tl->engine()->setFormats(formats);
-    }
-    setConcealCachePolicy(tl, *BlockLayoutData::get(p_block), false);
+    applyLayoutFormats(p_block, sourceFormats(tl));
     tl->beginLayout();
     QTextLine line = tl->createLine();
     if (line.isValid()) {
@@ -2410,7 +2224,7 @@ qreal TextDocumentLayout::layoutLines(const QTextBlock &p_block, QTextLayout *p_
                   [](const ConcealedRange &a, const ConcealedRange &b) {
                     return a.m_start != b.m_start ? a.m_start < b.m_start : a.m_end < b.m_end;
                   });
-        // Ensure strictly disjoint ranges for ConcealGlyphAdapter.
+        // Ensure strictly disjoint ranges before assigning marker widths.
         QVector<ConcealedRange> disjoint;
         disjoint.reserve(concealed.size());
         for (const auto &r : concealed) {
@@ -2458,9 +2272,16 @@ qreal TextDocumentLayout::layoutLines(const QTextBlock &p_block, QTextLayout *p_
       }
     }
   }
-  ConcealGlyphAdapter concealment(p_tl, std::move(concealed), m_concealFormat, paintDevice(),
-                                  *info, p_availableWidth, extraFormats);
+  auto formats = sourceFormats(p_tl);
+  for (const auto &extra : extraFormats) {
+    addOverlay(formats, extra.start, extra.length, extra.format);
+  }
+  prepareConcealment(p_block, concealed, m_concealFormat, paintDevice(), p_availableWidth,
+                     formats, *info);
+  applyLayoutFormats(p_block, formats);
+  p_tl->beginLayout();
 
+  const auto &markers = info->m_concealMarkers;
   int imgIdx = 0;
   while (true) {
     QTextLine line = p_tl->createLine();
@@ -2471,6 +2292,19 @@ qreal TextDocumentLayout::layoutLines(const QTextBlock &p_block, QTextLayout *p_
     // Will introduce extra space on macOS.
     // line.setLeadingIncluded(true);
     line.setLineWidth(p_availableWidth);
+    for (const auto &marker : markers) {
+      const int end = line.textStart() + line.textLength();
+      if (line.textStart() < marker.m_hiddenStart && end > marker.m_hiddenStart &&
+          end < marker.m_hiddenEnd) {
+        // Qt attaches trailing spaces and discretionary hyphens to the
+        // preceding line. Keep their preceding grapheme with the marker.
+        const int before = p_tl->previousCursorPosition(marker.m_hiddenStart);
+        if (before > line.textStart()) {
+          const qreal width = qAbs(line.cursorToX(before) - line.cursorToX(line.textStart()));
+          line.setLineWidth(width);
+        }
+      }
+    }
     p_height += m_leadingSpaceOfLine;
 
     if (pPreviewData) {
@@ -2547,9 +2381,8 @@ qreal TextDocumentLayout::layoutLines(const QTextBlock &p_block, QTextLayout *p_
     p_height += line.height();
   }
 
-  concealment.restoreAttributes();
   p_tl->endLayout();
-  info->m_concealMarkers = concealment.paintData(p_tl);
+  positionMarkers(p_tl, *info);
   m_concealGeometryChanged |= !info->m_concealMarkers.isEmpty();
 
   return p_height;

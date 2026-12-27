@@ -52,6 +52,7 @@ endif()
 
 add_library(VTextEdit SHARED
     ${QM_FILES}
+    data/conceal/conceal.qrc
     data/themes/theme.qrc
     ${LIBS_FOLDER}/sonnet/src/core/trigrams.qrc
     include/vtextedit/blocksegment.h
