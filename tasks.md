@@ -9,7 +9,7 @@
 3. 通过验收后把对应的 `[ ]` 改成 `[x]`，同步更新下方的当前进度，在文末记录环境、实际命令、结果和下一步。未运行的测试要注明，不得当成通过。失败时保留未勾选状态和最小复现。
 4. 允许分阶段保留尚未迁移的旧实现。最终产物不得依靠私有头文件、复制的 Qt 内部结构、运行时查找私有符号或关闭现有功能来通过检查。
 
-**当前进度**　已完成至 D2。Qt 私有查找、头文件、链接及符号检查已清零，待在无私有开发包环境干净构建。下一步从 D3 开始。
+**当前进度**　已完成至 D3。无私有开发包的 Linux 干净构建和符号检查通过，独立测试仍有 A1 原有失败。下一步从 E1 开始。
 
 ## A. 固定迁移前的行为
 
@@ -50,7 +50,7 @@
 
 - [x] **D1　清理源码。** 在 C 阶段通过后删除旧适配器中的私有代码、`qfontengine_p.h`、`qtextengine_p.h`、`engine()` 访问和所有直接改写内部字形、断行属性及行度量的分支。特别复查折叠块、隐藏块和只显示预览的分支。删除因本次修改而失效的成员、缓存和注释。
 - [x] **D2　清理 CMake。** 在 B、C 完成后移除根 `CMakeLists.txt` 的 `Qt6GuiPrivate` 查找，以及 `third_party/vtextedit/{src,tests/test_markdownfolding}/CMakeLists.txt` 的私有目标查找、报错和链接。保留公开的 Gui、Core5Compat、PDF 等模块，维持 VTextEdit 原有 Qt 版本分支。若修改了导出类布局，按该库现有规则评估 ABI 和 SOVERSION。
-- [ ] **D3　干净构建。** 使用全新构建目录，在未安装 `qt6-base-private-dev` 或 `qt6-qtbase-private-devel` 的 Linux 环境中构建主程序、离线文档和独立编辑器测试。检查实际安装的开发包，避免间接依赖掩盖问题。执行下方源码和符号检查，核实主程序及 VTextEdit 两者。
+- [x] **D3　干净构建。** 使用全新构建目录，在未安装 `qt6-base-private-dev` 或 `qt6-qtbase-private-devel` 的 Linux 环境中构建主程序、离线文档和独立编辑器测试。检查实际安装的开发包，避免间接依赖掩盖问题。执行下方源码和符号检查，核实主程序及 VTextEdit 两者。
 
 **验收**　没有显式查找、包含或链接 Qt 私有接口，两个产物都没有未解析的 Qt 私有符号。只移除 CMake 的链接行不算完成。
 
@@ -259,3 +259,13 @@ QSNote 即写即看 offscreen 和独立 X11 各 10 项通过。新增验证搜�
 `git diff --exit-code dfb995a -- third_party/vtextedit/src/include/` 无变化。布局类和块数据在内部实现中分配，调用方分配的导出类及配置结构布局未变，保留 SOVERSION 8，`readelf -d "$b/third_party/vtextedit/src/libVTextEdit.so"` 确认 SONAME 为 `libVTextEdit.so.8`。本机仍装有私有开发包，未测试 Qt 5、其它平台或重跑独立全量。
 
 下一步为 D3。
+
+### D3 验证记录（2026-12-28）
+
+提交 `bc21140`，Linux Mint 22.2、GCC 13.3、Qt 6.4.2。Docker Hub 拉取 Ubuntu 超时，改用本机 Bubblewrap 隔离挂载。只读挂载系统目录，在可写副本中挂载 `/var/lib/dpkg`、`/usr/include/x86_64-linux-gnu/qt6` 和私有包文档，隔离环境内执行 `dpkg --purge qt6-base-private-dev`。用 `dpkg-query -W 'qt6-*-dev'` 确认只保留公开开发包，核对该私有包的 803 个文件全部不存在。宿主机安装未变。
+
+用本机临时脚本 `build-env-public/run bash` 进入上述环境，按文首命令使用全新 `app=build-gui-public` 和 `vte=build-vte-public`。主工程追加 `-DBUILD_TESTING=ON`，并行度 9，追加目标 `test_epub test_livepreview`。主程序、离线文档、包检查、A2 的 EPUB 9 项及独立 ZIP 检查、A3 的即写即看 11 项通过。源码扫描无匹配。分别用 `nm -DCu` 检查主程序、随附和独立的 `libVTextEdit.so.8.0.0` 以及折叠测试，均无私有导入。
+
+独立工程并行度 8，`ctest -N` 发现 16 项，`QT_QPA_PLATFORM=offscreen ctest -j 3 --output-on-failure` 初跑 14 项通过。除 A1 原有失败外，`test_benchmark` 无法在只读源码目录写证据。将 `third_party/vtextedit/.sisyphus/evidence` 单独挂为可写临时目录，`QT_QPA_PLATFORM=offscreen ctest --rerun-failed --output-on-failure` 后基准通过，仅余 A1 记录的同一断言（退出码 8）。未更改或禁用测试。未测其它系统。
+
+下一步为 E1。
