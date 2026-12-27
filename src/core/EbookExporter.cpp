@@ -863,10 +863,20 @@ QString EbookExporter::exportBook(const Notebook &book, const QString &noteId, F
         body += R"(<div class="chapter" id=")" + chapter.anchor + "\"><h1>" + chapter.title.toHtmlEscaped() + "</h1>" + ArticleRenderer::html(document) + "</div>";
         ++completed;
     }
+    const bool numberedPdf = format == Format::Pdf && navigation.isEmpty() && book.type == "ebook" && book.config["autoNumberChapters"].toBool();
     if (navigation.isEmpty()) navigation = chapters;
-    auto tocBody = "<nav epub:type=\"toc\"><h2>目录</h2>" + contents(navigation, false) + "</nav>";
-    tocBody.replace("book.html#", "#");
-    body.prepend(tocBody);
+    QString tocBody;
+    if (numberedPdf) {
+        // Qt adds its own list markers even when the chapter titles already include numbers.
+        for (const auto &chapter: navigation) {
+            tocBody += QStringLiteral("<p style=\"margin-left:%1px\"><a href=\"#%2\">%3</a></p>")
+                           .arg(chapter.depth * 24).arg(chapter.anchor, chapter.title.toHtmlEscaped());
+        }
+    } else {
+        tocBody = contents(navigation, false);
+        tocBody.replace("book.html#", "#");
+    }
+    body.prepend("<nav epub:type=\"toc\"><h2>目录</h2>" + tocBody + "</nav>");
     auto html = page(title, body);
     QString extension;
     switch (format) {
