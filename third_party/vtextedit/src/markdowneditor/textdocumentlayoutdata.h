@@ -203,10 +203,6 @@ struct BlockLayoutData {
   QVector<ConcealPaintData> m_concealMarkers;
   ConcealPositionMap m_positions;
 
-  // Remember the ordinary cache policy while synthetic glyphs require caching.
-  bool m_concealOwnsCache = false;
-  bool m_sourceCacheEnabled = false;
-
   // Live Preview block collapse states.
   bool m_liveCollapsed = false;
   bool m_livePreviewOnly = false;

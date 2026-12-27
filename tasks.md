@@ -9,7 +9,7 @@
 3. 通过验收后把对应的 `[ ]` 改成 `[x]`，同步更新下方的当前进度，在文末记录环境、实际命令、结果和下一步。未运行的测试要注明，不得当成通过。失败时保留未勾选状态和最小复现。
 4. 允许分阶段保留尚未迁移的旧实现。最终产物不得依靠私有头文件、复制的 Qt 内部结构、运行时查找私有符号或关闭现有功能来通过检查。
 
-**当前进度**　已完成至 C6。A3 行为回归通过，全量 CTest 与 A1 相同，仍有 1 项原有失败。下一步从 D1 开始。
+**当前进度**　已完成至 D1。编辑器私有源码及旧缓存已清理，待移除构建配置中的私有目标。下一步从 D2 开始。
 
 ## A. 固定迁移前的行为
 
@@ -48,7 +48,7 @@
 
 ## D. 删除私有实现及构建依赖
 
-- [ ] **D1　清理源码。** 在 C 阶段通过后删除旧适配器中的私有代码、`qfontengine_p.h`、`qtextengine_p.h`、`engine()` 访问和所有直接改写内部字形、断行属性及行度量的分支。特别复查折叠块、隐藏块和只显示预览的分支。删除因本次修改而失效的成员、缓存和注释。
+- [x] **D1　清理源码。** 在 C 阶段通过后删除旧适配器中的私有代码、`qfontengine_p.h`、`qtextengine_p.h`、`engine()` 访问和所有直接改写内部字形、断行属性及行度量的分支。特别复查折叠块、隐藏块和只显示预览的分支。删除因本次修改而失效的成员、缓存和注释。
 - [ ] **D2　清理 CMake。** 在 B、C 完成后移除根 `CMakeLists.txt` 的 `Qt6GuiPrivate` 查找，以及 `third_party/vtextedit/{src,tests/test_markdownfolding}/CMakeLists.txt` 的私有目标查找、报错和链接。保留公开的 Gui、Core5Compat、PDF 等模块，维持 VTextEdit 原有 Qt 版本分支。若修改了导出类布局，按该库现有规则评估 ABI 和 SOVERSION。
 - [ ] **D3　干净构建。** 使用全新构建目录，在未安装 `qt6-base-private-dev` 或 `qt6-qtbase-private-devel` 的 Linux 环境中构建主程序、离线文档和独立编辑器测试。检查实际安装的开发包，避免间接依赖掩盖问题。执行下方源码和符号检查，核实主程序及 VTextEdit 两者。
 
@@ -243,3 +243,11 @@ QSNote 即写即看 offscreen 和独立 X11 各 10 项通过。新增验证搜�
 `cmake --build "$vte" --parallel 8` 后按 A1 运行 offscreen 全量 CTest，16 项中 15 项通过，退出码 8。折叠 74、表格 180、表格输入 39、预览基准 8、滚动稳定性 14、编辑器 178 项通过。交互预览 224 项通过，唯一失败仍是 A1 的 `testDocumentEditStillScrollsWhenTheEditorHasFocus`，最小复现见 A1。金样生成仍按默认跳过。独立 X11 补测 QSNote 全套、编辑器隐藏专项、滚动稳定性及交互预览的控件几何、焦点、字体、宽度、图片发布与该失败用例，结果一致。未测其它平台。C6 按 A3 行为和相对 A1 无新增失败验收，未修改原有断言。
 
 下一步为 D1。
+
+### D1 验证记录（2026-12-28）
+
+沿用 C4、C5 的环境和命令。清理无引用的字形缓存状态，以 `QStyle::visualAlignment` 取代从 Qt 私有头复制的对齐辅助函数。复查折叠不可见、即写即看隐藏和仅显示预览分支，三者均经 `applyLayoutFormats` 清除显示层。offscreen 折叠全套 74 项、编辑器隐藏专项 4 例、交互预览专项 3 例、QSNote 即写即看 11 项通过。
+
+`git grep -nE 'ConcealGlyphAdapter|QZipReader|QZipWriter|private/q.*_p\.h|\bQTextEngine\b|\bQFontEngine\b|->engine\(|m_concealOwnsCache|m_sourceCacheEnabled|qguiapplication_p' -- src/core third_party/vtextedit/src third_party/vtextedit/tests/test_markdownfolding` 无匹配。按 A1 用 `nm -DCu` 检查独立库、折叠测试及随附库，无 Qt 私有导入。未重跑全量 CTest 和其它平台。
+
+下一步为 D2。

@@ -9,6 +9,7 @@
 #include <QLoggingCategory>
 #include <QPainter>
 #include <QPointF>
+#include <QStyle>
 #include <QTextBlock>
 #include <QTextBoundaryFinder>
 #include <QTextDocument>
@@ -43,7 +44,7 @@ Q_LOGGING_CATEGORY(layoutRepairLog, "vte.layout.repair", QtWarningMsg)
 //   QT_LOGGING_RULES="vte.layout.geometry=true"
 Q_LOGGING_CATEGORY(layoutGeometryLog, "vte.layout.geometry", QtWarningMsg)
 
-// This property belongs only to this adapter, never to syntax highlighting.
+// Identify layout overlays independently of syntax highlighting.
 constexpr int c_concealFormatProperty = QTextFormat::UserProperty + 0x5654;
 
 constexpr qreal c_liveQuoteIndent = 14.0;
@@ -1919,23 +1920,6 @@ void TextDocumentLayout::clearBlockLayout(QTextBlock &p_block) {
   info->reset();
 }
 
-// From Qt's qguiapplication_p.h.
-static Qt::Alignment visualAlignment(Qt::LayoutDirection p_direction, Qt::Alignment p_alignment) {
-  if (!(p_alignment & Qt::AlignHorizontal_Mask)) {
-    p_alignment |= Qt::AlignLeft;
-  }
-
-  if (!(p_alignment & Qt::AlignAbsolute) && (p_alignment & (Qt::AlignLeft | Qt::AlignRight))) {
-    if (p_direction == Qt::RightToLeft) {
-      p_alignment ^= (Qt::AlignLeft | Qt::AlignRight);
-    }
-
-    p_alignment |= Qt::AlignAbsolute;
-  }
-
-  return p_alignment;
-}
-
 void TextDocumentLayout::layoutBlock(const QTextBlock &p_block) {
   QTextDocument *doc = document();
   Q_ASSERT(m_margin == doc->documentMargin());
@@ -1970,7 +1954,7 @@ void TextDocumentLayout::layoutBlock(const QTextBlock &p_block) {
     }
 
     // For paragraph that are RTL, alignment is auto-reversed.
-    option.setAlignment(visualAlignment(direction, alignment));
+    option.setAlignment(QStyle::visualAlignment(direction, alignment));
   }
 
   tl->setTextOption(option);
