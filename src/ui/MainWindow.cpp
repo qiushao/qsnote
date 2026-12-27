@@ -1024,6 +1024,7 @@ void MainWindow::syncTreeSelection() {
 void MainWindow::watchDirectories() {
     if (!fileWatcher_) return;
     QSet<QString> paths;
+    QSet<QString> searchPaths;
     for (const auto &book: store_.notebooks) {
         if (book.type != "normal") continue;
         const bool searching = book.id == currentNotebookId_ && !search_->text().trimmed().isEmpty();
@@ -1032,14 +1033,30 @@ void MainWindow::watchDirectories() {
         for (const auto &note: book.notes) {
             if (note.folder ? !book.loadedDirectories.contains(note.path) : !searching && !note.contentLoaded) continue;
             const auto path = root.filePath(note.path);
-            if (!QFileInfo(path).isSymLink()) paths.insert(path);
+            if (QFileInfo(path).isSymLink()) continue;
+            if (!note.folder && !note.contentLoaded) searchPaths.insert(path);
+            else paths.insert(path);
         }
     }
-    auto watched = fileWatcher_->directories();
-    watched.append(fileWatcher_->files());
-    watched.removeIf([&paths](const QString &path) { return paths.remove(path); });
-    if (!watched.isEmpty()) fileWatcher_->removePaths(watched);
-    if (!paths.isEmpty()) fileWatcher_->addPaths(paths.values());
+    const auto updatePaths = [](QFileSystemWatcher *watcher, QSet<QString> &wanted) {
+        auto watched = watcher->directories();
+        watched.append(watcher->files());
+        watched.removeIf([&wanted](const QString &path) { return wanted.remove(path); });
+        if (!watched.isEmpty()) watcher->removePaths(watched);
+        if (!wanted.isEmpty()) watcher->addPaths(wanted.values());
+    };
+    updatePaths(fileWatcher_, paths);
+    // Release temporary watches together instead of removing thousands of files individually.
+    if (searchPaths.isEmpty()) {
+        delete searchFileWatcher_;
+        searchFileWatcher_ = nullptr;
+    } else {
+        if (!searchFileWatcher_) {
+            searchFileWatcher_ = new QFileSystemWatcher(this);
+            connect(searchFileWatcher_, &QFileSystemWatcher::fileChanged, fileWatcher_, &QFileSystemWatcher::fileChanged);
+        }
+        updatePaths(searchFileWatcher_, searchPaths);
+    }
 }
 
 void MainWindow::refreshDirectories() {

@@ -96,6 +96,7 @@ private:
     QHash<QString, QString> searchSnippets_;
     QTreeWidget *tree_ = nullptr;
     QFileSystemWatcher *fileWatcher_ = nullptr;
+    QFileSystemWatcher *searchFileWatcher_ = nullptr;
     QSet<QString> changedDirectories_;
     QSet<QString> changedFiles_;
     QLabel *treeHint_ = nullptr;
