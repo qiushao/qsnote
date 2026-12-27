@@ -206,6 +206,7 @@ public:
       setConcealCachePolicy(p_layout, p_data, true);
       for (auto &patch : m_patches) {
         const auto &range = patch.m_range;
+        p_data.m_positions.append(range);
         const auto *attributes = m_engine->attributes();
         patch.m_sourceAttributes.reserve(range.m_hiddenEnd - range.m_hiddenStart);
         for (int pos = range.m_hiddenStart; pos < range.m_hiddenEnd; ++pos) {
@@ -1800,6 +1801,14 @@ int TextDocumentLayout::hitTest(const QPointF &p_point, Qt::HitTestAccuracy p_ac
     for (const auto &marker : data->m_concealMarkers) {
       if (marker.m_rect.contains(pos) &&
           layout->lineForTextPosition(marker.m_hiddenStart).lineNumber() == p_line) {
+        if (p_accuracy == Qt::FuzzyHit) {
+          const auto direction = marker.m_layout ? marker.m_layout->textOption().textDirection()
+                                                 : block.textDirection();
+          const qreal dx = pos.x() - marker.m_rect.center().x();
+          if (direction == Qt::RightToLeft ? dx < 0 : dx > 0) {
+            return block.position() + marker.m_hiddenEnd;
+          }
+        }
         return block.position() + marker.m_hiddenStart;
       }
     }
@@ -1864,7 +1873,21 @@ int TextDocumentLayout::hitTest(const QPointF &p_point, Qt::HitTestAccuracy p_ac
     if (concealed >= 0) {
       return concealed;
     }
-    off = layout->lineAt(targetLine).xToCursor(pos.x(), QTextLine::CursorBetweenCharacters);
+    const auto line = layout->lineAt(targetLine);
+    off = line.xToCursor(pos.x(), QTextLine::CursorBetweenCharacters);
+    if (!data->m_positions.isEmpty()) {
+      using Edge = ConcealPositionMap::Edge;
+      const auto &map = data->m_positions;
+      const int start = map.toSource(map.toDisplay(off, Edge::Start), Edge::Start);
+      const int end = map.toSource(map.toDisplay(off, Edge::End), Edge::End);
+      if (start != end) {
+        const auto runs = line.glyphRuns(start, end - start);
+        const bool rtl = runs.isEmpty() ? block.textDirection() == Qt::RightToLeft
+                                        : runs.first().isRightToLeft();
+        const qreal dx = pos.x() - line.cursorToX(off);
+        off = (rtl ? dx < 0 : dx > 0) ? end : start;
+      }
+    }
   } else if (lineCount > 0) {
     // Below every line of the block, such as the preview image area. Keep the
     // cursor at the end of the block.
@@ -2571,7 +2594,9 @@ void TextDocumentLayout::finishBlockLayout(const QTextBlock &p_block,
   auto info = BlockLayoutData::get(p_block);
   Q_ASSERT(info->isNull());
   auto concealMarkers = std::move(info->m_concealMarkers);
+  auto positions = std::move(info->m_positions);
   info->reset();
+  info->m_positions = std::move(positions);
   info->m_concealMarkers = std::move(concealMarkers);
   info->m_livePreviewOnly = p_previewOnly;
   info->m_rect = blockRectFromTextLayout(p_block, &ipd, &blockWidgets, p_previewOnly);

@@ -110,6 +110,8 @@ private slots:
 
   void testSourceTextRectSharesWidgetCoordinates();
 
+  void testConcealPositionMap();
+
   void testConcealLayout();
 
   void testConcealBoundaries();

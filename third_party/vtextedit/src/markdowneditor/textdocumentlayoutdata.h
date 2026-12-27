@@ -76,6 +76,67 @@ struct ConcealedRange {
   QColor m_backgroundColor;
 };
 
+// Block-local UTF-16 offsets. Ordinary runs are implicit. A marker is atomic,
+// even if its painted text has several code units. At a zero-width boundary
+// Start chooses the first hidden position and End skips all adjacent hides.
+class ConcealPositionMap {
+public:
+  enum class Edge { Start, End };
+
+  void append(const ConcealedRange &p_range) {
+    const int start = p_range.m_hiddenStart;
+    const int end = p_range.m_hiddenEnd;
+    Q_ASSERT(start < end && (m_spans.isEmpty() || start >= m_spans.last().m_end));
+    int width = 1; // Bullet, checkbox, quote indent or image placeholder.
+    if (p_range.m_kind == ConcealKind::Syntax) {
+      width = 0;
+    } else if (p_range.m_kind == ConcealKind::Ellipsis) {
+      width = 3;
+    } else if (p_range.m_kind == ConcealKind::ReplaceText) {
+      width = static_cast<int>(p_range.m_replacement.size());
+    }
+    const int offset = m_spans.isEmpty() ? 0 : m_spans.last().m_displayEnd - m_spans.last().m_end;
+    m_spans.append({start, end, start + offset, start + offset + width});
+  }
+
+  bool isEmpty() const { return m_spans.isEmpty(); }
+
+  int toDisplay(int p_source, Edge p_edge) const {
+    int offset = 0;
+    for (const auto &span : m_spans) {
+      if (p_source <= span.m_start) break;
+      if (p_source < span.m_end) {
+        return p_edge == Edge::Start ? span.m_displayStart : span.m_displayEnd;
+      }
+      offset = span.m_displayEnd - span.m_end;
+    }
+    return p_source + offset;
+  }
+
+  int toSource(int p_display, Edge p_edge) const {
+    int offset = 0;
+    for (const auto &span : m_spans) {
+      if (p_display < span.m_displayStart ||
+          (p_display == span.m_displayStart && p_edge == Edge::Start)) break;
+      if (p_display == span.m_displayStart && p_display < span.m_displayEnd) return span.m_start;
+      if (p_display < span.m_displayEnd) {
+        return p_edge == Edge::Start ? span.m_start : span.m_end;
+      }
+      offset = span.m_end - span.m_displayEnd;
+    }
+    return p_display + offset;
+  }
+
+private:
+  struct Span {
+    int m_start;
+    int m_end;
+    int m_displayStart;
+    int m_displayEnd;
+  };
+  QVector<Span> m_spans;
+};
+
 struct LiveFormatSpec {
   bool operator==(const LiveFormatSpec &p_other) const {
     return m_start == p_other.m_start && m_end == p_other.m_end && m_kind == p_other.m_kind;
@@ -107,6 +168,7 @@ struct BlockLayoutData {
     m_images.clear();
     m_widgets.clear();
     m_concealMarkers.clear();
+    m_positions = {};
     m_liveCollapsed = false;
     m_livePreviewOnly = false;
   }
@@ -139,6 +201,7 @@ struct BlockLayoutData {
   QVector<ConcealedRange> m_concealedRanges;
   int m_concealRevision = -1;
   QVector<ConcealPaintData> m_concealMarkers;
+  ConcealPositionMap m_positions;
 
   // Remember the ordinary cache policy while synthetic glyphs require caching.
   bool m_concealOwnsCache = false;

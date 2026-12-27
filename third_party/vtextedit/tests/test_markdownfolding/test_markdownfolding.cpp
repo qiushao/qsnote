@@ -1627,6 +1627,75 @@ static QVector<int> concealCursorStops(QTextDocument &p_doc, QTextCursor::MoveOp
   return positions;
 }
 
+void TestMarkdownFolding::testConcealPositionMap() {
+  using Edge = ConcealPositionMap::Edge;
+  ConcealPositionMap map;
+  QCOMPARE(map.toSource(0, Edge::Start), 0);
+  QCOMPARE(map.toDisplay(0, Edge::End), 0);
+  const QString prefix = QStringLiteral("e\u0301\U0001f604\t\u05d0\u05d1 abc ");
+  const int n = prefix.size();
+  const auto add = [&](int p_start, int p_end, ConcealKind p_kind, const QString &p_text = {}) {
+    ConcealedRange range;
+    range.m_hiddenStart = n + p_start;
+    range.m_hiddenEnd = n + p_end;
+    range.m_kind = p_kind;
+    range.m_replacement = p_text;
+    map.append(range);
+  };
+  add(0, 2, ConcealKind::Syntax);
+  add(2, 3, ConcealKind::Syntax);
+  add(3, 10, ConcealKind::ReplaceText, QStringLiteral("\U0001f604"));
+  add(10, 16, ConcealKind::InlineImage);
+  add(16, 32, ConcealKind::Ellipsis);
+  QCOMPARE(map.toSource(n, Edge::Start), n);
+  QCOMPARE(map.toSource(n, Edge::End), n + 3);
+  QCOMPARE(map.toDisplay(n + 2, Edge::End), n);
+  QCOMPARE(map.toDisplay(n + 5, Edge::Start), n);
+  QCOMPARE(map.toDisplay(n + 5, Edge::End), n + 2);
+  QCOMPARE(map.toSource(n + 1, Edge::Start), n + 3);
+  QCOMPARE(map.toSource(n + 1, Edge::End), n + 10);
+  QCOMPARE(map.toSource(n + 2, Edge::End), n + 10);
+  QCOMPARE(map.toSource(n + 3, Edge::Start), n + 16);
+  QCOMPARE(map.toSource(n + 4, Edge::End), n + 32);
+  QCOMPARE(map.toDisplay(n + 32, Edge::Start), n + 6);
+
+  const QString visible = prefix + QStringLiteral("\U0001f604\ufffc···") + prefix.repeated(3);
+  QTextLayout layout(visible);
+  QTextOption option;
+  option.setWrapMode(QTextOption::WrapAnywhere);
+  layout.setTextOption(option);
+  layout.beginLayout();
+  while (true) {
+    auto line = layout.createLine();
+    if (!line.isValid()) break;
+    line.setLineWidth(90);
+  }
+  layout.endLayout();
+  QVERIFY(layout.lineCount() > 1);
+  for (int pos = 0; pos <= visible.size(); ++pos) {
+    if (!layout.isValidCursorPosition(pos) || (pos > n + 3 && pos < n + 6)) continue;
+    for (auto edge : {Edge::Start, Edge::End}) {
+      const int source = map.toSource(pos, edge);
+      QCOMPARE(map.toDisplay(source, edge), pos);
+      if (pos < n || pos > n + 6) QCOMPARE(source, pos < n ? pos : pos + 26);
+    }
+  }
+
+  // An RTL run inside an LTR paragraph reverses the two visual edges.
+  QImage device(500, 100, QImage::Format_ARGB32_Premultiplied);
+  DocumentResourceMgr resources;
+  QTextDocument doc(QStringLiteral("abc \u05d0\u05d1**\u05d2\u05d3"));
+  auto *mixed = makeConcealLayout(doc, resources, device);
+  const auto block = doc.firstBlock();
+  QVERIFY(mixed->setConcealedRanges({{block, 6, 8, ConcealKind::Syntax}}));
+  const auto point = concealCursorPoint(mixed, block, 6);
+  QCOMPARE(point, concealCursorPoint(mixed, block, 8));
+  QCOMPARE(mixed->hitTest(point + QPointF(1, 0), Qt::FuzzyHit), 6);
+  QCOMPARE(mixed->hitTest(point - QPointF(1, 0), Qt::FuzzyHit), 8);
+  mixed->setConcealCursorPosition(7);
+  QVERIFY(BlockLayoutData::get(block)->m_positions.isEmpty());
+}
+
 void TestMarkdownFolding::testConcealLayout() {
   const QString alphabet = QStringLiteral("abcdefghijklmnopqrstuvwxyz");
   const QString source = QStringLiteral("before ") + alphabet + QStringLiteral(" after");
@@ -1739,6 +1808,9 @@ void TestMarkdownFolding::testConcealLayout() {
     tailPoint.rx() += (nextTailPoint.x() - tailPoint.x()) / 4;
     QCOMPARE(layout->hitTest(tailPoint, accuracy), end + 2);
   }
+  const QPointF quarter(marker.width() / 4, 0);
+  QCOMPARE(layout->hitTest(marker.center() - quarter, Qt::FuzzyHit), hiddenStart);
+  QCOMPARE(layout->hitTest(marker.center() + quarter, Qt::FuzzyHit), hiddenEnd);
   layout->setConcealCursorPosition(layout->hitTest(marker.center(), Qt::ExactHit));
   QCOMPARE(layout->sourceTextRect(end + 1, end + 6), sourceTail);
   QVERIFY(layout->setConcealedRanges({}));
@@ -2234,6 +2306,9 @@ void TestMarkdownFolding::testConcealWrappingAndSelection() {
     QCOMPARE(marker, referenceLayout->sourceTextRect(start + 3, start + 6));
     QCOMPARE(layout->sourceTextRect(end + 1, end + 4),
              referenceLayout->sourceTextRect(start + 10, start + 13));
+    const QPointF quarter(marker.width() / 4, 0);
+    QCOMPARE(layout->hitTest(marker.center() + quarter, Qt::FuzzyHit), start + 3);
+    QCOMPARE(layout->hitTest(marker.center() - quarter, Qt::FuzzyHit), end - 3);
     const QImage rtlImage = renderConcealLayout(layout, device);
     QCOMPARE(rtlImage, renderConcealLayout(referenceLayout, device));
     QVERIFY(saveConcealImage(rtlImage, QStringLiteral("conceal-rtl.png")));
