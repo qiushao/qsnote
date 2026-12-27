@@ -327,6 +327,42 @@ private slots:
         QCOMPARE(editor.getText(), source);
     }
 
+    static void relayout() {
+        MarkdownEditor editor;
+        showEditor(editor);
+        auto *edit = editor.getTextEdit();
+        const QString source = "开始\n\n**中文** &amp; [链接](https://example.org/long/path) 普通尾部文字重复以触发窄窗口换行，换行后还应显示这段中文。";
+        editor.setText(source);
+        auto *doc = editor.document();
+        const auto block = doc->lastBlock();
+        const int start = block.position();
+        const auto prefix = [=] { return caret(edit, start + 2).x() - caret(edit, start).x(); };
+        QTRY_COMPARE(prefix(), 0);
+        const int lines = block.layout()->lineCount();
+        QVERIFY(lines > 1);
+        const int end = static_cast<int>(source.size());
+        const auto tail = caret(edit, end);
+        editor.resize(1000, 420);
+        QTRY_COMPARE(block.layout()->lineCount(), 1);
+        QCOMPARE(prefix(), 0);
+        editor.resize(360, 420);
+        QTRY_COMPARE(caret(edit, end), tail);
+        editor.zoom(4);
+        QTRY_VERIFY(caret(edit, end) != tail);
+        QCOMPARE(prefix(), 0);
+        editor.zoom(0);
+        QTRY_COMPARE(caret(edit, end), tail);
+
+        QTextCursor change(block);
+        change.setPosition(start + 2, QTextCursor::KeepAnchor);
+        change.insertText("普通");
+        QTRY_VERIFY(prefix() > 0);
+        doc->undo();
+        QTRY_COMPARE(prefix(), 0);
+        QCOMPARE(caret(edit, end), tail);
+        QCOMPARE(editor.getText(), source);
+    }
+
     static void longDocument() {
         MarkdownEditor editor;
         showEditor(editor);
