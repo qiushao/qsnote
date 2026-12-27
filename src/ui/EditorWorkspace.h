@@ -58,6 +58,7 @@ public:
 
 signals:
     void currentDocumentChanged(bool refreshTree = true);
+    void directoryLoaded();
     void saveRequested();
     void searchRequested();
     void notebookRequested(const QString &id);
@@ -91,6 +92,7 @@ private:
     QString noteDirectory(const QString &id);
     void openLocalLink(const QUrl &url);
     void showTabMenu(const QPoint &position);
+    bool hasUnsavedDocuments();
     void closeTab(int index);
     void createPreview();
     void markEdited(const QString &id);

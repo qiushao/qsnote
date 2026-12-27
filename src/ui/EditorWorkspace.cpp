@@ -403,7 +403,7 @@ EditorWorkspace::EditorWorkspace(NotebookStore &store, std::function<bool()> sav
     connect(exitFullScreen, &QShortcut::activated, this, [this] { setFullScreenPreview(false); });
     connect(this, &EditorWorkspace::fullScreenPreviewChanged, exitFullScreen, &QShortcut::setEnabled);
     connect(tabs_, &QTabBar::currentChanged, this, [this] {
-        emit currentDocumentChanged(deferredTabs_.contains(currentNoteId()));
+        emit currentDocumentChanged(false);
     });
     connect(tabs_, &QTabBar::tabCloseRequested, this, &EditorWorkspace::closeTab);
     connect(tabs_, &QTabBar::customContextMenuRequested, this, &EditorWorkspace::showTabMenu);
@@ -759,6 +759,7 @@ void EditorWorkspace::openExternalFile(const QString &path) {
                 QMessageBox::warning(this, QCoreApplication::translate("MainWindow", "无法打开文件"), error);
                 return;
             }
+            emit directoryLoaded();
         }
         for (const auto &note: book.notes) {
             if (!note.folder && QFileInfo(QDir(book.path).filePath(note.path)).canonicalFilePath() == canonicalPath) {
@@ -835,7 +836,7 @@ void EditorWorkspace::openNote(const QString &id, bool edit) {
         tabs_->setTabToolTip(index, note->title);
         tabs_->setCurrentIndex(index);
     }
-    emit currentDocumentChanged();
+    emit currentDocumentChanged(false);
     if (edit) ensureEditable();
 }
 
@@ -917,7 +918,8 @@ void EditorWorkspace::showTabMenu(const QPoint &position) {
     menu.addAction(QCoreApplication::translate("MainWindow", "全部保存"), this, [this] { if (resolveSaveConflicts()) save_(); });
     menu.addAction(QCoreApplication::translate("MainWindow", "关闭标签"), this, [this, index] { closeTab(index); });
     const auto closeTabs = [this, id](bool keepTarget) {
-        if (!save_()) return;
+        const bool dirty = hasUnsavedDocuments();
+        if (dirty && !save_()) return;
         {
             const QSignalBlocker blocker(tabs_);
             for (int tab = tabs_->count() - 1; tab >= 0; --tab) {
@@ -927,7 +929,7 @@ void EditorWorkspace::showTabMenu(const QPoint &position) {
                 removeEditor(noteId);
             }
         }
-        emit currentDocumentChanged();
+        emit currentDocumentChanged(dirty);
         scheduleHeapTrim();
     };
     auto *closeOthers = menu.addAction(QCoreApplication::translate("MainWindow", "关闭其他标签"), this, [closeTabs] { closeTabs(true); });
@@ -936,15 +938,24 @@ void EditorWorkspace::showTabMenu(const QPoint &position) {
     menu.exec(tabs_->mapToGlobal(position));
 }
 
+bool EditorWorkspace::hasUnsavedDocuments() {
+    for (int index = 0; index < tabs_->count(); ++index) {
+        const auto *note = documentNote(tabs_->tabData(index).toString());
+        if (note && note->contentDirty) return true;
+    }
+    return false;
+}
+
 void EditorWorkspace::closeTab(int index) {
-    if (!save_()) return;
+    const bool dirty = hasUnsavedDocuments();
+    if (dirty && !save_()) return;
     const auto id = tabs_->tabData(index).toString();
     {
         const QSignalBlocker blocker(tabs_);
         tabs_->removeTab(index);
     }
     removeEditor(id);
-    emit currentDocumentChanged();
+    emit currentDocumentChanged(dirty);
     scheduleHeapTrim();
 }
 

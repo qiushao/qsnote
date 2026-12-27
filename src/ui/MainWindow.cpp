@@ -673,6 +673,7 @@ void MainWindow::buildUi() {
     editorWorkspace_ = new EditorWorkspace(store_, [this] { return save(); }, pages_);
     pages_->addWidget(editorWorkspace_);
     connect(editorWorkspace_, &EditorWorkspace::currentDocumentChanged, this, &MainWindow::refreshEditor);
+    connect(editorWorkspace_, &EditorWorkspace::directoryLoaded, this, &MainWindow::refreshTree);
     connect(editorWorkspace_, &EditorWorkspace::saveRequested, this, [this] { saveTimer_->start(); });
     connect(editorWorkspace_, &EditorWorkspace::searchRequested, this, [this] {
         leftRequested_ = true;
@@ -1134,7 +1135,6 @@ void MainWindow::refreshDirectories() {
         searchTimer_->start(200);
     }
     rebuild = rebuild || !removed.isEmpty() || !search_->text().isEmpty();
-    if (!rebuild) watchDirectories();
     refreshEditor(rebuild);
 }
 
@@ -1153,7 +1153,10 @@ void MainWindow::refreshEditor(bool rebuildTree) {
     editorWorkspace_->outlinePanel()->setVisible(!todo);
     editorWorkspace_->refresh(todo);
     if (rebuildTree || !search_->text().isEmpty()) refreshTree();
-    else syncTreeSelection();
+    else {
+        watchDirectories();
+        syncTreeSelection();
+    }
 }
 
 void MainWindow::setFullScreenPreview(bool enabled) {
