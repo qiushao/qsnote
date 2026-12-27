@@ -795,8 +795,20 @@ void EditorWorkspace::openLocalLink(const QUrl &url) {
         openExternalFile(path);
         return;
     }
-    for (const auto &book: store_.notebooks) {
+    for (auto &book: store_.notebooks) {
         if (book.type == "todo") continue;
+        if (book.type == "normal" && target.isFile()) {
+            const auto parent = QDir(book.path).relativeFilePath(QFileInfo(path).absolutePath());
+            if (parent != "." && parent != ".." && !parent.startsWith("../") && !QDir::isAbsolutePath(parent)
+                && !book.loadedDirectories.contains(parent)) {
+                QString error;
+                if (!NotebookStore::loadDirectory(book, parent, &error)) {
+                    QMessageBox::warning(this, QCoreApplication::translate("MainWindow", "无法打开文件"), error);
+                    return;
+                }
+                emit directoryLoaded();
+            }
+        }
         for (const auto &note: book.notes) {
             if (note.folder || QFileInfo(book.path + '/' + note.path).canonicalFilePath() != path) continue;
             const auto bookId = book.id;

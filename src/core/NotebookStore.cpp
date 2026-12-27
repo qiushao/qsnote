@@ -687,7 +687,6 @@ bool NotebookStore::scanDirectory(Notebook &book, QString *error, bool recursive
     QList<Note> scanned;
     scanned.reserve(book.notes.size());
     auto unseenRanks = book.fileOrder;
-    const bool initial = book.loadedDirectories.isEmpty();
     QSet<QString> loaded;
     QList<QPair<QString, QString>> pending{{QString(), QString()}};
     while (!pending.isEmpty()) {
@@ -725,7 +724,7 @@ bool NotebookStore::scanDirectory(Notebook &book, QString *error, bool recursive
             const auto modified = file.lastModified().toMSecsSinceEpoch();
             const bool changed = note.metadata.value("modified").toInteger(-1) != modified || note.metadata.value("size").toInteger(-1) != file.size() || note.metadata.value("extension").toString() != file.suffix();
             if (note.folder) {
-                if (recursive || book.loadedDirectories.contains(path) || (initial && entry.first.isEmpty())) pending.append({path, note.id});
+                if (recursive || book.loadedDirectories.contains(path)) pending.append({path, note.id});
             } else if (!note.contentDirty && note.contentLoaded && changed) {
                 QString readError;
                 note.content.clear();
