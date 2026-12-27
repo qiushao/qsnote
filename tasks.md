@@ -9,11 +9,11 @@
 3. 通过验收后把对应的 `[ ]` 改成 `[x]`，同步更新下方的当前进度，在文末记录环境、实际命令、结果和下一步。未运行的测试要注明，不得当成通过。失败时保留未勾选状态和最小复现。
 4. 允许分阶段保留尚未迁移的旧实现。最终产物不得依靠私有头文件、复制的 Qt 内部结构、运行时查找私有符号或关闭现有功能来通过检查。
 
-**当前进度**　仅完成依赖调查和任务拆分。下一步从 A1 开始。
+**当前进度**　A1 已建立迁移前基线。独立测试 15/16 通过，原有的编辑器滚动失败在 offscreen 和 X11 下均可复现。下一步从 A2 开始。
 
 ## A. 固定迁移前的行为
 
-- [ ] **A1　建立构建和符号基线。** 在未修改的代码上运行下方的主程序构建、VTextEdit 独立测试和符号检查。记录提交号、系统、编译器、Qt 版本、失败用例及原因。主程序应能追溯到 `QZipReader`、`QZipWriter`，编辑器应能追溯到 `QTextEngine`。另外检查头文件和内联调用，`QFontEngine` 不一定单独出现在符号表里。
+- [x] **A1　建立构建和符号基线。** 在未修改的代码上运行下方的主程序构建、VTextEdit 独立测试和符号检查。记录提交号、系统、编译器、Qt 版本、失败用例及原因。主程序应能追溯到 `QZipReader`、`QZipWriter`，编辑器应能追溯到 `QTextEngine`。另外检查头文件和内联调用，`QFontEngine` 不一定单独出现在符号表里。
 - [ ] **A2　固定 EPUB 行为。** 为 `BookArchive::open/resource` 和 `EbookExporter::exportBook` 建立可重复的测试。使用独立生成的最小 EPUB 和 QSNote 导出文件，覆盖 EPUB 2 NCX、EPUB 3 导航、中文路径、图片、损坏数据、加密声明及超限条目。用 Python 标准库 `zipfile` 独立检查导出结构，避免读写双方犯同一错误。记录可复跑的命令。
 - [ ] **A3　固定编辑行为。** 复用 `test_markdownfolding` 的 `testConcealLayout`、`testConcealBoundaries`、`testConcealWrappingAndSelection`及 `test_markdowneditor` 的 `testConceal*` 用例。补齐 QSNote 即写即看场景，特别是光标进入和离开段落、选区跨越隐藏区、任务框点击和行内图片。固定字体、窗口宽度、缩放和样例，记录窄窗口换行、滚动位置、长文档打开及局部编辑的基线。
 
@@ -99,3 +99,26 @@ grep -E '@Qt_[^ ]*PRIVATE_API' "$app/imports.txt" || test "$?" -eq 1
 | 任务 | 状态 | 环境与验证证据 | 下一步或阻塞原因 |
 | --- | --- | --- | --- |
 | 计划 | 已整理 | 起点 `bb8fb99`。已核对源码、现有 Linux 产物和 VTextEdit 独立 CMake 配置，`ctest -N` 发现 16 项，尚未运行基线测试。 | A1 |
+| A1 | 基线已建立 | `dfb995a`，Linux Mint 22.2 x86_64，GCC 13.3.0，CMake 3.28.3，Qt 6.4.2（含 `qt6-base-private-dev`）。构建与包检查通过，独立测试有 1 项原有失败，详见下文。 | A2 |
+
+### A1 验证记录（2026-12-28）
+
+在干净工作树按上方“可复用的检查命令”分段执行，使用全新的 `build-gui-baseline` 和 `build-vte-baseline`。Release 构建的 `qsnote`、`qsnote_user_docs`、独立 VTextEdit 及 `scripts/check-package.py` 均通过。独立工程先运行 `(cd "$vte" && ctest -N)`，再运行 offscreen 全量测试。CTest 发现 16 项，15 项通过，1 项失败（退出码 8）。`test_markdownfolding` 和 `test_markdowneditor` 全部通过。仅 `test_goldenmaster` 的 `generateGolden()` 按默认设置跳过，未重生成金样。
+
+**原有失败**　`test_interactivepreview.cpp:6065` 期望编辑器获得焦点后，文档编辑触发的重新解析会让视口滚到文末光标。实际焦点检查通过，滚动条仍在最小值。测试先将光标放到文末再滚回顶部，触发了 `vmarkdowneditor.cpp:2040` 的视口保护逻辑（`fe5c0fe`）。光标在视口外时，高亮完成回调在调用 `ensureCursorVisible()` 前返回。原样保留该行为和断言。
+
+在 Xephyr（1440×900，Metacity 3.52.0）中用 xcb 补测以下 5 项，结果与 offscreen 一致。仅 `test_interactivepreview` 的同一用例失败，其余 4 项通过。其余 11 项只跑了 offscreen。
+
+```bash
+vte=build-vte-baseline
+(cd "$vte/tests/test_interactivepreview" && QT_QPA_PLATFORM=offscreen ./test_interactivepreview testDocumentEditStillScrollsWhenTheEditorHasFocus) || echo "offscreen failed"
+# 在独立 X11 桌面上逐项执行，即使前一项失败也继续收集结果
+for t in test_interactivepreview test_tablepreview test_tablepreviewinputmode test_richtexteditor test_markdowneditor; do
+    (cd "$vte/tests/$t" && QT_QPA_PLATFORM=xcb "./$t") > "$vte/$t-xcb.log" 2>&1 || echo "$t failed"
+done
+```
+
+**私有依赖**　上方 `git grep` 和 `nm -DCu` 检查命中以下 `@Qt_6_PRIVATE_API` 导入。另用 `nm -DCu "$vte/src/libVTextEdit.so" "$vte/tests/test_markdownfolding/test_markdownfolding" > "$vte/imports.txt"` 核对独立产物。
+
+- `qsnote` 的 `QZipReader` 4 个、`QZipWriter` 6 个，分别对应 `BookArchive.cpp:14` 和 `EbookExporter.cpp:31` 引入的私有头。
+- 随附的 `libVTextEdit.so.8.0.0`、独立库和独立 `test_markdownfolding` 各有 10 个 `QTextEngine` 导入。`textdocumentlayout.cpp:16–17` 引入 `qfontengine_p.h` 和 `qtextengine_p.h`，第 145 行通过内联的 `QTextLayout::engine()` 取得引擎，第 355、467 行通过 `fontEngine(...)->glyphIndex(...)` 调用虚函数。符号表中没有独立的 `QFontEngine` 导入。
