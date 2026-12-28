@@ -1,4 +1,4 @@
-name: windows-msvc2022
+name: windows-2022
 
 on:
   push:

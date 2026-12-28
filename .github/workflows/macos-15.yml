@@ -1,4 +1,4 @@
-name: macos
+name: macos-15
 
 on:
   push:

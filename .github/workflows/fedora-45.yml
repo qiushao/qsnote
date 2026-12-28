@@ -1,4 +1,4 @@
-name: fedora
+name: fedora-45
 
 on:
   push:

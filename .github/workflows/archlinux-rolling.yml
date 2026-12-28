@@ -1,4 +1,4 @@
-name: archlinux
+name: archlinux-rolling
 
 on:
   push:

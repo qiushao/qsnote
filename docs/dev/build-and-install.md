@@ -245,7 +245,7 @@ EPUB 往返、即写即看和离线渲染已在 x86_64 的 Linux Mint 22.2 / Qt 
 
 ## 6. GitHub Actions 与版本发布
 
-`.github/workflows/` 提供五套独立工作流（`linux.yml`、`fedora.yml`、`archlinux.yml`、`macos.yml`、`windows-msvc2022.yml`），复用上述本地打包脚本：
+`.github/workflows/` 提供五套独立工作流（`ubuntu-24.04.yml`、`fedora-45.yml`、`archlinux-rolling.yml`、`macos-15.yml`、`windows-2022.yml`），复用上述本地打包脚本：
 
 - **构建矩阵**：DEB 使用 Ubuntu 24.04 系统 Qt 包；RPM 在 Fedora 45 容器中构建，验证依赖、安装、离线渲染与卸载；Arch Linux 在 `archlinux:base-devel` 容器中用 `makepkg` 构建并安装测试；macOS 使用 `macos-15-intel` + `macos-15`（ARM64）并安装 Qt 6.4.2 附加组件；Windows 使用 `windows-2022` 与 Qt 6.4.2 MSVC。
 - **触发策略**：推送或 PR 到 `master` / `main` 时自动构建、校验产物并上传 Actions Artifact；仅修改 `docs/**` 或根目录 Markdown 文件时跳过构建。
