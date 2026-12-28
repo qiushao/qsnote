@@ -100,6 +100,18 @@ Fedora 官方容器默认只安装英文翻译。若在容器内构建，请在�
 echo '%_install_langs en_US:zh_CN' > /etc/rpm/macros.image-language-conf
 ```
 
+### 2.7 Linux x86_64 AppImage 打包
+
+在 Ubuntu 24.04 x86_64 上按第 2.1 节准备依赖。AppImage 复用 DEB 中的程序、离线文档、桌面入口、图标和许可证。已有 DEB 时可跳过第二条命令。
+
+```bash
+sudo apt install curl desktop-file-utils qt6-wayland qml6-module-qt-labs-animation
+./scripts/linux-build.sh 2.0.1
+./scripts/appimage-build.sh build/qsnote_2.0.1_amd64.deb
+```
+
+脚本从 GitHub 下载固定版本的 linuxdeploy、Qt 插件和 AppImage 运行时，校验 SHA-256 后打包。它会扫描 `src/resources/reader` 下的 QML 导入，检查 PDF 阅读器依赖，并在无 FUSE 挂载的情况下运行离线渲染测试。通过后在 DEB 同目录生成 `qsnote-2.0.1-x86_64.AppImage`。运行时仍依赖宿主系统的 glibc 和图形库，旧版发行版需单独验证。
+
 ---
 
 ## 3. macOS 编译与 DMG 打包
@@ -247,13 +259,13 @@ EPUB 往返、即写即看和离线渲染已在 x86_64 的 Linux Mint 22.2 / Qt 
 
 `.github/workflows/` 提供五套独立工作流（`ubuntu-24.04.yml`、`fedora-45.yml`、`archlinux-rolling.yml`、`macos-15.yml`、`windows-2022.yml`），复用上述本地打包脚本：
 
-- **构建矩阵**：DEB 使用 Ubuntu 24.04 系统 Qt 包；RPM 在 Fedora 45 容器中构建，验证依赖、安装、离线渲染与卸载；Arch Linux 在 `archlinux:base-devel` 容器中用 `makepkg` 构建并安装测试；macOS 使用 `macos-15-intel` + `macos-15`（ARM64）并安装 Qt 6.4.2 附加组件；Windows 使用 `windows-2022` 与 Qt 6.4.2 MSVC。
+- **构建矩阵**：Ubuntu 24.04 使用系统 Qt 包构建 DEB 和 AppImage；RPM 在 Fedora 45 容器中构建，验证依赖、安装、离线渲染与卸载；Arch Linux 在 `archlinux:base-devel` 容器中用 `makepkg` 构建并安装测试；macOS 使用 `macos-15-intel` + `macos-15`（ARM64）并安装 Qt 6.4.2 附加组件；Windows 使用 `windows-2022` 与 Qt 6.4.2 MSVC。
 - **触发策略**：推送或 PR 到 `master` / `main` 时自动构建、校验产物并上传 Actions Artifact；仅修改 `docs/**` 或根目录 Markdown 文件时跳过构建。
 - **发布版本**：提交并推送代码后，推送 `V*` / `v*` 标签触发 Release 发布：
   ```bash
   git tag V1.2.3
   git push origin V1.2.3
   ```
-  各工作流校验通过后会将产物附加到对应的 GitHub Release，包括 `.deb`、Fedora x86_64 `.rpm`、Arch x86_64 `.pkg.tar.zst` 和 AUR `.src.tar.gz`、Intel/ARM64 `.dmg` 与 Windows x64 `.msi` 和 `.zip`。
+  各工作流校验通过后会将产物附加到对应的 GitHub Release，包括 `.deb`、Linux x86_64 `.AppImage`、Fedora x86_64 `.rpm`、Arch x86_64 `.pkg.tar.zst` 和 AUR `.src.tar.gz`、Intel/ARM64 `.dmg` 与 Windows x64 `.msi` 和 `.zip`。
 
 Windows 与 macOS 发布包保留高分屏资源、Windows `d3dcompiler_47.dll` 和 PDF 阅读器所需的 QML 组件，省去 QML 类型描述和未使用的样式、插件。离线用户文档中的图片在构建期无损转换为 WebP。调试时使用开发环境中的完整 Qt。Windows 工作流分别解压 ZIP 和安装 MSI，测试完成后卸载 MSI。macOS 工作流只读挂载 DMG。两个工作流均调用 `scripts/check-package.py` 检查 miniz 许可证、主程序和 VTextEdit 的导入符号，并运行包内程序验证离线图表与公式。Windows 使用 MSVC 的 `dumpbin.exe /imports`，macOS 使用 `nm -u`。

@@ -83,7 +83,7 @@
 
 ## 安装与编译
 
-- **直接安装**：前往 [GitHub Releases](https://github.com/qiushao/qsnote/releases) 下载对应平台安装包（Ubuntu、Debian `.deb` / Fedora 45 x86_64 `.rpm` / Arch Linux x86_64 `.pkg.tar.zst` / macOS `.dmg` / Windows x64 `.msi` 安装包或 `.zip` 便携包）；macOS 亦支持通过 Homebrew Cask 安装（详见 [Quick Start](./docs/user/quick-start.md#1-安装与启动)）。
+- **直接安装**：前往 [GitHub Releases](https://github.com/qiushao/qsnote/releases) 下载对应平台安装包（Linux x86_64 `.AppImage` 便携包 / Ubuntu、Debian `.deb` / Fedora 45 x86_64 `.rpm` / Arch Linux x86_64 `.pkg.tar.zst` / macOS `.dmg` / Windows x64 `.msi` 安装包或 `.zip` 便携包）；macOS 亦支持通过 Homebrew Cask 安装（详见 [Quick Start](./docs/user/quick-start.md#1-安装与启动)）。
 - **源码编译**：请参考 [源码编译、翻译与打包安装](./docs/dev/build-and-install.md)。
 
 ---

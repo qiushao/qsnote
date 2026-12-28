@@ -8,6 +8,12 @@
 
 从 [GitHub Releases](https://github.com/qiushao/qsnote/releases) 下载对应平台的安装包：
 
+- **Linux 便携版（x86_64）**：下载 `.AppImage`，在下载目录运行以下命令，将文件名替换为实际版本。
+  ```bash
+  chmod +x qsnote-2.0.1-x86_64.AppImage
+  ./qsnote-2.0.1-x86_64.AppImage
+  ```
+  包内已包含 Qt 和 PDF 阅读器。若系统无法使用 FUSE，可运行 `./qsnote-2.0.1-x86_64.AppImage --appimage-extract-and-run`。使用 PlantUML 或 Graphviz 绘图时，请另行安装对应工具和 PlantUML 所需的 Java 运行时。
 - **Linux（Ubuntu / Debian）**：下载 `.deb` 包并使用 `apt` 安装（自动解析 Qt 与图表运行时依赖）：
   ```bash
   sudo apt install ./qsnote_<版本号>_amd64.deb
