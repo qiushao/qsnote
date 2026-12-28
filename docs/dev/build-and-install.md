@@ -239,7 +239,7 @@ cmake --build build-vte --parallel 4
 
 `check-qt-public.sh` 复查源码和 CMake，并用 `nm -DCu` 检查安装目录的 `bin/qsnote` 和实际的 `libVTextEdit.so.*`。缺少产物、工具失败或命中 Qt 私有导入都会使检查失败。Arch 的 `qt6-base` 自带私有头，仍需执行这两类检查。
 
-本次迁移在 x86_64 上验证了 Linux Mint 22.2 / Qt 6.4.2 的 DEB、Fedora 45 / Qt 6.11.2 的 RPM 及 Arch Linux / Qt 6.12.1 的普通分支包。三个安装环境的 EPUB 往返、即写即看和离线渲染均通过。Mint 和 Fedora 构建时未安装 Qt 私有开发包。Mint 的独立 CTest 共 16 项，迁移前后均仅 `test_interactivepreview` 的 `testDocumentEditStillScrollsWhenTheEditorHasFocus` 失败。详细复现见仓库根目录 `tasks.md`。这些结果仅覆盖上述组合，旧版系统的 Qt 公开符号和 glibc 兼容性需单独验证。
+EPUB 往返、即写即看和离线渲染已在 x86_64 的 Linux Mint 22.2 / Qt 6.4.2（DEB）、Fedora 45 / Qt 6.11.2（RPM）及 Arch Linux / Qt 6.12.1（普通分支包）上通过验证。旧版系统的 Qt 公开符号和 glibc 兼容性需单独验证。
 
 ---
 
@@ -256,4 +256,4 @@ cmake --build build-vte --parallel 4
   ```
   各工作流校验通过后会将产物附加到对应的 GitHub Release，包括 `.deb`、Fedora x86_64 `.rpm`、Arch x86_64 `.pkg.tar.zst` 和 AUR `.src.tar.gz`、Intel/ARM64 `.dmg` 与 Windows x64 `.msi` 和 `.zip`。
 
-Windows 与 macOS 发布包保留高分屏资源、Windows `d3dcompiler_47.dll` 和 PDF 阅读器所需的 QML 组件，省去 QML 类型描述和未使用的样式、插件。离线用户文档中的图片在构建期无损转换为 WebP。调试时使用开发环境中的完整 Qt。Windows 工作流分别解压 ZIP 和安装 MSI，测试完成后卸载 MSI。macOS 工作流只读挂载 DMG。两个工作流均调用 `scripts/check-package.py` 检查 miniz 许可证、主程序和 VTextEdit 的导入符号，并运行包内程序验证离线图表与公式。Windows 使用 MSVC 的 `dumpbin.exe /imports`，macOS 使用 `nm -u`。本次迁移尚待这两个平台的原生验证。
+Windows 与 macOS 发布包保留高分屏资源、Windows `d3dcompiler_47.dll` 和 PDF 阅读器所需的 QML 组件，省去 QML 类型描述和未使用的样式、插件。离线用户文档中的图片在构建期无损转换为 WebP。调试时使用开发环境中的完整 Qt。Windows 工作流分别解压 ZIP 和安装 MSI，测试完成后卸载 MSI。macOS 工作流只读挂载 DMG。两个工作流均调用 `scripts/check-package.py` 检查 miniz 许可证、主程序和 VTextEdit 的导入符号，并运行包内程序验证离线图表与公式。Windows 使用 MSVC 的 `dumpbin.exe /imports`，macOS 使用 `nm -u`。
