@@ -24,8 +24,14 @@ if sys.platform == "darwin":
     contents = executable.parent.parent
     license_path = contents / "Resources/licenses/miniz/LICENSE"
     check_imports(executable, "nm", "-u")
-    library = (contents / "Frameworks/libVTextEdit.dylib").resolve(strict=True)
-    check_imports(library, "nm", "-u")
+    libraries = [
+        p for p in sorted((contents / "Frameworks").glob("libVTextEdit*.dylib"))
+        if p.is_file() and not p.is_symlink()
+    ]
+    if not libraries:
+        raise SystemExit(f"Missing bundled VTextEdit library under {contents / 'Frameworks'}")
+    for library in libraries:
+        check_imports(library, "nm", "-u")
     env["QT_QPA_PLATFORM"] = "offscreen"
 elif sys.platform == "win32":
     license_path = executable.parent / "licenses/miniz/LICENSE"
