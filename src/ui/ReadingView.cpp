@@ -24,6 +24,7 @@
 #include <QBuffer>
 #include <QClipboard>
 #include <QDesktopServices>
+#include <QEventLoop>
 #include <QFileInfo>
 #include <QImageReader>
 #include <QCryptographicHash>
@@ -245,14 +246,14 @@ static QRectF copyRect(const QRectF &rect, const QFont &font, const QString &tex
             width, toolbar ? 21 : font.pixelSize() * 1.8 + 2};
 }
 
-static void paintCodePanel(QPainter &painter, const QRectF &rect, qreal header, const QString &language, const QFont &font, bool copied) {
+static void paintCodePanel(QPainter &painter, const QRectF &rect, qreal header, const QString &language, const QFont &font, bool copied, bool printing) {
     const bool dark = Theme::isDark();
     painter.save();
     painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
     QPainterPath path;
     path.addRoundedRect(rect, 8, 8);
     painter.save();
-    painter.setClipPath(path);
+    painter.setClipPath(path, Qt::IntersectClip);
     painter.fillRect(rect, QColor(dark ? "#21262d" : "#f8fafc"));
     painter.fillRect(QRectF(rect.topLeft(), QSizeF(rect.width(), header)), QColor(dark ? "#1b2028" : "#eff3f8"));
     painter.setPen(QPen(QColor(dark ? "#30363d" : "#e2e8f0"), 1.0));
@@ -275,24 +276,26 @@ static void paintCodePanel(QPainter &painter, const QRectF &rect, qreal header, 
         painter.setPen(QColor(dark ? "#8b949e" : "#64748b"));
         painter.drawText(QRectF(rect.x(), rect.y(), rect.width(), header), Qt::AlignCenter, language.toUpper());
     }
-    // Render only the single active copy button matching click hit-testing (no double-drawn overlap).
-    const bool toolbar = !language.isEmpty();
-    const auto copy = toolbar ? (copied ? QStringLiteral("Copied!") : QStringLiteral("Copy"))
-                              : (copied ? QCoreApplication::translate("Web", "已复制") : QCoreApplication::translate("Web", "复制"));
-    auto btnFont = font;
-    if (toolbar) {
-        btnFont.setFamily("Arial");
-        btnFont.setPixelSize(12);
-    } else {
-        btnFont.setPixelSize(qRound(size * .75));
+    if (!printing) {
+        // Render only the single active copy button matching click hit-testing (no double-drawn overlap).
+        const bool toolbar = !language.isEmpty();
+        const auto copy = toolbar ? (copied ? QStringLiteral("Copied!") : QStringLiteral("Copy"))
+                                  : (copied ? QCoreApplication::translate("Web", "已复制") : QCoreApplication::translate("Web", "复制"));
+        auto btnFont = font;
+        if (toolbar) {
+            btnFont.setFamily("Arial");
+            btnFont.setPixelSize(12);
+        } else {
+            btnFont.setPixelSize(qRound(size * .75));
+        }
+        painter.setFont(btnFont);
+        const auto button = copyRect(rect, btnFont, copy, toolbar);
+        painter.setPen(QPen(QColor(copied ? (dark ? "#3fb950" : "#16a34a") : (dark ? "#3b434f" : "#cbd5e1")), 1.0));
+        painter.setBrush(QColor(dark ? "#262c36" : "#ffffff"));
+        painter.drawRoundedRect(button.adjusted(.5, .5, -.5, -.5), 5, 5);
+        painter.setPen(QColor(copied ? (dark ? "#3fb950" : "#15803d") : (dark ? "#c9d1d9" : "#475569")));
+        painter.drawText(button, Qt::AlignCenter, copy);
     }
-    painter.setFont(btnFont);
-    const auto button = copyRect(rect, btnFont, copy, toolbar);
-    painter.setPen(QPen(QColor(copied ? (dark ? "#3fb950" : "#16a34a") : (dark ? "#3b434f" : "#cbd5e1")), 1.0));
-    painter.setBrush(QColor(dark ? "#262c36" : "#ffffff"));
-    painter.drawRoundedRect(button.adjusted(.5, .5, -.5, -.5), 5, 5);
-    painter.setPen(QColor(copied ? (dark ? "#3fb950" : "#15803d") : (dark ? "#c9d1d9" : "#475569")));
-    painter.drawText(button, Qt::AlignCenter, copy);
     painter.restore();
 
     // Subtle crisp outer border.
@@ -733,15 +736,31 @@ void ReadingView::startExternalGraphics() {
     }
 }
 
-ReadingView::RenderStyleKey ReadingView::currentStyleKey() const {
+QString ReadingView::ReaderSettings::css() const {
+    auto family = fontFamily;
+    family.replace('\\', "\\\\").replace('"', "\\\"").replace('<', "\\3c ").replace('&', "\\26 ");
+    return QStringLiteral(R"(font: %1px/%2 "%3", "Noto Color Emoji", sans-serif; max-width: %4;)")
+        .arg(QString::number(fontSize), QString::number(lineHeight), family,
+             contentWidth > 0 ? QString::number(contentWidth) + "px" : QStringLiteral("none"));
+}
+
+ReadingView::ReaderSettings ReadingView::readerSettings(bool printing) {
     QSettings settings;
     settings.beginGroup("reader");
-    return {viewport()->width(), width(), Theme::isDark(), folding_,
-            settings.value("fontFamily", defaultUiFontFamily()).toString(),
+    auto family = settings.value("fontFamily").toString();
+    // Qt 6.4 maps common Chinese characters to radicals when embedding CFF fonts.
+    if (printing && family.isEmpty() && QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
+        && QFontDatabase::hasFamily("WenQuanYi Micro Hei")) family = "WenQuanYi Micro Hei";
+    return {family.isEmpty() ? defaultUiFontFamily() : family,
             settings.value("fontSize", 16).toInt(),
             settings.value("lineHeight", 1.75).toDouble(),
-            settings.value("contentWidth", 0).toInt(),
-            devicePixelRatioF()};
+            settings.value("contentWidth", 0).toInt()};
+}
+
+ReadingView::RenderStyleKey ReadingView::currentStyleKey() const {
+    const auto settings = readerSettings();
+    return {viewport()->width(), width(), Theme::isDark(), folding_, settings.fontFamily,
+            settings.fontSize, settings.lineHeight, settings.contentWidth, devicePixelRatioF()};
 }
 
 int ReadingView::sourceLineOf(const QTextBlock &block) const {
@@ -860,10 +879,52 @@ static qreal codePanelBottom(const QTextBlock &block, const QTextBlockFormat &st
     return rect.top() + last.layout()->lineCount() * last.blockFormat().lineHeight() + 16;
 }
 
+bool ReadingView::preparePrint(const QString &source, const QString &directory, const QString &notebookRoot,
+                               const ParsedArticle &article, const QString &anchorPrefix, int width, QString *error) {
+    printPrefix_ = anchorPrefix;
+    folding_ = false;
+    setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    resize(width, height());
+    viewport()->resize(size());
+    setSource(source, directory, true, 0, notebookRoot, &article);
+
+    // Built-in diagrams render synchronously for print. External processes finish
+    // asynchronously and defer layout while this view is hidden.
+    QEventLoop loop;
+    const auto finished = [&] {
+        if (plantUmlRenderers_.isEmpty() && graphvizRenderers_.isEmpty() && pyplotRenderers_.isEmpty()) loop.quit();
+    };
+    for (const auto &renderer : std::as_const(plantUmlRenderers_)) connect(renderer, &PlantUmlRenderer::finished, &loop, finished);
+    for (const auto &renderer : std::as_const(graphvizRenderers_)) connect(renderer, &GraphvizRenderer::finished, &loop, finished);
+    for (const auto &renderer : std::as_const(pyplotRenderers_)) connect(renderer, &PyplotRenderer::finished, &loop, finished);
+    if (!plantUmlRenderers_.isEmpty() || !graphvizRenderers_.isEmpty() || !pyplotRenderers_.isEmpty())
+        loop.exec(QEventLoop::ExcludeUserInputEvents);
+    if (pendingReflow_) reflow();
+    *error = printError_ == "DISABLED" ? PyplotEnvironment::executionError(notebookRoot, directory) : printError_;
+    return error->isEmpty();
+}
+
+void ReadingView::drawPrintPage(QPainter &painter, const QRectF &clip, const QList<QPair<QTextLine, QPointF>> &lines) {
+    painter.save();
+    painter.setClipRect(clip);
+    paintDecorations(painter, clip.top(), clip.bottom());
+    // Drawing a clipped QTextDocument also embeds text from adjacent pages.
+    painter.setPen(palette().text().color());
+    for (const auto &[line, origin] : lines) line.draw(&painter, origin);
+    painter.restore();
+}
+
 void ReadingView::paintEvent(QPaintEvent *event) {
     QPainter painter(viewport());
     painter.fillRect(event->rect(), Theme::color("window"));
     painter.translate(0, -verticalScrollBar()->value());
+    const auto top = verticalScrollBar()->value();
+    paintDecorations(painter, top - 40, top + viewport()->height() + 40);
+    painter.end();
+    QTextEdit::paintEvent(event);
+}
+
+void ReadingView::paintDecorations(QPainter &painter, qreal visibleTop, qreal visibleBottom) {
     painter.setFont(document()->defaultFont());
     painter.setRenderHint(QPainter::Antialiasing);
     const QColor code(Theme::isDark() ? "#2b313a" : "#f1f5f9");
@@ -872,8 +933,6 @@ void ReadingView::paintEvent(QPaintEvent *event) {
     const QColor kbdBg(Theme::isDark() ? "#2d333b" : "#f6f8fa");
     const QColor kbdBorder(Theme::isDark() ? "#545d68" : "#d0d7de");
     const qreal scale = devicePixelRatioF();
-    const qreal visibleTop = verticalScrollBar()->value() - 40.0;
-    const qreal visibleBottom = verticalScrollBar()->value() + viewport()->height() + 40.0;
     auto snap = [scale](qreal value) { return qRound(value * scale) / scale; };
     for (auto [start, end, underline, isKbd, isMark] : decorations) {
         const auto block = document()->findBlock(start);
@@ -934,7 +993,7 @@ void ReadingView::paintEvent(QPaintEvent *event) {
             QPainterPath path;
             path.addRoundedRect(rect.adjusted(from == start ? 0.5 : -4.0, 0.5, to == end ? -0.5 : 4.0, -0.5), 4.0, 4.0);
             painter.save();
-            painter.setClipRect(rect);
+            painter.setClipRect(rect, Qt::IntersectClip);
             painter.setBrush(code);
             painter.setPen(QPen(codeBorder, 0.9));
             painter.drawPath(path);
@@ -963,7 +1022,7 @@ void ReadingView::paintEvent(QPaintEvent *event) {
         if (!block.isVisible()) continue;
         const auto style = block.blockFormat();
         const auto rect = document()->documentLayout()->blockBoundingRect(block);
-        if (rect.top() > visibleBottom) break;
+        if (rect.top() >= visibleBottom) break;
         const auto height = block.layout()->lineCount() * style.lineHeight();
         qreal extentBottom = qMax(rect.bottom(), rect.top() + height);
         if (style.hasProperty(CodeLastLineOffset)) extentBottom = codePanelBottom(block, style);
@@ -971,8 +1030,8 @@ void ReadingView::paintEvent(QPaintEvent *event) {
         if (extentBottom < visibleTop) continue;
         if (style.hasProperty(CodeText)) {
             paintCodePanel(painter, QRectF(rect.topLeft(), QSizeF(rect.width(), extentBottom - rect.top())),
-                           style.lineHeight(), style.stringProperty(CodeLanguage), document()->defaultFont(),
-                           copiedLine_ == sourceLineOf(block));
+                           style.lineHeight(), !printPrefix_.isEmpty() && rect.top() < visibleTop ? QString() : style.stringProperty(CodeLanguage), document()->defaultFont(),
+                           copiedLine_ == sourceLineOf(block), !printPrefix_.isEmpty());
         }
         if (style.hasProperty(RuleLine)) {
             painter.fillRect(QRectF(rect.x(), rect.top() + height / 2.0, rect.width(), 1), border);
@@ -1013,7 +1072,7 @@ void ReadingView::paintEvent(QPaintEvent *event) {
                 QPainterPath tablePath;
                 tablePath.addRoundedRect(tableRect, 6.0, 6.0);
                 painter.save();
-                painter.setClipPath(tablePath);
+                painter.setClipPath(tablePath, Qt::IntersectClip);
                 painter.fillRect(tableRect, QColor(dark ? "#161b22" : "#ffffff"));
                 for (int ri = 0; ri < rowSpans.size(); ++ri) {
                     const auto [ry, rh] = rowSpans.at(ri);
@@ -1192,7 +1251,7 @@ void ReadingView::paintEvent(QPaintEvent *event) {
                 cardPath.addRoundedRect(alertRect, 8, 8);
                 painter.fillPath(cardPath, bgColor);
                 painter.save();
-                painter.setClipPath(cardPath);
+                painter.setClipPath(cardPath, Qt::IntersectClip);
                 painter.fillRect(QRectF(alertRect.left(), alertRect.top(), 4, alertRect.height()), bdColor);
                 painter.restore();
                 QColor outline = bdColor;
@@ -1269,7 +1328,7 @@ void ReadingView::paintEvent(QPaintEvent *event) {
                 qPath.addRoundedRect(quoteRect, 6.0, 6.0);
                 painter.fillPath(qPath, QColor(dark ? "#1d242e" : "#f8fafc"));
                 painter.save();
-                painter.setClipPath(qPath);
+                painter.setClipPath(qPath, Qt::IntersectClip);
                 painter.fillRect(QRectF(quoteRect.left(), quoteRect.top(), 4.0, quoteRect.height()),
                                  QColor(dark ? "#526073" : "#94a3b8"));
                 painter.restore();
@@ -1304,7 +1363,7 @@ void ReadingView::paintEvent(QPaintEvent *event) {
                         nPath.addRoundedRect(nestedRect, 5.0, 5.0);
                         painter.fillPath(nPath, QColor(dark ? "#242d39" : "#f1f5f9"));
                         painter.save();
-                        painter.setClipPath(nPath);
+                        painter.setClipPath(nPath, Qt::IntersectClip);
                         painter.fillRect(QRectF(nestedRect.left(), nestedRect.top(), 3.0, nestedRect.height()),
                                          QColor(dark ? "#64748b" : "#94a3b8"));
                         painter.restore();
@@ -1380,8 +1439,6 @@ void ReadingView::paintEvent(QPaintEvent *event) {
             painter.fillRect(QRectF(rect.x(), bottom + .25 * document()->defaultFont().pixelSize() * 1.5, rect.width(), 1), border);
         }
     }
-    painter.end();
-    QTextEdit::paintEvent(event);
 }
 
 // One selectable block per row preserves WebEngine's plain-text column and row separators.
@@ -1492,7 +1549,7 @@ static void layoutTable(const QTextBlock &first, const ParsedArticle &article, c
     }
 }
 
-static void insertCode(QTextCursor &cursor, const ArticleNode &node, int size, qreal scale, int topStartLine,
+static void insertCode(QTextCursor &cursor, const ArticleNode &node, int size, qreal scale, int topStartLine, bool printing,
                        QHash<QString, QList<QList<CodeSyntaxHighlighter::Token>>> &syntaxCache) {
     const auto header = 2.4 * size;
     // At 16 px Chromium combines the monospace pre and Liberation Mono baselines.
@@ -1510,7 +1567,7 @@ static void insertCode(QTextCursor &cursor, const ArticleNode &node, int size, q
     // The Web selection contains both controls, even when Prism covers the first button.
     QTextCharFormat control;
     control.setForeground(Qt::transparent);
-    cursor.insertText(QCoreApplication::translate("Web", "复制"), control);
+    if (!printing) cursor.insertText(QCoreApplication::translate("Web", "复制"), control);
     const bool dark = Theme::isDark();
     QTextCharFormat format;
     format.setFontFamilies({"Liberation Mono", "Noto Sans CJK SC", "monospace"});
@@ -1566,7 +1623,7 @@ static void insertCode(QTextCursor &cursor, const ArticleNode &node, int size, q
         footer.setProperty(CodeControl, true);
         footer.setLineHeight(16, QTextBlockFormat::FixedHeight);
         cursor.insertBlock(footer, control);
-        cursor.insertText("Copy", control);
+        if (!printing) cursor.insertText("Copy", control);
     }
 }
 
@@ -1605,6 +1662,8 @@ struct ArticleRenderState {
     bool singleBreak = false;
     bool firstBlock = true;
     int previousList = -1;
+    QString printPrefix;
+    QString printError;
 };
 
 static QString topBlockFingerprint(const QString &source, const ParsedArticle &article, int nodeStart, int nodeEnd,
@@ -2206,6 +2265,9 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
             if (node.isMarkmap() && !markmapValid && diagramEntry.error.isEmpty()) {
                 diagramEntry.error = QCoreApplication::translate("ReadingView", "暂不支持此 Markmap 语法。");
             }
+            if (!state.printPrefix.isEmpty() && state.printError.isEmpty() && !diagramEntry.error.isEmpty()) {
+                state.printError = pyplotDisabled ? diagramEntry.error : node.language + " " + diagramEntry.error;
+            }
             const bool mathError = displayMathBlock && !diagramSuccess;
             const bool graphic = diagramSuccess || diagramPending || markmapValid;
             const auto gap = list >= 0 && list == state.previousList ? 0 : qMax(state.previousMargin, graphic ? 16. : size * (heading ? 1.2 : 1.));
@@ -2364,7 +2426,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
             } else if (node.type == CMARK_NODE_CODE_BLOCK) {
                 ArticleNode codeNode = node;
                 if (pyplotDisabled) codeNode.language = QStringLiteral("python");
-                insertCode(cursor, codeNode, state.font.pixelSize(), state.view.devicePixelRatioF(), topStartLine, state.syntaxCache);
+                insertCode(cursor, codeNode, state.font.pixelSize(), state.view.devicePixelRatioF(), topStartLine, !state.printPrefix.isEmpty(), state.syntaxCache);
                 state.singleBreak = true;
                 if (codeNode.language.isEmpty()) state.previousMargin += 16;
             } else if (node.type == CMARK_NODE_PARAGRAPH && article.contents.contains(i)) {
@@ -2609,7 +2671,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 auto fnFmt = format;
                 fnFmt.setVerticalAlignment(QTextCharFormat::AlignSuperScript);
                 fnFmt.setAnchor(true);
-                fnFmt.setAnchorHref(node.url);
+                fnFmt.setAnchorHref("#" + state.printPrefix + node.url.mid(1));
                 fnFmt.setForeground(QColor(Theme::isDark() ? "#8cb4ff" : "#3567c7"));
                 cursor.insertText("[" + num + "]", fnFmt);
             }
@@ -2659,6 +2721,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                     objFmt.setProperty(InlineMathTex, node.text);
                     cursor.insertText(QString(QChar::ObjectReplacementCharacter), objFmt);
                 } else {
+                    if (!state.printPrefix.isEmpty() && state.printError.isEmpty()) state.printError = res.error;
                     auto errFmt = format;
                     errFmt.setForeground(QColor("#b42318"));
                     cursor.insertText(node.text, errFmt);
@@ -3072,13 +3135,12 @@ void ReadingView::reflow() {
     for (auto it = localImageCache_.cbegin(); it != localImageCache_.cend(); ++it) {
         imageCache.insert(it.key(), {it.value().version, it.value().image});
     }
-    QSettings settings;
-    settings.beginGroup("reader");
+    const auto settings = readerSettings(!printPrefix_.isEmpty());
     QFont font;
-    font.setFamilies({settings.value("fontFamily", defaultUiFontFamily()).toString(), "Noto Color Emoji"});
-    font.setPixelSize(settings.value("fontSize", 16).toInt());
-    const auto spacing = settings.value("lineHeight", 1.75).toDouble();
-    const int maxWidth = settings.value("contentWidth", 0).toInt();
+    font.setFamilies({settings.fontFamily, "Noto Color Emoji"});
+    font.setPixelSize(settings.fontSize);
+    const auto spacing = settings.lineHeight;
+    const int maxWidth = settings.contentWidth;
     const int sbWidth = qMax(8, verticalScrollBar()->sizeHint().width());
     const qreal estimatedHeight = static_cast<qreal>(lineStarts.size()) * font.pixelSize() * spacing;
     const bool anticipateScrollbar = (viewport()->width() == width()) && (estimatedHeight > viewport()->height() * 1.1);
@@ -3115,8 +3177,8 @@ void ReadingView::reflow() {
         ArticleRenderState state{*this, source_, article, lineStarts, dir, layoutWidth_, padding, maxWidth,
                                  font, spacing, folding_, frontMatterExpanded_, plantUml_, graphviz_, pyplotResults_,
                                  pendingPlantUmlKeys_, pendingGraphvizKeys_, pendingPyplotIndices_,
-                                 diagramCache_, lastDiagramBySource_, syntaxCache_, inlineMathCache_, &asyncJobs, imageCache, diagrams_, prevInteractive, interactivePlots_, diagramDrawCount_,
-                                 frame, 0, false, false, true, -1};
+                                 diagramCache_, lastDiagramBySource_, syntaxCache_, inlineMathCache_, printPrefix_.isEmpty() ? &asyncJobs : nullptr, imageCache, diagrams_, prevInteractive, interactivePlots_, diagramDrawCount_,
+                                 frame, 0, false, false, true, -1, printPrefix_};
 
         QList<Decoration> footnoteDecorations;
         if (!article.nodes.isEmpty()) {
@@ -3165,7 +3227,7 @@ void ReadingView::reflow() {
                     }
                     QTextCharFormat backFmt;
                     backFmt.setAnchor(true);
-                    backFmt.setAnchorHref(QStringLiteral("#fnref%1").arg(num));
+                    backFmt.setAnchorHref("#" + printPrefix_ + QStringLiteral("fnref%1").arg(num));
                     backFmt.setForeground(QColor(Theme::isDark() ? "#8cb4ff" : "#3567c7"));
                     cursor.insertText(QStringLiteral(" "), baseFmt);
                     cursor.insertText(QStringLiteral("\u21A9\uFE0E"), backFmt);
@@ -3173,6 +3235,7 @@ void ReadingView::reflow() {
             }
         }
 
+        printError_ = state.printError;
         headings_.clear();
         int hiddenLevel = 0;
         for (auto block = document()->begin(); block.isValid(); block = block.next()) {

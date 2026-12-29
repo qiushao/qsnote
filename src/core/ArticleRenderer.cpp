@@ -87,8 +87,8 @@ QByteArray rendererFingerprint() {
 }
 } // namespace
 
-ArticleRenderer::ArticleRenderer(const QString &notebookPath, const QString &cacheGroup, QString foreground)
-    : notebookRoot_(notebookPath), foreground_(std::move(foreground)) {
+ArticleRenderer::ArticleRenderer(const QString &notebookPath, const QString &cacheGroup, QString foreground, int fontSize)
+    : notebookRoot_(notebookPath), foreground_(std::move(foreground)), fontSize_(fontSize) {
     const auto notebookKey = QCryptographicHash::hash(QDir(notebookPath).absolutePath().toUtf8(), QCryptographicHash::Sha256).toHex();
     cacheDirectory_ = QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
         + '/' + cacheGroup + '/' + QString::fromLatin1(notebookKey) + "/articles";
@@ -120,6 +120,12 @@ QString ArticleRenderer::stylesheet() {
     return QString::fromUtf8(file.readAll()).replace("@import url(\"highlight.css\");", QString::fromUtf8(highlight.readAll()));
 }
 
+QString ArticleRenderer::darkStylesheet() {
+    QFile file(":/web/article-dark.css");
+    if (!file.open(QIODevice::ReadOnly)) return {};
+    return QString::fromUtf8(file.readAll());
+}
+
 QList<QDomElement> ArticleRenderer::elements(const QDomDocument &document) {
     QList<QDomElement> result;
     QDomNode node = document.documentElement();
@@ -146,7 +152,7 @@ QByteArray ArticleRenderer::cacheKey(const QString &markdown) const {
     QDataStream stream(&style, QIODevice::WriteOnly);
     stream.setVersion(QDataStream::Qt_6_0);
     stream << QByteArrayLiteral("article-v14") << QByteArray(APP_VERSION) << rendererFingerprint()
-           << QGuiApplication::font() << foreground_ << strict_;
+           << QGuiApplication::font() << foreground_ << fontSize_ << strict_;
     QCryptographicHash hash(QCryptographicHash::Sha256);
     hash.addData(style);
     hash.addData(markdown.toUtf8());
@@ -519,7 +525,7 @@ bool ArticleRenderer::renderMath(const QList<QPair<bool, QString>> &formulas, QJ
     for (const auto &[display, tex] : formulas) {
         const auto key = (display ? QStringLiteral("d\n") : QStringLiteral("i\n")) + tex;
         if (math.contains(key)) continue;
-        const auto result = MathRenderer::render(tex, display, display ? 16.0 * 1.15 : 16.0, fg, 2.0);
+        const auto result = MathRenderer::render(tex, display, display ? fontSize_ * 1.15 : fontSize_, fg, 2.0);
         if (!result.isValid()) {
             *error = QCoreApplication::translate("Web", "公式渲染失败：") + result.error;
             return false;

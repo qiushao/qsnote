@@ -80,11 +80,12 @@ QString collectElementText(const litehtml::element::ptr &root) {
 }
 
 const char *readerUserCss() {
-    return "html, body { background-color: #ffffff; color: #1f2328; margin: 0; padding: 12px 18px; line-height: 1.65; }\n"
+    // QSNote exports already include the preview theme, including the paper color.
+    return "html:not(.qsnote-book), html:not(.qsnote-book) body { background-color: #ffffff; color: #1f2328; margin: 0; padding: 12px 18px; line-height: 1.65; }\n"
            "img { max-width: 100%; }\n"
-           "a { color: #0969da; text-decoration: underline; }\n"
-           "table { border-collapse: collapse; }\n"
-           "td, th { padding: 4px 8px; }\n"
+           "html:not(.qsnote-book) a { color: #0969da; text-decoration: underline; }\n"
+           "html:not(.qsnote-book) table { border-collapse: collapse; }\n"
+           "html:not(.qsnote-book) td, html:not(.qsnote-book) th { padding: 4px 8px; }\n"
            "table[border] td, table[border] th { border: 1px solid #8c959f; }\n";
 }
 } // namespace

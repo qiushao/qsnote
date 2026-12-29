@@ -25,15 +25,16 @@ flowchart LR
     B --> C[资产归集与链接重写<br/>本地/Base64/HTTP 图片转 PNG<br/>章内锚点前缀 chapter-N-]
     C --> D1[HTML<br/>Base64 内嵌单文件]
     C --> D2[EPUB 3.0<br/>miniz + nav.xhtml + toc.ncx]
-    C --> D3[PDF<br/>QPdfWriter<br/>+ PDF 增量更新注入 /Outlines]
+    A --> R[ReadingView 预览排版与绘制]
+    R --> D3[PDF<br/>QPdfWriter<br/>+ PDF 增量更新注入 /Outlines]
     C --> D4[CHM<br/>生成 .hhc/.hhp<br/>调用 chmcmd / hhc]
 ```
 
 ### 2.1 统一前置渲染与资源标准化
 
 1. **范围与目录构造**：整本导出执行带环检测的 DFS 遍历（普通笔记本自动过滤非 Markdown 并裁剪空文件夹）；单篇导出调用 Markdown 解析抽取正文 H1–H6 构造层级导航。导出前创建独立目标文件名（重名递增 `-2`、`-3`）。
-2. **内容渲染与命名空间隔离**：每章交给 `ArticleRenderer` 渲染为标准 XHTML DOM；所有元素 `id` 加上 `chapter-N-` 前缀消除跨章 ID 冲突；将本地图片、内嵌图片和远程 HTTP(S) 图片统一解码转为编号 PNG 资产（`image-N.png`）；把指向本次导出范围的本地链接改写为书内锚点，范围外本地链接剥离 `href` 仅留文字。
-3. **样式装配**：嵌入 `article.css`、`preview.css` 与当前主题 CSS 变量，生成带跳转锚点的 `<nav>` 总目录。
+2. **内容渲染与命名空间隔离**：HTML、EPUB 和 CHM 将每章交给 `ArticleRenderer` 渲染为标准 XHTML DOM；所有元素 `id` 加上 `chapter-N-` 前缀消除跨章 ID 冲突；将本地图片、内嵌图片和远程 HTTP(S) 图片统一解码转为编号 PNG 资产（`image-N.png`）；把指向本次导出范围的本地链接改写为书内锚点，范围外本地链接剥离 `href` 仅留文字。
+3. **样式装配**：四种格式使用预览的字体、字号、行距、正文宽度与当前主题。HTML、EPUB 和 CHM 嵌入 `article.css`、高亮样式与阅读设置，并生成带跳转锚点的 `<nav>` 总目录。
 
 ### 2.2 四格式打包关键技术
 
@@ -42,7 +43,7 @@ flowchart LR
   - `EbookExporter::exportBook` 在暂存目录生成 EPUB 3。第一个本地文件头对应 `mimetype`，无额外字段，内容精确为 `application/epub+zip`，以存储方式写入。其余条目包含 `META-INF/container.xml`、`book.xhtml`、`nav.xhtml`、兼容 EPUB 2 阅读器的 `toc.ncx`、`content.opf` 与 PNG 图片。
   - 写入时回填本地文件头的大小和 CRC。每个条目、中央目录、归档结束、文件刷新和关闭均成功后才将文件移到目标位置。`tests/check-epub.py` 用 Python 标准库独立验证首条目及导出结构。
 - **PDF + 增量书签注入（`finalizeQtPdf`）**：
-  - 当前版本由 `printPdfQt` 使用 `QPdfWriter` 输出 PDF，旧版使用 WebEngine 的 `printToPdf()`。
+  - `printPdfQt` 使用隐藏的 `ReadingView` 排版每章，等待图表渲染完成，按可见行分页，将预览装饰和可选中的正文直接画到 `QPdfWriter` 的 A4 页面上。
   - `finalizeQtPdf` 用排版时记录的页码和锚点坐标修正内部链接，并通过增量更新写入多级 `/Outlines` 书签、UTF-16BE 编码的标题及 `/PageMode /UseOutlines`。
 - **CHM**：输出 `contents.hhc`（非 ASCII 字符转为 HTML 数字实体以兼容旧版帮助查看器）与 `book.hhp`（语言码 `0x804`），调用 `chmcmd`（Free Pascal）或 Windows 的 `hhc`（兼容 `hhc` 正常返回退出码 `1`）编译，最后校验产物前 4 字节 `ITSF` 魔数确认编译成功。
 

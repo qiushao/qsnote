@@ -1,7 +1,13 @@
 #include "core/BookArchive.h"
 #include "core/EbookExporter.h"
+#include "core/StaticSite.h"
+#include "ui/LiteHtmlWidget.h"
+#include "ui/Theme.h"
 #include <QImage>
+#include <QPdfDocument>
+#include <QPdfSelection>
 #include <QtTest>
+#include <algorithm>
 #ifdef Q_OS_UNIX
 #include <csignal>
 #include <sys/resource.h>
@@ -11,6 +17,117 @@ class EpubTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void initTestCase() {
+        QVERIFY(settingsDir_.isValid());
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settingsDir_.path());
+        QSettings settings;
+        settings.setValue("reader/fontFamily", "Liberation Sans");
+        settings.setValue("reader/fontSize", 20);
+        settings.setValue("reader/lineHeight", 1.9);
+        settings.setValue("reader/contentWidth", 580);
+        settings.setValue("Appearance/mode", "dark");
+    }
+
+    static void previewStyle_data() { // NOLINT(readability-identifier-naming) QtTest data provider
+        QTest::addColumn<int>("format");
+        QTest::newRow("pdf") << int(EbookExporter::Format::Pdf);
+        QTest::newRow("epub") << int(EbookExporter::Format::Epub);
+        QTest::newRow("html") << int(EbookExporter::Format::Html);
+        QTest::newRow("chm") << int(EbookExporter::Format::Chm);
+    }
+
+    static void previewStyle() {
+        QFETCH(int, format);
+        const auto type = EbookExporter::Format(format);
+        if (type == EbookExporter::Format::Chm && EbookExporter::chmCompiler().isEmpty()) QSKIP("CHM compiler unavailable");
+        Notebook book;
+        book.name = "Preview";
+        book.type = "ebook";
+        book.path = QDir::currentPath();
+        Note note;
+        note.id = "preview";
+        note.title = "Preview";
+        note.content = "# Heading\n\nBody with `code` and $x^2$ [link](#end)\n\n> Quote\n\n"
+                       "> [!TIP]\n> Hint\n\n- [x] Done\n\n"
+                       "| Header | Value |\n| --- | --- |\n| A | B |\n\n"
+                       "```cpp\nint x = 42;\n```\n\n";
+        for (int i = 0; i < 80; ++i) note.content += QString("Paragraph %1  \n").arg(i);
+        note.content += "\n## End\n\nFinal text";
+        book.notes = {note};
+        QString error;
+        const auto path = EbookExporter::exportBook(book, note.id, type, book.path, &error);
+        QVERIFY2(!path.isEmpty(), qPrintable(error));
+        if (type == EbookExporter::Format::Pdf) {
+            QPdfDocument pdf;
+            QCOMPARE(pdf.load(path), QPdfDocument::Error::None);
+            QVERIFY(pdf.pageCount() >= 4);
+            QVERIFY(pdf.getAllText(1).text().contains("Body"));
+            QVERIFY(pdf.getAllText(pdf.pageCount() - 1).text().contains("Final text"));
+            QString text;
+            for (int i = 1; i < pdf.pageCount(); ++i) text += pdf.getAllText(i).text();
+            QCOMPARE(text.count("Paragraph"), 80);
+            QVERIFY(!text.contains("Copy"));
+            const auto page = pdf.render(1, QSize(794, 1123)).convertToFormat(QImage::Format_RGB32);
+            for (const auto *color : {"#1d242e", "#183226", "#3b82f6", "#222933", "#21262d"}) {
+                bool found = false;
+                for (int y = 0; !found && y < page.height(); ++y) {
+                    const auto *row = reinterpret_cast<const QRgb *>(page.constScanLine(y));
+                    found = std::find(row, row + page.width(), QColor(color).rgb()) != row + page.width();
+                }
+                QVERIFY2(found, color);
+            }
+            return;
+        }
+        QByteArray html;
+        if (type == EbookExporter::Format::Html) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            html = file.readAll();
+        } else {
+            BookArchive archive;
+            QCOMPARE(archive.open(path), QString());
+            html = archive.resource(archive.home).bytes;
+            LiteHtmlWidget reader(&archive);
+            reader.loadUrl(archive.home);
+            QCOMPARE(reader.elementBackground("body"), Theme::color("window"));
+            QCOMPARE(reader.elementBackground("blockquote"), QColor("#1d242e"));
+            QCOMPARE(reader.elementBackground("pre"), QColor("#21262d"));
+        }
+        for (const auto *value : {"Liberation Sans", "20px/1.9", "max-width: 580px", "#1d242e", "#183226", "#21262d", "#c678dd"})
+            QVERIFY2(html.contains(value), value);
+        QVERIFY(!html.contains("<button"));
+    }
+
+    static void sitePreviewStyle() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        Notebook book;
+        book.name = "Preview";
+        book.type = "site";
+        book.path = directory.path();
+        QString error;
+        QVERIFY2(StaticSite::prepare(book, &error), qPrintable(error));
+        QFile source(directory.filePath("source/check.md"));
+        QVERIFY(source.open(QIODevice::WriteOnly));
+        source.write("Body $x^2$\n\n> [!TIP]\n> Hint\n\n```cpp\nint x = 42;\n```");
+        source.close();
+        for (const auto *theme : {"pure", "plume", "shiro", "next", "3-jekyll"}) {
+            book.config["theme"] = theme;
+            QVERIFY2(StaticSite::generate(book, &error), qPrintable(error));
+            QFile page(directory.filePath("public/check/index.html"));
+            QVERIFY(page.open(QIODevice::ReadOnly));
+            const auto html = page.readAll();
+            QVERIFY2(html.contains("css/qsnote-article.css"), theme);
+            QVERIFY2(html.contains("math-inline") && html.contains("code-block") && html.contains("alert-tip"), theme);
+            QFile sheet(directory.filePath("public/css/qsnote-article.css"));
+            QVERIFY(sheet.open(QIODevice::ReadOnly));
+            const auto css = sheet.readAll();
+            for (const auto *value : {"Liberation Sans", "20px/1.9", "max-width: 580px", "#183226", "#c678dd", "invert(1)"})
+                QVERIFY2(css.contains(value), value);
+        }
+    }
+
     static void read() {
         for (const auto &path: {"中文路径/二.epub", "中文路径/三.epub"}) {
             BookArchive archive;
@@ -145,6 +262,9 @@ private slots:
         const auto image = archive.resource(archive.home.resolved(QUrl("image-1.png")));
         QCOMPARE(QImage::fromData(image.bytes).size(), QSize(2, 3));
     }
+
+private:
+    QTemporaryDir settingsDir_;
 };
 
 QTEST_MAIN(EpubTest)

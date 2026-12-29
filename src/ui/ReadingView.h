@@ -13,6 +13,7 @@
 #include <QSet>
 #include <QTextBlock>
 #include <QTextEdit>
+#include <QTextLayout>
 #include <QTimer>
 #include <QTimeLine>
 #include <atomic>
@@ -141,6 +142,17 @@ public:
     ~ReadingView() override;
     [[nodiscard]] static bool canRender(const QString &source, const ParsedArticle &article, const QString &directory, const QString &notebookRoot);
     void setSource(const QString &source, const QString &directory, bool reset = true, int revision = 0, const QString &notebookRoot = {}, const ParsedArticle *parsed = nullptr);
+    struct ReaderSettings {
+        QString fontFamily;
+        int fontSize;
+        double lineHeight;
+        int contentWidth;
+        [[nodiscard]] QString css() const;
+    };
+    static ReaderSettings readerSettings(bool printing = false);
+    bool preparePrint(const QString &source, const QString &directory, const QString &notebookRoot,
+                      const ParsedArticle &article, const QString &anchorPrefix, int width, QString *error);
+    void drawPrintPage(QPainter &painter, const QRectF &clip, const QList<QPair<QTextLine, QPointF>> &lines);
     void cancelGraphics();
     [[nodiscard]] bool isRendering() const { return rendering_; }
     [[nodiscard]] int diagramDrawCount() const { return diagramDrawCount_; }
@@ -287,6 +299,9 @@ private:
     int copiedLine_ = -1;
     QString pressedLink_;
     void reflow();
+    void paintDecorations(QPainter &painter, qreal visibleTop, qreal visibleBottom);
+    QString printPrefix_;
+    QString printError_;
     [[nodiscard]] int currentLine() const;
     QString source_;
     QString directory_;

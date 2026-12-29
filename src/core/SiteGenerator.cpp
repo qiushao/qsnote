@@ -4,6 +4,7 @@
 #include "SiteThemeRenderer.h"
 #include "StaticSite.h"
 #include "SiteDocuments.h"
+#include "ui/ReadingView.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -31,10 +32,30 @@ QStringList strings(const QJsonValue &value) {
     return result;
 }
 
+QString siteStylesheet(const ReadingView::ReaderSettings &settings) {
+    // Match the shared article rules plus one theme wrapper, without styling the wrapper itself.
+    const auto article = "article" + QStringLiteral(".qsnote-article").repeated(6);
+    auto css = ArticleRenderer::stylesheet();
+    css += QStringLiteral("%1 { %2 margin-inline: auto; }").arg(article, settings.css());
+    // Site formulas are rendered once in dark ink. Only invert them on dark paper.
+    const auto dark = ArticleRenderer::darkStylesheet() + QStringLiteral(R"(
+        .qsnote-article { color: inherit; background: transparent; }
+        .qsnote-article .code-copy { color: #c9d1d9; background: #262c36; border-color: #3b434f; }
+        .qsnote-article .diagram img { opacity: 1; }
+        .qsnote-article :is(.math-inline, .math-display) { filter: invert(1) hue-rotate(180deg); }
+    )");
+    const auto scoped = [&](const QString &root) {
+        return QString(dark).replace(".qsnote-article", root + " " + article);
+    };
+    css += scoped("html[data-theme=dark]");
+    css += "@media (prefers-color-scheme: dark) {" + scoped("html.qsnote-auto-theme") + "}";
+    return css;
+}
+
 class Generator {
 public:
     Generator(const Notebook &book, QString output, QString *error, const StaticSite::ProgressCallback &progress)
-        : book_(book), output_(std::move(output)), error_(error), renderer_(book.path, "sites"), root_(StaticSite::rootPath(book)), progress_(progress) {}
+        : book_(book), output_(std::move(output)), error_(error), renderer_(book.path, "sites", {}, settings_.fontSize), root_(StaticSite::rootPath(book)), progress_(progress) {}
 
     bool generate() {
         if (!SiteDocuments::validate(book_, error_) || !SiteDocuments::validateNavigation(book_, error_)) return false;
@@ -212,7 +233,7 @@ public:
             (page.post ? insightPosts : insightPages).append(theme.contentEntry(page));
         }
         if (!write("content.json", QJsonDocument(QJsonObject{{"posts", insightPosts}, {"pages", insightPages}}).toJson(QJsonDocument::Compact))) return false;
-        if (!write("css/qsnote-article.css", ArticleRenderer::stylesheet().toUtf8())) return false;
+        if (!write("css/qsnote-article.css", siteStylesheet(settings_).toUtf8())) return false;
         stage_ = 4;
         report(QCoreApplication::translate("SiteGenerator", "正在复制主题资源…"));
         const auto assets = templates.assetsPath();
@@ -379,6 +400,7 @@ private:
     const Notebook &book_;
     QString output_;
     QString *error_;
+    const ReadingView::ReaderSettings settings_ = ReadingView::readerSettings();
     ArticleRenderer renderer_;
     QString root_;
     QList<SitePage> pages_;

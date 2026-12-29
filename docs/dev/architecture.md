@@ -97,7 +97,7 @@ flowchart TB
 ### 3.2 统一渲染与无头导出复用
 
 - 实时预览（`MarkdownPreview`）、编辑区/即写即看就地预览（`InplacePreview`）与离线交付渲染（`ArticleRenderer`）复用同一套 `src/resources/web/article.js` Markdown 解析、提示块/步骤时间线/代码块、公式与图表渲染流水线，确保「所见即所导」。
-- 电子书导出（`EbookExporter`）与静态站点生成（`SiteGenerator`）均调用 `ArticleRenderer` 将每篇 Markdown 渲染为标准 XHTML DOM 与 2× 高清 PNG 图表资产，再分别拼装成 EPUB/PDF/CHM/HTML 或主题化静态网站。
+- 电子书导出（`EbookExporter`）通过 `ReadingView` 和 `QPdfWriter` 将预览正文分页绘制为 PDF。EPUB、CHM、HTML 与静态站点生成（`SiteGenerator`）共用 `ArticleRenderer` 生成 XHTML DOM 和 2× PNG 图表。
 
 ---
 
