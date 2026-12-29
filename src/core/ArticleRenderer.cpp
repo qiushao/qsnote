@@ -19,6 +19,7 @@
 #include "WaveDromRenderer.h"
 
 #include <QBuffer>
+#include <QCache>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDataStream>
@@ -28,13 +29,15 @@
 #include <QFile>
 #include <QFont>
 #include <QGuiApplication>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
-#include <QSaveFile>
+#include <QTemporaryFile>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
+#include <algorithm>
 #include <utility>
 #include <variant>
 
@@ -88,7 +91,7 @@ QByteArray rendererFingerprint() {
 } // namespace
 
 ArticleRenderer::ArticleRenderer(const QString &notebookPath, const QString &cacheGroup, QString foreground, int fontSize)
-    : notebookRoot_(notebookPath), foreground_(std::move(foreground)), fontSize_(fontSize) {
+    : notebookRoot_(notebookPath), foreground_(std::move(foreground)), fontSize_(fontSize), site_(cacheGroup == "sites") {
     const auto notebookKey = QCryptographicHash::hash(QDir(notebookPath).absolutePath().toUtf8(), QCryptographicHash::Sha256).toHex();
     cacheDirectory_ = QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
         + '/' + cacheGroup + '/' + QString::fromLatin1(notebookKey) + "/articles";
@@ -151,7 +154,7 @@ QByteArray ArticleRenderer::cacheKey(const QString &markdown) const {
     QByteArray style;
     QDataStream stream(&style, QIODevice::WriteOnly);
     stream.setVersion(QDataStream::Qt_6_0);
-    stream << QByteArrayLiteral("article-v14") << QByteArray(APP_VERSION) << rendererFingerprint()
+    stream << QByteArrayLiteral("article-v15") << QByteArray(APP_VERSION) << rendererFingerprint()
            << QGuiApplication::font() << foreground_ << fontSize_ << strict_;
     QCryptographicHash hash(QCryptographicHash::Sha256);
     hash.addData(style);
@@ -161,10 +164,19 @@ QByteArray ArticleRenderer::cacheKey(const QString &markdown) const {
 
 bool ArticleRenderer::render(const QString &markdown, const QString &documentId, const QString &directory, QDomDocument &document, QString *error) {
     writeRenderLog(logFile_, "Article begin: " + documentId + " characters=" + QString::number(markdown.size()));
-    bool cacheable = !markdown.contains("plantuml", Qt::CaseInsensitive)
-        && !markdown.contains("puml", Qt::CaseInsensitive)
-        && !markdown.contains("pyplot", Qt::CaseInsensitive);
+    // Only previously cacheable articles have a matching entry. Check before parsing Markdown.
     const auto path = cachePath(documentId);
+    auto key = cacheKey(markdown);
+    const auto load = [&] {
+        QFile cache(path);
+        if (!cache.open(QIODevice::ReadOnly)) return false;
+        const auto data = cache.readAll();
+        if (!data.startsWith(key) || !parseArticle(QString::fromUtf8(data.mid(key.size())), document)
+            || document.documentElement().tagName() != "article") return false;
+        writeRenderLog(logFile_, "Cache hit: " + documentId);
+        return true;
+    };
+    if (load()) return true;
     const auto article = parseArticleMarkdown(markdown);
 
     QVariantList sources;
@@ -190,8 +202,25 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
         return false;
     };
 
+    // Keep individual snapshots when only the surrounding prose changes.
+    static thread_local QCache<QString, QJsonObject> diagrams(16 * 1024 * 1024);
+    QJsonObject plantUml;
+    QJsonObject graphviz;
     int pyplotIndex = 0;
     for (const auto &node : article.nodes) {
+        if (site_ && node.type == CMARK_NODE_CODE_BLOCK && !node.isPyplot()) {
+            auto language = node.language;
+            if (node.isPlantUml()) language = "plantuml";
+            else if (node.isGraphviz()) language = GraphvizRenderer::engineForLanguage(language);
+            else if (node.isFlowchart()) language = "flowchart";
+            else if (node.isWaveDrom()) language = "wavedrom";
+            const auto id = language + '\n' + node.text;
+            if (const auto *image = diagrams.object(id)) {
+                if (node.isPlantUml()) plantUml[node.text] = *image;
+                else graphviz[id] = *image;
+                continue;
+            }
+        }
         if (node.isPlantUml()) {
             sources.append(node.text);
         } else if (node.isPyplot()) {
@@ -238,23 +267,25 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
             mathFormulas.append({node.math == ArticleNode::MathKind::Display, node.text});
         }
     }
-    if (!sources.isEmpty() || !pyplotBlocks.isEmpty()) cacheable = false;
-
-    const auto key = cacheKey(markdown);
-    QFile cache(path);
-    if (cacheable && cache.open(QIODevice::ReadOnly)) {
-        const auto data = cache.readAll();
-        const bool cached = data.startsWith(key) && parseArticle(QString::fromUtf8(data.mid(key.size())), document)
-            && document.documentElement().tagName() == "article";
-        cache.close();
-        if (cached) { writeRenderLog(logFile_, "Cache hit: " + documentId); return true; }
+    bool cacheable = sources.isEmpty() && pyplotBlocks.isEmpty();
+    QJsonObject pyplot;
+    if (site_) {
+        // Page IDs must not depend on which earlier pages missed their caches.
+        diagramId_ = 0;
+        cacheable = std::none_of(sources.cbegin(), sources.cend(), [](const QVariant &source) {
+            return source.toString().contains('!');
+        });
+        if (!pyplotBlocks.isEmpty()) {
+            // Plots can read external data. Re-run Python and reuse the DOM only for identical images.
+            if (!renderPyplot(pyplotBlocks, directory, pyplot, error)) return failRender();
+            const auto images = QJsonDocument(pyplot).toJson(QJsonDocument::Compact);
+            key = QCryptographicHash::hash(key + images, QCryptographicHash::Sha256).toHex() + '\n';
+            if (cacheable && load()) return true;
+        }
     }
 
     writeRenderLog(logFile_, "Cache miss; rendering article");
     writeRenderLog(logFile_, "Rendering native article");
-    QJsonObject plantUml;
-    QJsonObject pyplot;
-    QJsonObject graphviz;
     QJsonObject math;
 
     for (auto it = diagramErrors.cbegin(); it != diagramErrors.cend(); ++it) {
@@ -272,7 +303,7 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
     }
 
     const bool rendered = renderPlantUml(sources, plantUml, error)
-        && renderPyplot(pyplotBlocks, directory, pyplot, error)
+        && (site_ || renderPyplot(pyplotBlocks, directory, pyplot, error))
         && renderGraphviz(graphvizBlocks, graphviz, error)
         && renderLayerArch(layerArchBlocks, graphviz, error)
         && renderSimplePlot(simplePlotBlocks, graphviz, error)
@@ -282,12 +313,30 @@ bool ArticleRenderer::render(const QString &markdown, const QString &documentId,
         && renderMath(mathFormulas, math, error);
     if (!rendered) return failRender();
 
+    if (site_ && cacheable) {
+        const auto remember = [](const QString &prefix, const QJsonObject &images) {
+            for (auto it = images.begin(); it != images.end(); ++it) {
+                const auto id = prefix + it.key();
+                if (diagrams.contains(id)) continue;
+                const auto image = it.value().toObject();
+                const auto png = image.value("png").toString();
+                if (!png.isEmpty()) diagrams.insert(id, new QJsonObject(image), 2 * (id.size() + png.size()));
+            }
+        };
+        remember("plantuml\n", plantUml);
+        remember({}, graphviz);
+    }
     document = renderNative(article, plantUml, pyplot, graphviz, math);
     writeRenderLog(logFile_, "Article completed: " + documentId);
     if (cacheable && QDir().mkpath(cacheDirectory_)) {
-        QSaveFile output(path);
+        // Losing a disposable cache entry is harmless. Avoid a disk sync for every article.
+        QTemporaryFile output(path + ".XXXXXX");
         const auto data = key + document.toByteArray(-1);
-        if (output.open(QIODevice::WriteOnly) && output.write(data) == data.size()) output.commit();
+        if (output.open() && output.write(data) == data.size() && output.flush()) {
+            output.close();
+            QFile::remove(path);
+            if (output.rename(path)) output.setAutoRemove(false);
+        }
     }
     return true;
 }

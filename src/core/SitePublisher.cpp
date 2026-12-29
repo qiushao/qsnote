@@ -9,6 +9,7 @@
 #include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTimer>
 
 namespace {
@@ -18,14 +19,20 @@ QString setting(const Notebook &book, const QString &key, const QString &fallbac
 }
 
 bool run(const QString &program, const QStringList &arguments, const QString &directory, QString *error,
-         QByteArray *output = nullptr, const std::function<void(const QString &)> &progress = {}) {
+         QByteArray *output = nullptr, const std::function<void(const QString &)> &progress = {}, const QString &sshOptions = {}) {
     QProcess process;
     process.setWorkingDirectory(directory);
     auto environment = QProcessEnvironment::systemEnvironment();
+    if (program == "git") {
+        // Do not implicitly fetch an unknown remote tip during push.
+        environment.insert("GIT_NO_LAZY_FETCH", "1");
+        // Git localizes even the rejection reasons in push --porcelain.
+        if (arguments.contains("--porcelain")) environment.insert("LC_ALL", "C");
+    }
     environment.insert("GIT_TERMINAL_PROMPT", "0");
     environment.insert("GCM_INTERACTIVE", "Never");
     if (!environment.contains("GIT_SSH_COMMAND"))
-        environment.insert("GIT_SSH_COMMAND", "ssh -oBatchMode=yes -oStrictHostKeyChecking=yes -oConnectTimeout=15");
+        environment.insert("GIT_SSH_COMMAND", "ssh -oBatchMode=yes -oStrictHostKeyChecking=yes -oConnectTimeout=15" + sshOptions);
     process.setProcessEnvironment(environment);
     QEventLoop loop;
     QTimer timeout;
@@ -197,58 +204,90 @@ bool SitePublisher::publish(const Notebook &book, QString *error, const Progress
     int completed = 0;
     QString operation;
     const auto report = [&](int step, const QString &message) {
-        completed = step;
+        completed = qMax(completed, step);
         operation = message;
         if (progress) progress(completed, 6, operation);
     };
+    QString sshOptions;
+#ifdef Q_OS_UNIX
+    // Keep the control socket private and short enough for Unix domain sockets.
+    QTemporaryDir sockets("/tmp/qsnote-ssh-XXXXXX");
+    if (sockets.isValid()) sshOptions = " -oControlMaster=auto -oControlPersist=10s -oControlPath=" + sockets.path() + "/%C";
+#endif
     // Keep Git objects and the index in the cache, and stage public directly without copying it.
     const auto git = [&](const QStringList &arguments, QByteArray *output = nullptr) {
         return run("git", QStringList{"--git-dir=" + cache + "/repo.git", "--work-tree=" + source} + arguments,
                    source, error, output, [&](const QString &detail) {
             if (progress) progress(completed, 6, operation + '\n' + detail.right(500));
-        });
+        }, sshOptions);
     };
     report(0, QCoreApplication::translate("SitePublisher", "正在初始化发布仓库…"));
     if (!QFileInfo::exists(cache + "/repo.git/HEAD") &&
         !run("git", {"init", "--bare", "--quiet", cache + "/repo.git"}, source, error)) return false;
     if (!git({"config", "remote.origin.url", repository})) return false;
-    QByteArray refs, cachedCommit;
-    report(1, QCoreApplication::translate("SitePublisher", "正在检查远程分支：%1").arg(branch));
-    if (!git({"ls-remote", "--heads", "origin", "refs/heads/" + branch}, &refs) ||
-        !git({"for-each-ref", "--format=%(objectname)", "refs/heads/published"}, &cachedCommit)) return false;
-    auto parent = refs.trimmed().split('\t').first();
-    report(2, QCoreApplication::translate("SitePublisher", "正在准备发布分支：%1").arg(branch));
-    if (!parent.isEmpty() && parent != cachedCommit.trimmed()) {
-        if (!git({"fetch", "--no-tags", "--progress", "--depth=1", "origin", "refs/heads/" + branch}) ||
-            !git({"rev-parse", "FETCH_HEAD"}, &parent)) return false;
-        parent = parent.trimmed();
-        if (!git({"update-ref", "refs/heads/published", QString::fromLatin1(parent)})) return false;
-    }
-    report(3, QCoreApplication::translate("SitePublisher", "正在暂存站点文件…"));
+    report(1, QCoreApplication::translate("SitePublisher", "正在暂存站点文件…"));
     if (!git({"add", "--all", "--force"})) return false;
     // Add an empty .nojekyll to the index without modifying the generated site.
     QByteArray emptyBlob, tree;
     if (!git({"hash-object", "-w", "--stdin"}, &emptyBlob) ||
         !git({"update-index", "--add", "--cacheinfo", "100644", QString::fromLatin1(emptyBlob.trimmed()), ".nojekyll"}) ||
         !git({"write-tree"}, &tree)) return false;
-    if (!parent.isEmpty()) {
-        QByteArray previousTree;
-        if (!git({"rev-parse", QString::fromLatin1(parent) + "^{tree}"}, &previousTree)) return false;
-        if (tree.trimmed() == previousTree.trimmed()) {
-            report(6, QCoreApplication::translate("SitePublisher", "站点内容未变化，无需推送。"));
-            return true;
+    // Older versions updated refs/heads/published before push, even on failure.
+    const QString confirmed = "refs/qsnote/confirmed";
+    const auto target = "refs/heads/" + branch;
+    QByteArray parent;
+    if (!git({"for-each-ref", "--format=%(objectname)", confirmed}, &parent)) return false;
+    parent = parent.trimmed();
+    bool fetched = false;
+    const auto fetch = [&] {
+        fetched = true;
+        report(3, QCoreApplication::translate("SitePublisher", "正在准备发布分支：%1").arg(branch));
+        if (!git({"fetch", "--no-tags", "--progress", "--depth=1", "--filter=blob:none", "origin", target}) ||
+            !git({"rev-parse", "FETCH_HEAD"}, &parent)) return false;
+        parent = parent.trimmed();
+        return true;
+    };
+    if (parent.isEmpty()) {
+        report(2, QCoreApplication::translate("SitePublisher", "正在检查远程分支：%1").arg(branch));
+        QByteArray refs;
+        if (!git({"ls-remote", "--heads", "origin", target}, &refs)) return false;
+        if (!refs.isEmpty()) {
+            const auto remote = refs.split('\t').first();
+            QByteArray legacy;
+            if (!git({"for-each-ref", "--format=%(objectname)", "refs/heads/published"}, &legacy)) return false;
+            if (legacy.trimmed() == remote) {
+                parent = remote;
+                if (!git({"update-ref", confirmed, QString::fromLatin1(parent)})) return false;
+            } else if (!fetch()) return false;
         }
     }
-    report(4, QCoreApplication::translate("SitePublisher", "正在创建发布提交…"));
-    QStringList commitArguments{"-c", "user.name=QSNote", "-c", "user.email=qsnote@localhost", "-c", "commit.gpgsign=false",
-                                "commit-tree", QString::fromLatin1(tree.trimmed()), "-m", "Publish site with QSNote"};
-    if (!parent.isEmpty()) commitArguments << "-p" << QString::fromLatin1(parent);
-    QByteArray commit;
-    if (!git(commitArguments, &commit)) return false;
-    // Retain the commit even if push fails; the next attempt still checks the actual remote tip.
-    if (!git({"update-ref", "refs/heads/published", QString::fromLatin1(commit.trimmed())})) return false;
-    report(5, QCoreApplication::translate("SitePublisher", "正在推送站点到远程分支：%1").arg(branch));
-    if (!git({"push", "--progress", "origin", "refs/heads/published:refs/heads/" + branch})) return false;
-    report(6, QCoreApplication::translate("SitePublisher", "推送完成，等待 GitHub Pages 部署"));
-    return true;
+    for (bool retry = false;; retry = true) {
+        if (!parent.isEmpty()) {
+            QByteArray previousTree;
+            if (!git({"rev-parse", QString::fromLatin1(parent) + "^{tree}"}, &previousTree)) return false;
+            if (tree.trimmed() == previousTree.trimmed()) {
+                if (fetched && !git({"update-ref", confirmed, QString::fromLatin1(parent)})) return false;
+                report(6, QCoreApplication::translate("SitePublisher", "站点内容未变化，无需推送。"));
+                return true;
+            }
+        }
+        report(4, QCoreApplication::translate("SitePublisher", "正在创建发布提交…"));
+        QStringList commitArguments{"-c", "user.name=QSNote", "-c", "user.email=qsnote@localhost", "-c", "commit.gpgsign=false",
+                                    "commit-tree", QString::fromLatin1(tree.trimmed()), "-m", "Publish site with QSNote"};
+        if (!parent.isEmpty()) commitArguments << "-p" << QString::fromLatin1(parent);
+        QByteArray commit;
+        if (!git(commitArguments, &commit)) return false;
+        const auto id = QString::fromLatin1(commit.trimmed());
+        report(5, QCoreApplication::translate("SitePublisher", "正在推送站点到远程分支：%1").arg(branch));
+        QByteArray status;
+        // A freshly fetched parent may lack the file contents needed as thin-pack delta bases.
+        if (git({"push", "--porcelain", "--progress", fetched ? "--no-thin" : "--thin", "origin", id + ':' + target}, &status)) {
+            if (!git({"update-ref", confirmed, id})) return false;
+            report(6, QCoreApplication::translate("SitePublisher", "推送完成，等待 GitHub Pages 部署"));
+            return true;
+        }
+        if (retry || (!status.contains("\t[rejected] (fetch first)") && !status.contains("\t[rejected] (non-fast-forward)"))) return false;
+        error->clear();
+        if (!fetch()) return false;
+    }
 }

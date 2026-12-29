@@ -271,6 +271,10 @@ endif ()
 
 if (BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_executable(test_sitepublisher EXCLUDE_FROM_ALL ../tests/sitepublisher.cpp core/SitePublisher.cpp)
+    target_include_directories(test_sitepublisher PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(test_sitepublisher PRIVATE Qt6::Test)
+
     get_target_property(test_sources qsnote SOURCES)
     list(REMOVE_ITEM test_sources main.cpp)
     get_target_property(test_libraries qsnote LINK_LIBRARIES)

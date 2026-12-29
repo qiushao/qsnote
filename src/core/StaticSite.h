@@ -12,6 +12,7 @@ public:
     static QString postBody(const QString &source);
     static bool generate(const Notebook &book, QString *error, const ProgressCallback &progress = {});
     static bool copyDirectory(const QString &source, const QString &destination, QString *error);
+    static QString stableMarkup(QString markup);
     static QString rootPath(const Notebook &book);
 };
 

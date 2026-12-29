@@ -52,6 +52,10 @@ flowchart LR
     S5 --> S6["6. 校验导航路由<br/>原子替换 public/"]
 ```
 
+内置主题会在同一会话内记住最近一次成功生成的站点。源文件、笔记结构、站点配置、阅读样式和页面日期均未变化时，会再次核对 `public/` 的文件清单与内容摘要，全部匹配才跳过后续生成。自定义主题或含 Pyplot、PlantUML 的站点仍进入渲染阶段。
+
+渲染时复用未变化的文章，并按源码缓存静态图表。Pyplot 每次执行以读取最新的外部数据，图片一致时才能复用文章。图表编号按页面计算，生成的 HTML 和导航图标按固定顺序输出属性。分类、标签等全站数据在一次生成中只构造一次，模板引用全站文章时才准备对应列表。
+
 - **资产去重与冲突检测**：文章引用的本地图片与媒体复制到 `public/categories/<catSlug>/<postSlug>/` 保留原文件名（同篇同名不同内容则报错中止）；栅格化图表 PNG 以内容 SHA-256 命名。
 - **搜索与自定义注入**：按主题选项输出 `search.json` 与 `content.json`（可选对 `title`/`content` 预转义以匹配 NexT 搜索组件）；评论脚本支持 `giscus`、`twikoo`（固定前端 `2.0.17`）与 `disqus`（严格正则校验 shortname）；`analyticsCode`、`customHeadCode` 与 `customBodyCode` 在最终外壳拼接后注入。
 
@@ -73,6 +77,8 @@ flowchart LR
 
 1. **GitHub Pages（免拷贝裸仓库提交）**：
    - 在 `<CacheLocation>/site-publish/<sha256>/repo.git` 维护受 `QLockFile`（`publish.lock`）保护的复用裸仓库，通过 `--work-tree=<public>` 直接索引 `public/`，无需额外复制整站文件。
-   - 浅拉取目标发布分支（默认 `gh-pages`），暂存全站文件并注入合成的空 `.nojekyll` blob；若新生成的 tree hash 与远端完全一致则直接跳过推送，否则用 `git commit-tree` 创建提交并推送至 `refs/heads/<branch>`。
+   - Linux 和 macOS 默认通过 OpenSSH 的 `ControlMaster` 在单次发布中复用连接。每次发布使用独立的临时目录，已有的 `GIT_SSH_COMMAND` 保持不变。
+   - 暂存全站文件并加入空的 `.nojekyll`。将生成的树与缓存引用 `refs/qsnote/confirmed` 对应的树比较，相同则离线跳过。缺少已确认的引用时才用 `ls-remote` 检查目标分支（默认 `gh-pages`）。如果远端提交与旧版缓存 `refs/heads/published` 一致，直接复用该提交，跳过拉取。
+   - 内容变化时用 `git commit-tree` 创建提交，普通推送至 `refs/heads/<branch>`。首次接入已有分支且旧缓存未命中，或推送因非快进被拒绝时，用 `fetch --depth=1 --filter=blob:none` 读取远端最新提交和目录树。基于该提交推送时使用 `--no-thin`，避免为压缩差异回读旧文件。最多重试一次，仅在推送成功或确认远端树与本地一致后更新缓存引用。
 2. **SSH SCP**：先执行 `ssh -p <port> mkdir -p -- '<remoteDir>'`，再以 `scp -B -r -P <port>` 递归上传 `public/.`（自动包裹 IPv6 `[host]` 并支持可选 `-i <identityFile>`）。
 3. **自定义命令**：以站点根目录 `book.path` 为工作目录，通过 `/bin/sh -c`（Unix）或 `cmd.exe /d /s /c`（Windows）执行用户脚本。

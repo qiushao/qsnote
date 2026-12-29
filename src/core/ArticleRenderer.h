@@ -42,4 +42,5 @@ private:
     QString foreground_;
     int fontSize_;
     bool strict_ = true;
+    bool site_;
 };

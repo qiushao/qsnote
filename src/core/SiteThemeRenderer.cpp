@@ -82,7 +82,8 @@ QJsonObject SiteThemeRenderer::pageData(const SitePage &page, bool details) cons
         data["showNavigation"] = page.post || !page.id.isEmpty();
         data["tagsJson"] = QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(page.tags)).toJson(QJsonDocument::Compact));
         int words = 0;
-        auto matches = QRegularExpression(QStringLiteral("[\\p{Han}]|[\\p{L}\\p{N}]+")).globalMatch(page.text);
+        static const QRegularExpression word(QStringLiteral("[\\p{Han}]|[\\p{L}\\p{N}]+"));
+        auto matches = word.globalMatch(page.text);
         while (matches.hasNext()) { matches.next(); ++words; }
         data["wordCount"] = words; data["readingMinutes"] = qMax(1, (words + 299) / 300);
         const auto options = templates_.options();
@@ -109,20 +110,31 @@ QJsonArray SiteThemeRenderer::postData(const QList<const SitePage *> &posts) con
 
 QJsonArray SiteThemeRenderer::terms(const QString &kind, const QString &selected, const QList<const SitePage *> &subset) const {
     const auto &groups = kind == "categories" ? index_.categories : index_.tags;
+    if (!selected.isEmpty()) {
+        auto result = site_.value(kind).toArray();
+        const auto posts = postData(subset);
+        for (auto &&item: result) {
+            auto term = item.toObject();
+            term["posts"] = posts;
+            term["count"] = int(subset.size());
+            term["selected"] = term.value("name") == selected;
+            item = term;
+        }
+        return result;
+    }
     QStringList names;
     if (kind == "categories") for (const auto &name: NotebookCategories::site(book_)) if (groups.contains(name)) names.append(name);
     names.append(groups.keys()); names.removeDuplicates();
     QJsonArray result;
     for (const auto &name: names) {
-        const auto &posts = selected.isEmpty() ? groups.value(name) : subset;
+        const auto &posts = groups.value(name);
         result.append(QJsonObject{{"name", name}, {"url", href(kind + '/' + (kind == "categories" ? NotebookCategories::slug(book_, name) : name) + '/')},
-            {"count", int(posts.size())}, {"posts", postData(posts)}, {"selected", selected.isEmpty() || selected == name}});
+            {"count", int(posts.size())}, {"posts", postData(posts)}, {"selected", true}});
     }
     return result;
 }
 
-QJsonObject SiteThemeRenderer::context(const QString &route, const QString &title, const SitePage *page) const {
-    auto data = page ? pageData(*page) : QJsonObject{};
+QJsonObject SiteThemeRenderer::siteData() const {
     const auto options = templates_.options();
     auto avatar = book_.config["avatar"].toString().trimmed();
     if (avatar.isEmpty()) avatar = options["defaultAvatar"].toString();
@@ -131,17 +143,21 @@ QJsonObject SiteThemeRenderer::context(const QString &route, const QString &titl
         avatar = href(avatarUrl.path(QUrl::FullyDecoded).mid(avatar.startsWith('/') ? 1 : 0)) + (avatarUrl.hasQuery() ? "?" + avatarUrl.query(QUrl::FullyEncoded) : QString()) + (avatarUrl.hasFragment() ? "#" + avatarUrl.fragment(QUrl::FullyEncoded) : QString());
     const auto github = book_.config["github"].toString().trimmed();
     const QUrl githubUrl(github);
-    auto keywords = page && !page->keywords.isEmpty() ? page->keywords : book_.config["keywords"].toString().trimmed();
-    keywords.replace(QChar(0xff0c), QChar(','));
     QJsonObject site{{"root", href({})}, {"title", book_.config["title"].toString(book_.name)}, {"author", book_.config["author"].toString()},
         {"city", book_.config["city"].toString().trimmed()}, {"githubSocial", githubUrl.scheme() == "http" || githubUrl.scheme() == "https" ? github : QString()},
         {"avatar", avatar}, {"description", book_.config["description"].toString()},
         {"footer", book_.config["footer"].toString(R"(Powered by <a href="https://github.com/qiushao/qsnote">QSNote</a>)")},
         {"domain", book_.config["domain"].toString(href({}))}, {"postCount", int(index_.posts.size())}, {"categoryCount", int(index_.categories.size())}, {"tagCount", int(index_.tags.size())},
-        {"categories", terms("categories")}, {"tags", terms("tags")}, {"recent", postData(index_.posts.mid(0, 5))}, {"navigation", navigation(route)}};
-    QJsonArray posts;
-    for (const auto *post: index_.posts) { auto entry = pageData(*post, false); entry["active"] = post == page; posts.append(entry); }
-    site["posts"] = posts;
+        {"categories", terms("categories")}, {"tags", terms("tags")}, {"recent", postData(index_.posts.mid(0, 5))}};
+    if (templates_.usesSitePosts()) {
+        QJsonArray posts;
+        for (const auto *post: index_.posts) {
+            auto entry = pageData(*post, false);
+            entry["active"] = false;
+            posts.append(entry);
+        }
+        site["posts"] = posts;
+    }
     QJsonArray archives;
     for (auto it = index_.archives.cend(); it != index_.archives.cbegin();) {
         --it;
@@ -154,6 +170,26 @@ QJsonObject SiteThemeRenderer::context(const QString &route, const QString &titl
         if (url.scheme() == "http" || url.scheme() == "https") friends.append(QJsonObject{{"title", item["name"]}, {"url", url.toString()}});
     }
     site["friends"] = friends;
+    return site;
+}
+
+QJsonObject SiteThemeRenderer::context(const QString &route, const QString &title, const SitePage *page) const {
+    const auto details = page ? pageData(*page) : QJsonObject{};
+    auto data = details;
+    auto keywords = page && !page->keywords.isEmpty() ? page->keywords : book_.config["keywords"].toString().trimmed();
+    keywords.replace(QChar(0xff0c), QChar(','));
+    // The index is populated after the renderer is constructed.
+    if (site_.isEmpty()) site_ = siteData();
+    auto site = site_;
+    site["navigation"] = navigation(route);
+    if (page && page->post && templates_.usesSitePosts()) {
+        const auto position = index_.posts.indexOf(page);
+        auto posts = site.value("posts").toArray();
+        auto current = posts.at(position).toObject();
+        current["active"] = true;
+        posts[position] = current;
+        site["posts"] = posts;
+    }
     // Flat site fields keep the small shell templates readable; structured lists live under site.
     for (auto it = site.begin(); it != site.end(); ++it) if (!it.value().isArray()) data[it.key()] = it.value();
     data["siteTitle"] = site["title"]; data["site"] = site;
@@ -181,7 +217,7 @@ QJsonObject SiteThemeRenderer::context(const QString &route, const QString &titl
         while (note && !note->parentId.isEmpty()) { note = SiteDocuments::find(book_, note->parentId); if (note) parents.prepend(note->title); }
         data["parents"] = QJsonArray::fromStringList(parents);
     }
-    if (page) data["page"] = pageData(*page);
+    if (page) data["page"] = details;
     return data;
 }
 
@@ -282,7 +318,7 @@ QJsonArray SiteThemeRenderer::navigation(const QString &route) const {
         for (const auto &value: items) {
             const auto item = value.toObject();
             const auto type = item["type"].toString();
-            QJsonObject entry{{"title", item["title"]}, {"icon", SiteNavigationIcons::markup(item, "qs-nav-icon-" + QString::number(++iconIndex) + '-')}};
+            QJsonObject entry{{"title", item["title"]}, {"icon", StaticSite::stableMarkup(SiteNavigationIcons::markup(item, "qs-nav-icon-" + QString::number(++iconIndex) + '-'))}};
             if (type == "group") {
                 entry["children"] = convert(item["children"].toArray());
                 entry["group"] = true;

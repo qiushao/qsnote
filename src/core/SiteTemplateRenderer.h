@@ -11,6 +11,7 @@ public:
     QString render(const QString &name, const QJsonObject &context) const;
     QString renderEntry(const QString &type, const QJsonObject &context) const;
     QString assetsPath() const;
+    bool usesSitePosts() const { return usesSitePosts_; }
     QString directory() const { return themePath_; }
     QJsonObject options() const { return options_; }
 
@@ -31,6 +32,7 @@ private:
     QJsonObject entries_;
     QJsonObject options_;
     QMap<QString, QList<Node>> templates_;
+    bool usesSitePosts_ = false;
 };
 
 #endif

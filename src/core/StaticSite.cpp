@@ -10,6 +10,7 @@
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QUrl>
+#include <algorithm>
 
 bool StaticSite::copyDirectory(const QString &source, const QString &destination, QString *error) {
     if (!QDir().mkpath(destination)) {
@@ -29,6 +30,23 @@ bool StaticSite::copyDirectory(const QString &source, const QString &destination
         if (!AtomicFile::write(target, file.readAll(), error)) return false;
     }
     return true;
+}
+
+// Qt serializes DOM attributes in hash order, which can change on every app launch.
+// Only normalize generated XML fragments, never user templates, scripts or CSS.
+QString StaticSite::stableMarkup(QString markup) {
+    static const QRegularExpression tag(R"xml(<[\w:-]+((?: [\w:.-]+="[^"]*"){2,})/?>)xml");
+    static const QRegularExpression attribute(R"xml( [\w:.-]+="[^"]*")xml");
+    auto tags = tag.globalMatch(markup);
+    while (tags.hasNext()) {
+        const auto match = tags.next();
+        auto values = attribute.globalMatch(match.captured(1));
+        QStringList fields;
+        while (values.hasNext()) fields.append(values.next().captured());
+        std::sort(fields.begin(), fields.end(), std::greater<>());
+        markup.replace(match.capturedStart(1), match.capturedLength(1), fields.join(QString()));
+    }
+    return markup;
 }
 
 QString StaticSite::rootPath(const Notebook &book) {

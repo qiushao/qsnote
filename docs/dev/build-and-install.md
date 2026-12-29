@@ -211,7 +211,7 @@ $env:Qt6_DIR = "C:/Qt/6.8.3/msvc2022_64"
 | `APP_VERSION` | 自动读取 Git 标签 | 覆盖 `qsnote --version` 与安装包版本号（如 `-DAPP_VERSION=1.2.3`） |
 | `QSNOTE_CLANG_TIDY_ENABLE` | `ON`（仅 Linux） | 传入 `-DQSNOTE_CLANG_TIDY_ENABLE=OFF` 可临时关闭静态检查 |
 | `CMAKE_PREFIX_PATH` | 空 | 指定非系统安装的 Qt 6 安装前缀 |
-| `BUILD_TESTING` | 关闭 | 开启后需 Qt Test，显式构建 `test_epub` 和 `test_livepreview` |
+| `BUILD_TESTING` | 关闭 | 开启后需 Qt Test，显式构建 `test_epub`、`test_livepreview` 和 `test_sitepublisher` |
 | `QSNOTE_UNCOMPRESSED_RESOURCES` | `OFF` | 开启后关闭 Qt RCC 内置逐文件压缩，提升外层 LZMA/Deflate 打包压缩率 |
 
 CLion 可直接打开仓库根目录 `CMakeLists.txt` 并选择对应 Qt 6 工具链。
@@ -238,7 +238,8 @@ lupdate src/ui src/core -no-obsolete -locations relative -ts src/translations/qs
 
 ```bash
 cmake -S . -B build-check -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-cmake --build build-check --parallel 4 --target qsnote qsnote_user_docs test_epub test_livepreview
+cmake --build build-check --parallel 4 --target qsnote qsnote_user_docs test_epub test_livepreview test_sitepublisher
+build-check/src/test_sitepublisher
 python3 tests/check-epub.py build-check/src/test_epub
 QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 QT_FONT_DPI=96 build-check/src/test_livepreview
 cmake --install build-check --prefix "$PWD/build-check/stage/usr"

@@ -128,6 +128,58 @@ private slots:
         }
     }
 
+    static void incrementalSite() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        Notebook book;
+        book.type = "site";
+        book.path = directory.path();
+        QString error;
+        QVERIFY2(StaticSite::prepare(book, &error), qPrintable(error));
+        const auto write = [&](const QString &path, const QByteArray &data) {
+            return AtomicFile::write(directory.filePath(path), data, &error);
+        };
+        const auto read = [&](const QString &path) {
+            QFile file(directory.filePath("public/" + path));
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        bool rendered = false;
+        const auto generate = [&] {
+            rendered = false;
+            return StaticSite::generate(book, &error, [&](int step, int, const QString &) {
+                if (step == 2) rendered = true;
+            });
+        };
+        QVERIFY(write("source/_posts/a.md", "```cpp\nint a;\n```\n"));
+        QVERIFY(write("source/_posts/b.md", "```mermaid\ngraph TD\nA --> B\n```\n"));
+        QVERIFY2(generate(), qPrintable(error));
+        const auto page = read("categories/default/b/index.html");
+        QVERIFY(page.contains("diagram-1"));
+        QVERIFY2(generate(), qPrintable(error));
+        QVERIFY(!rendered);
+        QVERIFY(write("public/index.html", "damaged"));
+        QVERIFY(write("public/stale.html", "unexpected"));
+        QVERIFY2(generate(), qPrintable(error));
+        QVERIFY(rendered);
+        QVERIFY(!QFileInfo::exists(directory.filePath("public/stale.html")));
+        QCOMPARE(read("categories/default/b/index.html"), page);
+
+        QVERIFY(write("source/_posts/a.md", "Updated text"));
+        QVERIFY2(generate(), qPrintable(error));
+        QVERIFY(read("categories/default/a/index.html").contains("Updated text"));
+        book.config["theme"] = "3-jekyll";
+        QVERIFY2(generate(), qPrintable(error));
+        const auto first = read("categories/default/a/index.html");
+        const auto second = read("categories/default/b/index.html");
+        QVERIFY(first.contains("href=\"/categories/default/a/\" aria-current=\"page\""));
+        QVERIFY(second.contains("href=\"/categories/default/b/\" aria-current=\"page\""));
+        QVERIFY(!second.contains("href=\"/categories/default/a/\" aria-current=\"page\""));
+        QVERIFY(QFile::remove(directory.filePath("source/_posts/a.md")));
+        QVERIFY2(generate(), qPrintable(error));
+        QVERIFY(!QFileInfo::exists(directory.filePath("public/categories/default/a/index.html")));
+        QVERIFY(!read("categories/default/b/index.html").contains("/categories/default/a/"));
+    }
+
     static void read() {
         for (const auto &path: {"中文路径/二.epub", "中文路径/三.epub"}) {
             BookArchive archive;

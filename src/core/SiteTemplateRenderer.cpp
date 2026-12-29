@@ -28,6 +28,13 @@ bool truthy(const QJsonValue &value) {
 }
 QJsonValue lookup(const QList<QJsonValue> &scopes, const QString &name) {
     if (name == ".") return scopes.last();
+    if (!name.contains('.')) {
+        for (auto it = scopes.crbegin(); it != scopes.crend(); ++it) {
+            const auto value = it->toObject().value(name);
+            if (!value.isUndefined()) return value;
+        }
+        return {};
+    }
     const auto parts = name.split('.');
     for (auto it = scopes.crbegin(); it != scopes.crend(); ++it) {
         if (!it->isObject() || !it->toObject().contains(parts.first())) continue;
@@ -51,6 +58,7 @@ QString SiteTemplateRenderer::assetsPath() const { return themePath_ + '/' + ass
 
 bool SiteTemplateRenderer::load(QString *error) {
     templates_.clear();
+    usesSitePosts_ = false;
     entries_ = {};
     options_ = {};
     const auto fail = [error](const QString &path, const QString &detail) {
@@ -122,6 +130,8 @@ bool SiteTemplateRenderer::load(QString *error) {
     std::function<bool(const QString &)> visit;
     std::function<bool(const QList<Node> &, const QString &)> inspect = [&](const QList<Node> &nodes, const QString &owner) {
         for (const auto &node: nodes) {
+            // A section over site can reference posts without the site. prefix.
+            if (node.value == "site.posts" || node.value == "site") usesSitePosts_ = true;
             if (node.kind == Node::Kind::Partial) {
                 if (!templates_.contains(node.value)) return fail(paths[owner], QCoreApplication::translate("SiteGenerator", "找不到引用的模板片段：%1").arg(node.value));
                 if (active.contains(node.value)) return fail(paths[owner], QCoreApplication::translate("SiteGenerator", "模板片段存在引用环：%1").arg(node.value));

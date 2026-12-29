@@ -7,11 +7,13 @@
 #include "ui/ReadingView.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QDataStream>
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSet>
@@ -52,12 +54,37 @@ QString siteStylesheet(const ReadingView::ReaderSettings &settings) {
     return css;
 }
 
+// Only the most recent built-in site on this thread is eligible for whole-site reuse.
+struct SiteSnapshot {
+    QByteArray inputs;
+    QHash<QString, QByteArray> files;
+
+    [[nodiscard]] bool matches(const QString &directory) const {
+        if (QFileInfo(directory).isSymLink()) return false;
+        const QDir root(directory);
+        QDirIterator it(directory, QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+        qsizetype count = 0;
+        while (it.hasNext()) {
+            const auto info = it.nextFileInfo();
+            if (info.isSymLink() || info.fileName() == ".git") return false;
+            if (info.isDir()) continue;
+            if (!info.isFile()) return false;
+            QFile file(info.filePath());
+            QCryptographicHash hash(QCryptographicHash::Blake2b_256);
+            if (!file.open(QIODevice::ReadOnly) || !hash.addData(&file)
+                || hash.result() != files.value(root.relativeFilePath(file.fileName()))) return false;
+            ++count;
+        }
+        return count == files.size();
+    }
+};
+
 class Generator {
 public:
     Generator(const Notebook &book, QString output, QString *error, const StaticSite::ProgressCallback &progress)
         : book_(book), output_(std::move(output)), error_(error), renderer_(book.path, "sites", {}, settings_.fontSize), root_(StaticSite::rootPath(book)), progress_(progress) {}
 
-    bool generate() {
+    bool generate(const SiteSnapshot &previous) {
         if (!SiteDocuments::validate(book_, error_) || !SiteDocuments::validateNavigation(book_, error_)) return false;
         report(QCoreApplication::translate("SiteGenerator", "正在加载站点主题…"));
         SiteTemplateRenderer templates(book_);
@@ -70,10 +97,16 @@ public:
         QStringList sources;
         while (files.hasNext()) sources.append(files.next());
         sources.sort();
+        QByteArray inputs;
+        QDataStream signature(&inputs, QIODevice::WriteOnly);
+        signature << book_.path << book_.name << book_.config << settings_.css() << QGuiApplication::font()
+                  << QCoreApplication::translate("Web", "zh-CN") << book_.notes.size();
+        bool reusable = book_.config["theme"] != QJsonValue("custom");
         QHash<QString, const Note *> notesByPath;
         QSet<QString> documentPaths;
         QMap<QString, QString> documentDirectories;
         for (const auto &note: book_.notes) {
+            signature << note.id << note.parentId << note.path << note.title << note.folder << note.metadata;
             if (!note.folder) notesByPath.insert(QDir::cleanPath(book_.path + "/" + note.path), &note);
             if (!SiteDocuments::isDocument(note)) continue;
             auto path = note.path.mid(7);
@@ -103,6 +136,7 @@ public:
             QFile input(file);
             if (!input.open(QIODevice::ReadOnly)) return fail(file + ": " + input.errorString());
             const auto data = input.readAll();
+            signature << relative << QCryptographicHash::hash(data, QCryptographicHash::Blake2b_256);
             if (!file.endsWith(".md", Qt::CaseInsensitive) && !file.endsWith(".markdown", Qt::CaseInsensitive)) {
                 auto target = relative.startsWith("_posts/") ? "assets/posts/" + relative.mid(7) : relative;
                 qsizetype prefixLength = 0;
@@ -156,10 +190,21 @@ public:
             if (page.document) route = SiteDocuments::route(book_, *note);
             if (!page.post && !page.document && (route == "index" || route.endsWith("/index"))) route.chop(5);
             if (!route.isEmpty() && !route.endsWith('/') && !route.endsWith(".html")) route += '/';
+            signature << page.date << page.updated;
+            // Script settings and external diagram inputs must still be checked by the renderer.
+            if (page.body.contains("pyplot", Qt::CaseInsensitive) || page.body.contains("puml", Qt::CaseInsensitive)
+                || page.body.contains("plantuml", Qt::CaseInsensitive)) reusable = false;
             page.route = route;
             if (!validPath(route.isEmpty() ? "index.html" : route)) return false;
             links_[QDir::cleanPath(file)] = page.route;
             pages_.append(page);
+        }
+        if (reusable) {
+            snapshot.inputs = QCryptographicHash::hash(inputs, QCryptographicHash::Blake2b_256);
+            if (snapshot.inputs == previous.inputs && previous.matches(book_.path + "/public")) {
+                unchanged = true;
+                return true;
+            }
         }
         stage_ = 2;
         int pageIndex = 0;
@@ -272,10 +317,13 @@ public:
             } else if (type == "collection") route = "docs/" + SiteDocuments::collection(book_, target)["slug"].toString() + '/';
             else route = type == "path" ? QUrl(target).path().mid(1) : target;
             if (route.isEmpty() || route.endsWith('/')) route += "index.html";
-            if (!outputs_.contains(route)) return fail(QCoreApplication::translate("SiteDocuments", "导航路径不存在：%1").arg(target));
+            if (!snapshot.files.contains(route)) return fail(QCoreApplication::translate("SiteDocuments", "导航路径不存在：%1").arg(target));
         }
         return true;
     }
+
+    SiteSnapshot snapshot;
+    bool unchanged = false;
 
 private:
     void report(const QString &message) const { if (progress_) progress_(stage_, 6, message); }
@@ -290,8 +338,8 @@ private:
     bool write(const QString& path, const QByteArray &data) {
         report(QCoreApplication::translate("SiteGenerator", "正在写入文件：%1").arg(path));
         if (!validPath(path)) return false;
-        if (outputs_.contains(path)) return fail(QCoreApplication::translate("SiteGenerator", "站点输出路径冲突：") + path);
-        outputs_.insert(path);
+        if (snapshot.files.contains(path)) return fail(QCoreApplication::translate("SiteGenerator", "站点输出路径冲突：") + path);
+        snapshot.files.insert(path, QCryptographicHash::hash(data, QCryptographicHash::Blake2b_256));
         const auto target = output_ + "/" + path;
         if (!QDir().mkpath(QFileInfo(target).absolutePath())) return fail(QCoreApplication::translate("SiteGenerator", "无法创建目录：") + target);
         if (QFileInfo::exists(target)) return fail(QCoreApplication::translate("SiteGenerator", "站点输出路径冲突：") + path);
@@ -335,7 +383,7 @@ private:
                 if (tag == "img" && attribute == "src" && value.startsWith("data:image/png;base64,")) {
                     const auto bytes = QByteArray::fromBase64(value.mid(value.indexOf(',') + 1).toLatin1());
                     const auto path = (page.post ? page.route : QString("assets/qsnote/")) + QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex()) + ".png";
-                    if (!outputs_.contains(path) && !write(path, bytes)) return false;
+                    if (!snapshot.files.contains(path) && !write(path, bytes)) return false;
                     node.setAttribute(attribute, href(path));
                     continue;
                 }
@@ -347,12 +395,12 @@ private:
                 QString target;
                 if (resources_.contains(path)) {
                     auto route = links_[path];
-                    if (page.post || !outputs_.contains(route)) {
+                    if (page.post || !snapshot.files.contains(route)) {
                         QFile file(path);
                         if (!file.open(QIODevice::ReadOnly)) return fail(path + ": " + file.errorString());
                         const auto bytes = file.readAll();
                         if (page.post) route = page.route + QFileInfo(path).fileName();
-                        if (outputs_.contains(route)) {
+                        if (snapshot.files.contains(route)) {
                             QFile existing(output_ + "/" + route);
                             if (!existing.open(QIODevice::ReadOnly) || existing.readAll() != bytes)
                                 return fail(QCoreApplication::translate("SiteGenerator", "站点输出路径冲突：") + route);
@@ -368,7 +416,7 @@ private:
             }
         }
         while (!toc.isEmpty()) closeHeading();
-        page.html = ArticleRenderer::html(document);
+        page.html = StaticSite::stableMarkup(ArticleRenderer::html(document));
         if (page.post && page.body.contains("<!-- more -->")) {
             QDomDocument excerpt;
             auto container = excerpt.createElement("div");
@@ -379,7 +427,7 @@ private:
                 if (QRegularExpression("^h[1-6]$").match(node.nodeName()).hasMatch()) continue;
                 container.appendChild(excerpt.importNode(node, true));
             }
-            if (hasExcerpt) page.excerpt = ArticleRenderer::html(excerpt);
+            if (hasExcerpt) page.excerpt = StaticSite::stableMarkup(ArticleRenderer::html(excerpt));
         }
         return true;
     }
@@ -405,7 +453,6 @@ private:
     QString root_;
     QList<SitePage> pages_;
     QMap<QString, QString> links_;
-    QSet<QString> outputs_;
     QSet<QString> resources_;
     const StaticSite::ProgressCallback &progress_;
     int stage_ = 0;
@@ -419,7 +466,13 @@ bool StaticSite::generate(const Notebook &book, QString *error, const ProgressCa
         return false;
     }
     const auto output = staging.path() + "/public";
-    if (!Generator(book, output, error, progress).generate()) return false;
+    static thread_local SiteSnapshot previous;
+    Generator generator(book, output, error, progress);
+    if (!generator.generate(previous)) return false;
+    if (generator.unchanged) {
+        if (progress) progress(6, 6, QCoreApplication::translate("SiteGenerator", "站点生成完成"));
+        return true;
+    }
     if (progress) progress(5, 6, QCoreApplication::translate("SiteGenerator", "正在保存站点生成结果…"));
     const auto destination = book.path + "/public";
     const auto backup = staging.path() + "/previous";
@@ -434,6 +487,7 @@ bool StaticSite::generate(const Notebook &book, QString *error, const ProgressCa
         *error = QCoreApplication::translate("SiteGenerator", "无法保存站点生成结果：") + destination + (restored ? QString() : QCoreApplication::translate("SiteGenerator", "；上一份输出保存在：") + backup);
         return false;
     }
+    previous = std::move(generator.snapshot);
     if (progress) progress(6, 6, QCoreApplication::translate("SiteGenerator", "站点生成完成"));
     return true;
 }

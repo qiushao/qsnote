@@ -20,6 +20,7 @@ private:
     QJsonObject pageData(const SitePage &page, bool details = true) const;
     QJsonArray postData(const QList<const SitePage *> &posts) const;
     QJsonArray terms(const QString &kind, const QString &selected = {}, const QList<const SitePage *> &subset = {}) const;
+    QJsonObject siteData() const;
     QJsonObject context(const QString &route, const QString &title, const SitePage *page = nullptr) const;
     QJsonArray navigation(const QString &route) const;
     QString documentTree(const QString &collectionId, const QString &route) const;
@@ -30,6 +31,7 @@ private:
     QString root_;
     // Only index-owned list pages are cached; synthetic collection pages are temporary.
     mutable QMap<const SitePage *, QJsonObject> listPages_;
+    mutable QJsonObject site_;
 };
 
 #endif

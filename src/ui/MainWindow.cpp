@@ -35,6 +35,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QtConcurrentRun>
 #include <QStringDecoder>
 #include <QFileDialog>
@@ -221,7 +222,9 @@ void setupSiteProgress(QProgressDialog &dialog) {
     dialog.show();
 }
 
-void updateSiteProgress(QProgressDialog &dialog, int completed, int total, const QString &message) {
+void updateSiteProgress(QProgressDialog &dialog, QElapsedTimer &lastUpdate, int completed, int total, const QString &message) {
+    if (completed == dialog.value() && completed != total && lastUpdate.isValid() && lastUpdate.elapsed() < 50) return;
+    lastUpdate.start();
     dialog.setLabelText(message);
     dialog.setRange(0, total);
     dialog.setValue(completed);
@@ -2058,9 +2061,10 @@ bool MainWindow::generateSite(const Notebook &book) {
     progress.setObjectName("siteGenerateDialog");
     progress.setWindowTitle(tr("生成站点"));
     setupSiteProgress(progress);
+    QElapsedTimer lastUpdate;
     QString error;
-    const bool ok = StaticSite::generate(snapshot, &error, [&progress](int completed, int total, const QString &message) {
-        updateSiteProgress(progress, completed, total, message);
+    const bool ok = StaticSite::generate(snapshot, &error, [&progress, &lastUpdate](int completed, int total, const QString &message) {
+        updateSiteProgress(progress, lastUpdate, completed, total, message);
     });
     progress.close();
     if (!ok) QMessageBox::warning(this, tr("站点生成失败"), error);
@@ -2112,10 +2116,11 @@ void MainWindow::publishSite(const Notebook &book) {
     progress.setObjectName("sitePublishDialog");
     progress.setWindowTitle(tr("发布站点"));
     setupSiteProgress(progress);
+    QElapsedTimer lastUpdate;
     QString publishMessage;
-    const bool ok = SitePublisher::publish(snapshot, &error, [&progress, &publishMessage](int completed, int total, const QString &message) {
+    const bool ok = SitePublisher::publish(snapshot, &error, [&progress, &lastUpdate, &publishMessage](int completed, int total, const QString &message) {
         publishMessage = message;
-        updateSiteProgress(progress, completed, total, message);
+        updateSiteProgress(progress, lastUpdate, completed, total, message);
     });
     progress.close();
     if (!ok) {
