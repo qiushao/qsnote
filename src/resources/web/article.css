@@ -35,6 +35,8 @@
     --qsnote-step-line: #d0d7de;
     --qsnote-step-accent: #2563eb;
     --qsnote-step-badge-bg: #eff6ff;
+    --qsnote-task-accent: #2563eb;
+    --qsnote-task-border: #374151;
 }
 .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article pre { font-family: "Liberation Mono", "Noto Sans CJK SC", monospace; font-size: 1em; padding: 16px; overflow: auto; background: var(--qsnote-code-background); color: var(--qsnote-code-foreground); border-radius: 6px; line-height: 1.6; }
 /* Match editor preview scrollbars even when a site theme styles them globally. */
@@ -65,9 +67,9 @@
 .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article th { background: var(--qsnote-table-header); font-weight: 600; }
 .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article tbody > tr:nth-child(2n) { background: var(--qsnote-table-zebra); }
 .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article .task-list-item { list-style: none; }
-.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article input.task-list-item-checkbox { appearance: none; width: 11px; height: 11px; margin-right: .6em; border: 1px solid #94a3b8; border-radius: 3px; opacity: 1; vertical-align: middle; }
-.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article input.task-list-item-checkbox:checked { background: #3b82f6; border-color: #3b82f6; }
-.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article input.task-list-item-checkbox:checked::before { content: ""; display: block; width: 4px; height: 7px; margin-left: 3px; border: solid white; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article input.task-list-item-checkbox { appearance: none; box-sizing: border-box; position: relative; width: 1.18em; height: 1.18em; margin-left: -1.65em; margin-right: .45em; border: 1.5px solid var(--qsnote-task-border); border-radius: 4px; background: transparent; opacity: 1; vertical-align: -0.22em; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article input.task-list-item-checkbox:checked { background: var(--qsnote-task-accent); border: 0; }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article input.task-list-item-checkbox:checked::before { content: ""; box-sizing: border-box; position: absolute; left: 50%; top: 45%; width: 32%; height: 58%; border: solid white; border-width: 0 2.2px 2.2px 0; transform: translate(-50%, -50%) rotate(45deg); }
 .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article figure { margin: 1em 0; }
 .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article figcaption { text-align: center; color: #656d76; }
 .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article eqn { display: block; overflow-x: auto; }

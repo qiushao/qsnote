@@ -48,7 +48,7 @@ QString bookStyle() {
         h1,h2,h3 { page-break-after: avoid; }
         nav ol { list-style: none; }
         nav a { color: inherit; }
-        .qsnote-article .task-check { color: #3b82f6; margin-right: .35em; }
+        .qsnote-article .task-check { color: var(--qsnote-task-accent); font-size: 1.15em; margin-right: .35em; vertical-align: -0.05em; }
         .qsnote-article table { display: table; width: auto; }
         .qsnote-article figure.code-block { padding-top: 0; }
         .qsnote-article figure.code-block::before, .qsnote-article figure.code-block[data-language]::after { content: none; }

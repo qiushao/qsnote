@@ -184,7 +184,7 @@ void prepareConcealment(const QTextBlock &p_block, const QVector<ConcealedRange>
       break;
     case ConcealKind::TaskUnchecked:
     case ConcealKind::TaskChecked:
-      width = qBound(13.0, fm.height() * 0.78, 22.0) + 4.0;
+      width = qBound(16.0, fm.height() * 0.88, 26.0) + 6.0;
       break;
     case ConcealKind::InlineImage: {
       auto size = range.m_imageSize;
@@ -848,24 +848,25 @@ void TextDocumentLayout::drawConcealMarker(QPainter *p_painter, const ConcealPai
   if (p_marker.m_kind == ConcealKind::TaskUnchecked ||
       p_marker.m_kind == ConcealKind::TaskChecked) {
     const QRectF cell = p_marker.m_rect.translated(p_offset);
-    const qreal side = qBound(12.0, qMin(cell.width() - 4.0, cell.height() - 4.0), 18.0);
+    const qreal side = qBound(15.0, qMin(cell.width() - 6.0, cell.height() - 2.0), 24.0);
     const QRectF box(cell.left() + 1.0, cell.center().y() - side / 2.0, side, side);
+    const qreal radius = qMax(3.5, side * 0.22);
     p_painter->save();
     p_painter->setRenderHint(QPainter::Antialiasing, true);
     if (p_marker.m_kind == ConcealKind::TaskChecked) {
       p_painter->setPen(Qt::NoPen);
       p_painter->setBrush(m_liveAccentColor);
-      p_painter->drawRoundedRect(box, 3.0, 3.0);
-      QPen checkPen(Qt::white, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+      p_painter->drawRoundedRect(box, radius, radius);
+      QPen checkPen(Qt::white, qMax(2.0, side * 0.13), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
       p_painter->setPen(checkPen);
       p_painter->drawLine(QPointF(box.left() + side * 0.24, box.top() + side * 0.52),
                           QPointF(box.left() + side * 0.44, box.top() + side * 0.72));
       p_painter->drawLine(QPointF(box.left() + side * 0.44, box.top() + side * 0.72),
                           QPointF(box.left() + side * 0.77, box.top() + side * 0.30));
     } else {
-      p_painter->setPen(QPen(m_liveMutedColor, 1.4));
+      p_painter->setPen(QPen(m_liveMutedColor, 1.5));
       p_painter->setBrush(Qt::NoBrush);
-      p_painter->drawRoundedRect(box.adjusted(0.7, 0.7, -0.7, -0.7), 3.0, 3.0);
+      p_painter->drawRoundedRect(box.adjusted(0.75, 0.75, -0.75, -0.75), radius, radius);
     }
     p_painter->restore();
     return;

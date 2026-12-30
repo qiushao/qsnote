@@ -123,6 +123,11 @@ qreal headingScale(int level) {
     }
 }
 
+qreal taskBoxSize(const QFont &font) {
+    const qreal fmHeight = QFontMetricsF(font).height();
+    return qBound(15.0, qMin(qBound(16.0, fmHeight * 0.88, 26.0), fmHeight - 2.0), 24.0);
+}
+
 QString localImageVersion(const QString &filePath) {
     const QFileInfo info(filePath);
     if (!info.isFile() || !info.isReadable()) return {};
@@ -1376,18 +1381,25 @@ void ReadingView::paintDecorations(QPainter &painter, qreal visibleTop, qreal vi
         }
         if (style.hasProperty(TaskChecked)) {
             const auto box = taskRect(block);
+            const qreal side = box.width();
             const bool checked = style.boolProperty(TaskChecked);
-            const bool dark = Theme::isDark();
-            const QColor accent("#3b82f6");
+            const qreal radius = qMax(3.5, side * 0.22);
             painter.save();
-            painter.setRenderHint(QPainter::Antialiasing);
-            painter.setBrush(checked ? accent : QColor(dark ? "#1f2630" : "#ffffff"));
-            painter.setPen(QPen(checked ? accent : QColor(dark ? "#566374" : "#94a3b8"), 1.2));
-            painter.drawRoundedRect(box.adjusted(.6, .6, -.6, -.6), 3.5, 3.5);
+            painter.setRenderHint(QPainter::Antialiasing, true);
             if (checked) {
-                painter.translate(box.topLeft());
-                painter.setPen(QPen(Qt::white, 1.85, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-                painter.drawPolyline(QPolygonF{{3.2, 6.8}, {5.4, 9.1}, {9.8, 4.2}});
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(Theme::color("accent"));
+                painter.drawRoundedRect(box, radius, radius);
+                painter.setPen(QPen(Qt::white, qMax(2.0, side * 0.13), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                painter.drawPolyline(QPolygonF{
+                    {box.left() + side * 0.24, box.top() + side * 0.52},
+                    {box.left() + side * 0.44, box.top() + side * 0.72},
+                    {box.left() + side * 0.77, box.top() + side * 0.30},
+                });
+            } else {
+                painter.setPen(QPen(Theme::color("textSecondary"), 1.5));
+                painter.setBrush(Qt::NoBrush);
+                painter.drawRoundedRect(box.adjusted(0.75, 0.75, -0.75, -0.75), radius, radius);
             }
             painter.restore();
         } else if (style.hasProperty(ListNumber)) {
@@ -1961,8 +1973,6 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                     } else if (!depth && ancestor.children.first() == i) {
                         if (ancestor.checked.has_value()) {
                             block.setProperty(TaskChecked, *ancestor.checked);
-                            // Chromium uses a 13 px input with a 4 px left and .6em right margin.
-                            block.setLeftMargin(block.leftMargin() + 4 + 13 + 8);
                         } else {
                             const int index = static_cast<int>(items.children.indexOf(j));
                             block.setProperty(ListNumber, items.listStart < 0 ? -1 : items.listStart + index);
@@ -3516,8 +3526,11 @@ QRectF ReadingView::toggleRect(const QTextBlock &block) const {
 QRectF ReadingView::taskRect(const QTextBlock &block) const {
     const auto rect = document()->documentLayout()->blockBoundingRect(block);
     const auto line = block.layout()->lineAt(0);
-    return {rect.x() + block.blockFormat().leftMargin() - 8 - 13,
-            rect.y() + line.y() + line.ascent() - 13, 13, 13};
+    const QFontMetricsF fm(document()->defaultFont());
+    const qreal side = taskBoxSize(document()->defaultFont());
+    const qreal centerY = rect.y() + line.y() + line.ascent() - (fm.ascent() - fm.descent()) / 2.0;
+    return {rect.x() + block.blockFormat().leftMargin() - 5.0 - side,
+            centerY - side / 2.0, side, side};
 }
 
 QString ReadingView::interactivePlotHit(const QPointF &viewportPos, QRectF *boxOut) const {
@@ -3715,7 +3728,7 @@ void ReadingView::mousePressEvent(QMouseEvent *event) {
                 }
             }
         }
-        if (style.hasProperty(TaskChecked) && taskRect(block).contains(point)) {
+        if (style.hasProperty(TaskChecked) && taskRect(block).adjusted(-2, -2, 2, 2).contains(point)) {
             emit taskToggled(sourceLineOf(block), !style.boolProperty(TaskChecked));
             return;
         }

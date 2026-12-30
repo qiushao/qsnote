@@ -69,7 +69,7 @@ private slots:
             QCOMPARE(text.count("Paragraph"), 80);
             QVERIFY(!text.contains("Copy"));
             const auto page = pdf.render(1, QSize(794, 1123)).convertToFormat(QImage::Format_RGB32);
-            for (const auto *color : {"#1d242e", "#183226", "#3b82f6", "#222933", "#21262d"}) {
+            for (const auto *color : {"#1d242e", "#183226", "#4c8bf5", "#222933", "#21262d"}) {
                 bool found = false;
                 for (int y = 0; !found && y < page.height(); ++y) {
                     const auto *row = reinterpret_cast<const QRgb *>(page.constScanLine(y));

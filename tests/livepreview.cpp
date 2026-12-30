@@ -178,7 +178,7 @@ private slots:
                 } else if (syntax.startsWith('>')) {
                     QTRY_COMPARE(width(), 14);
                 } else if (syntax == "- [x]") {
-                    QTRY_VERIFY(width() >= 17 && width() <= 26);
+                    QTRY_VERIFY(width() >= 22 && width() <= 32);
                 } else {
                     const auto text = syntax == "-" ? "•" : syntax == "&amp;" ? "&" : "😄";
                     const QFontMetricsF metrics(edit->document()->defaultFont());

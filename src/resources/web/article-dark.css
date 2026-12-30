@@ -10,6 +10,7 @@
     --qsnote-kbd-background: #2d333b; --qsnote-kbd-border: #545d68; --qsnote-kbd-foreground: #e6edf3;
     --qsnote-mark-background: rgba(180,130,10,.47);
     --qsnote-step-line: #485463; --qsnote-step-accent: #58a6ff; --qsnote-step-badge-bg: #1f2a38;
+    --qsnote-task-accent: #4c8bf5; --qsnote-task-border: #bec6d3;
     --qsnote-diagram-bg: #f8fafc; --qsnote-diagram-border: 1px solid #30363d;
 }
 .qsnote-article h1, .qsnote-article h2 { border-bottom-color: #485463; }
