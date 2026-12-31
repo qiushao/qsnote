@@ -1,6 +1,7 @@
 #ifndef TABLEPREVIEWWIDGET_H
 #define TABLEPREVIEWWIDGET_H
 
+#include <QColor>
 #include <QHash>
 #include <QMetaType>
 #include <QPixmap>
@@ -457,6 +458,28 @@ public:
   // Remove @p_column, together with its alignment.
   bool removeColumn(int p_column);
 
+  // Whether @p_row may swap with @p_row + @p_delta (body rows only, no spanning cells).
+  bool canMoveRow(int p_row, int p_delta) const;
+
+  // Whether @p_column may swap with @p_column + @p_delta (no spanning cells).
+  bool canMoveColumn(int p_column, int p_delta) const;
+
+  // Swap @p_row with @p_row + @p_delta in place.
+  bool moveRow(int p_row, int p_delta);
+
+  // Swap @p_column with @p_column + @p_delta in place, including column alignments.
+  bool moveColumn(int p_column, int p_delta);
+
+  // Track which cell currently holds editing focus: focused cells reveal raw
+  // Markdown syntax, while unfocused cells conceal inline Markdown delimiters.
+  // Pass (-1, -1) when focus leaves the table. Returns whether formats changed.
+  bool setFocusedCell(int p_row, int p_column);
+
+  QPoint focusedCell() const { return m_focusedCell; }
+
+  // Return the link URL covering @p_sourceOffset inside (@p_row, @p_column), or empty.
+  QString linkUrlAt(int p_row, int p_column, int p_sourceOffset) const;
+
   // The grid rectangle a selection resolves to, or an invalid rectangle when
   // it does not lie inside the table at all. A caret with no selection
   // resolves to the 1x1 rectangle of its own origin.
@@ -674,15 +697,33 @@ private:
   // document; cells() reads the document itself afterwards.
   QVector<QVector<QString>> m_source;
 
+  struct CellLinkSpan {
+    int m_start = 0;
+    int m_end = 0;
+    QString m_url;
+  };
+
   struct CellHighlightCacheEntry {
     QVector<md::HLUnit> m_units;
     QVector<md::HLUnitStyle> m_overlays;
+    QVector<md::LivePreviewSpan> m_concealSpans;
+    QVector<md::LivePreviewFormatSpan> m_formatSpans;
+    QVector<CellLinkSpan> m_links;
     QVector<md::ImageElement> imageElements;
     QVector<md::MathElement> mathElements;
     bool m_used = false;
   };
   CellHighlightCacheEntry &cellInlineData(const QString &p_source);
+  void applyCellConcealment(int p_row, int p_column, const CellHighlightCacheEntry &p_entry);
+  bool refreshSingleCell(int p_row, int p_column);
   int m_inlinePreviewEdits = 0;
+
+  // Currently focused cell as (column, row), or (-1, -1) when unfocused.
+  QPoint m_focusedCell = QPoint(-1, -1);
+
+  // Palette-derived visual colors for borders and header row fill.
+  QColor m_borderColor;
+  QColor m_headerBackground;
 
   // Exact live strings only, shared by duplicate origins and retained on rebuild.
   QHash<QString, CellHighlightCacheEntry> m_cellHighlightCache;
@@ -1072,6 +1113,12 @@ protected:
 
   void resizeEvent(QResizeEvent *p_event) Q_DECL_OVERRIDE;
 
+  void paintEvent(QPaintEvent *p_event) Q_DECL_OVERRIDE;
+
+  void mouseMoveEvent(QMouseEvent *p_event) Q_DECL_OVERRIDE;
+
+  void leaveEvent(QEvent *p_event) Q_DECL_OVERRIDE;
+
   // A committed input method string is an insertion like any other: it can
   // carry a line separator, and both its replacement range and any Selection
   // attribute it carries are resolved by the base handler in an intermediate
@@ -1199,6 +1246,43 @@ private:
   int horizontalChrome() const;
 
   int verticalChrome() const;
+
+  qreal targetTextWidth(int p_outerWidth) const;
+
+  enum class HoverButtonKind { None, AddColumn, AddRow };
+
+  struct CellGridGeometry {
+    QVector<qreal> m_rowTops;
+    QVector<qreal> m_rowBottoms;
+    QVector<qreal> m_colLefts;
+    QVector<qreal> m_colRights;
+
+    bool isValid() const {
+      return !m_rowTops.isEmpty() && m_rowTops.size() == m_rowBottoms.size() &&
+             !m_colLefts.isEmpty() && m_colLefts.size() == m_colRights.size();
+    }
+
+    QRectF cellRect(int p_row, int p_col, int p_rowSpan = 1, int p_colSpan = 1) const {
+      if (!isValid() || p_row < 0 || p_col < 0 || p_row >= m_rowTops.size() ||
+          p_col >= m_colLefts.size()) {
+        return QRectF();
+      }
+      const int endRow = qMin(m_rowBottoms.size() - 1, p_row + qMax(1, p_rowSpan) - 1);
+      const int endCol = qMin(m_colRights.size() - 1, p_col + qMax(1, p_colSpan) - 1);
+      return QRectF(QPointF(m_colLefts.at(p_col), m_rowTops.at(p_row)),
+                    QPointF(m_colRights.at(endCol), m_rowBottoms.at(endRow)));
+    }
+  };
+
+  CellGridGeometry computeCellGridGeometry() const;
+  QRectF addColumnButtonRect(const CellGridGeometry &p_geom, int p_column) const;
+  QRectF addRowButtonRect(const CellGridGeometry &p_geom, int p_row) const;
+  bool hitTestHoverButton(const QPointF &p_pos, HoverButtonKind &p_kind, int &p_index) const;
+  void updateHoverState(const QPoint &p_viewportPos, Qt::KeyboardModifiers p_modifiers);
+  void syncFocusedCell();
+  QString linkUrlAtViewportPos(const QPoint &p_viewportPos) const;
+  void setMenuHighlight(int p_row, int p_column);
+  QColor accentColor() const;
 
   // Move the caret to the next or previous cell.
   //
@@ -1407,6 +1491,13 @@ private:
   // Set while a replay is rewriting a cell, so the checkpoint machinery does
   // not mistake the replay for a fresh edit.
   bool m_replayingRing = false;
+
+  // Hover & highlight state for Joplin-style "+" buttons, focus ring, and menu hover.
+  QPoint m_hoveredCell = QPoint(-1, -1); // (col, row)
+  HoverButtonKind m_hoveredButton = HoverButtonKind::None;
+  int m_hoveredButtonIndex = -1;
+  int m_highlightedRow = -1;
+  int m_highlightedColumn = -1;
 };
 
 class TablePreviewWidget : public PreviewWidget, public PreviewTypeActionHandler {

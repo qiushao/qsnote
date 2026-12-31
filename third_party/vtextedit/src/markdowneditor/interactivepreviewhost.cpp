@@ -2187,6 +2187,9 @@ void InteractivePreviewHost::handleApplicationFocusChanged(QWidget *p_old, QWidg
     // The editor, another window, or nothing at all. handleFocusEscape() lands
     // here too, and must not have its caret moved back afterwards.
     m_focusedItemId = 0;
+    if (m_layout) {
+      m_layout->setLivePreviewFocusedBlock(-1);
+    }
     if (m_textEdit && p_now && (p_now == m_textEdit || m_textEdit->isAncestorOf(p_now))) {
       clearPreviewSelections();
     }
@@ -2199,6 +2202,18 @@ void InteractivePreviewHost::handleApplicationFocusChanged(QWidget *p_old, QWidg
   }
 
   m_focusedItemId = id;
+  if (m_layout && m_doc) {
+    const auto itemIt = m_items.constFind(id);
+    if (itemIt != m_items.constEnd() && itemIt.value().m_preview &&
+        itemIt.value().m_preview->type() == PreviewElementType::Table &&
+        !itemIt.value().m_anchor.isNull()) {
+      const int end = itemIt.value().m_anchor.selectionEnd();
+      const QTextBlock lastBlk = end > 0 ? m_doc->findBlock(end - 1) : QTextBlock();
+      m_layout->setLivePreviewFocusedBlock(lastBlk.isValid() ? lastBlk.blockNumber() : -1);
+    } else {
+      m_layout->setLivePreviewFocusedBlock(-1);
+    }
+  }
 
   // Owed, never posted directly: a bare queued invocation would bypass the
   // blocked-aware scheduler and could run inside a nested event loop a factory
@@ -2260,6 +2275,11 @@ void InteractivePreviewHost::syncCursorLineToItem(quint64 p_id) {
     // VTextEdit::handleCursorPositionChange() would relocate the caret out of a
     // folded block, which is worse than leaving it alone.
     return;
+  }
+
+  if (m_layout && it.value().m_preview &&
+      it.value().m_preview->type() == PreviewElementType::Table) {
+    m_layout->setLivePreviewFocusedBlock(lastBlock.blockNumber());
   }
 
   const int currentBlock = m_textEdit->textCursor().blockNumber();
@@ -2418,8 +2438,12 @@ void InteractivePreviewHost::handleFocusEscape(TablePreviewWidget *p_widget,
       // (PreviewPlacement::BlockAfterSource), so leaving upwards lands at the
       // end of the source and leaving downwards just past its line.
       const int limit = m_doc ? m_doc->characterCount() - 1 : end;
+      const bool liveCollapsedTable = m_layout && m_layout->isLivePreviewEnabled() &&
+                                      it.value().m_preview &&
+                                      it.value().m_preview->type() == PreviewElementType::Table;
+      const int upTarget = liveCollapsedTable ? qMax(0, start - 1) : end;
       const int target =
-          p_direction == FocusEscapeDirection::Up ? end : qMin(end + 1, qMax(end, limit));
+          p_direction == FocusEscapeDirection::Up ? upTarget : qMin(end + 1, qMax(end, limit));
 
       QTextCursor cursor = m_textEdit->textCursor();
       cursor.setPosition(qBound(0, target, qMax(0, limit)));
@@ -2443,16 +2467,42 @@ void InteractivePreviewHost::handleFocusEscape(TablePreviewWidget *p_widget,
 }
 
 void InteractivePreviewHost::handleSheetUndo(TablePreviewWidget *p_widget) {
-  Q_UNUSED(p_widget);
-  if (m_textEdit) {
-    m_textEdit->undo();
+  if (!m_textEdit) {
+    return;
+  }
+  QScrollBar *vbar = m_textEdit->verticalScrollBar();
+  const int savedV = vbar ? vbar->value() : 0;
+  const quint64 id = identityOf(p_widget);
+  m_textEdit->undo();
+  if (vbar && id != 0) {
+    const auto it = m_items.constFind(id);
+    if (it != m_items.constEnd() && !it.value().m_anchor.isNull()) {
+      const int pos = m_textEdit->textCursor().position();
+      if (pos >= it.value().m_anchor.selectionStart() &&
+          pos <= it.value().m_anchor.selectionEnd()) {
+        vbar->setValue(qMin(savedV, vbar->maximum()));
+      }
+    }
   }
 }
 
 void InteractivePreviewHost::handleSheetRedo(TablePreviewWidget *p_widget) {
-  Q_UNUSED(p_widget);
-  if (m_textEdit) {
-    m_textEdit->redo();
+  if (!m_textEdit) {
+    return;
+  }
+  QScrollBar *vbar = m_textEdit->verticalScrollBar();
+  const int savedV = vbar ? vbar->value() : 0;
+  const quint64 id = identityOf(p_widget);
+  m_textEdit->redo();
+  if (vbar && id != 0) {
+    const auto it = m_items.constFind(id);
+    if (it != m_items.constEnd() && !it.value().m_anchor.isNull()) {
+      const int pos = m_textEdit->textCursor().position();
+      if (pos >= it.value().m_anchor.selectionStart() &&
+          pos <= it.value().m_anchor.selectionEnd()) {
+        vbar->setValue(qMin(savedV, vbar->maximum()));
+      }
+    }
   }
 }
 
@@ -3055,6 +3105,7 @@ void InteractivePreviewHost::publish() {
     spec.m_endPos = end;
     spec.m_placement = item.m_preview->placement();
     spec.m_typeOrder = typeOrder(item.m_preview->type());
+    spec.m_alwaysCollapseInLivePreview = item.m_preview->type() == PreviewElementType::Table;
 
     // Re-measuring is expensive, so only do it when the widget asked for a new
     // layout or the width it will be given changed.
@@ -4349,6 +4400,7 @@ void InteractivePreviewHost::handleSourceReplacementRequested(
           Qt::DirectConnection);
     }
 
+    cursor.setPosition(start);
     cursor.beginEditBlock();
     if (preserveBlocks) {
       int oldEnd = live.size();

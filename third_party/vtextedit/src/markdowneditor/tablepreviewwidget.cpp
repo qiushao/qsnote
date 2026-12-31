@@ -6,8 +6,10 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QContextMenuEvent>
+#include <QDesktopServices>
 #include <QFocusEvent>
 #include <QFont>
+#include <QFontDatabase>
 #include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QInputMethod>
@@ -17,6 +19,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPalette>
+#include <QRegularExpression>
 #include <QScopedValueRollback>
 #include <QScrollBar>
 #include <QSet>
@@ -653,10 +656,19 @@ const int TablePreviewDocument::c_maxCells = 300;
 const int TablePreviewDocument::c_maxColumns = 200;
 
 namespace {
-// Padding inside one cell, in pixels. Small enough that a compact table does
-// not turn into a spreadsheet, large enough that the text does not touch the
-// border.
-const qreal c_cellPadding = 3;
+// Padding inside one cell, in pixels (Joplin-style 6px vertical, 10px horizontal).
+const qreal c_cellPadding = 6;
+const qreal c_cellPaddingH = 10;
+
+// Minimum column width before wide tables enable horizontal scrolling.
+const qreal c_minColumnWidth = 96;
+
+// Margin the document keeps around the table, leaving room for hover "+" buttons
+// that protrude past the right and bottom borders.
+const qreal c_documentMargin = 12;
+
+// Radius of the circular hover "+" buttons (20x20 px diameter).
+const qreal c_hoverButtonRadius = 10;
 
 // Compensate for fonts whose ascent carries more headroom above glyphs than
 // their descent leaves below (such as CJK UI fonts), keeping total vertical
@@ -667,14 +679,49 @@ QPair<qreal, qreal> verticalCellPadding(const QFont &p_font) {
   const qreal cap =
       metrics.capHeight() > 0 ? metrics.capHeight() : (metrics.ascent() - metrics.descent());
   const qreal asymmetry = metrics.ascent() - metrics.descent() - cap;
-  const qreal shift = qBound(-(c_cellPadding - 1.0), asymmetry / 2.0, c_cellPadding - 1.0);
+  const qreal shift = qBound(-(c_cellPadding - 1.5), asymmetry / 2.0, c_cellPadding - 1.5);
   return {c_cellPadding - shift, c_cellPadding + shift};
 }
 
-// The margin the document keeps around the table. The table itself spans the
-// whole remaining width, so this is the only gap between the border and the
-// edge of the band.
-const qreal c_documentMargin = 2;
+QString tableBlankFontFamily() {
+  static const QString family = [] {
+    const int id = QFontDatabase::addApplicationFont(
+        QStringLiteral(":/vtextedit/editor/data/conceal/blank.ttf"));
+    return QFontDatabase::applicationFontFamilies(id).value(0);
+  }();
+  return family;
+}
+
+QTextCharFormat concealedMarkerFormat() {
+  QTextCharFormat fmt;
+  const QString blank = tableBlankFontFamily();
+  if (!blank.isEmpty()) {
+    fmt.setFontFamilies({blank});
+    fmt.setFontStyleStrategy(QFont::NoFontMerging);
+    fmt.setFontLetterSpacingType(QFont::AbsoluteSpacing);
+    fmt.setFontLetterSpacing(0);
+    fmt.setFontWordSpacing(0);
+  }
+  fmt.setForeground(Qt::transparent);
+  fmt.setBackground(Qt::NoBrush);
+  fmt.setFontUnderline(false);
+  fmt.setFontStrikeOut(false);
+  return fmt;
+}
+
+bool isDarkPalette(const QPalette &p_palette) {
+  const QColor window = p_palette.color(QPalette::Window);
+  const QColor text = p_palette.color(QPalette::WindowText);
+  return window.lightness() < text.lightness();
+}
+
+QColor tableBorderColor(const QPalette &p_palette) {
+  return isDarkPalette(p_palette) ? QColor(0x36, 0x40, 0x4d) : QColor(0xdc, 0xe2, 0xea);
+}
+
+QColor tableHeaderBgColor(const QPalette &p_palette) {
+  return isDarkPalette(p_palette) ? QColor(0x22, 0x29, 0x33) : QColor(0xf1, 0xf5, 0xf9);
+}
 
 // Width of one cell border, as handed to QTextTableFormat::setBorder() in
 // TablePreviewDocument::build().
@@ -843,8 +890,12 @@ void TablePreviewDocument::build() {
   m_doc->setUndoRedoEnabled(false);
 
   if (m_rowCount <= 0 || m_columnCount <= 0) {
+    m_focusedCell = QPoint(-1, -1);
     m_cellHighlightCache.clear();
     return;
+  }
+  if (m_focusedCell.y() >= m_rowCount || m_focusedCell.x() >= m_columnCount) {
+    m_focusedCell = QPoint(-1, -1);
   }
 
   QTextTableFormat format;
@@ -858,6 +909,9 @@ void TablePreviewDocument::build() {
   format.setCellSpacing(0);
   format.setBorder(c_cellBorder);
   format.setBorderStyle(QTextFrameFormat::BorderStyle_Solid);
+  if (m_borderColor.isValid()) {
+    format.setBorderBrush(m_borderColor);
+  }
   // Not unconditionally 1 any more: an all-`<td>` HTML table has no header row
   // (decision D-i), and giving it one would bold and repeat a row the source
   // never marked as a header.
@@ -1151,7 +1205,7 @@ QSizeF TablePreviewDocument::inlinePreviewSize(const InlinePreviewBinding &p_bin
   const qreal border = c_bordersCollapsed ? c_cellBorder : 2 * c_cellBorder;
   const qreal contentWidth = m_doc->textWidth() - 2 * m_doc->documentMargin();
   const qreal cap =
-      qMax(qreal(1), contentWidth / qMax(1, m_columnCount) - 2 * c_cellPadding - 2 * border);
+      qMax(qreal(1), contentWidth / qMax(1, m_columnCount) - 2 * c_cellPaddingH - 2 * border);
   const qreal scale = qMin(qreal(1), cap / p_binding.m_logicalSize.width());
   return QSizeF(p_binding.m_logicalSize.width() * scale, p_binding.m_logicalSize.height() * scale);
 }
@@ -1708,8 +1762,13 @@ void TablePreviewDocument::applyCellFormat(int p_row, int p_column) {
   const auto padding = verticalCellPadding(m_doc->defaultFont());
   cellFormat.setTopPadding(padding.first);
   cellFormat.setBottomPadding(padding.second);
-  cellFormat.setLeftPadding(c_cellPadding);
-  cellFormat.setRightPadding(c_cellPadding);
+  cellFormat.setLeftPadding(c_cellPaddingH);
+  cellFormat.setRightPadding(c_cellPaddingH);
+  if (p_row == 0 && m_hasHeaderRow && m_headerBackground.isValid()) {
+    cellFormat.setBackground(m_headerBackground);
+  } else {
+    cellFormat.clearBackground();
+  }
   cell.setFormat(cellFormat);
 
   QTextCursor cursor = cell.firstCursorPosition();
@@ -1809,12 +1868,175 @@ TablePreviewDocument::cellInlineData(const QString &p_source) {
       entry.m_units = std::move(parsed.blocksHighlights.first());
     }
     entry.m_overlays = parsed.blockOverlays.take(0);
+    for (const auto &span : parsed.livePreviewData.m_spans) {
+      if (span.m_kind == md::LivePreviewSpanKind::Hide && span.m_startPos >= 0 &&
+          span.m_endPos > span.m_startPos && span.m_endPos <= p_source.size()) {
+        entry.m_concealSpans.append(span);
+      }
+    }
+    // Also conceal backslash before escaped pipes (`\|` -> `|`) outside code spans.
+    bool inCode = false;
+    for (int i = 0; i + 1 < p_source.size(); ++i) {
+      if (p_source.at(i) == QLatin1Char('`')) {
+        inCode = !inCode;
+        continue;
+      }
+      if (!inCode && p_source.at(i) == QLatin1Char('\\') && p_source.at(i + 1) == QLatin1Char('|')) {
+        md::LivePreviewSpan esc;
+        esc.m_startPos = i;
+        esc.m_endPos = i + 1;
+        esc.m_kind = md::LivePreviewSpanKind::Hide;
+        entry.m_concealSpans.append(esc);
+        ++i;
+      }
+    }
+    entry.m_formatSpans = std::move(parsed.livePreviewData.m_formatSpans);
+
+    // Extract inline markdown links `[label](url)` and autolinks `<url>` for Ctrl+click.
+    static const QRegularExpression mdLinkRe(
+        QStringLiteral(R"((?<!!)\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\))"));
+    auto mdIt = mdLinkRe.globalMatch(p_source);
+    while (mdIt.hasNext()) {
+      const auto match = mdIt.next();
+      entry.m_links.append({static_cast<int>(match.capturedStart(0)),
+                            static_cast<int>(match.capturedEnd(0)), match.captured(2)});
+    }
+    static const QRegularExpression autoLinkRe(
+        QStringLiteral(R"(<((?:https?|mailto):[^>\s]+)>)"));
+    auto autoIt = autoLinkRe.globalMatch(p_source);
+    while (autoIt.hasNext()) {
+      const auto match = autoIt.next();
+      entry.m_links.append({static_cast<int>(match.capturedStart(0)),
+                            static_cast<int>(match.capturedEnd(0)), match.captured(1)});
+    }
+
     entry.imageElements = std::move(parsed.imageElements);
     entry.mathElements = std::move(parsed.mathElements);
     it = m_cellHighlightCache.insert(p_source, std::move(entry));
   }
   it->m_used = true;
   return it.value();
+}
+
+void TablePreviewDocument::applyCellConcealment(int p_row, int p_column,
+                                                const CellHighlightCacheEntry &p_entry) {
+  if (!m_table || tableBlankFontFamily().isEmpty()) {
+    return;
+  }
+  if (m_focusedCell == QPoint(p_column, p_row)) {
+    return;
+  }
+  const QTextTableCell cell = m_table->cellAt(p_row, p_column);
+  if (!cell.isValid()) {
+    return;
+  }
+  const int textLength = sourceOffset(p_row, p_column, cell.lastPosition());
+  for (const auto &span : p_entry.m_formatSpans) {
+    if (span.m_startPos < 0 || span.m_endPos <= span.m_startPos || span.m_endPos > textLength) {
+      continue;
+    }
+    QTextCharFormat fmt;
+    if (span.m_kind == md::LivePreviewFormatKind::Superscript) {
+      fmt.setVerticalAlignment(QTextCharFormat::AlignSuperScript);
+    } else if (span.m_kind == md::LivePreviewFormatKind::Subscript) {
+      fmt.setVerticalAlignment(QTextCharFormat::AlignSubScript);
+    } else {
+      continue;
+    }
+    applySourceCharFormat(documentPosition(p_row, p_column, span.m_startPos),
+                          documentPosition(p_row, p_column, span.m_endPos, false), fmt, true);
+  }
+  if (p_entry.m_concealSpans.isEmpty()) {
+    return;
+  }
+  const QTextCharFormat hidden = concealedMarkerFormat();
+  for (const auto &span : p_entry.m_concealSpans) {
+    if (span.m_startPos < 0 || span.m_endPos <= span.m_startPos || span.m_endPos > textLength) {
+      continue;
+    }
+    applySourceCharFormat(documentPosition(p_row, p_column, span.m_startPos),
+                          documentPosition(p_row, p_column, span.m_endPos, false), hidden, true);
+  }
+}
+
+bool TablePreviewDocument::refreshSingleCell(int p_row, int p_column) {
+  if (!m_table || p_row < 0 || p_column < 0 || p_row >= m_table->rows() ||
+      p_column >= m_table->columns() || !isOrigin(p_row, p_column)) {
+    return false;
+  }
+  const bool highlight =
+      !m_syntaxStyles.isEmpty() && (m_syntax == PreviewTableSyntax::Markdown || m_markdownBacked);
+  if (!highlight) {
+    return false;
+  }
+
+  InlinePreviewGuard presentation(this);
+  QTextTableCell cell = m_table->cellAt(p_row, p_column);
+  if (!cell.isValid()) {
+    return false;
+  }
+  const int start = cell.firstPosition();
+  const int end = cell.lastPosition();
+  const QString text = sourceText(start, end);
+  if (text.isEmpty() || hasLineSeparator(text)) {
+    return false;
+  }
+
+  QTextCursor edit(m_doc.data());
+  edit.beginEditBlock();
+  const QTextCharFormat baseline = baselineCellFormat(p_row);
+  applySourceCharFormat(start, end, baseline);
+  cell.setFormat(baseline);
+  for (QTextBlock block = m_doc->findBlock(start).next();
+       block.isValid() && block.position() <= end; block = block.next()) {
+    QTextCursor(block).setBlockCharFormat(baseline);
+  }
+  applyCellFormat(p_row, p_column);
+  const auto &cached = cellInlineData(text);
+  applyCellSyntaxFormats(
+      p_row, p_column, md::resolveFormatRuns(cached.m_units, m_syntaxStyles, cached.m_overlays));
+  applyCellConcealment(p_row, p_column, cached);
+  edit.endEditBlock();
+  return true;
+}
+
+bool TablePreviewDocument::setFocusedCell(int p_row, int p_column) {
+  const QPoint next = (p_row >= 0 && p_column >= 0) ? QPoint(p_column, p_row) : QPoint(-1, -1);
+  if (next == m_focusedCell) {
+    return false;
+  }
+  const QPoint previous = m_focusedCell;
+  m_focusedCell = next;
+  bool changed = false;
+  if (previous.x() >= 0 && previous.y() >= 0) {
+    changed = refreshSingleCell(previous.y(), previous.x()) || changed;
+  }
+  if (next.x() >= 0 && next.y() >= 0) {
+    changed = refreshSingleCell(next.y(), next.x()) || changed;
+  }
+  return changed;
+}
+
+QString TablePreviewDocument::linkUrlAt(int p_row, int p_column, int p_sourceOffset) const {
+  if (!m_table || p_row < 0 || p_column < 0 || p_row >= m_table->rows() ||
+      p_column >= m_table->columns()) {
+    return QString();
+  }
+  const QTextTableCell cell = m_table->cellAt(p_row, p_column);
+  if (!cell.isValid()) {
+    return QString();
+  }
+  const QString text = sourceText(cell.firstPosition(), cell.lastPosition());
+  const auto it = m_cellHighlightCache.constFind(text);
+  if (it == m_cellHighlightCache.cend()) {
+    return QString();
+  }
+  for (const auto &link : it->m_links) {
+    if (p_sourceOffset >= link.m_start && p_sourceOffset < link.m_end) {
+      return link.m_url;
+    }
+  }
+  return QString();
 }
 
 bool TablePreviewDocument::refreshCellSyntaxFormats(int p_start, int p_end) {
@@ -1885,6 +2107,7 @@ bool TablePreviewDocument::refreshCellSyntaxFormats(int p_start, int p_end) {
       if (cached != m_cellHighlightCache.end()) {
         applyCellSyntaxFormats(
             r, c, md::resolveFormatRuns(cached->m_units, m_syntaxStyles, cached->m_overlays));
+        applyCellConcealment(r, c, *cached);
       }
     }
   }
@@ -2207,6 +2430,126 @@ bool TablePreviewDocument::removeColumn(int p_column) {
   rewriteColumnConstraints();
   applyCellFormats();
 
+  noteStructuralChange();
+  cursor.endEditBlock();
+  return true;
+}
+
+bool TablePreviewDocument::canMoveRow(int p_row, int p_delta) const {
+  if (!m_table || (p_delta != -1 && p_delta != 1)) {
+    return false;
+  }
+  const int firstBody = m_hasHeaderRow ? 1 : 0;
+  const int target = p_row + p_delta;
+  if (p_row < firstBody || p_row >= m_rowCount || target < firstBody || target >= m_rowCount) {
+    return false;
+  }
+  for (int c = 0; c < m_columnCount; ++c) {
+    if (!isOrigin(p_row, c) || !isOrigin(target, c) || rowSpanAt(p_row, c) != 1 ||
+        rowSpanAt(target, c) != 1 || colSpanAt(p_row, c) != 1 || colSpanAt(target, c) != 1) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool TablePreviewDocument::canMoveColumn(int p_column, int p_delta) const {
+  if (!m_table || (p_delta != -1 && p_delta != 1)) {
+    return false;
+  }
+  const int target = p_column + p_delta;
+  if (p_column < 0 || p_column >= m_columnCount || target < 0 || target >= m_columnCount) {
+    return false;
+  }
+  for (int r = 0; r < m_rowCount; ++r) {
+    if (!isOrigin(r, p_column) || !isOrigin(r, target) || rowSpanAt(r, p_column) != 1 ||
+        rowSpanAt(r, target) != 1 || colSpanAt(r, p_column) != 1 || colSpanAt(r, target) != 1) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool TablePreviewDocument::moveRow(int p_row, int p_delta) {
+  if (!canMoveRow(p_row, p_delta)) {
+    return false;
+  }
+  const int target = p_row + p_delta;
+  QVector<QString> rowA(m_columnCount);
+  QVector<QString> rowB(m_columnCount);
+  for (int c = 0; c < m_columnCount; ++c) {
+    const QTextTableCell cellA = m_table->cellAt(p_row, c);
+    const QTextTableCell cellB = m_table->cellAt(target, c);
+    rowA[c] = sourceText(cellA.firstPosition(), cellA.lastPosition());
+    rowB[c] = sourceText(cellB.firstPosition(), cellB.lastPosition());
+  }
+
+  QTextCursor cursor(m_doc.data());
+  cursor.beginEditBlock();
+  for (int c = 0; c < m_columnCount; ++c) {
+    const auto replaceCell = [&](int p_r, const QString &p_text) {
+      const QTextTableCell cell = m_table->cellAt(p_r, c);
+      QTextCursor edit = cell.firstCursorPosition();
+      edit.setPosition(cell.lastPosition(), QTextCursor::KeepAnchor);
+      edit.insertText(p_text, baselineCellFormat(p_r));
+    };
+    replaceCell(p_row, rowB.at(c));
+    replaceCell(target, rowA.at(c));
+  }
+  if (p_row < m_rowPrefixes.size() && target < m_rowPrefixes.size()) {
+    std::swap(m_rowPrefixes[p_row], m_rowPrefixes[target]);
+  }
+  if (p_row < m_rowTags.size() && target < m_rowTags.size()) {
+    std::swap(m_rowTags[p_row], m_rowTags[target]);
+  }
+  if (p_row < m_cellMeta.size() && target < m_cellMeta.size()) {
+    std::swap(m_cellMeta[p_row], m_cellMeta[target]);
+  }
+  for (int c = 0; c < m_columnCount; ++c) {
+    applyCellFormat(p_row, c);
+    applyCellFormat(target, c);
+  }
+  noteStructuralChange();
+  cursor.endEditBlock();
+  return true;
+}
+
+bool TablePreviewDocument::moveColumn(int p_column, int p_delta) {
+  if (!canMoveColumn(p_column, p_delta)) {
+    return false;
+  }
+  const int target = p_column + p_delta;
+  QVector<QString> colA(m_rowCount);
+  QVector<QString> colB(m_rowCount);
+  for (int r = 0; r < m_rowCount; ++r) {
+    const QTextTableCell cellA = m_table->cellAt(r, p_column);
+    const QTextTableCell cellB = m_table->cellAt(r, target);
+    colA[r] = sourceText(cellA.firstPosition(), cellA.lastPosition());
+    colB[r] = sourceText(cellB.firstPosition(), cellB.lastPosition());
+  }
+
+  QTextCursor cursor(m_doc.data());
+  cursor.beginEditBlock();
+  for (int r = 0; r < m_rowCount; ++r) {
+    const auto replaceCell = [&](int p_c, const QString &p_text) {
+      const QTextTableCell cell = m_table->cellAt(r, p_c);
+      QTextCursor edit = cell.firstCursorPosition();
+      edit.setPosition(cell.lastPosition(), QTextCursor::KeepAnchor);
+      edit.insertText(p_text, baselineCellFormat(r));
+    };
+    replaceCell(p_column, colB.at(r));
+    replaceCell(target, colA.at(r));
+    if (r < m_cellMeta.size() && p_column < m_cellMeta[r].size() && target < m_cellMeta[r].size()) {
+      std::swap(m_cellMeta[r][p_column], m_cellMeta[r][target]);
+    }
+  }
+  if (p_column < m_alignments.size() && target < m_alignments.size()) {
+    std::swap(m_alignments[p_column], m_alignments[target]);
+  }
+  for (int r = 0; r < m_rowCount; ++r) {
+    applyCellFormat(r, p_column);
+    applyCellFormat(r, target);
+  }
   noteStructuralChange();
   cursor.endEditBlock();
   return true;
@@ -2545,16 +2888,25 @@ bool TablePreviewDocument::splitCell(int p_row, int p_column) {
 }
 
 void TablePreviewDocument::applyPalette(const QPalette &p_palette) {
+  m_borderColor = tableBorderColor(p_palette);
+  m_headerBackground = tableHeaderBgColor(p_palette);
 
   if (!m_table) {
     return;
   }
 
+  InlinePreviewGuard presentation(this);
   QTextTableFormat format = m_table->format().toTableFormat();
-  // The only colour the table itself owns: everything else (text, selection,
-  // the band behind it) is resolved from the palette by the paint path.
-  format.setBorderBrush(p_palette.brush(QPalette::Mid));
+  format.setBorderBrush(m_borderColor);
   m_table->setFormat(format);
+
+  if (m_hasHeaderRow && m_table->rows() > 0) {
+    for (int c = 0; c < m_table->columns(); ++c) {
+      if (isOrigin(0, c)) {
+        applyCellFormat(0, c);
+      }
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2603,12 +2955,16 @@ QString sanitizeForCell(const QString &p_text) {
 
 TablePreviewSheet::TablePreviewSheet(QWidget *p_parent) : VTextEdit(p_parent) {
   setFrameShape(QFrame::NoFrame);
-  setLineWrapMode(QTextEdit::WidgetWidth);
-  // The sheet renders at its full natural height, so there is never anything
-  // to scroll to: the editor underneath owns the whole vertical axis.
+  setLineWrapMode(QTextEdit::FixedPixelWidth);
+  // Vertical scrolling always belongs to the parent editor; horizontal
+  // scrolling activates automatically when a wide table exceeds viewport width.
   setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-  setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
   setAcceptRichText(false);
+  setMouseTracking(true);
+  if (viewport()) {
+    viewport()->setMouseTracking(true);
+  }
   // WordWrap alone cannot break an unbroken token and would leave a long URL
   // or identifier overflowing its column, which with no horizontal scrolling
   // means unreachable. QTextEdit applies its own mode to whatever document it
@@ -2690,6 +3046,18 @@ int TablePreviewSheet::verticalChrome() const {
   return live > 0 ? live : frameWidth() * 2;
 }
 
+qreal TablePreviewSheet::targetTextWidth(int p_outerWidth) const {
+  const int chrome = horizontalChrome();
+  const qreal available = p_outerWidth > chrome ? qreal(p_outerWidth - chrome) : qreal(0);
+  if (!m_document || m_document->columnCount() <= 0) {
+    return available > 0 ? available : qreal(-1);
+  }
+  const int cols = m_document->columnCount();
+  const qreal border = c_bordersCollapsed ? c_cellBorder : 2 * c_cellBorder;
+  const qreal minWidth = cols * c_minColumnWidth + (cols + 1) * border + 2 * c_documentMargin;
+  return available > 0 ? qMax(available, minWidth) : minWidth;
+}
+
 bool TablePreviewSheet::hasHeightForWidth() const { return true; }
 
 int TablePreviewSheet::heightForWidth(int p_outerWidth) const {
@@ -2698,13 +3066,9 @@ int TablePreviewSheet::heightForWidth(int p_outerWidth) const {
     return 0;
   }
 
-  // The width conversion is not optional. p_outerWidth is the width the host
-  // is about to assign to the *widget*; the document lays out inside the
-  // viewport, so assigning it straight to setTextWidth() would measure a
-  // narrower band than the sheet gets - and with the scroll bars off, the
-  // content clipped by that mistake would be unreachable.
   const int chrome = horizontalChrome();
-  const qreal textWidth = p_outerWidth > chrome ? qreal(p_outerWidth - chrome) : qreal(-1);
+  const qreal available = p_outerWidth > chrome ? qreal(p_outerWidth - chrome) : qreal(0);
+  const qreal textWidth = targetTextWidth(p_outerWidth);
 
   // Laying the document out synchronously emits documentSizeChanged, and
   // handing that straight back to the host is how a measurement loop starts.
@@ -2717,15 +3081,12 @@ int TablePreviewSheet::heightForWidth(int p_outerWidth) const {
     }
   }
 
-  const int height = qCeil(doc->documentLayout()->documentSize().height()) + verticalChrome();
+  const bool needsHScroll = available > 0 && textWidth > available + 0.5;
+  const int hScrollHeight =
+      needsHScroll && horizontalScrollBar() ? horizontalScrollBar()->sizeHint().height() : 0;
+  const int height =
+      qCeil(doc->documentLayout()->documentSize().height()) + frameWidth() * 2 + hScrollHeight;
 
-  // The probed width is deliberately left on the document. The host measures
-  // at the width it is about to assign - preferredSize() feeds the same value
-  // into the reservation, which becomes the widget's geometry in the same call
-  // stack, with no paint in between - so restoring the previous width here
-  // would only pay for a second full relayout and then a third from the
-  // resizeEvent. At the measured cost per cell that is the single most
-  // expensive thing this function could do on an interactive resize.
   return height;
 }
 
@@ -3883,6 +4244,10 @@ void TablePreviewSheet::handleCursorPositionChanged() {
   }
 
   const int index = currentCellIndex();
+  syncFocusedCell();
+  if (viewport()) {
+    viewport()->update();
+  }
   if (index == m_lastCellIndex) {
     return;
   }
@@ -4184,8 +4549,12 @@ void TablePreviewSheet::keyPressEvent(QKeyEvent *p_event) {
         return;
       }
 
-      // Past the last cell: hand the caret back below the table, which is
-      // where the next thing to type is (decision D3).
+      if (appendRowFromLastCell()) {
+        p_event->accept();
+        return;
+      }
+
+      // Read-only or at cell limit: fall back to handing the caret back below the table.
       commitPreedit();
       emit focusEscapeRequested(FocusEscapeDirection::Down);
       p_event->accept();
@@ -4296,7 +4665,21 @@ void TablePreviewSheet::keyPressEvent(QKeyEvent *p_event) {
 }
 
 void TablePreviewSheet::wheelEvent(QWheelEvent *p_event) {
-  // Nothing to scroll and nothing to zoom: the movement is the editor's.
+  auto *hbar = horizontalScrollBar();
+  const bool canScrollH = hbar && hbar->maximum() > hbar->minimum();
+  const bool horizontalIntent =
+      p_event && (p_event->angleDelta().x() != 0 || p_event->modifiers().testFlag(Qt::ShiftModifier));
+  if (canScrollH && horizontalIntent) {
+    const int delta = p_event->angleDelta().x() != 0 ? p_event->angleDelta().x()
+                                                     : p_event->angleDelta().y();
+    hbar->setValue(hbar->value() - delta);
+    if (viewport()) {
+      viewport()->update();
+    }
+    p_event->accept();
+    return;
+  }
+  // Vertical movement belongs to the parent editor.
   p_event->ignore();
 }
 
@@ -4307,6 +4690,10 @@ void TablePreviewSheet::focusInEvent(QFocusEvent *p_event) {
   ensureInputMode();
   clampCursorIntoTable();
   m_lastCellIndex = currentCellIndex();
+  syncFocusedCell();
+  if (viewport()) {
+    viewport()->update();
+  }
   // A command-bar operator may edit the cell while the sheet lacks focus.
   // Preserve that pending change before re-anchoring the baseline. A change
   // operator entering insert mode keeps its deletion and insertion in one step.
@@ -4332,11 +4719,62 @@ void TablePreviewSheet::focusOutEvent(QFocusEvent *p_event) {
   if (auto mode = getInputMode()) {
     mode->focusOut();
   }
+  if (m_document && m_document->setFocusedCell(-1, -1)) {
+    handleDocumentSizeChanged();
+  }
+  if (viewport()) {
+    viewport()->update();
+  }
   VTextEdit::focusOutEvent(p_event);
   emit focusLost();
 }
 
 void TablePreviewSheet::mousePressEvent(QMouseEvent *p_event) {
+  if (p_event && p_event->button() == Qt::LeftButton) {
+    // 1. Hover "+" button click: insert row or column immediately.
+    if (!isReadOnly() && m_document) {
+      HoverButtonKind kind = HoverButtonKind::None;
+      int index = -1;
+      if (hitTestHoverButton(p_event->pos(), kind, index)) {
+        setFocus();
+        commitPreedit();
+        if (kind == HoverButtonKind::AddColumn && m_document->insertColumn(index + 1)) {
+          focusCell(0, index + 1);
+          syncFocusedCell();
+        } else if (kind == HoverButtonKind::AddRow && m_document->insertRow(index + 1)) {
+          focusCell(index + 1, 0);
+          syncFocusedCell();
+        }
+        if (viewport()) {
+          viewport()->update();
+        }
+        p_event->accept();
+        return;
+      }
+    }
+
+    // 2. Ctrl/Cmd+Click on a link inside a cell opens the URL without entering raw edit mode.
+#ifdef Q_OS_MACOS
+    const bool linkMod = p_event->modifiers().testFlag(Qt::MetaModifier) ||
+                         p_event->modifiers().testFlag(Qt::ControlModifier);
+#else
+    const bool linkMod = p_event->modifiers().testFlag(Qt::ControlModifier);
+#endif
+    if (linkMod) {
+      const QString href = linkUrlAtViewportPos(p_event->pos());
+      if (!href.isEmpty()) {
+        const QUrl url(href);
+        if (url.isValid() && (url.scheme() == QLatin1String("http") ||
+                              url.scheme() == QLatin1String("https") ||
+                              url.scheme() == QLatin1String("mailto"))) {
+          QDesktopServices::openUrl(url);
+          p_event->accept();
+          return;
+        }
+      }
+    }
+  }
+
   // A press INSIDE a cell rectangle collapses it first.
   //
   // This is the only place external move-drag can be stopped: on both Qt
@@ -4567,7 +5005,8 @@ QMenu *TablePreviewSheet::buildTableMenu(QMenu *p_parent, bool p_offerMutations,
                    if (m_document->removeRow(row)) {
                      focusCell(row, column);
                    }
-                 });
+                 })
+        ->setProperty("highlightRow", row);
 
     menu->addSeparator();
 
@@ -4590,7 +5029,42 @@ QMenu *TablePreviewSheet::buildTableMenu(QMenu *p_parent, bool p_offerMutations,
                    if (m_document->removeColumn(column)) {
                      focusCell(row, column);
                    }
-                 });
+                 })
+        ->setProperty("highlightColumn", column);
+
+    menu->addSeparator();
+
+    addOperation(tr("Move Row Up"), QStringLiteral("MoveRowUp"), m_document->canMoveRow(row, -1),
+                 [this, row, column]() {
+                   if (m_document->moveRow(row, -1)) {
+                     focusCell(row - 1, column);
+                   }
+                 })
+        ->setProperty("highlightRow", row);
+
+    addOperation(tr("Move Row Down"), QStringLiteral("MoveRowDown"),
+                 m_document->canMoveRow(row, 1), [this, row, column]() {
+                   if (m_document->moveRow(row, 1)) {
+                     focusCell(row + 1, column);
+                   }
+                 })
+        ->setProperty("highlightRow", row);
+
+    addOperation(tr("Move Column Left"), QStringLiteral("MoveColumnLeft"),
+                 m_document->canMoveColumn(column, -1), [this, row, column]() {
+                   if (m_document->moveColumn(column, -1)) {
+                     focusCell(row, column - 1);
+                   }
+                 })
+        ->setProperty("highlightColumn", column);
+
+    addOperation(tr("Move Column Right"), QStringLiteral("MoveColumnRight"),
+                 m_document->canMoveColumn(column, 1), [this, row, column]() {
+                   if (m_document->moveColumn(column, 1)) {
+                     focusCell(row, column + 1);
+                   }
+                 })
+        ->setProperty("highlightColumn", column);
 
     menu->addSeparator();
 
@@ -4666,6 +5140,17 @@ QMenu *TablePreviewSheet::buildTableMenu(QMenu *p_parent, bool p_offerMutations,
     // The clipboard takes ownership.
     QGuiApplication::clipboard()->setMimeData(mime);
   });
+
+  connect(menu, &QMenu::hovered, this, [this](QAction *p_action) {
+    if (!p_action || !p_action->isEnabled()) {
+      setMenuHighlight(-1, -1);
+      return;
+    }
+    const QVariant hRow = p_action->property("highlightRow");
+    const QVariant hCol = p_action->property("highlightColumn");
+    setMenuHighlight(hRow.isValid() ? hRow.toInt() : -1, hCol.isValid() ? hCol.toInt() : -1);
+  });
+  connect(menu, &QMenu::aboutToHide, this, [this]() { setMenuHighlight(-1, -1); });
 
   return menu;
 }
@@ -4749,6 +5234,17 @@ QMenu *TablePreviewSheet::createContextMenu(const QPoint &p_viewportPos) {
     }
   }
 
+  connect(menu, &QMenu::hovered, this, [this](QAction *p_action) {
+    if (!p_action || !p_action->isEnabled()) {
+      setMenuHighlight(-1, -1);
+      return;
+    }
+    const QVariant hRow = p_action->property("highlightRow");
+    const QVariant hCol = p_action->property("highlightColumn");
+    setMenuHighlight(hRow.isValid() ? hRow.toInt() : -1, hCol.isValid() ? hCol.toInt() : -1);
+  });
+  connect(menu, &QMenu::aboutToHide, this, [this]() { setMenuHighlight(-1, -1); });
+
   return menu;
 }
 
@@ -4765,9 +5261,389 @@ void TablePreviewSheet::resizeEvent(QResizeEvent *p_event) {
   // QTextEdit re-lays the document out for the new viewport width, which emits
   // documentSizeChanged for a size the host itself chose.
   QScopedValueRollback<bool> guard(m_applyingGeometry, true);
+  const qreal textW = targetTextWidth(width());
+  if (textW > 0) {
+    setLineWrapColumnOrWidth(qCeil(textW));
+  }
   VTextEdit::resizeEvent(p_event);
+  if (document() && textW > 0 && !qFuzzyCompare(document()->textWidth() + 1, textW + 1)) {
+    document()->setTextWidth(textW);
+  }
   if (m_document && !inlinePreviewsDeferred()) {
     m_document->refreshInlinePreviewSizes();
+  }
+}
+
+QColor TablePreviewSheet::accentColor() const {
+  const QPalette pal = palette();
+  const QColor highlight = pal.color(QPalette::Highlight);
+  if (highlight.isValid() && highlight.saturation() > 30) {
+    return highlight;
+  }
+  return isDarkPalette(pal) ? QColor(0x4c, 0x8b, 0xf5) : QColor(0x25, 0x63, 0xeb);
+}
+
+void TablePreviewSheet::setMenuHighlight(int p_row, int p_column) {
+  if (m_highlightedRow == p_row && m_highlightedColumn == p_column) {
+    return;
+  }
+  m_highlightedRow = p_row;
+  m_highlightedColumn = p_column;
+  if (viewport()) {
+    viewport()->update();
+  }
+}
+
+void TablePreviewSheet::syncFocusedCell() {
+  if (!m_document) {
+    return;
+  }
+  int row = -1;
+  int col = -1;
+  if (hasFocus()) {
+    QTextTable *table = m_document->table();
+    if (table) {
+      const QTextTableCell cell = table->cellAt(textCursor());
+      if (cell.isValid()) {
+        row = cell.row();
+        col = cell.column();
+      }
+    }
+  }
+  if (m_document->setFocusedCell(row, col)) {
+    handleDocumentSizeChanged();
+  }
+}
+
+TablePreviewSheet::CellGridGeometry TablePreviewSheet::computeCellGridGeometry() const {
+  CellGridGeometry geom;
+  QTextTable *table = m_document ? m_document->table() : nullptr;
+  auto *layout = document() ? document()->documentLayout() : nullptr;
+  if (!table || !layout || table->rows() <= 0 || table->columns() <= 0) {
+    return geom;
+  }
+
+  const int rows = table->rows();
+  const int cols = table->columns();
+  const qreal dx = horizontalScrollBar() ? -horizontalScrollBar()->value() : 0.0;
+  const qreal dy = verticalScrollBar() ? -verticalScrollBar()->value() : 0.0;
+
+  geom.m_rowTops.fill(1e9, rows);
+  geom.m_rowBottoms.fill(-1e9, rows);
+  geom.m_colLefts.fill(1e9, cols);
+  geom.m_colRights.fill(-1e9, cols);
+
+  for (int r = 0; r < rows; ++r) {
+    for (int c = 0; c < cols; ++c) {
+      if (!m_document->isOrigin(r, c)) {
+        continue;
+      }
+      const QTextTableCell cell = table->cellAt(r, c);
+      if (!cell.isValid()) {
+        continue;
+      }
+      QRectF contentRect;
+      for (QTextBlock b = cell.firstCursorPosition().block();
+           b.isValid() && b.position() <= cell.lastPosition(); b = b.next()) {
+        const QRectF br = layout->blockBoundingRect(b);
+        if (br.isValid()) {
+          contentRect = contentRect.isValid() ? contentRect.united(br) : br;
+        }
+      }
+      if (!contentRect.isValid()) {
+        continue;
+      }
+      contentRect.translate(dx, dy);
+      const QTextTableCellFormat cf = cell.format().toTableCellFormat();
+      const qreal padL = cf.hasProperty(QTextFormat::TableCellLeftPadding) ? cf.leftPadding() : c_cellPaddingH;
+      const qreal padR = cf.hasProperty(QTextFormat::TableCellRightPadding) ? cf.rightPadding() : c_cellPaddingH;
+      const qreal padT = cf.hasProperty(QTextFormat::TableCellTopPadding) ? cf.topPadding() : c_cellPadding;
+      const qreal padB = cf.hasProperty(QTextFormat::TableCellBottomPadding) ? cf.bottomPadding() : c_cellPadding;
+      if (cell.rowSpan() == 1) {
+        geom.m_rowTops[r] = qMin(geom.m_rowTops[r], contentRect.top() - padT);
+        geom.m_rowBottoms[r] = qMax(geom.m_rowBottoms[r], contentRect.bottom() + padB);
+      }
+      if (cell.columnSpan() == 1) {
+        geom.m_colLefts[c] = qMin(geom.m_colLefts[c], contentRect.left() - padL);
+        geom.m_colRights[c] = qMax(geom.m_colRights[c], contentRect.right() + padR);
+      }
+    }
+  }
+
+  for (int r = 0; r < rows; ++r) {
+    if (geom.m_rowTops[r] > geom.m_rowBottoms[r]) {
+      return CellGridGeometry();
+    }
+  }
+  for (int c = 0; c < cols; ++c) {
+    if (geom.m_colLefts[c] > geom.m_colRights[c]) {
+      return CellGridGeometry();
+    }
+  }
+
+  // Snap shared interior borders to the exact midpoint between neighbouring cells.
+  for (int r = 0; r + 1 < rows; ++r) {
+    const qreal mid = (geom.m_rowBottoms[r] + geom.m_rowTops[r + 1]) / 2.0;
+    geom.m_rowBottoms[r] = mid;
+    geom.m_rowTops[r + 1] = mid;
+  }
+  for (int c = 0; c + 1 < cols; ++c) {
+    const qreal mid = (geom.m_colRights[c] + geom.m_colLefts[c + 1]) / 2.0;
+    geom.m_colRights[c] = mid;
+    geom.m_colLefts[c + 1] = mid;
+  }
+
+  return geom;
+}
+
+QRectF TablePreviewSheet::addColumnButtonRect(const CellGridGeometry &p_geom, int p_column) const {
+  const QRectF cell = p_geom.cellRect(0, p_column);
+  if (!cell.isValid()) {
+    return QRectF();
+  }
+  const QPointF center(cell.right(), cell.center().y());
+  return QRectF(center.x() - c_hoverButtonRadius, center.y() - c_hoverButtonRadius,
+                c_hoverButtonRadius * 2.0, c_hoverButtonRadius * 2.0);
+}
+
+QRectF TablePreviewSheet::addRowButtonRect(const CellGridGeometry &p_geom, int p_row) const {
+  const QRectF cell = p_geom.cellRect(p_row, 0);
+  if (!cell.isValid()) {
+    return QRectF();
+  }
+  const QPointF center(cell.center().x(), cell.bottom());
+  return QRectF(center.x() - c_hoverButtonRadius, center.y() - c_hoverButtonRadius,
+                c_hoverButtonRadius * 2.0, c_hoverButtonRadius * 2.0);
+}
+
+bool TablePreviewSheet::hitTestHoverButton(const QPointF &p_pos, HoverButtonKind &p_kind,
+                                           int &p_index) const {
+  p_kind = HoverButtonKind::None;
+  p_index = -1;
+  if (isReadOnly() || !m_document || m_hoveredCell.x() < 0 || m_hoveredCell.y() < 0) {
+    return false;
+  }
+  const CellGridGeometry geom = computeCellGridGeometry();
+  if (!geom.isValid()) {
+    return false;
+  }
+  if (m_hoveredCell.y() == 0 && m_document->canInsertColumn()) {
+    const QRectF rect = addColumnButtonRect(geom, m_hoveredCell.x()).adjusted(-2, -2, 2, 2);
+    if (rect.contains(p_pos)) {
+      p_kind = HoverButtonKind::AddColumn;
+      p_index = m_hoveredCell.x();
+      return true;
+    }
+  }
+  if (m_hoveredCell.x() == 0 && m_document->canInsertRow()) {
+    const QRectF rect = addRowButtonRect(geom, m_hoveredCell.y()).adjusted(-2, -2, 2, 2);
+    if (rect.contains(p_pos)) {
+      p_kind = HoverButtonKind::AddRow;
+      p_index = m_hoveredCell.y();
+      return true;
+    }
+  }
+  return false;
+}
+
+QString TablePreviewSheet::linkUrlAtViewportPos(const QPoint &p_viewportPos) const {
+  if (!m_document) {
+    return QString();
+  }
+  QTextTable *table = m_document->table();
+  if (!table) {
+    return QString();
+  }
+  const QTextCursor cursor = cursorForPosition(p_viewportPos);
+  if (cursor.isNull() || cursor.currentTable() != table) {
+    return QString();
+  }
+  const QTextTableCell cell = table->cellAt(cursor);
+  if (!cell.isValid()) {
+    return QString();
+  }
+  const int offset = m_document->sourceOffset(cell.row(), cell.column(), cursor.position());
+  QString url = m_document->linkUrlAt(cell.row(), cell.column(), offset);
+  if (url.isEmpty() && offset > 0) {
+    url = m_document->linkUrlAt(cell.row(), cell.column(), offset - 1);
+  }
+  return url;
+}
+
+void TablePreviewSheet::updateHoverState(const QPoint &p_viewportPos,
+                                         Qt::KeyboardModifiers p_modifiers) {
+  const QPoint oldCell = m_hoveredCell;
+  const HoverButtonKind oldBtn = m_hoveredButton;
+  const int oldIdx = m_hoveredButtonIndex;
+
+  HoverButtonKind hitBtn = HoverButtonKind::None;
+  int hitIdx = -1;
+  if (hitTestHoverButton(p_viewportPos, hitBtn, hitIdx)) {
+    m_hoveredButton = hitBtn;
+    m_hoveredButtonIndex = hitIdx;
+  } else {
+    m_hoveredButton = HoverButtonKind::None;
+    m_hoveredButtonIndex = -1;
+    QPoint nextCell(-1, -1);
+    const CellGridGeometry geom = computeCellGridGeometry();
+    if (geom.isValid()) {
+      int hitRow = -1;
+      int hitCol = -1;
+      for (int r = 0; r < geom.m_rowTops.size(); ++r) {
+        if (p_viewportPos.y() >= geom.m_rowTops.at(r) &&
+            p_viewportPos.y() <= geom.m_rowBottoms.at(r)) {
+          hitRow = r;
+          break;
+        }
+      }
+      for (int c = 0; c < geom.m_colLefts.size(); ++c) {
+        if (p_viewportPos.x() >= geom.m_colLefts.at(c) &&
+            p_viewportPos.x() <= geom.m_colRights.at(c)) {
+          hitCol = c;
+          break;
+        }
+      }
+      if (hitRow >= 0 && hitCol >= 0) {
+        nextCell = QPoint(hitCol, hitRow);
+      }
+    }
+    m_hoveredCell = nextCell;
+    // Re-check if pointer entered directly onto a newly visible button.
+    if (hitTestHoverButton(p_viewportPos, hitBtn, hitIdx)) {
+      m_hoveredButton = hitBtn;
+      m_hoveredButtonIndex = hitIdx;
+    }
+  }
+
+  if (viewport()) {
+#ifdef Q_OS_MACOS
+    const bool linkMod = p_modifiers.testFlag(Qt::MetaModifier) ||
+                         p_modifiers.testFlag(Qt::ControlModifier);
+#else
+    const bool linkMod = p_modifiers.testFlag(Qt::ControlModifier);
+#endif
+    if (m_hoveredButton != HoverButtonKind::None ||
+        (linkMod && !linkUrlAtViewportPos(p_viewportPos).isEmpty())) {
+      viewport()->setCursor(Qt::PointingHandCursor);
+    } else {
+      viewport()->setCursor(Qt::IBeamCursor);
+    }
+    if (oldCell != m_hoveredCell || oldBtn != m_hoveredButton || oldIdx != m_hoveredButtonIndex) {
+      viewport()->update();
+    }
+  }
+}
+
+void TablePreviewSheet::mouseMoveEvent(QMouseEvent *p_event) {
+  if (p_event) {
+    updateHoverState(p_event->pos(), p_event->modifiers());
+  }
+  VTextEdit::mouseMoveEvent(p_event);
+}
+
+void TablePreviewSheet::leaveEvent(QEvent *p_event) {
+  if (m_hoveredCell != QPoint(-1, -1) || m_hoveredButton != HoverButtonKind::None) {
+    m_hoveredCell = QPoint(-1, -1);
+    m_hoveredButton = HoverButtonKind::None;
+    m_hoveredButtonIndex = -1;
+    if (viewport()) {
+      viewport()->setCursor(Qt::IBeamCursor);
+      viewport()->update();
+    }
+  }
+  VTextEdit::leaveEvent(p_event);
+}
+
+void TablePreviewSheet::paintEvent(QPaintEvent *p_event) {
+  VTextEdit::paintEvent(p_event);
+
+  QTextTable *table = m_document ? m_document->table() : nullptr;
+  if (!table || !viewport()) {
+    return;
+  }
+
+  const bool needHighlight = m_highlightedRow >= 0 || m_highlightedColumn >= 0;
+  const bool needFocusRing = hasFocus();
+  const bool needHoverButtons =
+      !isReadOnly() && m_hoveredCell.x() >= 0 && m_hoveredCell.y() >= 0;
+  if (!needHighlight && !needFocusRing && !needHoverButtons) {
+    return;
+  }
+
+  const CellGridGeometry geom = computeCellGridGeometry();
+  if (!geom.isValid()) {
+    return;
+  }
+
+  QPainter painter(viewport());
+  painter.setRenderHint(QPainter::Antialiasing, true);
+  const QColor accent = accentColor();
+  const bool dark = isDarkPalette(palette());
+
+  // 1. Row/column highlight when hovering Move/Delete items in context menu.
+  if (m_highlightedRow >= 0 && m_highlightedRow < geom.m_rowTops.size()) {
+    const QRectF rowRect(QPointF(geom.m_colLefts.first(), geom.m_rowTops.at(m_highlightedRow)),
+                         QPointF(geom.m_colRights.last(), geom.m_rowBottoms.at(m_highlightedRow)));
+    QColor fill = accent;
+    fill.setAlpha(dark ? 42 : 30);
+    painter.fillRect(rowRect, fill);
+  }
+  if (m_highlightedColumn >= 0 && m_highlightedColumn < geom.m_colLefts.size()) {
+    const QRectF colRect(
+        QPointF(geom.m_colLefts.at(m_highlightedColumn), geom.m_rowTops.first()),
+        QPointF(geom.m_colRights.at(m_highlightedColumn), geom.m_rowBottoms.last()));
+    QColor fill = accent;
+    fill.setAlpha(dark ? 42 : 30);
+    painter.fillRect(colRect, fill);
+  }
+
+  // 2. Active focused cell highlight (subtle fill + crisp 2px inner accent ring).
+  if (needFocusRing) {
+    const QTextTableCell cell = table->cellAt(textCursor());
+    if (cell.isValid()) {
+      const QRectF cellRect =
+          geom.cellRect(cell.row(), cell.column(), cell.rowSpan(), cell.columnSpan());
+      if (cellRect.isValid()) {
+        QColor tint = accent;
+        tint.setAlpha(dark ? 24 : 16);
+        painter.fillRect(cellRect, tint);
+        painter.setPen(QPen(accent, 2.0));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRect(cellRect.adjusted(1.0, 1.0, -1.0, -1.0));
+      }
+    }
+  }
+
+  // 3. Circular hover "+" buttons (right edge of header cells, bottom edge of col 0 cells).
+  if (needHoverButtons) {
+    const auto drawPlusButton = [&](const QRectF &p_rect, bool p_active) {
+      if (!p_rect.isValid()) {
+        return;
+      }
+      const QColor bg = p_active ? accent : (dark ? QColor(0x16, 0x1b, 0x22) : QColor(0xff, 0xff, 0xff));
+      const QColor border = p_active ? accent : tableBorderColor(palette());
+      const QColor glyph = p_active ? QColor(0xff, 0xff, 0xff) : accent;
+      painter.setPen(QPen(border, 1.2));
+      painter.setBrush(bg);
+      painter.drawEllipse(p_rect);
+
+      const QPointF c = p_rect.center();
+      const qreal arm = 4.2;
+      painter.setPen(QPen(glyph, 1.8, Qt::SolidLine, Qt::RoundCap));
+      painter.drawLine(QPointF(c.x() - arm, c.y()), QPointF(c.x() + arm, c.y()));
+      painter.drawLine(QPointF(c.x(), c.y() - arm), QPointF(c.x(), c.y() + arm));
+    };
+
+    if (m_hoveredCell.y() == 0 && m_document->canInsertColumn()) {
+      const bool active = m_hoveredButton == HoverButtonKind::AddColumn &&
+                          m_hoveredButtonIndex == m_hoveredCell.x();
+      drawPlusButton(addColumnButtonRect(geom, m_hoveredCell.x()), active);
+    }
+    if (m_hoveredCell.x() == 0 && m_document->canInsertRow()) {
+      const bool active = m_hoveredButton == HoverButtonKind::AddRow &&
+                          m_hoveredButtonIndex == m_hoveredCell.y();
+      drawPlusButton(addRowButtonRect(geom, m_hoveredCell.y()), active);
+    }
   }
 }
 
@@ -5433,6 +6309,12 @@ void TablePreviewWidget::resetFromSource() {
       // Only the palette: build() has just written every per-cell format, and
       // repeating that pass is O(cells) of pure duplicate work.
       m_sheet->refreshPalette();
+      if (!m_sheet->hasFocus()) {
+        m_sheet->focusCell(0, 0);
+        if (auto *hbar = m_sheet->horizontalScrollBar()) {
+          hbar->setValue(0);
+        }
+      }
     }
   }
 
@@ -5957,7 +6839,11 @@ QSizeF TablePreviewWidgetFactory::estimatedSize(const QSharedPointer<const Previ
   // content. Without laying the table out that share is unknowable, and an
   // equal split is both the cheapest and the least biased approximation.
   const qreal borderPerColumn = c_bordersCollapsed ? c_cellBorder : 2 * c_cellBorder;
-  const qreal columnWidth = (p_widthBasis - frame - cols * borderPerColumn) / cols;
+  const qreal effectiveWidth =
+      qMax(p_widthBasis, cols * c_minColumnWidth + (cols + 1) * borderPerColumn + 2 * c_documentMargin);
+  const qreal columnWidth =
+      (effectiveWidth - frame - 2 * c_documentMargin - cols * borderPerColumn) / cols -
+      2 * c_cellPaddingH;
   if (columnWidth <= 0) {
     return QSizeF();
   }

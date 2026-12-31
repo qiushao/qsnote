@@ -588,12 +588,42 @@ void TextDocumentLayout::setLivePreviewEnabled(bool p_enabled) {
   }
   m_livePreviewEnabled = p_enabled;
   if (!m_livePreviewEnabled) {
+    m_liveFocusedPreviewBlock = -1;
     m_liveBlockDecors.clear();
     m_liveBlockFormats.clear();
     m_liveBlockRanges.clear();
     m_liveBlockToRange.clear();
   }
   relayout();
+}
+
+void TextDocumentLayout::setLivePreviewFocusedBlock(int p_blockNumber) {
+  if (m_liveFocusedPreviewBlock == p_blockNumber) {
+    return;
+  }
+  const int oldBlock = m_liveFocusedPreviewBlock;
+  m_liveFocusedPreviewBlock = p_blockNumber;
+  if (!m_livePreviewEnabled) {
+    return;
+  }
+  const auto relayoutRangeOf = [this](int p_bn) {
+    if (p_bn < 0) {
+      return;
+    }
+    md::LivePreviewBlockRange range;
+    if (!isBlockInLivePreviewRange(p_bn, range)) {
+      return;
+    }
+    for (int bn = range.m_startBlock; bn <= range.m_endBlock; ++bn) {
+      const QTextBlock blk = document()->findBlockByNumber(bn);
+      if (blk.isValid()) {
+        queueConcealRelayout(blk);
+      }
+    }
+  };
+  relayoutRangeOf(oldBlock);
+  relayoutRangeOf(p_blockNumber);
+  flushConcealRelayout();
 }
 
 void TextDocumentLayout::setLivePreviewDecorations(
@@ -747,10 +777,35 @@ bool TextDocumentLayout::isLiveRangePreviewReady(const md::LivePreviewBlockRange
   return false;
 }
 
+bool TextDocumentLayout::isLiveRangeAlwaysCollapsed(const md::LivePreviewBlockRange &p_range) const {
+  if (!m_previewEnabled || p_range.m_previewBlock < 0) {
+    return false;
+  }
+  const QTextBlock previewBlock = document()->findBlockByNumber(p_range.m_previewBlock);
+  if (!previewBlock.isValid() || !previewBlock.isVisible()) {
+    return false;
+  }
+  const auto specs = const_cast<TextDocumentLayout *>(this)
+                         ->widgetSpecsForBlock(previewBlock, PreviewPlacement::BlockAfterSource);
+  for (const auto *spec : specs) {
+    if (spec && spec->m_alwaysCollapseInLivePreview) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool TextDocumentLayout::isLiveRangeCollapsedAtCursor(const md::LivePreviewBlockRange &p_range,
                                                       int p_cursor) const {
   if (!m_livePreviewEnabled) {
     return false;
+  }
+  if (isLiveRangeAlwaysCollapsed(p_range)) {
+    return true;
+  }
+  if (m_liveFocusedPreviewBlock >= p_range.m_startBlock &&
+      m_liveFocusedPreviewBlock <= p_range.m_endBlock) {
+    return isLiveRangePreviewReady(p_range);
   }
   if (p_cursor >= 0) {
     const QTextBlock cursorBlock = document()->findBlock(p_cursor);
@@ -1605,7 +1660,32 @@ int TextDocumentLayout::hitTest(const QPointF &p_point, Qt::HitTestAccuracy p_ac
   int off = 0;
   const auto data = BlockLayoutData::get(block);
   if (data->m_livePreviewOnly) {
-    return p_accuracy == Qt::ExactHit ? -1 : block.position();
+    if (p_accuracy == Qt::ExactHit) {
+      return -1;
+    }
+    md::LivePreviewBlockRange liveRange;
+    if (m_livePreviewEnabled && isBlockInLivePreviewRange(bn, liveRange) &&
+        isLiveRangeAlwaysCollapsed(liveRange)) {
+      const QTextBlock prev = document()->findBlockByNumber(liveRange.m_startBlock - 1);
+      const QTextBlock next = document()->findBlockByNumber(liveRange.m_endBlock + 1);
+      const bool upperHalf = p_point.y() < data->top() + data->m_rect.height() / 2.0;
+      if (upperHalf) {
+        if (prev.isValid()) {
+          return prev.position() + qMax(0, prev.length() - 1);
+        }
+        if (next.isValid()) {
+          return next.position();
+        }
+      } else {
+        if (next.isValid()) {
+          return next.position();
+        }
+        if (prev.isValid()) {
+          return prev.position() + qMax(0, prev.length() - 1);
+        }
+      }
+    }
+    return block.position();
   }
   QPointF pos = p_point - QPointF(0, data->top());
   const auto markerHit = [&](int p_line) {
@@ -1781,11 +1861,39 @@ void TextDocumentLayout::documentChanged(int p_from, int p_charsRemoved, int p_c
                      [](const QTextBlock &p_block) { return !p_block.isValid(); }),
       m_concealBlocks.end());
 
+  if (m_livePreviewEnabled && p_charsAdded != p_charsRemoved && !m_widgetPreviews.isEmpty()) {
+    const int charDelta = p_charsAdded - p_charsRemoved;
+    bool specUpdated = false;
+    for (auto &spec : m_widgetPreviews) {
+      if (spec.m_placement == PreviewPlacement::BlockAfterSource &&
+          spec.m_alwaysCollapseInLivePreview && p_from >= spec.m_startPos &&
+          p_from <= spec.m_endPos && p_charsAdded > 0) {
+        spec.m_endPos = qBound(spec.m_startPos, spec.m_endPos + charDelta,
+                               qMax(spec.m_startPos, doc->characterCount() - 1));
+        specUpdated = true;
+      } else if (spec.m_startPos >= p_from + p_charsRemoved) {
+        spec.m_startPos += charDelta;
+        spec.m_endPos += charDelta;
+        specUpdated = true;
+      }
+    }
+    if (specUpdated) {
+      m_widgetPreviewMapDirty = true;
+    }
+  }
+
   if (m_livePreviewEnabled && newBlockCount != m_blockCount && m_blockCount > 0) {
     const int delta = newBlockCount - m_blockCount;
     const int pivot = doc->findBlock(p_from).blockNumber();
     if (pivot >= 0) {
       const int removedEnd = delta < 0 ? pivot - delta : pivot;
+      const int oldFocusedBlock = m_liveFocusedPreviewBlock;
+      if (oldFocusedBlock > removedEnd) {
+        m_liveFocusedPreviewBlock =
+            (oldFocusedBlock + delta >= 0 && oldFocusedBlock + delta < newBlockCount)
+                ? (oldFocusedBlock + delta)
+                : -1;
+      }
       if (!m_liveBlockRanges.isEmpty()) {
         QVector<md::LivePreviewBlockRange> shifted;
         shifted.reserve(m_liveBlockRanges.size());
@@ -1798,6 +1906,21 @@ void TextDocumentLayout::documentChanged(int p_from, int p_charsRemoved, int p_c
             r.m_previewBlock += delta;
             if (r.m_startBlock >= 0 && r.m_endBlock < newBlockCount) {
               shifted.append(r);
+            }
+          } else if (p_charsAdded > 0 && pivot >= r.m_startBlock && pivot <= r.m_endBlock &&
+                     ((oldFocusedBlock >= r.m_startBlock && oldFocusedBlock <= r.m_endBlock) ||
+                      isLiveRangeAlwaysCollapsed(r))) {
+            // Keep an interactive table's source range collapsed across
+            // in-place row insertions/deletions until the async re-parse lands.
+            r.m_endBlock += delta;
+            r.m_previewBlock += delta;
+            if (r.m_endBlock >= r.m_startBlock && r.m_endBlock < newBlockCount) {
+              shifted.append(r);
+              if (oldFocusedBlock >= r.m_startBlock && oldFocusedBlock <= r.m_endBlock - delta) {
+                m_liveFocusedPreviewBlock = r.m_previewBlock;
+              }
+            } else if (oldFocusedBlock >= r.m_startBlock) {
+              m_liveFocusedPreviewBlock = -1;
             }
           }
         }

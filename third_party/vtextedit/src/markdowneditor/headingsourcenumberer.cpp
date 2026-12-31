@@ -781,6 +781,9 @@ void HeadingSourceNumberer::writeReplacements(const QVector<Replacement> &p_repl
     m_owned.reserve(qMax(m_owned.size(), p_replacements.size()));
   }
   QTextCursor cursor(m_doc);
+  if (!p_replacements.isEmpty()) {
+    cursor.setPosition(qBound(0, p_replacements.last().m_position, qMax(0, m_doc->characterCount() - 1)));
+  }
   // Qt can reopen a grouped edit, but cannot promote a bare insertion into a
   // block. Never undo/replay input to manufacture the latter's grouping.
   if (p_join) {

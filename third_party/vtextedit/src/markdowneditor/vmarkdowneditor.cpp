@@ -1530,6 +1530,7 @@ bool MarkdownSourceFormatter::apply(const QVector<Row> &p_rows,
   {
     QScopedValueRollback<bool> applying(m_applying, true);
     QTextCursor cursor(m_doc);
+    cursor.setPosition(edit->textCursor().position());
     // Qt can reopen an edit block but cannot promote a bare insert into one.
     if (m_doc->isUndoRedoEnabled() && m_undoSteps > 0 &&
         m_undoSteps == m_doc->availableUndoSteps() && m_doc->availableRedoSteps() == 0) {

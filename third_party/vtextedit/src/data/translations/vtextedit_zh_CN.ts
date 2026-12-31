@@ -80,6 +80,22 @@
         <translation>删除列</translation>
     </message>
     <message>
+        <source>Move Row Up</source>
+        <translation>上移行</translation>
+    </message>
+    <message>
+        <source>Move Row Down</source>
+        <translation>下移行</translation>
+    </message>
+    <message>
+        <source>Move Column Left</source>
+        <translation>左移列</translation>
+    </message>
+    <message>
+        <source>Move Column Right</source>
+        <translation>右移列</translation>
+    </message>
+    <message>
         <location line="+9"/>
         <source>Alignment</source>
         <translation>对齐</translation>

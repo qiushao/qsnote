@@ -82,6 +82,7 @@ public:
       return m_id == p_other.m_id && m_startPos == p_other.m_startPos &&
              m_endPos == p_other.m_endPos && m_placement == p_other.m_placement &&
              m_typeOrder == p_other.m_typeOrder &&
+             m_alwaysCollapseInLivePreview == p_other.m_alwaysCollapseInLivePreview &&
              qFuzzyCompare(m_width + 1, p_other.m_width + 1) &&
              qFuzzyCompare(m_height + 1, p_other.m_height + 1);
     }
@@ -99,6 +100,10 @@ public:
 
     // Secondary stacking key, derived from the element type.
     int m_typeOrder = 0;
+
+    // Interactive editable widgets (tables) stay collapsed in Live Preview even
+    // when the outer editor cursor lands on their block or surrounding margin.
+    bool m_alwaysCollapseInLivePreview = false;
 
     // Preferred size in logical pixels.
     qreal m_width = 0;
@@ -158,6 +163,7 @@ public:
 
   void setLivePreviewEnabled(bool p_enabled);
   bool isLivePreviewEnabled() const { return m_livePreviewEnabled; }
+  void setLivePreviewFocusedBlock(int p_blockNumber);
   void setLivePreviewDecorations(const QVector<md::LivePreviewBlockDecor> &p_decors,
                                  const QVector<md::LivePreviewBlockRange> &p_ranges,
                                  const QVector<BlockFormatSpec> &p_formats = {});
@@ -455,6 +461,7 @@ private:
   void flushConcealRelayout();
   void invalidateConcealRanges(const QTextBlock &p_block);
   bool isLiveRangePreviewReady(const md::LivePreviewBlockRange &p_range) const;
+  bool isLiveRangeAlwaysCollapsed(const md::LivePreviewBlockRange &p_range) const;
   bool isLiveRangeCollapsedAtCursor(const md::LivePreviewBlockRange &p_range, int p_cursor) const;
   bool isBlockInLivePreviewRange(int p_blockNumber, md::LivePreviewBlockRange &p_range) const;
   void drawLivePreviewBlockDecor(QPainter *p_painter, const QTextBlock &p_block,
@@ -477,6 +484,7 @@ private:
   friend class VMarkdownEditor;
   bool m_applyingConfig = false;
   bool m_livePreviewEnabled = false;
+  int m_liveFocusedPreviewBlock = -1;
   QHash<int, md::LivePreviewBlockDecor> m_liveBlockDecors;
   QHash<int, QVector<LiveFormatSpec>> m_liveBlockFormats;
   QVector<md::LivePreviewBlockRange> m_liveBlockRanges;
