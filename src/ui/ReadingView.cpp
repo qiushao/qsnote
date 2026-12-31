@@ -1459,6 +1459,7 @@ static void layoutTable(const QTextBlock &first, const ParsedArticle &article, c
     struct Cell {
         qreal text = 0;
         qreal imageWidth = 0;
+        qreal mathHeight = 0;
         QList<QTextFragment> images;
     };
     QList<qreal> widths(markers.size(), 0);
@@ -1484,7 +1485,9 @@ static void layoutTable(const QTextBlock &first, const ParsedArticle &article, c
                     cell.images.append(fragment);
                     cell.imageWidth += size.width() * fragment.length();
                 } else if (fmt.objectType() == inlineMathObjectType) {
-                    cell.text += fmt.property(InlineMathSize).toSizeF().width() * static_cast<qreal>(parts.at(j).size());
+                    const auto size = fmt.property(InlineMathSize).toSizeF();
+                    cell.text += size.width() * static_cast<qreal>(parts.at(j).size());
+                    cell.mathHeight = qMax(cell.mathHeight, size.height());
                 } else cell.text += metrics.horizontalAdvance(parts.at(j));
                 minimums[column] = qMax(minimums[column], cell.text + qMin(cell.imageWidth, 16.));
                 widths[column] = qMax(widths[column], cell.text + cell.imageWidth);
@@ -1537,6 +1540,7 @@ static void layoutTable(const QTextBlock &first, const ParsedArticle &article, c
             const bool centered = (left && right) || (!left && !right && i == 0);
             const auto align = centered ? .5 : (right ? 1. : 0.);
             const auto &cell = rows.at(i).at(j);
+            if (cell.mathHeight + 8 > height) height = qMax(height, cell.mathHeight + 13);
             const auto space = qMax(0., widths.at(j) - cell.text * textScale);
             const auto scale = cell.imageWidth > 0 ? qMin(1., space / cell.imageWidth) : 1.;
             for (const auto &image : cell.images) {
@@ -2837,22 +2841,42 @@ static qreal positionLines(const QTextBlock &block, bool folding) {
         line.setPosition({line.x(), (height + metrics.ascent() - metrics.descent()) / 2 - line.ascent()});
         return 0;
     }
-    // Collapsed table borders are centered on the cell edges.
-    const qreal offset = block.blockFormat().hasProperty(TableGrid) ? .5 : 0;
+    const bool isTable = block.blockFormat().hasProperty(TableGrid);
     const bool hasInlineMath = block.text().contains(QChar::ObjectReplacementCharacter);
-    qreal y = offset;
+    qreal tableCapHeight = 0;
+    if (isTable) {
+        QFont rowFont = block.document()->defaultFont();
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const auto frag = it.fragment();
+            if (!frag.isValid() || frag.charFormat().objectType() == inlineMathObjectType) continue;
+            if (frag.charFormat().hasProperty(QTextFormat::FontPixelSize)) {
+                rowFont.setPixelSize(frag.charFormat().intProperty(QTextFormat::FontPixelSize));
+                break;
+            }
+        }
+        const QFontMetricsF metrics(rowFont);
+        tableCapHeight = metrics.capHeight() > 0 ? metrics.capHeight() : (metrics.ascent() - metrics.descent());
+    }
+    qreal y = 0;
     for (int i = 0; i < layout->lineCount(); ++i) {
         auto line = layout->lineAt(i);
         qreal above = 0;
         qreal below = 0;
-        const auto runs = line.glyphRuns();
-        for (const auto &run : runs) {
-            // Chromium uses the surrounding text metrics for fallback emoji.
-            if (runs.size() > 1 && run.rawFont().familyName() == "Noto Color Emoji") continue;
-            const auto font = run.rawFont();
-            const auto leading = (height - font.ascent() - font.descent()) / 2;
-            above = qMax(above, font.ascent() + leading);
-            below = qMax(below, font.descent() + leading);
+        if (isTable) {
+            // Optically center table text using cap height so fonts with extra
+            // top ascent headroom (e.g. CJK UI fonts) sit balanced in the cell.
+            above = (height + tableCapHeight) / 2.0;
+            below = height - above;
+        } else {
+            const auto runs = line.glyphRuns();
+            for (const auto &run : runs) {
+                // Chromium uses the surrounding text metrics for fallback emoji.
+                if (runs.size() > 1 && run.rawFont().familyName() == "Noto Color Emoji") continue;
+                const auto font = run.rawFont();
+                const auto leading = (height - font.ascent() - font.descent()) / 2;
+                above = qMax(above, font.ascent() + leading);
+                below = qMax(below, font.descent() + leading);
+            }
         }
         if (hasInlineMath) {
             const int lineStart = line.textStart();
@@ -2864,13 +2888,21 @@ static qreal positionLines(const QTextBlock &block, bool folding) {
                 if (localPos < lineStart || localPos >= lineEnd) continue;
                 const auto sz = frag.charFormat().property(InlineMathSize).toSizeF();
                 const qreal desc = frag.charFormat().doubleProperty(InlineMathDescent);
-                if (frag.charFormat().hasProperty(InlineImageSize) && block.blockFormat().hasProperty(TableGrid)) {
-                    above = height / 2 - desc;
+                if (frag.charFormat().hasProperty(InlineImageSize) && isTable) {
+                    above = height / 2.0 - desc;
                     below = height - above;
                     break;
                 }
-                above = qMax(above, sz.height() - desc + 2.0);
-                below = qMax(below, desc + 2.0);
+                if (isTable) {
+                    const qreal mathAbove = sz.height() - desc + 2.0;
+                    const qreal mathBelow = desc + 2.0;
+                    if (above < mathAbove) above = qMin(height - mathBelow, mathAbove);
+                    if (height - above < mathBelow) above = qMax(0.0, height - mathBelow);
+                    below = height - above;
+                } else {
+                    above = qMax(above, sz.height() - desc + 2.0);
+                    below = qMax(below, desc + 2.0);
+                }
             }
         }
         // The fold button extends the heading below its text baseline.
@@ -2878,7 +2910,7 @@ static qreal positionLines(const QTextBlock &block, bool folding) {
         line.setPosition({line.x(), y + above - line.ascent() - extra / 2});
         y += above + below;
     }
-    return y - offset - layout->lineCount() * height;
+    return y - layout->lineCount() * height;
 }
 
 void ReadingView::rebuildDecorations() {
@@ -3050,6 +3082,9 @@ bool ReadingView::tryIncrementalPatch(const ParsedArticle &article, const Render
     if (newLastDocBlockExcl > oldFirstDocBlock) {
         const auto lastInserted = document()->findBlockByNumber(newLastDocBlockExcl - 1);
         if (lastInserted.isValid()) document()->documentLayout()->blockBoundingRect(lastInserted);
+        bool marginsUpdated = false;
+        QTextCursor marginCursor(document());
+        marginCursor.beginEditBlock();
         for (int b = oldFirstDocBlock; b < newLastDocBlockExcl; ++b) {
             const auto block = document()->findBlockByNumber(b);
             if (!block.isValid() || !block.isVisible() || block.text().isEmpty()) continue;
@@ -3058,7 +3093,22 @@ bool ReadingView::tryIncrementalPatch(const ParsedArticle &article, const Render
                 if (extra > 0 && block.next().isValid()) {
                     auto nextFmt = block.next().blockFormat();
                     nextFmt.setTopMargin(nextFmt.topMargin() + extra);
-                    QTextCursor(block.next()).setBlockFormat(nextFmt);
+                    marginCursor.setPosition(block.next().position());
+                    marginCursor.setBlockFormat(nextFmt);
+                    marginsUpdated = true;
+                }
+            }
+        }
+        marginCursor.endEditBlock();
+        // Re-apply line positions after margin edits: QTextDocumentLayout can relayout
+        // both the modified block and its immediate follower when endEditBlock() runs.
+        if (marginsUpdated) {
+            const auto lastPatched = document()->findBlockByNumber(qMin(newLastDocBlockExcl, document()->blockCount() - 1));
+            if (lastPatched.isValid()) document()->documentLayout()->blockBoundingRect(lastPatched);
+            for (int b = oldFirstDocBlock; b <= qMin(newLastDocBlockExcl, document()->blockCount() - 1); ++b) {
+                const auto block = document()->findBlockByNumber(b);
+                if (block.isValid() && block.isVisible() && !block.text().isEmpty()) {
+                    positionLines(block, folding_);
                 }
             }
         }
@@ -3077,6 +3127,11 @@ bool ReadingView::tryIncrementalPatch(const ParsedArticle &article, const Render
                 auto fmt = afterBlock.blockFormat();
                 fmt.setTopMargin(qMax(0.0, fmt.topMargin() + (newTailExtra - oldTailExtra)));
                 QTextCursor(afterBlock).setBlockFormat(fmt);
+                const auto follower = afterBlock.next().isValid() ? afterBlock.next() : afterBlock;
+                document()->documentLayout()->blockBoundingRect(follower);
+                for (auto blk = afterBlock; blk.isValid() && blk.blockNumber() <= follower.blockNumber(); blk = blk.next()) {
+                    if (blk.isVisible() && !blk.text().isEmpty()) positionLines(blk, folding_);
+                }
             }
         }
     }
@@ -3267,6 +3322,7 @@ void ReadingView::reflow() {
         if (!collapsed_.isEmpty()) document()->markContentsDirty(0, document()->characterCount());
         cursor.endEditBlock();
         document()->documentLayout()->documentSize();
+        bool marginsUpdated = false;
         QTextCursor marginCursor(document());
         marginCursor.beginEditBlock();
         for (auto block = document()->begin(); block.isValid(); block = block.next()) {
@@ -3277,9 +3333,17 @@ void ReadingView::reflow() {
                 next.setTopMargin(next.topMargin() + extra);
                 marginCursor.setPosition(block.next().position());
                 marginCursor.setBlockFormat(next);
+                marginsUpdated = true;
             }
         }
         marginCursor.endEditBlock();
+        if (marginsUpdated) {
+            document()->documentLayout()->documentSize();
+            for (auto block = document()->begin(); block.isValid(); block = block.next()) {
+                if (!block.isVisible() || block.text().isEmpty()) continue;
+                positionLines(block, folding_);
+            }
+        }
         for (auto &tb : topBlocks_) {
             if (tb.blockCount <= 0) continue;
             const auto lastBlk = document()->findBlockByNumber(tb.firstBlockNum + tb.blockCount - 1);

@@ -31,6 +31,7 @@
 #include <QTextLayout>
 #include <QTextTable>
 #include <QTextTableCell>
+#include <QTextTableCellFormat>
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -656,6 +657,19 @@ namespace {
 // not turn into a spreadsheet, large enough that the text does not touch the
 // border.
 const qreal c_cellPadding = 3;
+
+// Compensate for fonts whose ascent carries more headroom above glyphs than
+// their descent leaves below (such as CJK UI fonts), keeping total vertical
+// padding equal to 2 * c_cellPadding so row heights stay consistent with the
+// band size estimate.
+QPair<qreal, qreal> verticalCellPadding(const QFont &p_font) {
+  const QFontMetricsF metrics(p_font);
+  const qreal cap =
+      metrics.capHeight() > 0 ? metrics.capHeight() : (metrics.ascent() - metrics.descent());
+  const qreal asymmetry = metrics.ascent() - metrics.descent() - cap;
+  const qreal shift = qBound(-(c_cellPadding - 1.0), asymmetry / 2.0, c_cellPadding - 1.0);
+  return {c_cellPadding - shift, c_cellPadding + shift};
+}
 
 // The margin the document keeps around the table. The table itself spans the
 // whole remaining width, so this is the only gap between the border and the
@@ -1684,10 +1698,19 @@ void TablePreviewDocument::applyCellFormat(int p_row, int p_column) {
     return;
   }
 
-  const QTextTableCell cell = m_table->cellAt(p_row, p_column);
+  QTextTableCell cell = m_table->cellAt(p_row, p_column);
   if (!cell.isValid()) {
     return;
   }
+
+  QTextTableCellFormat cellFormat = cell.format().toTableCellFormat();
+  cellFormat.setVerticalAlignment(QTextCharFormat::AlignMiddle);
+  const auto padding = verticalCellPadding(m_doc->defaultFont());
+  cellFormat.setTopPadding(padding.first);
+  cellFormat.setBottomPadding(padding.second);
+  cellFormat.setLeftPadding(c_cellPadding);
+  cellFormat.setRightPadding(c_cellPadding);
+  cell.setFormat(cellFormat);
 
   QTextCursor cursor = cell.firstCursorPosition();
   cursor.setPosition(cell.lastCursorPosition().position(), QTextCursor::KeepAnchor);

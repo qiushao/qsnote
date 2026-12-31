@@ -85,7 +85,7 @@ const char *readerUserCss() {
            "img { max-width: 100%; }\n"
            "html:not(.qsnote-book) a { color: #0969da; text-decoration: underline; }\n"
            "html:not(.qsnote-book) table { border-collapse: collapse; }\n"
-           "html:not(.qsnote-book) td, html:not(.qsnote-book) th { padding: 4px 8px; }\n"
+           "html:not(.qsnote-book) td, html:not(.qsnote-book) th { padding: 4px 8px; vertical-align: middle; }\n"
            "table[border] td, table[border] th { border: 1px solid #8c959f; }\n";
 }
 } // namespace

@@ -61,7 +61,7 @@
 .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article blockquote > :last-child { margin-bottom: 0; }
 .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article blockquote blockquote { margin: .6em 0 0; border-left-width: 3px; border-radius: 5px; background: var(--qsnote-quote-nested-background); }
 .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article table { border-collapse: separate; border-spacing: 0; display: block; width: max-content; max-width: 100%; overflow-x: auto; margin: 1em 0; border: 1px solid var(--qsnote-table-border); border-radius: 6px; }
-.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article td,.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article th { padding: 6px 12px; border: 0; border-right: 1px solid var(--qsnote-table-border); border-bottom: 1px solid var(--qsnote-table-border); }
+.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article td,.qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article th { padding: 5px 12px 7px; border: 0; border-right: 1px solid var(--qsnote-table-border); border-bottom: 1px solid var(--qsnote-table-border); vertical-align: middle; }
 .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article tr > :last-child { border-right: 0; }
 .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article tbody > tr:last-child > td { border-bottom: 0; }
 .qsnote-article.qsnote-article.qsnote-article.qsnote-article.qsnote-article th { background: var(--qsnote-table-header); font-weight: 600; }
