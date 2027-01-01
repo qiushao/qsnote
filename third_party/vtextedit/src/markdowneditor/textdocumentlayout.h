@@ -145,6 +145,7 @@ public:
     ConcealKind m_kind = ConcealKind::Ellipsis;
     int m_checkboxCharPos = -1;
     QString m_replacement;
+    int m_bulletDepth = 1;
   };
 
   struct BlockFormatSpec {

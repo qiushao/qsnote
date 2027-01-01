@@ -639,7 +639,7 @@ private:
   void applyCellSyntaxFormats(int p_row, int p_column, const QVector<PreviewFormatRun> &p_runs);
 
   // The block format one column's cells carry.
-  Qt::Alignment blockAlignment(int p_column) const;
+  Qt::Alignment blockAlignment(int p_column, bool p_header = false) const;
 
   // Rewrite the table format's column width constraints to one VariableLength
   // entry per column.
@@ -724,6 +724,9 @@ private:
   // Palette-derived visual colors for borders and header row fill.
   QColor m_borderColor;
   QColor m_headerBackground;
+  QColor m_bodyBackground;
+  QColor m_zebraBackground;
+  bool m_dark = false;
 
   // Exact live strings only, shared by duplicate origins and retained on rebuild.
   QHash<QString, CellHighlightCacheEntry> m_cellHighlightCache;

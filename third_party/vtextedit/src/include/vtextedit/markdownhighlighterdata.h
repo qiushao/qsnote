@@ -164,6 +164,8 @@ struct LivePreviewSpan : ElementRegion {
   LivePreviewSpanKind m_kind = LivePreviewSpanKind::Hide;
   // For TaskUnchecked/TaskChecked: absolute UTF-16 position of the ' ' / 'x' character.
   int m_checkboxCharPos = -1;
+  // For Bullet: 1-based nesting depth for disc/circle/square marker rendering.
+  int m_bulletDepth = 1;
   // For ReplaceText: literal Unicode replacement (e.g. decoded HTML entity or emoji).
   QString m_replacement;
 };
@@ -172,7 +174,14 @@ enum class LivePreviewFormatKind {
   Superscript,
   Subscript,
   Kbd,
-  BareLink
+  BareLink,
+  InlineCode,
+  Mark,
+  FootnoteRef,
+  Bold,
+  Italic,
+  Underline,
+  Strike
 };
 
 // Extra character styling applied only in Live Preview mode when cursor is off its block.

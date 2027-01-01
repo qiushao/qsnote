@@ -1621,10 +1621,17 @@ static void handleListDirect(cmark_node *p_itemNode, ListMarkerReader &p_markers
     }
   }
   if (p_itemNode->as.list.list_type == CMARK_BULLET_LIST) {
+    int depth = 0;
+    for (cmark_node *anc = cmark_node_parent(p_itemNode); anc; anc = cmark_node_parent(anc)) {
+      if (cmark_node_get_type(anc) == CMARK_NODE_LIST) {
+        ++depth;
+      }
+    }
     LivePreviewSpan span;
     span.m_startPos = p_offset + marker.m_markerStart;
     span.m_endPos = p_offset + marker.m_markerEnd;
     span.m_kind = LivePreviewSpanKind::Bullet;
+    span.m_bulletDepth = qMax(1, depth);
     p_result.livePreviewData.m_spans.append(span);
   }
 }
@@ -2945,7 +2952,7 @@ static void extractLivePreviewTextNode(const QString &p_text, int p_docStart, in
         int end = i + (view.startsWith(QLatin1String("https://")) ? 8 : 7);
         while (end < p_docEnd) {
           const QChar c = p_text.at(end);
-          if (c.isSpace() || c == QLatin1Char('<') || c == QLatin1Char('>') ||
+          if (c.isSpace() || c.unicode() >= 0x80 || c == QLatin1Char('<') || c == QLatin1Char('>') ||
               c == QLatin1Char('"') || c == QLatin1Char('\'')) {
             break;
           }
@@ -2954,8 +2961,7 @@ static void extractLivePreviewTextNode(const QString &p_text, int p_docStart, in
         while (end > i + 8 &&
                (p_text.at(end - 1) == QLatin1Char('.') || p_text.at(end - 1) == QLatin1Char(',') ||
                 p_text.at(end - 1) == QLatin1Char(';') || p_text.at(end - 1) == QLatin1Char(')') ||
-                p_text.at(end - 1) == QLatin1Char(']') ||
-                p_text.at(end - 1) == QChar(0x3002) || p_text.at(end - 1) == QChar(0xFF0C))) {
+                p_text.at(end - 1) == QLatin1Char(']'))) {
           --end;
         }
         if (end > i + 8) {
@@ -3160,6 +3166,8 @@ static void extractLivePreviewForNode(cmark_node *p_node, cmark_node_type p_type
         p_text.at(p_docEnd - 2) == QLatin1Char('=') &&
         p_text.at(p_docEnd - 1) == QLatin1Char('=')) {
       appendLiveSpan(p_lp, p_offset + p_docStart, p_offset + p_docStart + 2);
+      appendLiveFormat(p_lp, p_offset + p_docStart + 2, p_offset + p_docEnd - 2,
+                       LivePreviewFormatKind::Mark);
       appendLiveSpan(p_lp, p_offset + p_docEnd - 2, p_offset + p_docEnd);
     }
     break;
@@ -3179,6 +3187,8 @@ static void extractLivePreviewForNode(cmark_node *p_node, cmark_node_type p_type
     }
     if (closed) {
       appendLiveSpan(p_lp, p_offset + p_docStart, p_offset + p_docStart + k);
+      appendLiveFormat(p_lp, p_offset + p_docStart + k, p_offset + p_docEnd - k,
+                       LivePreviewFormatKind::InlineCode);
       appendLiveSpan(p_lp, p_offset + p_docEnd - k, p_offset + p_docEnd);
     }
     break;
@@ -3368,7 +3378,7 @@ static void extractLivePreviewForNode(cmark_node *p_node, cmark_node_type p_type
         p_text.at(p_docEnd - 1) == QLatin1Char(']')) {
       appendLiveSpan(p_lp, p_offset + p_docStart + 1, p_offset + p_docStart + 2);
       appendLiveFormat(p_lp, p_offset + p_docStart, p_offset + p_docEnd,
-                       LivePreviewFormatKind::Superscript);
+                       LivePreviewFormatKind::FootnoteRef);
     }
     break;
   }
@@ -3397,16 +3407,29 @@ static void extractLivePreviewForNode(cmark_node *p_node, cmark_node_type p_type
       } else if (p_sl == p_el) {
         appendLiveSpan(p_lp, p_offset + p_docStart, p_offset + p_docEnd);
       }
-    } else if (p_type == CMARK_NODE_HTML_INLINE &&
-               trimmed.compare(QLatin1String("<kbd>"), Qt::CaseInsensitive) == 0) {
-      // Pair with closing `</kbd>` on the same line.
-      const int lineEnd = p_offsets.lineEndQCharOffset(p_sl - 1);
-      const int closeIdx = p_text.indexOf(QLatin1String("</kbd>"), p_docEnd, Qt::CaseInsensitive);
-      if (closeIdx > p_docEnd && closeIdx + 6 <= lineEnd) {
-        appendLiveSpan(p_lp, p_offset + p_docStart, p_offset + p_docEnd);
-        appendLiveFormat(p_lp, p_offset + p_docEnd, p_offset + closeIdx,
-                         LivePreviewFormatKind::Kbd);
-        appendLiveSpan(p_lp, p_offset + closeIdx, p_offset + closeIdx + 6);
+    } else if (p_type == CMARK_NODE_HTML_INLINE && trimmed.startsWith(QLatin1Char('<')) &&
+               trimmed.endsWith(QLatin1Char('>')) && !trimmed.startsWith(QLatin1String("</"))) {
+      const QString lower = trimmed.mid(1, trimmed.size() - 2).trimmed().toLower();
+      LivePreviewFormatKind fmtKind;
+      bool matched = true;
+      if (lower == QLatin1String("kbd")) fmtKind = LivePreviewFormatKind::Kbd;
+      else if (lower == QLatin1String("mark")) fmtKind = LivePreviewFormatKind::Mark;
+      else if (lower == QLatin1String("b") || lower == QLatin1String("strong")) fmtKind = LivePreviewFormatKind::Bold;
+      else if (lower == QLatin1String("i") || lower == QLatin1String("em")) fmtKind = LivePreviewFormatKind::Italic;
+      else if (lower == QLatin1String("u")) fmtKind = LivePreviewFormatKind::Underline;
+      else if (lower == QLatin1String("s") || lower == QLatin1String("del")) fmtKind = LivePreviewFormatKind::Strike;
+      else if (lower == QLatin1String("sup")) fmtKind = LivePreviewFormatKind::Superscript;
+      else if (lower == QLatin1String("sub")) fmtKind = LivePreviewFormatKind::Subscript;
+      else matched = false;
+      if (matched) {
+        const QString closeTag = QStringLiteral("</") + lower + QLatin1Char('>');
+        const int lineEnd = p_offsets.lineEndQCharOffset(p_sl - 1);
+        const int closeIdx = p_text.indexOf(closeTag, p_docEnd, Qt::CaseInsensitive);
+        if (closeIdx > p_docEnd && closeIdx + closeTag.size() <= lineEnd) {
+          appendLiveSpan(p_lp, p_offset + p_docStart, p_offset + p_docEnd);
+          appendLiveFormat(p_lp, p_offset + p_docEnd, p_offset + closeIdx, fmtKind);
+          appendLiveSpan(p_lp, p_offset + closeIdx, p_offset + closeIdx + closeTag.size());
+        }
       }
     }
     break;

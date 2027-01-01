@@ -658,7 +658,7 @@ const int TablePreviewDocument::c_maxColumns = 200;
 namespace {
 // Padding inside one cell, in pixels (Joplin-style 6px vertical, 10px horizontal).
 const qreal c_cellPadding = 6;
-const qreal c_cellPaddingH = 10;
+const qreal c_cellPaddingH = 12;
 
 // Minimum column width before wide tables enable horizontal scrolling.
 const qreal c_minColumnWidth = 96;
@@ -711,7 +711,7 @@ QTextCharFormat concealedMarkerFormat() {
 
 bool isDarkPalette(const QPalette &p_palette) {
   const QColor window = p_palette.color(QPalette::Window);
-  const QColor text = p_palette.color(QPalette::WindowText);
+  const QColor text = p_palette.color(QPalette::Text);
   return window.lightness() < text.lightness();
 }
 
@@ -721,6 +721,14 @@ QColor tableBorderColor(const QPalette &p_palette) {
 
 QColor tableHeaderBgColor(const QPalette &p_palette) {
   return isDarkPalette(p_palette) ? QColor(0x22, 0x29, 0x33) : QColor(0xf1, 0xf5, 0xf9);
+}
+
+QColor tableBodyBgColor(const QPalette &p_palette) {
+  return isDarkPalette(p_palette) ? QColor(0x16, 0x1b, 0x22) : QColor(0xff, 0xff, 0xff);
+}
+
+QColor tableZebraBgColor(const QPalette &p_palette) {
+  return isDarkPalette(p_palette) ? QColor(0x1b, 0x21, 0x2a) : QColor(0xf8, 0xfa, 0xfc);
 }
 
 // Width of one cell border, as handed to QTextTableFormat::setBorder() in
@@ -786,14 +794,16 @@ int TablePreviewDocument::rowCount() const { return m_rowCount; }
 
 int TablePreviewDocument::columnCount() const { return m_columnCount; }
 
-Qt::Alignment TablePreviewDocument::blockAlignment(int p_column) const {
+Qt::Alignment TablePreviewDocument::blockAlignment(int p_column, bool p_header) const {
   switch (m_alignments.value(p_column, PreviewTableAlignment::None)) {
   case PreviewTableAlignment::Center:
     return Qt::AlignHCenter;
   case PreviewTableAlignment::Right:
     return Qt::AlignRight;
-  default:
+  case PreviewTableAlignment::Left:
     return Qt::AlignLeft;
+  default:
+    return p_header ? Qt::AlignHCenter : Qt::AlignLeft;
   }
 }
 
@@ -1742,6 +1752,9 @@ QTextCharFormat TablePreviewDocument::baselineCellFormat(int p_row) const {
     // The same weight applyCellFormat() writes, so typing into a header cell
     // stays bold.
     format.setFontWeight(QFont::Bold);
+    if (m_dark) {
+      format.setForeground(QColor(0xe6, 0xed, 0xf3));
+    }
   }
 
   return format;
@@ -1766,6 +1779,10 @@ void TablePreviewDocument::applyCellFormat(int p_row, int p_column) {
   cellFormat.setRightPadding(c_cellPaddingH);
   if (p_row == 0 && m_hasHeaderRow && m_headerBackground.isValid()) {
     cellFormat.setBackground(m_headerBackground);
+  } else if (m_hasHeaderRow && p_row > 0 && p_row % 2 == 0 && m_zebraBackground.isValid()) {
+    cellFormat.setBackground(m_zebraBackground);
+  } else if (m_bodyBackground.isValid()) {
+    cellFormat.setBackground(m_bodyBackground);
   } else {
     cellFormat.clearBackground();
   }
@@ -1775,7 +1792,7 @@ void TablePreviewDocument::applyCellFormat(int p_row, int p_column) {
   cursor.setPosition(cell.lastCursorPosition().position(), QTextCursor::KeepAnchor);
 
   QTextBlockFormat blockFormat = cursor.blockFormat();
-  blockFormat.setAlignment(blockAlignment(p_column));
+  blockFormat.setAlignment(blockAlignment(p_column, p_row == 0 && m_hasHeaderRow));
   cursor.setBlockFormat(blockFormat);
 
   if (p_row != 0 || !m_hasHeaderRow) {
@@ -1936,11 +1953,42 @@ void TablePreviewDocument::applyCellConcealment(int p_row, int p_column,
       continue;
     }
     QTextCharFormat fmt;
-    if (span.m_kind == md::LivePreviewFormatKind::Superscript) {
+    switch (span.m_kind) {
+    case md::LivePreviewFormatKind::Superscript:
       fmt.setVerticalAlignment(QTextCharFormat::AlignSuperScript);
-    } else if (span.m_kind == md::LivePreviewFormatKind::Subscript) {
+      break;
+    case md::LivePreviewFormatKind::Subscript:
       fmt.setVerticalAlignment(QTextCharFormat::AlignSubScript);
-    } else {
+      break;
+    case md::LivePreviewFormatKind::FootnoteRef:
+      fmt.setVerticalAlignment(QTextCharFormat::AlignSuperScript);
+      fmt.setForeground(QColor(m_dark ? "#8cb4ff" : "#3567c7"));
+      break;
+    case md::LivePreviewFormatKind::BareLink:
+      fmt.setForeground(QColor(m_dark ? "#8cb4ff" : "#3567c7"));
+      fmt.setFontUnderline(true);
+      break;
+    case md::LivePreviewFormatKind::Kbd:
+      fmt.setFontFamilies({QStringLiteral("Liberation Mono"), QStringLiteral("monospace")});
+      fmt.setBackground(QColor(m_dark ? "#2d333b" : "#f6f8fa"));
+      fmt.setForeground(QColor(m_dark ? "#e6edf3" : "#24292f"));
+      break;
+    case md::LivePreviewFormatKind::Mark:
+      fmt.setBackground(QColor(m_dark ? "#574418" : "#fef2a0"));
+      break;
+    case md::LivePreviewFormatKind::Bold:
+      fmt.setFontWeight(QFont::Bold);
+      break;
+    case md::LivePreviewFormatKind::Italic:
+      fmt.setFontItalic(true);
+      break;
+    case md::LivePreviewFormatKind::Underline:
+      fmt.setFontUnderline(true);
+      break;
+    case md::LivePreviewFormatKind::Strike:
+      fmt.setFontStrikeOut(true);
+      break;
+    case md::LivePreviewFormatKind::InlineCode:
       continue;
     }
     applySourceCharFormat(documentPosition(p_row, p_column, span.m_startPos),
@@ -2888,8 +2936,11 @@ bool TablePreviewDocument::splitCell(int p_row, int p_column) {
 }
 
 void TablePreviewDocument::applyPalette(const QPalette &p_palette) {
+  m_dark = isDarkPalette(p_palette);
   m_borderColor = tableBorderColor(p_palette);
   m_headerBackground = tableHeaderBgColor(p_palette);
+  m_bodyBackground = tableBodyBgColor(p_palette);
+  m_zebraBackground = tableZebraBgColor(p_palette);
 
   if (!m_table) {
     return;
@@ -2900,10 +2951,10 @@ void TablePreviewDocument::applyPalette(const QPalette &p_palette) {
   format.setBorderBrush(m_borderColor);
   m_table->setFormat(format);
 
-  if (m_hasHeaderRow && m_table->rows() > 0) {
+  for (int r = 0; r < m_table->rows(); ++r) {
     for (int c = 0; c < m_table->columns(); ++c) {
-      if (isOrigin(0, c)) {
-        applyCellFormat(0, c);
+      if (isOrigin(r, c)) {
+        applyCellFormat(r, c);
       }
     }
   }
@@ -3192,9 +3243,14 @@ void TablePreviewSheet::cancelComposition() {
 QPalette TablePreviewSheet::applyPalette() {
   // The host propagates the editor font and nothing else, so every colour has
   // to come from this sheet's own effective palette. Re-seed it from the
-  // parent on every pass: setPalette() marks the palette as explicitly set,
-  // which would otherwise stop a later theme change from reaching the sheet.
-  QPalette effective = parentWidget() ? parentWidget()->palette() : QApplication::palette();
+  // viewport ancestor (parent of TablePreviewWidget) on every pass: setPalette()
+  // marks the palette as explicitly set, which would otherwise stop a later
+  // theme change from reaching the sheet.
+  const QWidget *host = parentWidget();
+  if (host && host->parentWidget()) {
+    host = host->parentWidget();
+  }
+  QPalette effective = host ? host->palette() : QApplication::palette();
   // The band belongs to the editor. A sheet which fills its own background
   // would paint an opaque rectangle over whatever the editor draws there.
   effective.setBrush(QPalette::Base, Qt::transparent);

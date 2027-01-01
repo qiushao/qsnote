@@ -59,6 +59,7 @@ struct ConcealedRange {
   bool operator==(const ConcealedRange &p_other) const {
     return m_start == p_other.m_start && m_end == p_other.m_end &&
            m_kind == p_other.m_kind && m_checkboxCharPos == p_other.m_checkboxCharPos &&
+           m_bulletDepth == p_other.m_bulletDepth &&
            m_replacement == p_other.m_replacement &&
            m_imageName == p_other.m_imageName && m_imageSize == p_other.m_imageSize &&
            m_backgroundColor == p_other.m_backgroundColor;
@@ -70,6 +71,7 @@ struct ConcealedRange {
   int m_hiddenEnd = 0;
   ConcealKind m_kind = ConcealKind::Ellipsis;
   int m_checkboxCharPos = -1;
+  int m_bulletDepth = 1;
   QString m_replacement;
   QString m_imageName;
   QSize m_imageSize;
@@ -152,6 +154,7 @@ struct ConcealPaintData {
   int m_hiddenStart = 0;
   int m_hiddenEnd = 0;
   int m_checkboxCharPos = -1;
+  int m_bulletDepth = 1;
   // Block-relative, just like the source QTextLine positions.
   QRectF m_rect;
   QSharedPointer<QTextLayout> m_layout;

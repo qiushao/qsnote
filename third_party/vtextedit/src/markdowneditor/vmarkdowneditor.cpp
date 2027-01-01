@@ -2475,7 +2475,7 @@ void VMarkdownEditor::applyLivePreviewData(const md::LivePreviewData &p_data) {
       break;
     }
     specs.append({block, span.m_startPos - block.position(), span.m_endPos - block.position(),
-                  kind, span.m_checkboxCharPos, span.m_replacement});
+                  kind, span.m_checkboxCharPos, span.m_replacement, span.m_bulletDepth});
   }
   QVector<TextDocumentLayout::BlockFormatSpec> formatSpecs;
   formatSpecs.reserve(p_data.m_formatSpans.size());

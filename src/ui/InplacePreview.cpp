@@ -46,6 +46,34 @@ QString graphLanguage(const QString &info) {
     static const QStringList languages = {"markmap", "layer-arch", "pyplot", "plot", "function-plot", "mermaid", "flow", "flowchart", "dot", "graphviz", "neato", "twopi", "circo", "fdp", "sfdp", "osage", "patchwork", "wave", "wavedrom", "plantuml", "puml", "mathjax"};
     return languages.contains(language) ? language : QString();
 }
+
+bool needsDiagramLightBackdrop(const QString &language) {
+    static const QStringList list = {"plantuml", "puml", "dot", "graphviz", "neato", "twopi", "circo", "fdp", "sfdp", "osage", "patchwork", "plot", "flow", "flowchart", "wave", "wavedrom", "mermaid", "markmap"};
+    return list.contains(language);
+}
+
+QPixmap applyDarkDiagramBackdrop(const QPixmap &source, const QSize &logicalSize, qreal scale) {
+    if (source.isNull() || logicalSize.isEmpty()) return source;
+    const QSize pixelSize(qCeil(logicalSize.width() * scale), qCeil(logicalSize.height() * scale));
+    QPixmap out(pixelSize);
+    out.fill(Qt::transparent);
+    QPainter p(&out);
+    p.scale(scale, scale);
+    p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+    const QRectF box(0.5, 0.5, logicalSize.width() - 1.0, logicalSize.height() - 1.0);
+    QPainterPath path;
+    path.addRoundedRect(box, 8.0, 8.0);
+    p.fillPath(path, QColor("#f8fafc"));
+    p.save();
+    p.setClipPath(path, Qt::IntersectClip);
+    p.drawPixmap(QRectF(QPointF(0.0, 0.0), QSizeF(logicalSize)), source, QRectF(source.rect()));
+    p.restore();
+    p.setPen(QPen(QColor("#30363d"), 1.0));
+    p.setBrush(Qt::NoBrush);
+    p.drawPath(path);
+    p.end();
+    return out;
+}
 }// namespace
 
 InplacePreview::InplacePreview(MarkdownEditor *editor, bool)
@@ -180,23 +208,19 @@ void InplacePreview::refresh() {
 }
 
 InplacePreview::Image InplacePreview::codeCard(const Request &request) const {
-    const bool fenced = request.language == "codeblock";
-    if (fenced && !CodeSyntaxHighlighter::supportsLanguage(request.codeLanguage)) return {};
     const int width = graphWidth();
-    const int left = fenced ? 23 : 19;
-    if (width <= 2 * left) return {};
-    const int pixels = qMax(11, qRound(editor_->editorFontPointSize() * editor_->logicalDpiY() / 72.0 * 0.92));
-    QFont font(fenced ? "Liberation Mono" : "monospace");
-    font.setPixelSize(pixels);
+    constexpr qreal padX = 16.0;
+    constexpr qreal padY = 16.0;
+    if (width <= 2 * static_cast<int>(padX) + 20) return {};
+    const qreal pixels = qMax(11.0, editor_->editorFontPointSize() * editor_->logicalDpiY() / 72.0);
+    QFont font;
+    font.setFamilies({QStringLiteral("Liberation Mono"), QStringLiteral("Noto Sans CJK SC"), QStringLiteral("monospace")});
+    font.setPixelSize(qRound(pixels));
     const QFontMetricsF metrics(font);
-    const int columns = qFloor((width - 2 * left) / metrics.horizontalAdvance(QLatin1Char(' ')));
-    auto label = font;
-    label.setPixelSize(11);
-    label.setLetterSpacing(QFont::AbsoluteSpacing, 0.66);
-    const auto language = request.codeLanguage.toUpper();
-    if (fenced && (QFontInfo(font).family() != font.family()
-        || width < 2 * (21 + 52) + QFontMetricsF(label).horizontalAdvance(language))) return {};
-    // Expand tabs and preserve all Unicode characters natively.
+    const qreal header = 2.4 * pixels;
+    const qreal lineHeight = 1.6 * pixels;
+    const qreal codeWidth = qMax(1.0, static_cast<qreal>(width) - 2.0 * padX);
+
     auto text = request.text;
     if (text.endsWith('\n')) text.chop(1);
     QStringList lines{QString()};
@@ -205,114 +229,145 @@ InplacePreview::Image InplacePreview::codeCard(const Request &request) const {
         else if (ch == '\t') lines.last().append(QString(8 - lines.last().size() % 8, ' '));
         else lines.last().append(ch);
     }
-    Q_UNUSED(columns);
-    // Indented code has an extra inline monospace line box inside the preformatted block.
-    const int textHeight = qRound(pixels * 1.6);
-    const int lineHeight = textHeight + (fenced ? 0 : 2);
-    const auto scale = editor_->devicePixelRatioF() * 2;
-    const auto height = (fenced ? 80 : 36) + lines.size() * lineHeight;
-    if (height > qFloor(static_cast<qreal>(cache_.maxCost()) * 1024 / (width * scale * scale * 4))) return {};
-    const QSize size(width, static_cast<int>(height));
-    QPixmap pixmap(size * scale);
+
+    const bool dark = Theme::isDark();
+    const QColor baseColor(dark ? "#abb2bf" : "#383a42");
+    const bool highlightable = request.language == "codeblock" && !CodeSyntaxHighlighter::isPlainLanguage(request.codeLanguage);
+    const auto lineTokens = highlightable
+        ? CodeSyntaxHighlighter::highlightLines(lines.join('\n'), request.codeLanguage, dark)
+        : QList<QList<CodeSyntaxHighlighter::Token>>{};
+
+    QTextOption wrapOpt;
+    wrapOpt.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    struct LaidOutLine {
+        QSharedPointer<QTextLayout> layout;
+        int visualLines = 1;
+    };
+    QList<LaidOutLine> laidOut;
+    laidOut.reserve(lines.size());
+    int totalVisualLines = 0;
+    for (int row = 0; row < lines.size(); ++row) {
+        const auto &lineText = lines.at(row);
+        auto tl = QSharedPointer<QTextLayout>::create(lineText, font);
+        tl->setTextOption(wrapOpt);
+        QList<QTextLayout::FormatRange> formats;
+        QTextCharFormat baseFmt;
+        baseFmt.setForeground(baseColor);
+        if (!lineText.isEmpty()) formats.append({0, static_cast<int>(lineText.size()), baseFmt});
+        if (row < lineTokens.size()) {
+            for (const auto &tok : lineTokens.at(row)) {
+                const int start = qBound(0, tok.start, static_cast<int>(lineText.size()));
+                const int end = qBound(start, tok.start + tok.length, static_cast<int>(lineText.size()));
+                if (end <= start) continue;
+                QTextCharFormat tokFmt;
+                tokFmt.setForeground(tok.color);
+                if (tok.bold) tokFmt.setFontWeight(QFont::Bold);
+                if (tok.italic) tokFmt.setFontItalic(true);
+                formats.append({start, end - start, tokFmt});
+            }
+        }
+        tl->setFormats(formats);
+        tl->beginLayout();
+        int visualCount = 0;
+        while (true) {
+            auto ln = tl->createLine();
+            if (!ln.isValid()) break;
+            ln.setLineWidth(codeWidth);
+            ++visualCount;
+        }
+        tl->endLayout();
+        const int count = qMax(1, visualCount);
+        totalVisualLines += count;
+        laidOut.append({std::move(tl), count});
+    }
+
+    const qreal scale = editor_->devicePixelRatioF() * 2.0;
+    const qreal totalHeight = header + 2.0 * padY + totalVisualLines * lineHeight;
+    if (totalHeight > qFloor(static_cast<qreal>(cache_.maxCost()) * 1024 / (width * scale * scale * 4))) return {};
+    const QSize size(width, qCeil(totalHeight));
+    QPixmap pixmap(QSize(qCeil(size.width() * scale), qCeil(size.height() * scale)));
     if (pixmap.isNull()) return {};
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
     painter.scale(scale, scale);
-    painter.setRenderHint(QPainter::Antialiasing);
-    const bool dark = Theme::isDark();
-    const auto frame = QRectF(QPointF(), size).adjusted(fenced ? 6 : 2, fenced ? 4 : 2, fenced ? -6 : -2, fenced ? -12 : -4);
-    QPainterPath shape;
-    const int radius = fenced ? 8 : 6;
-    shape.addRoundedRect(frame, radius, radius);
-    painter.fillPath(shape, QColor(dark ? "#3b4048" : "#e2e5ea"));
-    QPainterPath inner;
-    inner.addRoundedRect(frame.adjusted(1, 1, -1, -1), radius - 1, radius - 1);
-    painter.fillPath(inner, QColor(dark ? "#282c34" : "#fafafa"));
-    if (fenced) {
-        painter.setClipPath(inner);
-        painter.fillRect(QRect(6, 5, width - 12, 34), QColor(dark ? "#21252b" : "#ececee"));
-        painter.setPen(Qt::NoPen);
-        int x = 21;
-        for (const auto color : {"#fc625d", "#fdbc40", "#35cd4b"}) {
-            painter.setBrush(QColor(color));
-            painter.drawEllipse(x, 16, 12, 12);
-            x += 20;
-        }
+    painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
+
+    const QRectF frame(0.5, 0.5, size.width() - 1.0, size.height() - 1.0);
+    QPainterPath path;
+    path.addRoundedRect(frame, 8.0, 8.0);
+    painter.save();
+    painter.setClipPath(path, Qt::IntersectClip);
+    painter.fillRect(frame, QColor(dark ? "#21262d" : "#f8fafc"));
+    painter.fillRect(QRectF(frame.topLeft(), QSizeF(frame.width(), header)), QColor(dark ? "#1b2028" : "#eff3f8"));
+    painter.setPen(QPen(QColor(dark ? "#30363d" : "#e2e8f0"), 1.0));
+    painter.drawLine(QPointF(frame.left(), frame.top() + header), QPointF(frame.right(), frame.top() + header));
+
+    qreal dotX = 14.0;
+    painter.setPen(Qt::NoPen);
+    for (const auto *dotColor : {"#fc625d", "#fdbc40", "#35cd4b"}) {
+        painter.setBrush(QColor(dotColor));
+        painter.drawEllipse(QRectF(frame.x() + dotX, frame.y() + (header - 11.0) / 2.0, 11.0, 11.0));
+        dotX += 19.0;
+    }
+
+    const QString language = request.language == "codeblock" ? request.codeLanguage.toUpper() : QString();
+    if (!language.isEmpty()) {
+        QFont label = font;
+        label.setFamily(QStringLiteral("Liberation Mono"));
+        label.setPixelSize(qMax(11, qRound(pixels * 0.72)));
+        label.setBold(true);
+        label.setLetterSpacing(QFont::AbsoluteSpacing, label.pixelSize() * 0.06);
         painter.setFont(label);
-        painter.setPen(QColor(dark ? "#9da4b1" : "#8b8f99"));
-        painter.drawText(QRect(0, 16, width, 12), Qt::AlignCenter, language);
+        painter.setPen(QColor(dark ? "#8b949e" : "#64748b"));
+        painter.drawText(QRectF(frame.x(), frame.y(), frame.width(), header), Qt::AlignCenter, language);
     }
-    const QColor baseColor(dark ? "#abb2bf" : "#383a42");
-    const auto lineTokens = (fenced && !CodeSyntaxHighlighter::isPlainLanguage(request.codeLanguage))
-        ? CodeSyntaxHighlighter::highlightLines(lines.join('\n'), request.codeLanguage, dark)
-        : QList<QList<CodeSyntaxHighlighter::Token>>{};
-    int baseline = (fenced ? 53 : 17) + qFloor((textHeight + metrics.ascent() - metrics.descent()) / 2);
-    for (int row = 0; row < lines.size(); ++row) {
-        const auto &line = lines.at(row);
-        if (row >= lineTokens.size() || lineTokens.at(row).isEmpty()) {
-            painter.setPen(baseColor);
-            painter.setFont(font);
-            painter.drawText(left, baseline, line);
-        } else {
-            qreal x = left;
-            int pos = 0;
-            for (const auto &tok : lineTokens.at(row)) {
-                const int start = qBound(pos, tok.start, static_cast<int>(line.size()));
-                const int end = qBound(start, tok.start + tok.length, static_cast<int>(line.size()));
-                if (start > pos) {
-                    const auto plainSeg = line.mid(pos, start - pos);
-                    painter.setPen(baseColor);
-                    painter.setFont(font);
-                    painter.drawText(QPointF(x, baseline), plainSeg);
-                    x += metrics.horizontalAdvance(plainSeg);
-                }
-                if (end > start) {
-                    const auto tokSeg = line.mid(start, end - start);
-                    auto drawFont = font;
-                    drawFont.setBold(tok.bold);
-                    drawFont.setItalic(tok.italic);
-                    painter.setPen(tok.color);
-                    painter.setFont(drawFont);
-                    painter.drawText(QPointF(x, baseline), tokSeg);
-                    x += QFontMetricsF(drawFont).horizontalAdvance(tokSeg);
-                }
-                pos = end;
-            }
-            if (pos < line.size()) {
-                const auto tail = line.mid(pos);
-                painter.setPen(baseColor);
-                painter.setFont(font);
-                painter.drawText(QPointF(x, baseline), tail);
-            }
+
+    qreal y = frame.top() + header + padY;
+    for (const auto &entry : laidOut) {
+        const qreal entryTop = y;
+        for (int i = 0; i < entry.layout->lineCount(); ++i) {
+            auto ln = entry.layout->lineAt(i);
+            const qreal lineTop = y + (lineHeight + metrics.ascent() - metrics.descent()) / 2.0 - ln.ascent();
+            ln.setPosition(QPointF(0.0, lineTop - entryTop));
+            y += lineHeight;
         }
-        baseline += lineHeight;
+        if (entry.layout->lineCount() == 0) {
+            y += lineHeight;
+        } else {
+            entry.layout->draw(&painter, QPointF(frame.left() + padX, entryTop));
+        }
     }
+    painter.restore();
+
+    painter.setPen(QPen(QColor(dark ? "#30363d" : "#dde3ec"), 1.0));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawPath(path);
     painter.end();
     return {pixmap, size};
 }
 
 InplacePreview::Image InplacePreview::diagramCard(const Request &request) const {
-    auto paint = [this](const auto &renderer) -> Image {
+    const qreal dpr = renderStyle_.value("scale").toDouble(1.0);
+    const qreal zoom = renderStyle_.value("zoom").toDouble(1.0);
+    auto paint = [&](const auto &renderer) -> Image {
         if (!renderer.isValid()) return {};
-        // Unlike export, the card canvas rounds after applying zoom and device scale.
-        const auto logical = renderer.viewSize() * renderStyle_.value("zoom").toDouble(1.0);
-        const auto pixels = logical * (2 * renderStyle_.value("scale").toDouble(1.0));
+        const auto logical = renderer.viewSize() * zoom;
+        const auto pixels = logical * (2.0 * dpr);
         auto image = renderer.snapshot({qCeil(pixels.width()), qCeil(pixels.height())});
         return {QPixmap::fromImage(std::move(image)), QSize(qCeil(logical.width()), qCeil(logical.height()))};
     };
     if (request.language == "mermaid") {
-        if (auto card = paint(MermaidFlowRenderer(request.text, MermaidFlowRenderer::Target::Card)); !card.pixmap.isNull())
+        if (auto card = paint(MermaidFlowRenderer(request.text, MermaidFlowRenderer::Target::Reading, dpr)); !card.pixmap.isNull())
             return card;
-        if (auto card = paint(MermaidSequenceRenderer(request.text, MermaidSequenceRenderer::Target::Card,
-                                                      renderStyle_.value("scale").toDouble(1.0))); !card.pixmap.isNull())
+        if (auto card = paint(MermaidSequenceRenderer(request.text, MermaidSequenceRenderer::Target::Reading, dpr)); !card.pixmap.isNull())
             return card;
-        if (auto card = paint(MermaidClassRenderer(request.text, MermaidClassRenderer::Target::Card)); !card.pixmap.isNull())
+        if (auto card = paint(MermaidClassRenderer(request.text, MermaidClassRenderer::Target::Reading, dpr)); !card.pixmap.isNull())
             return card;
-        if (auto card = paint(MermaidGanttRenderer(request.text, MermaidGanttRenderer::Target::Card, graphWidth())); !card.pixmap.isNull())
+        if (auto card = paint(MermaidGanttRenderer(request.text, MermaidGanttRenderer::Target::Reading, graphWidth(), dpr)); !card.pixmap.isNull())
             return card;
-        if (auto card = paint(MermaidPieRenderer(request.text, MermaidPieRenderer::Target::Card)); !card.pixmap.isNull())
+        if (auto card = paint(MermaidPieRenderer(request.text, MermaidPieRenderer::Target::Reading, dpr)); !card.pixmap.isNull())
             return card;
-        return paint(MermaidXYChartRenderer(request.text, MermaidXYChartRenderer::Target::Card));
+        return paint(MermaidXYChartRenderer(request.text, MermaidXYChartRenderer::Target::Reading, graphWidth(), dpr));
     }
     return paint(MarkmapRenderer(request.text));
 }
@@ -346,47 +401,25 @@ InplacePreview::Image InplacePreview::mathCard(const Request &request) const {
 }
 
 InplacePreview::Image InplacePreview::metadataCard() const {
-    const qreal scale = editor_->devicePixelRatioF() * 2;
-    const qreal pixels = editor_->editorFontPointSize() * editor_->logicalDpiY() / 72.0 * 0.88;
+    // Match ReadingView's clean collapsed toggle: "▸ 文档元数据".
+    const qreal scale = editor_->devicePixelRatioF() * 2.0;
+    const qreal pixels = editor_->editorFontPointSize() * editor_->logicalDpiY() / 72.0;
     const int width = graphWidth();
     QFont font(editor_->getTextEdit()->font().family());
-    auto layout = [&](QTextLayout &text, qreal size) {
-        font.setPixelSize(qRound(size * scale));
-        font.setLetterSpacing(QFont::PercentageSpacing, 100 * size * scale / font.pixelSize());
-        text.setFont(font);
-        text.beginLayout();
-        auto line = text.createLine();
-        line.setLineWidth(width * scale);
-        text.endLayout();
-        return line;
-    };
-    QTextLayout label(QCoreApplication::translate("Web", "文档元数据"));
-    QTextLayout arrow(QStringLiteral("▸"));
-    const auto title = layout(label, pixels);
-    const auto marker = layout(arrow, pixels * 0.8);
-    // Match the inline-flex badge: 10px horizontal padding, 6px gap and a 1px border.
-    const int badgeWidth = qRound((title.naturalTextWidth() + marker.naturalTextWidth()) / scale) + 28;
-    if (badgeWidth + 4 > width || title.textLength() != label.text().size()) return {};
-    const int badgeHeight = qRound(pixels * 1.75) + 10;
-    const QSize size(width, badgeHeight + 10);
-    QPixmap pixmap(size * scale);
+    font.setPixelSize(qRound(pixels));
+    const QFontMetricsF fm(font);
+    const QString text = QStringLiteral("▸ ") + QCoreApplication::translate("Web", "文档元数据");
+    const int height = qCeil(pixels * 1.75);
+    const QSize size(width, height);
+    QPixmap pixmap(QSize(qCeil(size.width() * scale), qCeil(size.height() * scale)));
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing);
-    const bool dark = Theme::isDark();
-    painter.setPen(QPen(QColor(dark ? "#485463" : "#cfd1c7"), scale));
-    painter.setBrush(QColor(dark ? "#262b36" : "#f1f3f6"));
-    painter.drawRoundedRect(QRectF(2.5 * scale, 4.5 * scale, (badgeWidth - 1) * scale, (badgeHeight - 1) * scale),
-                            5.5 * scale, 5.5 * scale);
-    painter.setPen(QColor(dark ? "#aab6c4" : "#4d524c"));
-    auto top = [&](const QTextLine &line, qreal height) {
-        const int ascent = qRound(line.ascent() / scale);
-        const int descent = qRound(line.descent() / scale);
-        const int baseline = 4 + qFloor((badgeHeight - height) / 2) + qFloor((height - ascent - descent) / 2) + ascent;
-        return baseline * scale - line.ascent();
-    };
-    marker.draw(&painter, QPointF(13 * scale, top(marker, pixels * 0.8 * 1.75)));
-    title.draw(&painter, QPointF(19 * scale + marker.naturalTextWidth(), top(title, pixels * 1.75)));
+    painter.scale(scale, scale);
+    painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
+    painter.setFont(font);
+    painter.setPen(QColor(Theme::isDark() ? "#aab6c4" : "#333333"));
+    const qreal baseline = (height + fm.ascent() - fm.descent()) / 2.0;
+    painter.drawText(QPointF(0.0, baseline), text);
     painter.end();
     return {pixmap, size};
 }
@@ -889,19 +922,29 @@ void InplacePreview::attach(int index, const Image &image) {
     item->m_isBlockwise = !preview || preview->placement() == vte::PreviewPlacement::BlockAfterSource;
     item->m_startPos = preview ? qMax(preview->startPos(), block.position()) : block.position();
     item->m_endPos = preview ? preview->endPos() : block.position() + block.length() - 1;
-    item->m_padding = vte::PreviewMgr::calculateBlockMargin(block, qRound(editor_->getTextEdit()->tabStopDistance()));
+    const int baseIndent = vte::PreviewMgr::calculateBlockMargin(block, qRound(editor_->getTextEdit()->tabStopDistance()));
+    item->m_padding = baseIndent;
     item->m_name = "inplace-" + request.key;
     item->m_image = image.pixmap;
     item->m_logicalSize = image.size;
+    const int availWidth = qMax(1, graphWidth() - baseIndent);
+    const bool isFullWidthCard = request.language == "codeblock" || request.language == "indentedcode"
+        || request.language == "steps" || request.language == "alert"
+        || request.language == "toc" || request.language == "frontmatter";
+    const bool isBlockDiagramOrMath = item->m_isBlockwise && !isFullWidthCard;
     if (!preview || (preview->type() == vte::PreviewElementType::Code && request.language != "mathjax")) {
-        const int width = qMax(1, graphWidth() - item->m_padding);
-        if (item->m_logicalSize.width() > width) {
-            item->m_logicalSize.scale(width, item->m_logicalSize.height(), Qt::KeepAspectRatio);
+        if (item->m_logicalSize.width() > availWidth) {
+            item->m_logicalSize.scale(availWidth, item->m_logicalSize.height(), Qt::KeepAspectRatio);
         }
-        static const QStringList transparentBlocks = {"codeblock", "indentedcode", "steps", "alert", "toc", "frontmatter"};
-        if (!transparentBlocks.contains(request.language)) {
-            item->m_backgroundColor = qRgb(255, 255, 255);
+        if (Theme::isDark() && needsDiagramLightBackdrop(request.language)) {
+            item->m_image = applyDarkDiagramBackdrop(image.pixmap, item->m_logicalSize,
+                                                     editor_->devicePixelRatioF() * 2.0);
         }
+    } else if (isBlockDiagramOrMath && item->m_logicalSize.width() > availWidth) {
+        item->m_logicalSize.scale(availWidth, item->m_logicalSize.height(), Qt::KeepAspectRatio);
+    }
+    if (isBlockDiagramOrMath && editor_->isLivePreviewMode() && item->m_logicalSize.width() < availWidth) {
+        item->m_padding = baseIndent + (availWidth - item->m_logicalSize.width()) / 2;
     }
     request.item = item;
 }

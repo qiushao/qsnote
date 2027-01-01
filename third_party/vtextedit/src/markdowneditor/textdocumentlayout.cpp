@@ -8,6 +8,7 @@
 #include <QFontMetrics>
 #include <QLoggingCategory>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPointF>
 #include <QStyle>
 #include <QTextBlock>
@@ -51,7 +52,8 @@ constexpr qreal c_liveQuoteIndent = 14.0;
 
 bool validateConcealedRange(const QTextBlock &p_block, const QTextDocument *p_document, int p_start,
                             int p_end, ConcealKind p_kind, int p_checkboxCharPos,
-                            const QString &p_replacement, ConcealedRange &p_range) {
+                            const QString &p_replacement, ConcealedRange &p_range,
+                            int p_bulletDepth = 1) {
   if (!p_block.isValid() || p_block.document() != p_document || p_start < 0 || p_end <= p_start ||
       p_end > p_block.length() - 1) {
     return false;
@@ -77,6 +79,7 @@ bool validateConcealedRange(const QTextBlock &p_block, const QTextDocument *p_do
     p_range.m_hiddenEnd = p_end;
     p_range.m_kind = p_kind;
     p_range.m_checkboxCharPos = p_checkboxCharPos;
+    p_range.m_bulletDepth = p_bulletDepth;
     p_range.m_replacement = p_replacement;
     return true;
   }
@@ -178,6 +181,7 @@ void prepareConcealment(const QTextBlock &p_block, const QVector<ConcealedRange>
     marker.m_hiddenStart = start;
     marker.m_hiddenEnd = end;
     marker.m_checkboxCharPos = range.m_checkboxCharPos;
+    marker.m_bulletDepth = range.m_bulletDepth;
     switch (range.m_kind) {
     case ConcealKind::QuotePrefix:
       width = c_liveQuoteIndent;
@@ -213,6 +217,25 @@ void prepareConcealment(const QTextBlock &p_block, const QVector<ConcealedRange>
         context.endLayout();
         const auto runs = line.glyphRuns(prefix.size(), label.size());
         if (!runs.isEmpty()) font.setFamily(runs.first().rawFont().familyName());
+      }
+      if (range.m_kind == ConcealKind::ReplaceText) {
+        bool hasEmoji = false;
+        for (const QChar ch : label) {
+          if (ch.isSurrogate() || ch.unicode() >= 0x2600) {
+            hasEmoji = true;
+            break;
+          }
+        }
+        if (hasEmoji) {
+          QStringList fams = font.families();
+          if (fams.isEmpty() && !font.family().isEmpty()) {
+            fams.append(font.family());
+          }
+          if (!fams.contains(QStringLiteral("Noto Color Emoji"))) {
+            fams.append(QStringLiteral("Noto Color Emoji"));
+            font.setFamilies(fams);
+          }
+        }
       }
       auto layout = QSharedPointer<QTextLayout>::create(label, font, p_device);
       QTextOption option;
@@ -440,7 +463,8 @@ bool TextDocumentLayout::setConcealedRanges(const QVector<ConcealSpec> &p_ranges
     }
     ConcealedRange range;
     if (!validateConcealedRange(spec.m_block, document(), spec.m_start, spec.m_end, spec.m_kind,
-                                spec.m_checkboxCharPos, spec.m_replacement, range)) {
+                                spec.m_checkboxCharPos, spec.m_replacement, range,
+                                spec.m_bulletDepth)) {
       if (spec.m_kind != ConcealKind::Ellipsis) {
         continue;
       }
@@ -841,58 +865,197 @@ void TextDocumentLayout::drawLivePreviewBlockDecor(QPainter *p_painter, const QT
   if (!m_livePreviewEnabled || p_info.m_liveCollapsed || p_info.m_livePreviewOnly) {
     return;
   }
-  const auto it = m_liveBlockDecors.constFind(p_block.blockNumber());
-  if (it == m_liveBlockDecors.cend()) {
+  const int bn = p_block.blockNumber();
+  const auto it = m_liveBlockDecors.constFind(bn);
+  const auto fmtIt = m_liveBlockFormats.constFind(bn);
+  if (it == m_liveBlockDecors.cend() && fmtIt == m_liveBlockFormats.cend()) {
     return;
   }
-  const auto &decor = it.value();
   const qreal pageW = document()->pageSize().width();
   const qreal contentRight =
       pageW > 0 ? pageW - m_margin : qMax(p_info.m_rect.width() - m_margin, m_margin + 200.0);
   const bool cursorOnBlock =
       m_concealCursor >= p_block.position() &&
       m_concealCursor < p_block.position() + p_block.length();
+  const bool dark = m_liveCodeBgColor.isValid() && m_liveCodeBgColor.lightness() < 128;
 
-  if (decor.m_codeBlock && m_liveCodeBgColor.isValid()) {
-    p_painter->save();
-    p_painter->setPen(Qt::NoPen);
-    p_painter->setBrush(m_liveCodeBgColor);
-    const QRectF bgRect(m_margin - 4.0, p_offset.y(), qMax<qreal>(0.0, contentRight - m_margin + 8.0),
-                        p_info.m_rect.height());
-    p_painter->drawRect(bgRect);
-    p_painter->restore();
-  }
+  if (it != m_liveBlockDecors.cend()) {
+    const auto &decor = it.value();
 
-  if (decor.m_quoteDepth > 0 && !cursorOnBlock && m_liveBorderColor.isValid()) {
-    p_painter->save();
-    p_painter->setPen(Qt::NoPen);
-    p_painter->setBrush(m_liveBorderColor);
-    for (int level = 0; level < decor.m_quoteDepth; ++level) {
-      const qreal barX = m_margin + level * c_liveQuoteIndent + 3.0;
-      p_painter->drawRoundedRect(QRectF(barX, p_offset.y(), 3.0, p_info.m_rect.height()), 1.5, 1.5);
+    if (decor.m_codeBlock && m_liveCodeBgColor.isValid()) {
+      p_painter->save();
+      p_painter->setPen(Qt::NoPen);
+      p_painter->setBrush(m_liveCodeBgColor);
+      const QRectF bgRect(m_margin - 4.0, p_offset.y(), qMax<qreal>(0.0, contentRight - m_margin + 8.0),
+                          p_info.m_rect.height());
+      p_painter->drawRect(bgRect);
+      p_painter->restore();
     }
-    p_painter->restore();
+
+    if (decor.m_quoteDepth > 0 && !cursorOnBlock) {
+      auto quoteDepthAt = [&](int otherBn) -> int {
+        const auto oIt = m_liveBlockDecors.constFind(otherBn);
+        if (oIt == m_liveBlockDecors.cend() || oIt->m_quoteDepth <= 0) {
+          return 0;
+        }
+        const auto oBlk = document()->findBlockByNumber(otherBn);
+        if (!oBlk.isValid() || !oBlk.isVisible()) {
+          return 0;
+        }
+        if (m_concealCursor >= oBlk.position() &&
+            m_concealCursor < oBlk.position() + oBlk.length()) {
+          return 0;
+        }
+        const auto oData = BlockLayoutData::get(oBlk);
+        if (oData->m_liveCollapsed || oData->m_livePreviewOnly) {
+          return 0;
+        }
+        return oIt->m_quoteDepth;
+      };
+      const int prevDepth = quoteDepthAt(bn - 1);
+      const int nextDepth = quoteDepthAt(bn + 1);
+      p_painter->save();
+      p_painter->setRenderHint(QPainter::Antialiasing, true);
+      for (int level = 1; level <= decor.m_quoteDepth; ++level) {
+        const bool prevSame = prevDepth >= level;
+        const bool nextSame = nextDepth >= level;
+        const qreal radius = level == 1 ? 6.0 : 5.0;
+        const qreal barW = level == 1 ? 4.0 : 3.0;
+        const qreal left = m_margin + (level - 1) * c_liveQuoteIndent;
+        const qreal right = qMax(left + 16.0, contentRight - (level > 1 ? 6.0 : 0.0));
+        const qreal sliceTop = p_offset.y();
+        const qreal sliceBottom = p_offset.y() + p_info.m_rect.height();
+        const QRectF clipSlice(left, sliceTop, right - left, sliceBottom - sliceTop);
+        const QRectF cardRect(left, sliceTop - (prevSame ? radius : 0.0), right - left,
+                              (sliceBottom - sliceTop) + (prevSame ? radius : 0.0) +
+                                  (nextSame ? radius : 0.0));
+        const QColor bgColor = level == 1 ? QColor(dark ? "#1d242e" : "#f8fafc")
+                                          : QColor(dark ? "#242d39" : "#f1f5f9");
+        const QColor barColor = level == 1 ? QColor(dark ? "#526073" : "#94a3b8")
+                                           : QColor(dark ? "#64748b" : "#94a3b8");
+        p_painter->save();
+        p_painter->setClipRect(clipSlice, Qt::IntersectClip);
+        QPainterPath path;
+        path.addRoundedRect(cardRect, radius, radius);
+        p_painter->fillPath(path, bgColor);
+        p_painter->setClipPath(path, Qt::IntersectClip);
+        p_painter->fillRect(QRectF(cardRect.left(), cardRect.top(), barW, cardRect.height()),
+                            barColor);
+        p_painter->restore();
+      }
+      p_painter->restore();
+    }
+
+    if (decor.m_hrule && !cursorOnBlock && m_liveBorderColor.isValid()) {
+      p_painter->save();
+      const qreal left = m_margin + decor.m_quoteDepth * c_liveQuoteIndent;
+      const qreal y = p_offset.y() + p_info.m_rect.height() / 2.0;
+      p_painter->fillRect(QRectF(left, y, qMax<qreal>(0.0, contentRight - left), 1.0),
+                          m_liveBorderColor);
+      p_painter->restore();
+    }
+
+    if (decor.m_headingUnderline && m_liveBorderColor.isValid()) {
+      p_painter->save();
+      const qreal left = m_margin + decor.m_quoteDepth * c_liveQuoteIndent;
+      const qreal y = p_offset.y() + p_info.m_rect.height() - 1.5;
+      p_painter->fillRect(QRectF(left, y, qMax<qreal>(0.0, contentRight - left), 1.0),
+                          m_liveBorderColor);
+      p_painter->restore();
+    }
   }
 
-  if (decor.m_hrule && !cursorOnBlock && m_liveBorderColor.isValid()) {
-    p_painter->save();
-    QPen pen(m_liveBorderColor, 1.5);
-    p_painter->setPen(pen);
-    const qreal left = m_margin + decor.m_quoteDepth * c_liveQuoteIndent;
-    const qreal y = p_offset.y() + p_info.m_rect.height() / 2.0;
-    p_painter->drawLine(QPointF(left, y), QPointF(qMax(left, contentRight), y));
-    p_painter->restore();
-  }
-
-  if (decor.m_headingUnderline && m_liveBorderColor.isValid()) {
-    p_painter->save();
-    QColor lineColor = m_liveBorderColor;
-    lineColor.setAlphaF(0.65);
-    p_painter->setPen(QPen(lineColor, 1.0));
-    const qreal left = m_margin + decor.m_quoteDepth * c_liveQuoteIndent;
-    const qreal y = p_offset.y() + p_info.m_rect.height() - 1.5;
-    p_painter->drawLine(QPointF(left, y), QPointF(qMax(left, contentRight), y));
-    p_painter->restore();
+  // Draw rounded inline pills (inline code, mark, kbd) matching ReadingView::paintDecorations.
+  if (!cursorOnBlock && fmtIt != m_liveBlockFormats.cend() && p_block.layout()) {
+    QTextLayout *tl = p_block.layout();
+    if (tl->lineCount() > 0 && tl->preeditAreaText().isEmpty()) {
+      const QColor codeBg(dark ? "#2b313a" : "#f1f5f9");
+      const QColor codeBorder(dark ? "#3f4854" : "#e2e8f0");
+      const QColor markBg(dark ? QColor(180, 130, 10, 120) : QColor(254, 240, 138, 200));
+      const QColor kbdBg(dark ? "#2d333b" : "#f6f8fa");
+      const QColor kbdBorder(dark ? "#545d68" : "#d0d7de");
+      const QString text = p_block.text();
+      p_painter->save();
+      p_painter->setRenderHint(QPainter::Antialiasing, true);
+      for (const auto &spec : fmtIt.value()) {
+        if (spec.m_kind != md::LivePreviewFormatKind::InlineCode &&
+            spec.m_kind != md::LivePreviewFormatKind::Mark &&
+            spec.m_kind != md::LivePreviewFormatKind::Kbd) {
+          continue;
+        }
+        const int start = qBound(0, spec.m_start, text.size());
+        const int end = qBound(start, spec.m_end, text.size());
+        if (end <= start) {
+          continue;
+        }
+        const auto firstLine = tl->lineForTextPosition(start);
+        const auto lastLine = tl->lineForTextPosition(end - 1);
+        if (!firstLine.isValid() || !lastLine.isValid()) {
+          continue;
+        }
+        for (int li = firstLine.lineNumber(); li <= lastLine.lineNumber(); ++li) {
+          const auto line = tl->lineAt(li);
+          const int from = qMax(start, line.textStart());
+          int to = qMin(end, line.textStart() + line.textLength());
+          while (to > from && text.at(to - 1).isSpace()) {
+            --to;
+          }
+          if (to <= from) {
+            continue;
+          }
+          const qreal x1 = line.cursorToX(from);
+          const qreal x2 = line.cursorToX(to);
+          if (x2 <= x1) {
+            continue;
+          }
+          qreal glyphAscent = line.ascent();
+          qreal glyphDescent = line.descent();
+          const auto runs = line.glyphRuns(from, to - from);
+          if (!runs.isEmpty()) {
+            const auto face = runs.first().rawFont();
+            glyphAscent = face.ascent();
+            glyphDescent = face.descent();
+          }
+          const qreal baseline = p_offset.y() + line.y() + line.ascent();
+          if (spec.m_kind == md::LivePreviewFormatKind::Mark) {
+            const qreal left = p_offset.x() + x1 - (from == start ? 2.0 : 0.0);
+            const qreal right = p_offset.x() + x2 + (to == end ? 2.0 : 0.0);
+            const QRectF rect(QPointF(left, baseline - glyphAscent - 1.0),
+                              QPointF(right, baseline + glyphDescent + 1.0));
+            QPainterPath path;
+            path.addRoundedRect(rect, 3.5, 3.5);
+            p_painter->fillPath(path, markBg);
+          } else if (spec.m_kind == md::LivePreviewFormatKind::Kbd) {
+            const qreal left = p_offset.x() + x1 - (from == start ? 3.5 : 0.0);
+            const qreal right = p_offset.x() + x2 + (to == end ? 3.5 : 0.0);
+            const QRectF rect(QPointF(left, baseline - glyphAscent - 2.0),
+                              QPointF(right, baseline + glyphDescent + 2.0));
+            p_painter->setBrush(kbdBg);
+            p_painter->setPen(QPen(kbdBorder, 1.0));
+            p_painter->drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), 4.0, 4.0);
+            p_painter->setPen(QPen(kbdBorder.darker(dark ? 130 : 115), 1.0));
+            p_painter->drawLine(QPointF(rect.left() + 3.0, rect.bottom() - 0.5),
+                                QPointF(rect.right() - 3.0, rect.bottom() - 0.5));
+          } else {
+            const qreal left = p_offset.x() + x1 - (from == start ? 2.5 : 0.0);
+            const qreal right = p_offset.x() + x2 + (to == end ? 2.5 : 0.0);
+            const QRectF rect(QPointF(left, baseline - glyphAscent - 1.5),
+                              QPointF(right, baseline + glyphDescent + 1.5));
+            QPainterPath path;
+            path.addRoundedRect(
+                rect.adjusted(from == start ? 0.5 : -4.0, 0.5, to == end ? -0.5 : 4.0, -0.5), 4.0,
+                4.0);
+            p_painter->save();
+            p_painter->setClipRect(rect, Qt::IntersectClip);
+            p_painter->setBrush(codeBg);
+            p_painter->setPen(QPen(codeBorder, 0.9));
+            p_painter->drawPath(path);
+            p_painter->restore();
+          }
+        }
+      }
+      p_painter->restore();
+    }
   }
 }
 
@@ -900,6 +1063,38 @@ void TextDocumentLayout::drawConcealMarker(QPainter *p_painter, const ConcealPai
                                            const QPointF &p_offset,
                                            const QVector<QTextLayout::FormatRange> &p_selections,
                                            const QRectF &p_clip) const {
+  if (p_marker.m_kind == ConcealKind::Bullet) {
+    const QRectF cell = p_marker.m_rect.translated(p_offset);
+    const bool dark = m_liveCodeBgColor.isValid() && m_liveCodeBgColor.lightness() < 128;
+    const QColor markerColor(dark ? "#8b98a9" : "#64748b");
+    const QFont defFont = document()->defaultFont();
+    const qreal fontPx = defFont.pixelSize() > 0
+        ? static_cast<qreal>(defFont.pixelSize())
+        : (defFont.pointSizeF() > 0 ? defFont.pointSizeF() * 96.0 / 72.0 : 16.0);
+    const qreal radius = qMax(2.0, fontPx * 2.8 / 16.0);
+    const QPointF center(cell.center().x(), cell.center().y() + 0.5);
+    p_painter->save();
+    p_painter->setRenderHint(QPainter::Antialiasing, true);
+    if (p_marker.m_bulletDepth <= 1) {
+      p_painter->setBrush(markerColor);
+      p_painter->setPen(Qt::NoPen);
+      p_painter->drawEllipse(center, radius, radius);
+    } else if (p_marker.m_bulletDepth == 2) {
+      p_painter->setBrush(Qt::NoBrush);
+      p_painter->setPen(QPen(markerColor, 1.2));
+      p_painter->drawEllipse(center, radius, radius);
+    } else {
+      p_painter->setBrush(markerColor);
+      p_painter->setPen(Qt::NoPen);
+      p_painter->drawRoundedRect(
+          QRectF(center.x() - radius * 0.85, center.y() - radius * 0.85, radius * 1.7,
+                 radius * 1.7),
+          1.2, 1.2);
+    }
+    p_painter->restore();
+    return;
+  }
+
   if (p_marker.m_kind == ConcealKind::TaskUnchecked ||
       p_marker.m_kind == ConcealKind::TaskChecked) {
     const QRectF cell = p_marker.m_rect.translated(p_offset);
@@ -2351,6 +2546,12 @@ qreal TextDocumentLayout::layoutLines(const QTextBlock &p_block, QTextLayout *p_
   if (m_livePreviewEnabled && !cursorOnBlock && p_tl->preeditAreaText().isEmpty()) {
     const auto fmtIt = m_liveBlockFormats.constFind(p_block.blockNumber());
     if (fmtIt != m_liveBlockFormats.cend()) {
+      const bool dark = m_liveCodeBgColor.isValid() && m_liveCodeBgColor.lightness() < 128;
+      const QColor linkColor(dark ? "#8cb4ff" : "#3567c7");
+      const QFont defFont = document()->defaultFont();
+      const qreal basePx = defFont.pixelSize() > 0
+          ? static_cast<qreal>(defFont.pixelSize())
+          : (defFont.pointSizeF() > 0 ? defFont.pointSizeF() * 96.0 / 72.0 : 16.0);
       extraFormats.reserve(fmtIt->size());
       for (const auto &spec : fmtIt.value()) {
         if (spec.m_start < 0 || spec.m_end <= spec.m_start || spec.m_end > p_block.length() - 1) {
@@ -2367,13 +2568,36 @@ qreal TextDocumentLayout::layoutLines(const QTextBlock &p_block, QTextLayout *p_
           fr.format.setVerticalAlignment(QTextCharFormat::AlignSubScript);
           break;
         case md::LivePreviewFormatKind::Kbd:
-          fr.format.setBackground(m_liveCodeBgColor);
-          fr.format.setFontStyleHint(QFont::Monospace);
-          fr.format.setFontFixedPitch(true);
+          fr.format.setFontFamilies({QStringLiteral("Liberation Mono"), QStringLiteral("monospace")});
+          fr.format.setProperty(QTextFormat::FontPixelSize, qMax(11, qRound(basePx * 0.85)));
+          fr.format.setForeground(QColor(dark ? "#e6edf3" : "#24292f"));
+          fr.format.setBackground(Qt::NoBrush);
           break;
         case md::LivePreviewFormatKind::BareLink:
-          fr.format.setForeground(m_liveAccentColor);
+          fr.format.setForeground(linkColor);
           fr.format.setFontUnderline(true);
+          break;
+        case md::LivePreviewFormatKind::InlineCode:
+          fr.format.setBackground(Qt::NoBrush);
+          break;
+        case md::LivePreviewFormatKind::Mark:
+          fr.format.setBackground(Qt::NoBrush);
+          break;
+        case md::LivePreviewFormatKind::FootnoteRef:
+          fr.format.setVerticalAlignment(QTextCharFormat::AlignSuperScript);
+          fr.format.setForeground(linkColor);
+          break;
+        case md::LivePreviewFormatKind::Bold:
+          fr.format.setFontWeight(QFont::Bold);
+          break;
+        case md::LivePreviewFormatKind::Italic:
+          fr.format.setFontItalic(true);
+          break;
+        case md::LivePreviewFormatKind::Underline:
+          fr.format.setFontUnderline(true);
+          break;
+        case md::LivePreviewFormatKind::Strike:
+          fr.format.setFontStrikeOut(true);
           break;
         }
         extraFormats.append(fr);

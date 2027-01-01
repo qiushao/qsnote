@@ -134,9 +134,11 @@ QSharedPointer<vte::MarkdownEditorConfig> editorConfig(bool livePreview = false)
     text->m_syntaxTheme = Theme::isDark() ? QStringLiteral("Breeze Dark") : QStringLiteral("Default");
     text->m_highlightWhitespace = livePreview ? false : settings.value("whitespace", false).toBool();
     text->m_lineSpacing = settings.value("lineSpacing", 1.0).toDouble();
-    if (livePreview && text->m_lineSpacing < 1.35) text->m_lineSpacing = 1.45;
+    if (livePreview && text->m_lineSpacing < 1.2) text->m_lineSpacing = 1.25;
     text->m_maxContentWidth = settings.value("contentWidth", 0).toInt();
-    if (livePreview && text->m_maxContentWidth == 0) text->m_maxContentWidth = 860;
+    if (livePreview && text->m_maxContentWidth == 0) {
+        text->m_maxContentWidth = QSettings().value("reader/contentWidth", 0).toInt();
+    }
     // 从主题文件新建，库内的默认主题实例是共享的，直接改会互相影响。
     text->m_theme = vte::Theme::createThemeFromFile(QStringLiteral(":/vtextedit/editor/data/themes/default.theme"));
     auto config = QSharedPointer<vte::MarkdownEditorConfig>::create(text);
@@ -152,36 +154,43 @@ QSharedPointer<vte::MarkdownEditorConfig> editorConfig(bool livePreview = false)
     text->m_theme->editorStyle(vte::Theme::ContentMargin).m_backgroundColor = font.m_backgroundColor;
     text->m_theme->editorStyle(vte::Theme::IndicatorsBorder).m_backgroundColor = font.m_backgroundColor;
     if (livePreview) {
+        const bool dark = Theme::isDark();
         auto &styles = *text->m_theme->markdownSyntaxStyles();
         const int baseSize = font.m_fontPointSize;
-        const int headingDeltas[] = {8, 6, 4, 2, 1, 0};
+        // Match ReadingView::headingScale: H1/H2 1.5x, H3 1.17x, H4 1.0x, H5 0.83x, H6 0.67x.
+        const double headingScales[] = {1.5, 1.5, 1.17, 1.0, 0.83, 0.67};
         const vte::Theme::MarkdownSyntaxStyle headingStyles[] = {
                 vte::Theme::H1, vte::Theme::H2, vte::Theme::H3,
                 vte::Theme::H4, vte::Theme::H5, vte::Theme::H6};
         for (int i = 0; i < 6; ++i) {
             auto &h = styles[headingStyles[i]];
-            h.m_fontPointSize = baseSize + headingDeltas[i];
-            h.m_textColor = Theme::color("textStrong").rgb();
+            h.m_fontPointSize = qMax(8, qRound(baseSize * headingScales[i]));
+            h.m_textColor = Theme::color("text").rgb();
             h.m_bold = true;
             h.m_hasBold = true;
         }
-        styles[vte::Theme::LINK].m_textColor = Theme::color("accent").rgb();
-        styles[vte::Theme::LINK].m_underline = true;
-        styles[vte::Theme::LINK].m_hasUnderline = true;
-        styles[vte::Theme::AUTO_LINK_URL].m_textColor = Theme::color("accent").rgb();
-        styles[vte::Theme::AUTO_LINK_URL].m_underline = true;
-        styles[vte::Theme::AUTO_LINK_URL].m_hasUnderline = true;
-        styles[vte::Theme::AUTO_LINK_EMAIL].m_textColor = Theme::color("accent").rgb();
-        styles[vte::Theme::AUTO_LINK_EMAIL].m_underline = true;
-        styles[vte::Theme::AUTO_LINK_EMAIL].m_hasUnderline = true;
-        styles[vte::Theme::CODE].m_backgroundColor = Theme::isDark() ? qRgb(0x28, 0x2c, 0x34) : qRgb(0xfc, 0xfa, 0xf2);
-        styles[vte::Theme::CODE].m_textColor = Theme::isDark() ? qRgb(0xd0, 0x5a, 0x6e) : qRgb(0xcb, 0x1b, 0x45);
-        styles[vte::Theme::BLOCKQUOTE].m_textColor = Theme::color("textSecondary").rgb();
-        styles[vte::Theme::STRIKE].m_textColor = Theme::color("textSecondary").rgb();
+        const QRgb linkColor = dark ? qRgb(0x8c, 0xb4, 0xff) : qRgb(0x35, 0x67, 0xc7);
+        for (const auto style: {vte::Theme::LINK, vte::Theme::AUTO_LINK_URL, vte::Theme::AUTO_LINK_EMAIL}) {
+            styles[style].m_textColor = linkColor;
+            styles[style].m_underline = true;
+            styles[style].m_hasUnderline = true;
+        }
+        styles[vte::Theme::CODE].m_fontFamily = QStringLiteral("Liberation Mono");
+        styles[vte::Theme::CODE].m_fontFamilies = {QStringLiteral("Liberation Mono"),
+                                                   QStringLiteral("Noto Sans CJK SC"),
+                                                   QStringLiteral("monospace")};
+        styles[vte::Theme::CODE].m_backgroundColor = dark ? qRgb(0x2b, 0x31, 0x3a) : qRgb(0xf1, 0xf5, 0xf9);
+        styles[vte::Theme::CODE].m_textColor = dark ? qRgb(0xf4, 0x72, 0xb6) : qRgb(0xbe, 0x12, 0x3c);
+        styles[vte::Theme::MARK].m_textColor = 0x0;
+        styles[vte::Theme::MARK].m_backgroundColor = dark ? qRgb(0x57, 0x44, 0x18) : qRgb(0xfe, 0xf2, 0xa0);
+        styles[vte::Theme::BLOCKQUOTE].m_textColor = dark ? qRgb(0xaa, 0xb6, 0xc4) : qRgb(0x64, 0x74, 0x8b);
+        styles[vte::Theme::STRIKE].m_textColor = 0x0;
         styles[vte::Theme::HRULE].m_backgroundColor = 0x0;
-        styles[vte::Theme::HRULE].m_textColor = Theme::color("textSecondary").rgb();
-        styles[vte::Theme::LIST_BULLET].m_textColor = Theme::color("textSecondary").rgb();
-        styles[vte::Theme::LIST_ENUMERATOR].m_textColor = Theme::color("textSecondary").rgb();
+        styles[vte::Theme::HRULE].m_textColor = dark ? qRgb(0x48, 0x54, 0x63) : qRgb(0xe3, 0xe5, 0xe8);
+        styles[vte::Theme::LIST_BULLET].m_textColor = dark ? qRgb(0x8b, 0x98, 0xa9) : qRgb(0x64, 0x74, 0x8b);
+        styles[vte::Theme::LIST_BULLET].m_bold = false;
+        styles[vte::Theme::LIST_BULLET].m_hasBold = false;
+        styles[vte::Theme::LIST_ENUMERATOR].m_textColor = Theme::color("text").rgb();
     }
     config->m_webCodeBlockHighlighterEnabled = false;
     config->m_inplacePreviewSources |= vte::MarkdownEditorConfig::Table;
@@ -430,8 +439,28 @@ void MarkdownEditor::reloadSettings() {
     VMarkdownEditor::zoom(0);
     config_ = editorConfig(livePreviewMode_);
     setConfig(config_, livePreviewMode_);
+    const bool dark = Theme::isDark();
+    auto *textEdit = getTextEdit();
+    QPalette pal = textEdit->palette();
+    pal.setColor(QPalette::Window, Theme::color("window"));
+    pal.setColor(QPalette::Base, Theme::color("window"));
+    pal.setColor(QPalette::WindowText, Theme::color("text"));
+    pal.setColor(QPalette::Text, Theme::color("text"));
+    pal.setColor(QPalette::Highlight, Theme::color("accent"));
+    textEdit->setPalette(pal);
+    if (textEdit->viewport()) textEdit->viewport()->setPalette(pal);
+    // Ensure color emoji fallback matching ReadingView.
+    auto baseFont = textEdit->font();
+    auto families = baseFont.families();
+    if (!families.contains(QStringLiteral("Noto Color Emoji"))) {
+        families.append(QStringLiteral("Noto Color Emoji"));
+        baseFont.setFamilies(families);
+        textEdit->setFont(baseFont);
+        textEdit->document()->setDefaultFont(baseFont);
+    }
     setLivePreviewColors(Theme::color("accent"), Theme::color("textSecondary"),
-                         Theme::color("hoverSoft"), Theme::color("border"));
+                         QColor(dark ? "#21262d" : "#f8fafc"),
+                         QColor(dark ? "#485463" : "#e3e5e8"));
     QSettings settings;
     setInplacePreviewEnabled(livePreviewMode_ || (!splitMode_ && settings.value("editor/inplacePreview", true).toBool()));
     setSpellCheckLanguage(settings.value("editor/spellLanguage", "en_US").toString());

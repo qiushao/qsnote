@@ -1,15 +1,20 @@
 #include "ui/MarkdownEditor.h"
 #include "ui/ReadingView.h"
+#include "ui/Theme.h"
 #include "core/EbookExporter.h"
 #include <QAbstractTextDocumentLayout>
 #include <QClipboard>
+#include <QPainter>
 #include <QPixmap>
 #include <QScrollBar>
+#include <QSettings>
 #include <QTextDocumentFragment>
 #include <QTextTable>
 #include <QTextTableCell>
 #include <QtTest>
 #include <vtextedit/markdownhighlighter.h>
+#include <vtextedit/previewdata.h>
+#include <vtextedit/textblockdata.h>
 #include <vtextedit/vtextedit.h>
 
 namespace {
@@ -645,6 +650,135 @@ private slots:
         QVERIFY2(tbl2Top >= ruleBottom,
                  qPrintable(QString("table 2 top %1 overlaps rule bottom %2").arg(tbl2Top).arg(ruleBottom)));
         QVERIFY(!view.grab().isNull());
+    }
+
+    static void liveVsPreviewParity() {
+        const QString md =
+            "---\n"
+            "title: 一致性对比测试\n"
+            "author: QSNote\n"
+            "---\n\n"
+            "[[toc]]\n\n"
+            "# 一级标题 H1\n\n"
+            "## 二级标题 H2\n\n"
+            "### 三级标题 H3\n\n"
+            "#### 四级标题 H4\n\n"
+            "##### 五级标题 H5\n\n"
+            "###### 六级标题 H6\n\n"
+            "正文包含 **加粗**、*斜体*、~~删除线~~、==高亮文本==、`inline_code()`、<kbd>Ctrl</kbd>+<kbd>S</kbd>、"
+            "[链接](https://example.com)、https://bare.example.org、x^2^、H~2~O、<u>下划线</u>、"
+            "<font color=\"#e11d48\">红字</font>、脚注[^1]、实体 &amp;、Emoji :rocket: 以及行内公式 $E = mc^2$。\n\n"
+            "> 一级引用段落，展示柔和圆角底板与左侧强调条。\n"
+            "> > 二级嵌套引用段落，展示更深一层的卡片背景。\n\n"
+            "- 一级无序项\n"
+            "  - 二级无序项\n"
+            "    - 三级无序项\n"
+            "1. 有序列表第一项\n"
+            "2. 有序列表第二项\n"
+            "- [ ] 未完成任务\n"
+            "- [x] 已完成任务\n\n"
+            "---\n\n"
+            "```cpp\n"
+            "// 带语言围栏代码块与长行换行测试\n"
+            "int computeSum(int a, int b) {\n"
+            "    return a + b; // 这是一段较长的注释用于验证代码块在窗口内自动换行而不被截断\n"
+            "}\n"
+            "```\n\n"
+            "```\n"
+            "无语言围栏代码块 plain text\n"
+            "```\n\n"
+            "| 序号 | 名称 | 说明与样式 |\n"
+            "| :---: | :--- | :--- |\n"
+            "| 1 | 斑马纹行1 | 包含 `code` 与 **加粗** |\n"
+            "| 2 | 斑马纹行2 | 普通单元格文本 |\n"
+            "| 3 | 斑马纹行3 | 带 [链接](https://example.com) |\n\n"
+            "> [!NOTE]\n"
+            "> GitHub 风格提示框，包含 `inlineCode`、**强调** 与较长文本自动换行验证，确保即写即看模式能够完整渲染而不是放弃回退。\n\n"
+            "::: alert-warning\n"
+            "第一段警告内容，包含 `warning` 代码。\n\n"
+            "第二段警告内容，验证多段落提示框。\n"
+            ":::\n\n"
+            "::: steps\n"
+            "1. **★准备环境**\n\n"
+            "   安装 Qt 6 与 CMake，确保 `cmake --build` 可以正常运行并自动换行显示完整说明。\n\n"
+            "2. **构建验证**\n\n"
+            "   执行 `test_livepreview` 检查显示一致性。\n"
+            ":::\n\n"
+            "$$\n"
+            "\\int_0^1 x^2 \\, dx = \\frac{1}{3}\n"
+            "$$\n\n"
+            "```mermaid\n"
+            "flowchart LR\n"
+            "    A[预览模式] --> B[即写即看]\n"
+            "    B --> C[视觉一致]\n"
+            "```\n\n"
+            "[^1]: 脚注说明内容。\n";
+
+        const QString dumpDir = qEnvironmentVariable("QSNOTE_DUMP_PARITY_DIR");
+        const QString prevMode = QSettings().value("Appearance/mode", "system").toString();
+        const auto restoreMode = qScopeGuard([prevMode] {
+            QSettings().setValue("Appearance/mode", prevMode);
+            QSettings().sync();
+        });
+
+        for (const QString &mode : {QStringLiteral("light"), QStringLiteral("dark")}) {
+            QSettings().setValue("Appearance/mode", mode);
+            QSettings().sync();
+
+            ReadingView preview;
+            preview.resize(620, 2600);
+            preview.show();
+            preview.setSource(md, QDir::currentPath(), true, 1);
+            QTRY_VERIFY_WITH_TIMEOUT(preview.diagramDrawCount() >= 1, 5000);
+            QCoreApplication::processEvents();
+
+            MarkdownEditor editor;
+            editor.resize(620, 2600);
+            editor.setViewModes(false, true);
+            editor.setRenderingActive(true);
+            editor.show();
+            editor.setText(md);
+            // Move cursor to the very end so all blocks above render in live preview state,
+            // then scroll back to top so the full document is visible from line 0.
+            auto *edit = editor.getTextEdit();
+            QTextCursor endCur(editor.document());
+            endCur.movePosition(QTextCursor::End);
+            edit->setTextCursor(endCur);
+            QTest::qWait(800);
+            edit->verticalScrollBar()->setValue(0);
+            QCoreApplication::processEvents();
+
+            // Verify key cards rendered in live preview (metadata, toc, code, alerts, steps, math, mermaid).
+            const int totalPreviewImages = [&] {
+                int count = 0;
+                for (auto b = editor.document()->begin(); b.isValid(); b = b.next()) {
+                    const auto *data = vte::TextBlockData::get(b);
+                    if (data && data->getBlockPreviewData() && !data->getBlockPreviewData()->getPreviewData().isEmpty()) ++count;
+                }
+                return count;
+            }();
+            qInfo() << mode << "live preview rendered blocks:" << totalPreviewImages;
+            QVERIFY2(totalPreviewImages >= 7,
+                     qPrintable(QString("Expected >= 7 previewed blocks in %1 mode, got %2").arg(mode).arg(totalPreviewImages)));
+
+            if (!dumpDir.isEmpty()) {
+                QDir().mkpath(dumpDir);
+                const QPixmap pShot = preview.grab();
+                const QPixmap lShot = editor.grab();
+                const int w = pShot.width() + lShot.width() + 20;
+                const int h = qMax(pShot.height(), lShot.height()) + 32;
+                QPixmap combined(w, h);
+                combined.fill(mode == "dark" ? QColor("#0d1117") : QColor("#e5e7eb"));
+                QPainter p(&combined);
+                p.setPen(mode == "dark" ? Qt::white : Qt::black);
+                p.drawText(QRect(0, 0, pShot.width(), 28), Qt::AlignCenter, QStringLiteral("Preview (ReadingView) - ") + mode);
+                p.drawText(QRect(pShot.width() + 20, 0, lShot.width(), 28), Qt::AlignCenter, QStringLiteral("Live Preview (MarkdownEditor) - ") + mode);
+                p.drawPixmap(0, 30, pShot);
+                p.drawPixmap(pShot.width() + 20, 30, lShot);
+                p.end();
+                combined.save(QDir(dumpDir).filePath(QStringLiteral("parity_%1.png").arg(mode)));
+            }
+        }
     }
 
 private:
