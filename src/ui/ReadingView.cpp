@@ -1479,6 +1479,7 @@ constexpr qreal kTableCellPadY = 6.0;
 
 static void collapseEmptyAnchorBlock(QTextCursor &cursor) {
     QTextBlockFormat emptyFmt;
+    emptyFmt.setProperty(TableAnchor, true);
     emptyFmt.setTopMargin(0);
     emptyFmt.setBottomMargin(0);
     emptyFmt.setLineHeight(0.01, QTextBlockFormat::FixedHeight);
@@ -1766,7 +1767,6 @@ struct ArticleRenderState {
     bool previousHeading = false;
     bool singleBreak = false;
     bool firstBlock = true;
-    bool reuseCurrentBlock = false;
     int previousList = -1;
     QString printPrefix;
     QString printError;
@@ -1827,8 +1827,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
     const auto &article = state.article;
     const int topStartLine = lineOfOffset(state.lineStarts, article.nodes.at(nodeStart).start);
     const bool wasFirst = state.firstBlock;
-    const bool reused = state.reuseCurrentBlock;
-    const int startDocBlock = (wasFirst || reused) ? cursor.blockNumber() : cursor.blockNumber() + 1;
+    const int startDocBlock = wasFirst ? 0 : cursor.blockNumber() + 1;
 
     ReadingView::TopBlock info;
     info.fingerprint = fingerprint;
@@ -1853,7 +1852,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
         if (!activeTable) return;
         cursor = activeTable->lastCursorPosition();
         cursor.movePosition(QTextCursor::NextBlock);
-        state.reuseCurrentBlock = true;
+        collapseEmptyAnchorBlock(cursor);
         activeTable = nullptr;
         activeTableRow = -1;
         activeTableCol = -1;
@@ -1916,11 +1915,6 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                         state.frame.setTopMargin(16);
                         state.view.document()->rootFrame()->setFrameFormat(state.frame);
                         cursor.setBlockFormat(block);
-                    } else if (state.reuseCurrentBlock) {
-                        state.reuseCurrentBlock = false;
-                        block.setTopMargin(state.font.pixelSize());
-                        cursor.setBlockFormat(block);
-                        cursor.setBlockCharFormat(format);
                     } else {
                         block.setTopMargin(state.font.pixelSize());
                         cursor.insertBlock(block, format);
@@ -1947,10 +1941,6 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 state.frame.setTopMargin(16);
                 state.view.document()->rootFrame()->setFrameFormat(state.frame);
                 cursor.setBlockFormat(toggleBlock);
-            } else if (state.reuseCurrentBlock) {
-                state.reuseCurrentBlock = false;
-                cursor.setBlockFormat(toggleBlock);
-                cursor.setBlockCharFormat(toggleFmt);
             } else {
                 cursor.insertBlock(toggleBlock, toggleFmt);
             }
@@ -2046,11 +2036,6 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 state.frame.setTopMargin(16 + gap);
                 state.view.document()->rootFrame()->setFrameFormat(state.frame);
                 cursor.setBlockFormat(block);
-            } else if (state.reuseCurrentBlock) {
-                state.reuseCurrentBlock = false;
-                block.setTopMargin(state.previousHeading ? (gap + .25 * state.font.pixelSize() * 1.5 + 1) : gap);
-                cursor.setBlockFormat(block);
-                cursor.setBlockCharFormat(format);
             } else {
                 if (state.previousHeading) block.setTopMargin(gap + .25 * state.font.pixelSize() * 1.5 + 1);
                 else block.setTopMargin(gap);
@@ -2454,12 +2439,15 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                     collapseEmptyAnchorBlock(cursor);
                     recordFirstPos();
                     tableTopMargin = gap;
-                } else if (state.reuseCurrentBlock) {
-                    state.reuseCurrentBlock = false;
-                    collapseEmptyAnchorBlock(cursor);
-                    recordFirstPos();
-                    tableTopMargin = qMax(0.0, gap - state.previousMargin);
                 } else {
+                    // Qt collapses an empty block immediately preceding a QTextTable to zero height;
+                    // insert a dedicated anchor block when the preceding block is an empty visual block
+                    // (diagram, figure image, display math, thematic break, or prior table anchor).
+                    if (cursor.block().length() <= 1) {
+                        cursor.insertBlock();
+                        collapseEmptyAnchorBlock(cursor);
+                        recordFirstPos();
+                    }
                     tableTopMargin = state.previousHeading ? (gap + .25 * state.font.pixelSize() * 1.5 + 1) : gap;
                 }
                 QTextTableFormat tableFmt;
@@ -2468,7 +2456,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 tableFmt.setCellSpacing(0);
                 tableFmt.setCellPadding(0);
                 tableFmt.setTopMargin(tableTopMargin);
-                tableFmt.setBottomMargin(size);
+                tableFmt.setBottomMargin(0);
                 tableFmt.setLeftMargin(baseLeft);
                 tableFmt.setRightMargin(baseRight);
                 auto *qtTable = cursor.insertTable(numRows, numCols, tableFmt);
@@ -2503,11 +2491,6 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
                 state.frame.setTopMargin(16 + gap + prePadding);
                 state.view.document()->rootFrame()->setFrameFormat(state.frame);
                 cursor.setBlockFormat(block);
-            } else if (state.reuseCurrentBlock) {
-                state.reuseCurrentBlock = false;
-                block.setTopMargin(qMax(0.0, gap - state.previousMargin) + prePadding);
-                cursor.setBlockFormat(block);
-                cursor.setBlockCharFormat(format);
             } else {
                 if (state.previousHeading) {
                     block.setTopMargin(gap + .25 * state.font.pixelSize() * 1.5 + 1 + prePadding);
@@ -3030,8 +3013,7 @@ static ReadingView::TopBlock renderTopSubtree(ArticleRenderState &state, QTextCu
     }
     finishActiveTable();
     for (const auto &entry : tables) layoutTable(entry.table, entry.available);
-    if (baseCharPos < 0) info.blockCount = 0;
-    else info.blockCount = state.reuseCurrentBlock ? (cursor.blockNumber() - startDocBlock) : (cursor.blockNumber() - startDocBlock + 1);
+    info.blockCount = (baseCharPos < 0) ? 0 : (cursor.blockNumber() - startDocBlock + 1);
     info.endMargin = state.previousMargin;
     info.endHeading = state.previousHeading;
     info.endSingleBreak = state.singleBreak;
@@ -3256,7 +3238,7 @@ bool ReadingView::tryIncrementalPatch(const ParsedArticle &article, const Render
                              font, style.lineHeight, folding_, frontMatterExpanded_, plantUml_, graphviz_, pyplotResults_,
                              pendingPlantUmlKeys_, pendingGraphvizKeys_, pendingPyplotIndices_,
                              diagramCache_, lastDiagramBySource_, syntaxCache_, inlineMathCache_, nullptr, imageCache, diagrams_, prevInteractive, interactivePlots_, diagramDrawCount_,
-                             document()->rootFrame()->frameFormat(), prevTop.endMargin, prevTop.endHeading, prevTop.endSingleBreak, prefix == 0, false, prevTop.endList};
+                             document()->rootFrame()->frameFormat(), prevTop.endMargin, prevTop.endHeading, prevTop.endSingleBreak, prefix == 0, prevTop.endList};
 
     QList<TopBlock> replacement;
     replacement.reserve(newEnd - prefix);
@@ -3470,7 +3452,7 @@ void ReadingView::reflow() {
                                  font, spacing, folding_, frontMatterExpanded_, plantUml_, graphviz_, pyplotResults_,
                                  pendingPlantUmlKeys_, pendingGraphvizKeys_, pendingPyplotIndices_,
                                  diagramCache_, lastDiagramBySource_, syntaxCache_, inlineMathCache_, printPrefix_.isEmpty() ? &asyncJobs : nullptr, imageCache, diagrams_, prevInteractive, interactivePlots_, diagramDrawCount_,
-                                 frame, 0, false, false, true, false, -1, printPrefix_};
+                                 frame, 0, false, false, true, -1, printPrefix_};
 
         QList<Decoration> footnoteDecorations;
         if (!article.nodes.isEmpty()) {
@@ -3496,13 +3478,7 @@ void ReadingView::reflow() {
                 sepBlock.setProperty(RuleLine, true);
                 sepBlock.setTopMargin(24.0);
                 sepBlock.setLineHeight(font.pixelSize() * spacing, QTextBlockFormat::FixedHeight);
-                if (state.reuseCurrentBlock) {
-                    state.reuseCurrentBlock = false;
-                    cursor.setBlockFormat(sepBlock);
-                    cursor.setBlockCharFormat(QTextCharFormat());
-                } else {
-                    cursor.insertBlock(sepBlock, QTextCharFormat());
-                }
+                cursor.insertBlock(sepBlock, QTextCharFormat());
 
                 for (int f = 0; f < article.footnotes.size(); ++f) {
                     const int targetIdx = article.footnotes.at(f);
@@ -3530,10 +3506,6 @@ void ReadingView::reflow() {
                     cursor.insertText(QStringLiteral(" "), baseFmt);
                     cursor.insertText(QStringLiteral("\u21A9\uFE0E"), backFmt);
                 }
-            }
-            if (state.reuseCurrentBlock) {
-                state.reuseCurrentBlock = false;
-                collapseEmptyAnchorBlock(cursor);
             }
         }
 
@@ -4080,11 +4052,12 @@ QVariantMap ReadingView::findText() {
     QString text;
     searchStarts_.clear();
     for (auto block = document()->begin(); block.isValid(); block = block.next()) {
-        if (block.blockNumber()) {
-            const auto bStyle = block.blockFormat();
+        const auto bStyle = block.blockFormat();
+        if (block.blockNumber() && !bStyle.boolProperty(TableAnchor)) {
             text += (bStyle.hasProperty(TableColIndex) && bStyle.intProperty(TableColIndex) > 0) ? '\t' : '\n';
         }
         searchStarts_.append(int(text.size()));
+        if (bStyle.boolProperty(TableAnchor)) continue;
         const auto map = maps_.constFind(block.blockFormat().stringProperty(DiagramId));
         if (map != maps_.cend()) text += map->map.visibleText();
         else if (block.blockFormat().hasProperty(MermaidSource)) {

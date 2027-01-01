@@ -544,6 +544,109 @@ private slots:
         QVERIFY(QFileInfo(pdfPath).size() > 1000);
     }
 
+    static void previewDiagramBeforeTable() {
+        ReadingView view;
+        view.resize(1100, 900);
+        view.show();
+        QCoreApplication::processEvents();
+
+        const QString md =
+            "### 5.3 建议的职责边界\n\n"
+            "当前 Lua 和 MCP 直接依赖 `MainWindow`，建议逐步形成下图所示的依赖关系。\n\n"
+            "```mermaid\n"
+            "flowchart TB\n"
+            "    UI[主窗口与工作区] --> Sessions[会话管理]\n"
+            "    Lua[Lua] --> Sessions\n"
+            "    MCP[MCP] --> Sessions\n"
+            "    Sessions --> Control[终端操作与状态]\n"
+            "    Control --> Local[本地 PTY]\n"
+            "    Control --> SSH[SSH 会话与通道]\n"
+            "    Control --> Serial[串口]\n"
+            "    Control --> Transfer[传输协调]\n"
+            "    Transfer --> Codec[协议与编解码]\n"
+            "```\n\n"
+            "| 组件 | 建议的第一步 | 后续演进与约束 |\n"
+            "| --- | --- | --- |\n"
+            "| SerialFileAccess | 利用现有 Transport 回调回放设备应答 | 再分离能力探测、批量任务和读写状态机 |\n"
+            "| MainWindow | 迁出相对独立的 LocalDocsServer | 由会话管理负责连接与查找 |\n\n"
+            "```mermaid\n"
+            "flowchart LR\n"
+            "    A[表格后图表] --> B[正常占位]\n"
+            "```\n\n"
+            "### 5.4 扩展接口与维护成本\n\n"
+            "---\n\n"
+            "| 列一 | 列二 |\n"
+            "| --- | --- |\n"
+            "| 分隔线后表格 | 正常显示 |\n";
+
+        view.setSource(md, QDir::currentPath(), true, 1);
+        QTRY_VERIFY_WITH_TIMEOUT(view.diagramDrawCount() >= 2, 5000);
+        QCoreApplication::processEvents();
+
+        auto *doc = view.document();
+        auto *layout = doc->documentLayout();
+        qreal diag1Bottom = -1.0;
+        qreal tbl1Top = -1.0;
+        qreal tbl1Bottom = -1.0;
+        qreal diag2Top = -1.0;
+        qreal diag2Bottom = -1.0;
+        qreal heading54Top = -1.0;
+        qreal ruleBottom = -1.0;
+        qreal tbl2Top = -1.0;
+
+        for (auto blk = doc->begin(); blk.isValid(); blk = blk.next()) {
+            const auto fmt = blk.blockFormat();
+            const auto rect = layout->blockBoundingRect(blk);
+            if (fmt.stringProperty(DiagramId) == QStringLiteral("diagram-1")) {
+                const auto fig = fmt.property(FigureRect).toRectF();
+                diag1Bottom = rect.top() + fig.bottom();
+            } else if (fmt.stringProperty(DiagramId) == QStringLiteral("diagram-2")) {
+                const auto fig = fmt.property(FigureRect).toRectF();
+                diag2Top = rect.top();
+                diag2Bottom = rect.top() + fig.bottom();
+            } else if (fmt.hasProperty(RuleLine)) {
+                ruleBottom = rect.top() + fmt.lineHeight();
+            } else if (blk.text().contains(QStringLiteral("5.4 扩展接口与维护成本"))) {
+                heading54Top = rect.top();
+            } else if (fmt.hasProperty(TableRowIndex)) {
+                if (auto *tbl = QTextCursor(blk).currentTable()) {
+                    const auto cell = tbl->cellAt(0, 0);
+                    if (cell.firstCursorPosition().block() == blk) {
+                        qreal minT = 1e12, maxB = -1e12;
+                        for (int r = 0; r < tbl->rows(); ++r) {
+                            for (int c = 0; c < tbl->columns(); ++c) {
+                                const auto tc = tbl->cellAt(r, c);
+                                const auto cf = tc.format().toTableCellFormat();
+                                const auto cr = layout->blockBoundingRect(tc.firstCursorPosition().block());
+                                minT = qMin(minT, cr.top() - cf.topPadding());
+                                maxB = qMax(maxB, cr.bottom() + cf.bottomPadding());
+                            }
+                        }
+                        if (tbl1Top < 0.0) {
+                            tbl1Top = minT;
+                            tbl1Bottom = maxB;
+                        } else {
+                            tbl2Top = minT;
+                        }
+                    }
+                }
+            }
+        }
+        qInfo() << "diag1Bottom:" << diag1Bottom << "tbl1Top:" << tbl1Top << "tbl1Bottom:" << tbl1Bottom
+                << "diag2Top:" << diag2Top << "diag2Bottom:" << diag2Bottom
+                << "heading54Top:" << heading54Top << "ruleBottom:" << ruleBottom << "tbl2Top:" << tbl2Top;
+        QVERIFY(diag1Bottom > 200.0);
+        QVERIFY2(tbl1Top >= diag1Bottom,
+                 qPrintable(QString("table 1 top %1 overlaps diagram 1 bottom %2").arg(tbl1Top).arg(diag1Bottom)));
+        QVERIFY2(diag2Top >= tbl1Bottom,
+                 qPrintable(QString("diagram 2 top %1 overlaps table 1 bottom %2").arg(diag2Top).arg(tbl1Bottom)));
+        QVERIFY2(heading54Top >= diag2Bottom,
+                 qPrintable(QString("heading 5.4 top %1 overlaps diagram 2 bottom %2").arg(heading54Top).arg(diag2Bottom)));
+        QVERIFY2(tbl2Top >= ruleBottom,
+                 qPrintable(QString("table 2 top %1 overlaps rule bottom %2").arg(tbl2Top).arg(ruleBottom)));
+        QVERIFY(!view.grab().isNull());
+    }
+
 private:
     QTemporaryDir directory_;
 };

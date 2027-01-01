@@ -46,6 +46,7 @@ enum BlockProperty {
     RawCodeStart,
     TableRowIndex,
     TableColIndex,
+    TableAnchor,
     CodeLanguage,
     CodeText,
     CodeLastLineOffset,
