@@ -44,8 +44,8 @@ enum BlockProperty {
     DiagramBaseLineHeight,
     DiagramBaseline,
     RawCodeStart,
-    TableGrid,
     TableRowIndex,
+    TableColIndex,
     CodeLanguage,
     CodeText,
     CodeLastLineOffset,
@@ -135,6 +135,7 @@ public:
         bool endSingleBreak = false;
         int endList = -1;
         qreal endExtra = 0;
+        bool hasTable = false;
         QList<Decoration> localDecorations;
     };
     QList<Decoration> decorations;

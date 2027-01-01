@@ -25,8 +25,11 @@
 #include <QTemporaryDir>
 #include <QtMath>
 #include <QTextBlock>
+#include <QTextCursor>
 #include <QTextDocument>
 #include <QTextLayout>
+#include <QTextTable>
+#include <QTextTableCell>
 #include <QTimer>
 #include <QUuid>
 #include <algorithm>
@@ -464,8 +467,45 @@ bool printPdfQt(const QString &title, const QString &tocBody, const QString &roo
             painter.restore();
         };
         for (auto block = doc->begin(); block.isValid(); block = block.next()) {
-            const auto rect = layout->blockBoundingRect(block);
             const auto style = block.blockFormat();
+            if (style.hasProperty(TableRowIndex)) {
+                if (auto *table = QTextCursor(block).currentTable()) {
+                    const int row = style.intProperty(TableRowIndex);
+                    const int cols = table->columns();
+                    qreal rowTop = 1e12;
+                    qreal rowBottom = -1e12;
+                    qreal tableLeft = 1e12;
+                    QList<QPair<QTextLine, QPointF>> rowLines;
+                    QStringList rowAnchors;
+                    for (int c = 0; c < cols; ++c) {
+                        const auto cell = table->cellAt(row, c);
+                        const auto cellFmt = cell.format().toTableCellFormat();
+                        const auto cBlock = cell.firstCursorPosition().block();
+                        const auto cRect = layout->blockBoundingRect(cBlock);
+                        rowTop = qMin(rowTop, cRect.top() - cellFmt.topPadding());
+                        rowBottom = qMax(rowBottom, cRect.bottom() + cellFmt.bottomPadding());
+                        tableLeft = qMin(tableLeft, cRect.left() - cellFmt.leftPadding());
+                        const auto *cLines = cBlock.layout();
+                        for (int i = 0; i < cLines->lineCount(); ++i) {
+                            rowLines.append({cLines->lineAt(i), cRect.topLeft()});
+                        }
+                        rowAnchors.append(cBlock.blockFormat().property(AnchorTarget).toStringList());
+                    }
+                    if (rowBottom > top + contentH - offset && bottom > top) {
+                        drawPage();
+                        if (!startPage()) return false;
+                        offset = 0;
+                        top = rowTop;
+                    }
+                    pageLines.append(rowLines);
+                    bottom = qMax(bottom, rowBottom);
+                    const PdfAnchorPos pos{page, (left + tableLeft) * pxToPt, (pageH - marginPx - offset - rowTop + top) * pxToPt};
+                    for (const auto &name : std::as_const(rowAnchors)) anchors.insert(chapter.anchor + "-" + name, pos);
+                    block = table->cellAt(row, cols - 1).firstCursorPosition().block();
+                    continue;
+                }
+            }
+            const auto rect = layout->blockBoundingRect(block);
             const auto *lines = block.layout();
             for (int i = 0; i < lines->lineCount(); ++i) {
                 const auto line = lines->lineAt(i);

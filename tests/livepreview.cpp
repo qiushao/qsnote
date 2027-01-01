@@ -1,8 +1,13 @@
 #include "ui/MarkdownEditor.h"
+#include "ui/ReadingView.h"
+#include "core/EbookExporter.h"
 #include <QAbstractTextDocumentLayout>
 #include <QClipboard>
+#include <QPixmap>
 #include <QScrollBar>
 #include <QTextDocumentFragment>
+#include <QTextTable>
+#include <QTextTableCell>
 #include <QtTest>
 #include <vtextedit/markdownhighlighter.h>
 #include <vtextedit/vtextedit.h>
@@ -393,6 +398,150 @@ private slots:
         QCOMPARE(editor.topSourceLine(), top);
         QCOMPARE(edit->verticalScrollBar()->value(), scroll);
         QCOMPARE(doc->toPlainText(), QString(source).insert(middle + 3, "新"));
+    }
+
+    static void previewTableWrapping() {
+        ReadingView view;
+        view.resize(560, 600);
+        view.show();
+        QCoreApplication::processEvents();
+
+        const QString md =
+            "| 序号 | 名称 | 详细说明与链接 |\n"
+            "| :---: | :--- | :--- |\n"
+            "| 1 | 短列 | 这是一段非常非常长的中文表格说明内容，用来验证在预览模式下当单元格内容很长时能够自动换行并将所有文字严格限制在单元格内部而不会超出边框或覆盖到相邻列中。 |\n"
+            "| 2 | URL | https://example.com/very/long/unbroken/path/segment/without/any/spaces/at/all/for/wrapping/verification |\n"
+            "| 3 | 换行 | 第一行<br>第二行很长很长很长很长很长很长很长很长很长很长很长很长很长很长 |\n\n"
+            "正文段落用于增量编辑验证。\n\n"
+            "| A | B |\n"
+            "| --- | --- |\n"
+            "| 1 | 2 |\n";
+
+        view.setSource(md, QDir::currentPath(), true, 1);
+        QCoreApplication::processEvents();
+
+        auto *doc = view.document();
+        auto *layout = doc->documentLayout();
+        const auto rootFrames = doc->rootFrame()->childFrames();
+        QList<QTextTable *> tables;
+        for (auto *frame : rootFrames) {
+            if (auto *tbl = qobject_cast<QTextTable *>(frame)) tables.append(tbl);
+        }
+        QCOMPARE(tables.size(), 2);
+
+        const qreal available = view.viewport()->width() - 40.0;
+        auto tableBounds = [&](QTextTable *tbl) {
+            qreal minL = 1e12, minT = 1e12, maxR = -1e12, maxB = -1e12;
+            for (int r = 0; r < tbl->rows(); ++r) {
+                for (int c = 0; c < tbl->columns(); ++c) {
+                    const auto cell = tbl->cellAt(r, c);
+                    const auto cf = cell.format().toTableCellFormat();
+                    const auto cr = layout->blockBoundingRect(cell.firstCursorPosition().block());
+                    minL = qMin(minL, cr.left() - cf.leftPadding());
+                    minT = qMin(minT, cr.top() - cf.topPadding());
+                    maxR = qMax(maxR, cr.right() + cf.rightPadding());
+                    maxB = qMax(maxB, cr.bottom() + cf.bottomPadding());
+                }
+            }
+            return QRectF(QPointF(minL, minT), QPointF(maxR, maxB));
+        };
+        auto *longTable = tables.at(0);
+        const QRectF longRect = tableBounds(longTable);
+        qInfo() << "long table rect:" << longRect << "available:" << available;
+        QVERIFY2(longRect.width() <= available + 1.5,
+                 qPrintable(QString("table width %1 exceeds available %2").arg(longRect.width()).arg(available)));
+        QVERIFY(qAbs(longRect.left() - 20.0) <= 1.0);
+
+        // Short column stays single-line, long text and unbroken URL wrap inside their cells.
+        const auto shortBlock = longTable->cellAt(1, 0).firstCursorPosition().block();
+        const auto longZhBlock = longTable->cellAt(1, 2).firstCursorPosition().block();
+        const auto longUrlBlock = longTable->cellAt(2, 2).firstCursorPosition().block();
+        const auto brBlock = longTable->cellAt(3, 2).firstCursorPosition().block();
+        qInfo() << "line counts -> short:" << shortBlock.layout()->lineCount()
+                << "zh:" << longZhBlock.layout()->lineCount()
+                << "url:" << longUrlBlock.layout()->lineCount()
+                << "br:" << brBlock.layout()->lineCount();
+        QCOMPARE(shortBlock.layout()->lineCount(), 1);
+        QVERIFY(longZhBlock.layout()->lineCount() > 1);
+        QVERIFY(longUrlBlock.layout()->lineCount() > 1);
+        QVERIFY(brBlock.layout()->lineCount() >= 2);
+
+        // Every line in every cell must fit inside its own cell bounding box and table bounds.
+        for (int r = 0; r < longTable->rows(); ++r) {
+            qreal prevRight = longRect.left() - 1.0;
+            for (int c = 0; c < longTable->columns(); ++c) {
+                const auto cell = longTable->cellAt(r, c);
+                const auto block = cell.firstCursorPosition().block();
+                const QRectF cellRect = layout->blockBoundingRect(block);
+                QVERIFY2(cellRect.left() >= prevRight,
+                         qPrintable(QString("cell (%1,%2) left %3 overlaps prev right %4").arg(r).arg(c).arg(cellRect.left()).arg(prevRight)));
+                QVERIFY2(cellRect.right() <= longRect.right() + 1.5,
+                         qPrintable(QString("cell (%1,%2) right %3 exceeds table right %4").arg(r).arg(c).arg(cellRect.right()).arg(longRect.right())));
+                for (int i = 0; i < block.layout()->lineCount(); ++i) {
+                    const auto line = block.layout()->lineAt(i);
+                    QVERIFY2(line.naturalTextWidth() <= cellRect.width() + 2.0,
+                             qPrintable(QString("cell (%1,%2) line %3 width %4 exceeds cell width %5")
+                                            .arg(r).arg(c).arg(i).arg(line.naturalTextWidth()).arg(cellRect.width())));
+                }
+                prevRight = cellRect.right();
+            }
+        }
+
+        // Compact short table should stay compact rather than stretching to full width.
+        auto *shortTable = tables.at(1);
+        const QRectF shortRect = tableBounds(shortTable);
+        QVERIFY(shortRect.width() < available * 0.5);
+
+        // Paint offscreen to verify custom rounded border/grid decoration rendering does not crash.
+        const QPixmap painted = view.grab();
+        QVERIFY(!painted.isNull());
+        for (auto blk = doc->begin(); blk.isValid(); blk = blk.next()) {
+            if (blk.text().contains(QStringLiteral("正文段落"))) {
+                const QRectF paraRect = layout->blockBoundingRect(blk);
+                qInfo() << "paragraph rect:" << paraRect;
+                QVERIFY2(paraRect.top() >= longRect.bottom() + 12.0,
+                         qPrintable(QString("paragraph top %1 too close to table bottom %2").arg(paraRect.top()).arg(longRect.bottom())));
+                break;
+            }
+        }
+
+        // Search and selection inside wrapped table cells.
+        const auto found = view.findText();
+        const QString searchText = found.value("text").toString();
+        QVERIFY(searchText.contains(QStringLiteral("序号\t名称\t详细说明与链接")));
+        const int matchPos = static_cast<int>(searchText.indexOf(QStringLiteral("严格限制")));
+        QVERIFY(matchPos >= 0);
+        view.selectMatch(matchPos, matchPos + 4);
+        QCOMPARE(view.textCursor().selectedText(), QStringLiteral("严格限制"));
+
+        // Incremental edit on surrounding paragraph and on the table itself.
+        QString edited = md;
+        edited.replace(QStringLiteral("正文段落用于增量编辑验证。"), QStringLiteral("更新后的段落文本。"));
+        view.setSource(edited, QDir::currentPath(), false, 2);
+        QCoreApplication::processEvents();
+        QVERIFY(view.findText().value("text").toString().contains(QStringLiteral("更新后的段落文本。")));
+
+        edited.replace(QStringLiteral("短列"), QStringLiteral("修改后短列"));
+        view.setSource(edited, QDir::currentPath(), false, 3);
+        QCoreApplication::processEvents();
+        QVERIFY(view.findText().value("text").toString().contains(QStringLiteral("修改后短列")));
+
+        // Verify PDF export succeeds with wrapped tables.
+        QTemporaryDir pdfDir;
+        QVERIFY(pdfDir.isValid());
+        Notebook book;
+        book.name = QStringLiteral("表格测试");
+        book.type = QStringLiteral("ebook");
+        book.path = pdfDir.path();
+        Note note;
+        note.id = QStringLiteral("t1");
+        note.title = QStringLiteral("长表格");
+        note.content = md;
+        book.notes = {note};
+        QString pdfError;
+        const QString pdfPath = EbookExporter::exportBook(book, {}, EbookExporter::Format::Pdf, pdfDir.path(), &pdfError);
+        QVERIFY2(!pdfPath.isEmpty(), qPrintable(pdfError));
+        QVERIFY(QFileInfo(pdfPath).size() > 1000);
     }
 
 private:
